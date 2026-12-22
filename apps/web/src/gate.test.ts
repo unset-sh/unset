@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
@@ -568,6 +568,32 @@ describe("agents' protocol calls", () => {
     expect(answer.body).toBe("service.unavailable\n");
   });
 
+  test("one address asking for made-up agents is stopped, on every route that looks an agent up, and another is not", async () => {
+    const madeUp = (i: number) => encodeURIComponent(`https://agent-${i}.example.com/client.json`);
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const asks = [
+      (i: number, from: Record<string, string>) =>
+        call(`/api/auth/oauth2/authorize?client_id=${madeUp(i)}`, { headers: from }),
+      ...["token", "revoke"].map(
+        (route) => (i: number, from: Record<string, string>) =>
+          call(`/api/auth/oauth2/${route}`, {
+            method: "POST",
+            headers: { ...form, ...from },
+            body: `client_id=${madeUp(i)}`,
+          }),
+      ),
+    ];
+    const statuses: (number | undefined)[] = [];
+    for (let i = 0; i < 200; i += 1)
+      statuses.push((await asks[i % asks.length]?.(i, { "x-forwarded-for": "203.0.113.21" }))?.status);
+    // Nothing listens at BACKEND_URL, so a call that passed ends in an error, not in a 429. The limit is 20 at once, and
+    // a slow run earns some back; the authorization server looks up 120 agents a minute for everybody.
+    const passed = statuses.filter((status) => status !== 429);
+    expect(passed.length).toBeGreaterThanOrEqual(20);
+    expect(passed.length).toBeLessThan(40);
+    for (const ask of asks) expect((await ask(0, { "x-forwarded-for": "203.0.113.22" })).status).not.toBe(429);
+  });
+
   test("the mcp endpoint answers only post", async () => {
     const answer = await call("/mcp");
     expect(answer.status).toBe(405);
@@ -581,6 +607,37 @@ describe("agents' protocol calls", () => {
       body: "x".repeat(70 * 1024),
     });
     expect(answer.status).toBe(413);
+  });
+
+  /** A caller that sends `first` bytes of a `total` body, then the rest once it has the start of an answer. */
+  function sendsInTwo(total: number, first: number) {
+    return new Promise<{ sent: number; answer: string; broken: boolean }>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const result = { sent: 0, answer: "", broken: false };
+      const send = (bytes: number) => socket.write("x".repeat(bytes), (failed) => (result.sent += failed ? 0 : bytes));
+      socket.on("data", (chunk: Buffer) => {
+        if (result.answer === "") send(total - first);
+        result.answer += chunk.toString("utf8");
+      });
+      socket.once("error", () => (result.broken = true));
+      socket.once("close", () => done(result));
+      socket.write(
+        `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ncontent-length: ${total}\r\n\r\n`,
+      );
+      send(first);
+    });
+  }
+
+  test("a caller still sending a body over the cap reads the 413 and is not cut off", async () => {
+    const { sent, answer, broken } = await sendsInTwo(3_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 [^]*http\.payload_too_large\n/);
+    expect({ sent, broken }).toEqual({ sent: 3_000_000, broken: false });
+  });
+
+  test("a caller that sends far past the cap is not read to the end", async () => {
+    const { sent, answer } = await sendsInTwo(60_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+    expect(sent).toBeLessThan(60_000_000);
   });
 
   test("a form post elsewhere with no origin is still refused", async () => {

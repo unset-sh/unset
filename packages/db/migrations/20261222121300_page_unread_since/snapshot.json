@@ -1,0 +1,48 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7cc29843-2639-4721-b1e7-446ec0ab3348",
+  "prevIds": [
+    "d1c0ba15-bd35-4b1c-ab7f-32b3aa48f869",
+    "93ffdd28-6dd6-4f2e-b456-bd4dd2b59a73"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "page_change",
+        "unread_since"
+      ],
+      "writes": [
+        "s|col|appview.page_change.unread_since",
+        "n|col|appview.page_change.unread_since",
+        "e|col|appview.page_change.unread_since"
+      ],
+      "reads": [
+        "n|tbl|appview.page_change",
+        "n|sch|appview"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "unread_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

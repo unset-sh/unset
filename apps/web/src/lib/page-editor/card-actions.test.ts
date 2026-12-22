@@ -294,6 +294,17 @@ describe("who sees a card", () => {
     expect(group?.actions.filter((action) => !action.disabled).map((action) => action.label)).toEqual(expected);
   });
 
+  test("on a page whose audience could not be read, a card can only follow it or be closed", () => {
+    const groups = cardGroups(
+      card({ privacy: { level: null, page: null, disabled: false, onprivacy: () => undefined } }),
+    );
+    const group = groups.find((each) => each.heading === "Who sees this · Your page's audience could not be read");
+    expect(group?.actions.filter((action) => !action.disabled).map((action) => action.label)).toEqual([
+      "Same as page",
+      "Only me",
+    ]);
+  });
+
   test("a card with unsaved changes says to save first, and a new card has no row", () => {
     const groups = cardGroups(
       card({ privacy: { level: null, page: "public", disabled: true, onprivacy: () => undefined } }),

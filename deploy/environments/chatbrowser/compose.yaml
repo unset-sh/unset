@@ -24,7 +24,7 @@ services:
   # The one published port. Inside the stack it holds the names the API and the PDS fetch (the PDS reads web's OAuth
   # client metadata), on 443 so the API's egress rules hold unchanged.
   edge:
-    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
+    image: traefik@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968
     command:
       - traefik
       - --entrypoints.websecure.address=:443
@@ -89,7 +89,11 @@ networks:
   synapse-db: { internal: true }
   synapse-media: { internal: true }
   media-delete: { internal: true }
-  images: { internal: true }
+  # `isolated` (Docker Engine 28) gives the network no address of the Docker host: with `internal` alone, a decoder exploit
+  # still reaches what the host listens on. A stack from before this line needs `docker compose -p chatbrowser down` once.
+  images:
+    internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
   chat:
     internal: true
     # As on staging: Synapse pushes only to the door's 10.250.38.19, so Docker hands out dynamic addresses from ip_range only.

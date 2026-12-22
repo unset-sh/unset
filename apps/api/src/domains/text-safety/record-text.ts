@@ -1,5 +1,7 @@
 // The words and web addresses a record holds, as the text checks read them: every string value except types, record
-// and blob links, CIDs and dates.
+// and blob links, CIDs and dates. It reads as deep as an answer from a PDS may nest, and says so when a record goes
+// deeper.
+import { MOST_LEVELS } from "../../shared/json-depth.ts";
 
 const SKIPPED = new Set(["$type", "$link", "cid", "mimeType", "createdAt", "publishedAt", "updatedAt", "indexedAt"]);
 /**
@@ -9,11 +11,20 @@ const SKIPPED = new Set(["$type", "$link", "cid", "mimeType", "createdAt", "publ
 const WEB_ADDRESS =
   /https?:\/\/[^\s<>"'`()[\]{}]+|(?<![\p{L}\p{N}@/.:_-])(?:[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?\.)+\p{L}[\p{L}\p{N}-]*(?::\d+)?(?:\/[^\s<>"'`()[\]{}]*)?/giu;
 /** Punctuation that ends a sentence rather than an address. */
-const TRAILING = /[.,;:!?]+$/u;
-/** Records nest a few levels; deeper values are not read. */
-const MAX_DEPTH = 24;
+const TRAILING = ".,;:!?";
 
-export type RecordText = { readonly words: readonly string[]; readonly urls: readonly string[] };
+export type RecordText = {
+  readonly words: readonly string[];
+  readonly urls: readonly string[];
+  /** Set when the record nests deeper than is read, so words or addresses may be missing. */
+  readonly tooDeep?: true;
+};
+
+function withoutTrailing(address: string): string {
+  let end = address.length;
+  while (end > 0 && TRAILING.includes(address.charAt(end - 1))) end -= 1;
+  return address.slice(0, end);
+}
 
 const isWebAddress = (text: string): boolean => /^https?:\/\//i.test(text) && URL.canParse(text);
 const isBareAddress = (text: string): boolean => URL.canParse(`http://${text}`);
@@ -21,8 +32,9 @@ const isBareAddress = (text: string): boolean => URL.canParse(`http://${text}`);
 export function recordText(record: unknown): RecordText {
   const words: string[] = [];
   const urls: string[] = [];
+  let tooDeep = false;
   const visit = (value: unknown, key: string, depth: number): void => {
-    if (depth > MAX_DEPTH || SKIPPED.has(key)) return;
+    if (SKIPPED.has(key)) return;
     if (typeof value === "string") {
       if (value.startsWith("at://") || value.startsWith("at:space/")) return;
       if (isWebAddress(value)) {
@@ -31,19 +43,22 @@ export function recordText(record: unknown): RecordText {
       }
       words.push(value);
       for (const found of value.matchAll(WEB_ADDRESS)) {
-        const address = found[0].replace(TRAILING, "");
+        const address = withoutTrailing(found[0]);
         if (isWebAddress(address) || (!/^https?:/i.test(address) && isBareAddress(address))) urls.push(address);
       }
+      return;
+    }
+    if (typeof value !== "object" || value === null) return;
+    if (depth === MOST_LEVELS) {
+      tooDeep = true;
       return;
     }
     if (Array.isArray(value)) {
       for (const each of value) visit(each, key, depth + 1);
       return;
     }
-    if (typeof value === "object" && value !== null) {
-      for (const [field, each] of Object.entries(value)) visit(each, field, depth + 1);
-    }
+    for (const [field, each] of Object.entries(value)) visit(each, field, depth + 1);
   };
   visit(record, "", 0);
-  return { words, urls };
+  return { words, urls, ...(tooDeep ? { tooDeep } : {}) };
 }

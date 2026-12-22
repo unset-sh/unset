@@ -5,7 +5,7 @@ import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";
 import type { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { type LockPool, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import type { ValkeyOptions } from "../libs/valkey/client.ts";
+import type { ValkeyClient } from "../libs/valkey/client.ts";
 import { createLocalSettingsCache, createSettingsCache } from "../libs/valkey/notification-settings.ts";
 import {
   createNotificationSettings,
@@ -25,7 +25,7 @@ const warnedCache = (log: Logger, cache: SettingsCache): SettingsCache => ({
 
 export const memberNotificationSettings = (
   pdsCall: PdsCall,
-  valkey: ValkeyOptions | undefined,
+  valkey: ValkeyClient | undefined,
   lock: LockPool,
   spaces: Pick<ReturnType<typeof createSpaceReader>, "watch">,
 ) =>

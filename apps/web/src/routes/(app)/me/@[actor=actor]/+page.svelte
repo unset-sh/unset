@@ -43,6 +43,11 @@
           <Alert.Description>Your page couldn't be refreshed just now. Your changes here are kept.</Alert.Description>
         </Alert.Root>
       {/if}
+      {#if shown.pageLevel === null}
+        <Alert.Root role="status">
+          <Alert.Description>Who sees your page could not be read right now. Reload to try again.</Alert.Description>
+        </Alert.Root>
+      {/if}
       <ProfileHeader
         name={shown.name}
         handle={profile.handle}

@@ -2,18 +2,11 @@
 // filling in, through the egress guard: the page under the link-page policy, its picture under picture-source, both
 // https to public addresses only, under a deadline and byte caps. Bun's HTMLRewriter reads the tags.
 import type { LinkPreviewPort, LinkPreviewRead } from "../../modules/link-previews/contracts.ts";
-import { type NetGuard, NetGuardError, linkPage, pictureSource } from "../egress/index.ts";
+import { isUnreachable, linkPage, mediaType, type NetGuard, NetGuardError, pictureSource } from "../egress/index.ts";
 
 const REDIRECTS = 3;
 const PAGE_TYPES = ["text/html", "application/xhtml+xml"];
 const PICTURE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/avif"];
-const UNAVAILABLE = new Set([
-  "egress.dns_failed",
-  "egress.dns_timeout",
-  "egress.connect",
-  "egress.tls",
-  "egress.timeout",
-]);
 
 /** The tags a page names its title, description, day and picture with, as found, before any is chosen. */
 export type PageTags = {
@@ -46,6 +39,7 @@ export async function pageTags(html: string): Promise<PageTags> {
   const meta = new Map<string, string>();
   let title = "";
   let inTitle = true;
+  let named = false;
   await new HTMLRewriter()
     .on("meta", {
       element(element) {
@@ -61,8 +55,10 @@ export async function pageTags(html: string): Promise<PageTags> {
     })
     .on("title", {
       text(chunk) {
-        if (inTitle) title += chunk.text;
-        if (chunk.lastInTextNode && title.trim() !== "") inTitle = false;
+        if (!inTitle) return;
+        title += chunk.text;
+        named ||= chunk.text.trim() !== "";
+        if (chunk.lastInTextNode && named) inTitle = false;
       },
     })
     .transform(new Response(html))
@@ -110,11 +106,6 @@ function decoderOf(contentType: string, bytes: Uint8Array): TextDecoder {
   }
 }
 
-const header = (headers: Record<string, string | string[]>, name: string): string => {
-  const value = headers[name];
-  return Array.isArray(value) ? (value[0] ?? "") : (value ?? "");
-};
-
 export function createLinkPreview(options: {
   readonly guard: NetGuard;
   readonly timeoutMs: number;
@@ -125,7 +116,7 @@ export function createLinkPreview(options: {
     if (!(error instanceof NetGuardError)) throw error;
     return {
       ok: false,
-      reason: UNAVAILABLE.has(error.code) ? "unavailable" : "unreadable",
+      reason: isUnreachable(error) ? "unavailable" : "unreadable",
     };
   };
 
@@ -139,7 +130,7 @@ export function createLinkPreview(options: {
         maxBytes: options.pictureBytes,
         redirects: REDIRECTS,
       });
-      const type = header(response.headers, "content-type").split(";")[0]?.trim().toLowerCase() ?? "";
+      const type = mediaType(response.headers.get("content-type"));
       if (response.status !== 200 || response.body.byteLength === 0 || !PICTURE_TYPES.includes(type)) return undefined;
       return {
         type: type === "image/jpg" ? "image/jpeg" : type,
@@ -166,7 +157,7 @@ export function createLinkPreview(options: {
           ok: false,
           reason: response.status >= 500 ? "unavailable" : "unreadable",
         };
-      const html = decoderOf(header(response.headers, "content-type"), response.body).decode(response.body);
+      const html = decoderOf(response.headers.get("content-type") ?? "", response.body).decode(response.body);
       const { picture: address, pictureAlt, ...found } = previewOf(await pageTags(html), uri);
       const drawn = address === undefined ? undefined : await picture(address);
       const withAlt = drawn === undefined || pictureAlt === undefined ? drawn : { ...drawn, alt: pictureAlt };

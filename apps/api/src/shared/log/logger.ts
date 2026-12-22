@@ -13,9 +13,16 @@ const EVENTS = [
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",
+  // The graph worker asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  "account.checked",
+  "account.check_failed",
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
+  // Out of tries, but kept in the queue: the page was not read, or OpenFGA not brought to its level. A count only.
+  "page.level_unsettled",
+  // Pages nobody could read for a day, closed until they can be.
+  "page.closed_unread",
   // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
   // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
@@ -48,9 +55,17 @@ const EVENTS = [
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
-  // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
+  // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
-  "oauth.state_sweep_failed",
+  // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
+  // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
+  // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
+  "jobs.failed",
+  "jobs.exhausted",
+  "jobs.queue_away",
+  "jobs.queue_back",
+  "jobs.stop_cut",
+  "jobs.off",
   // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
@@ -84,6 +99,9 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  // A batch to a member's private or audience space sent without the fence, their sign-in being older than it (decision
+  // 0024). One line for each batch, no field: none for long enough means the fallback can go.
+  "pds.space_unfenced",
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
@@ -105,6 +123,18 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
+  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
+  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
+  "authz.compared",
+  "authz.compare_skipped",
+  "authz.differs",
+  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
+  "authz.compare_unverified",
+  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
+  "authz.wider",
+  // Members' page levels in Postgres at each page sweep (graph-worker.ts), by kind: verified, unverified or missing.
+  "authz.levels",
+  "authz.levels_uncounted",
   // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
   // or DID.
   "plugin.call",
@@ -146,6 +176,8 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
+  "agents.token_sweep_done",
+  "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -178,11 +210,14 @@ const EVENTS = [
   // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
   // without.
   "sign_in.inbox_failed",
+  "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
   "sign_in.plugin_sync_failed",
   "graph.untell_failed",
   "graph.pending_failed",
   "graph.requeue_failed",
+  // A follower or friend list past half of what one read takes (libs/atproto/listing.ts), its size in whole thousands.
+  "graph.list_long",
   "notification.settings_cache_failed",
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",

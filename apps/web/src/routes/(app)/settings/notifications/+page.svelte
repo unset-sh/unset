@@ -23,7 +23,7 @@
       label: "Security",
       hint: "New sign-ins and changes to your Messages key. These stay on so you always hear about them.",
     },
-    people: { label: "People", hint: "Follows, follow requests and friend requests." },
+    people: { label: "People", hint: "Follows and friend requests." },
   };
 
   const sources = $derived(form && "sources" in form && form.sources ? form.sources : data.sources);

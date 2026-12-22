@@ -46,7 +46,7 @@ export function wireAuth(
   stores: Stores,
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
-  { pages, runPageMutation, rehomePage, publishAudiences }: PageWiring,
+  { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { plugins }: PluginWiring,
 ) {
   const {
@@ -65,7 +65,7 @@ export function wireAuth(
   const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
-    dropTokenSet: (did) => sessionStore.del(did),
+    dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,
     resolveHandle: async (handle) => {
       const parsed = parseHandle(handle);
@@ -108,7 +108,7 @@ export function wireAuth(
     webOrigin: config.WEB_ORIGIN,
     grant,
     facts,
-    erase: (userId) => eraseUser(userId),
+    erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
     drawChatAccount: async (did) => chatAccountMaker?.draw(did),
@@ -161,12 +161,13 @@ export function wireAuth(
               // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
               // and the next sign-in or their first visit to Notifications makes it if this fails.
               void memberLists.ensure(viewer.did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
+              // An account held as inactive may be active again without an event that says so; its PDS is asked.
+              void stores.accountChecks.request(viewer.did).catch(warnOf(log, "sign_in.account_check_failed"));
               // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
               // app wrote reaches them, and the cards moved to match it; then a page for an audience made before pages
               // were copied to its space gets copied. Not awaited.
               void runPageMutation(viewer.did, async () => {
-                await pages.sync(viewer.did);
-                await rehomePage(viewer.did);
+                await settlePage(viewer.did);
                 return publishAudiences(viewer.did);
               }).catch(warnOf(log, "sign_in.page_sync_failed"));
               void plugins?.sync(viewer.did).catch(warnOf(log, "sign_in.plugin_sync_failed"));
@@ -181,7 +182,7 @@ export function wireAuth(
       },
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
-      accounts: createAccounts(auth, log),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(pdsCall),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {

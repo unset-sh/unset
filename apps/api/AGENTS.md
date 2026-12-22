@@ -14,8 +14,8 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 
 - Module layout and the `src/wiring/` composition root (until N17): [README](README.md#responsibility); `bun run boundaries` enforces it.
   main.ts builds the [shared clients](docs/libs.md#shared-clients-handed-to-features) and passes them; tests use `testApp()`.
-- Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or generated
-  `internal/app.d.ts`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
+- Route schemas are the contract ([API conventions](docs/api-conventions.md)). Commit no OpenAPI snapshot or compiled
+  `dist/`. Web imports only `@unset-sh/api/app`, type-only. Internal member UUIDs never become external
   identities.
 - Validate inputs and responses. Keep HTTP schemas, domain ports and UI models distinct. Map provider failures to the
   approved problem contract without sensitive detail. Every route declares an authz macro (`public`, `caller`, `authz`, `worker`). Keep OpenAPI on
@@ -37,8 +37,8 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 - AT Protocol OAuth and PDS access stay in their adapter. Respect DID, URI, CID and Lexicon semantics; keep public
   records apart from private app data. Projections are not authoritative backups. Lexicons live in `packages/lexicons`.
 - Chat: the API signs tickets and answers chat-door envelopes (domains/chat); keep device keys, origins, sessions apart.
-- The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its only
-  background work is [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts) (until N29). Graph work (until N14), plugin events (until N15) and Tap (until N34) stay in their own processes.
+- The API stores no files ([media bucket](docs/libs.md#chat-media-bucket-libsmedia-bucket)). Its
+  background work is [BullMQ jobs](docs/libs.md#background-jobs-libsvalkeyjobsts) and [housekeeping](docs/libs.md#startup-and-hourly-housekeeping-serverjobscleanupts) on a timer (until N29). Graph work (until N14), plugin events (until N15) and Tap (until N34) stay in their own processes.
 
 ## PostgreSQL and Drizzle
 
@@ -53,7 +53,7 @@ with the [access instructions](../../packages/authz/AGENTS.md) for resource acce
 ## Verification
 
 From `apps/api`: `bun run check` (Eden types, types, boundaries, auth and schema drift, live contract tests) and
-`bun run app-types`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
+`bun run generate`. Use disposable Postgres and OpenFGA (until N13) from the root test Compose with synthetic fixtures;
 integration tests fail rather than skip without services. Image: `docker build -f apps/api/Dockerfile .`.
 A route change is complete when its access classification, object authorization, failure cases, live contract tests and
 generated Eden consumer agree. A data change is complete when the reviewed migration, drift checks and disposable

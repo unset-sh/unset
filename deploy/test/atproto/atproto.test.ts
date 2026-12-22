@@ -14,6 +14,8 @@ if (process.env.HEALTH_STACK !== "1")
 // Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
 const PROJECT = `unset-atproto-${crypto.randomUUID().slice(0, 8)}`;
 const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
+/** An image named by HEALTH_API_IMAGE is the one to test, so one that is missing is not built in its place. */
+const given = process.env.HEALTH_API_IMAGE ? ["--no-build"] : [];
 /** On each container started outside the project, so `docker ps --all --filter label=<this>` finds it. */
 const LABEL = `sh.unset.test=${PROJECT}`;
 const COLLECTION = "sh.unset.graph.follow";
@@ -173,11 +175,11 @@ const missing = (wanted: readonly string[], found: readonly string[]) => {
   const have = new Set(found);
   return wanted.filter((uri) => !have.has(uri));
 };
-const indexed = (account: Account, wanted: readonly string[]) =>
+const indexed = (account: Account, wanted: readonly string[], withinMs = 120_000) =>
   until(
     "every acknowledged record in the index",
     () => (missing(wanted, recordsInIndex(account)).length === 0 ? true : undefined),
-    120_000,
+    withinMs,
   );
 const kill = (service: string) => run(["docker", "kill", "--signal", "KILL", container(service)]);
 
@@ -202,7 +204,7 @@ beforeAll(() => {
     writeFileSync(join(secrets, name), `${value}${name === "tap-admin-password" ? "\r\n" : "\n"}`);
     chmodSync(join(secrets, name), 0o644); // each container reads it as its own user
   }
-  compose("up", "-d", "--wait", "--wait-timeout", "300");
+  compose("up", "-d", "--wait", "--wait-timeout", "300", ...given);
 }, 15 * 60_000);
 
 afterAll(() => {
@@ -373,6 +375,129 @@ describe("Tap", () => {
     expect(status("probe-index", { url: "http://tap:2480/stats/repo-count" })).toBe(401);
     await indexed(account, acknowledged);
   }, 240_000);
+});
+
+describe("Tap's way out", () => {
+  const INTERNAL = "10.250.39.106:8080";
+  const OUTSIDE = "203.0.113.10:8080";
+  /** Registers a made-up repo whose DID document names `endpoint` as its PDS, and has Tap read it. */
+  const follow = (did: string, endpoint: string) => {
+    const operation = {
+      alsoKnownAs: ["at://pointed.staging.unset.name"],
+      rotationKeys: [],
+      // An example key from https://atproto.com/specs/cryptography.
+      verificationMethods: { atproto: "did:key:zQ3shqwJEJyMBsBXCWyCBpUBMqxcon9oHB7mCvx4sSpMdLJwc" },
+      services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint } },
+    };
+    const register = `await fetch("http://127.0.0.1:2582/${did}", { method: "POST", body: await Bun.stdin.text() })`;
+    run([...COMPOSE, "exec", "-T", "plc", "bun", "-e", register], JSON.stringify(operation));
+    const headers = { ...json, authorization: basic(adminPassword.tap) };
+    const body = JSON.stringify({ dids: [did] });
+    expect(status("probe-index", { url: "http://tap:2480/repos/add", method: "POST", headers, body })).toBe(200);
+  };
+  const asked = () => compose("logs", "--no-color", "--no-log-prefix", "listener").split("\n").filter(Boolean);
+  /** Tap has tried the repo and failed, which it says once the answer or the refusal is in. */
+  const tried = (did: string) =>
+    until("Tap's attempt at the repo", () =>
+      compose("logs", "--no-color", "tap")
+        .split("\n")
+        .some((line) => line.includes(did) && line.includes("failed to get repo"))
+        ? true
+        : undefined,
+    );
+
+  test("does not ask an internal address that a DID document names", async () => {
+    const did = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    follow(did, `http://${INTERNAL}`);
+    await tried(did);
+    expect(asked().filter((line) => line.includes(INTERNAL))).toEqual([]);
+  }, 90_000);
+
+  test("asks an outside server, and does not follow it to an internal address", async () => {
+    const did = "did:plc:cccccccccccccccccccccccc";
+    follow(did, `http://${OUTSIDE}`);
+    await tried(did);
+    expect(asked()).toContain(`asked ${OUTSIDE}/xrpc/com.atproto.sync.getRepo`);
+    expect(asked().filter((line) => line.includes(INTERNAL))).toEqual([]);
+  }, 90_000);
+});
+
+describe("Tap while its proxy is away", () => {
+  const write = (account: Account, count: number) =>
+    Array.from({ length: count }, () => {
+      const record = { $type: COLLECTION, subject: account.did, createdAt: new Date().toISOString() };
+      const body = { repo: account.did, collection: COLLECTION, record };
+      return xrpc<{ uri: string }>("com.atproto.repo.createRecord", body, `Bearer ${account.accessJwt}`).uri;
+    });
+  const stop = (service: string) => run(["docker", "stop", container(service)]);
+  const start = (service: string) => run(["docker", "start", container(service)]);
+  /** Tap waits one minute after a first failure and two after the next (cmd/tap/resyncer.go `handleResyncError`). */
+  const RETRIES = 6 * 60_000;
+
+  test("catches up by itself after a minute without it, for a known account and a new one", async () => {
+    const known = newAccount("away-known");
+    const ofKnown = write(known, 1);
+    await indexed(known, ofKnown);
+    stop("smokescreen-tap");
+    const added = newAccount("away-new");
+    const ofAdded = write(added, 3);
+    ofKnown.push(...write(known, 3));
+    await Bun.sleep(60_000);
+    ofAdded.push(...write(added, 1));
+    ofKnown.push(...write(known, 1));
+    expect(recordsInIndex(added)).toEqual([]);
+    start("smokescreen-tap");
+    await indexed(known, ofKnown);
+    await indexed(added, ofAdded, RETRIES);
+  }, 600_000);
+
+  /** The newest revision of a repo as Tap has it and as the PDS has it. */
+  const revisions = ({ did }: Account) => {
+    const rev = (from: Place, request: Asked) => {
+      const answer = ask(from, request);
+      if (!("status" in answer) || answer.status !== 200) throw new Error(`${request.url}: ${JSON.stringify(answer)}`);
+      return (JSON.parse(answer.body) as { rev: string }).rev;
+    };
+    const headers = { authorization: basic(adminPassword.tap) };
+    return {
+      tap: rev("probe-index", { url: `http://tap:2480/info/${did}`, headers }),
+      pds: rev("probe-pds", { url: `http://pds:2583/xrpc/com.atproto.sync.getLatestCommit?did=${did}` }),
+    };
+  };
+
+  // Tap at 4f47add4 drops a commit when it cannot look up the account's key, and moves on (cmd/tap/firehose.go
+  // `ProcessCommit`). It keeps a key for a day, but only in memory. Its later resync sends what was added or changed and
+  // never a delete (cmd/tap/resyncer.go `doResync`). When this fails because more arrives, the guide's note can go.
+  test("when it starts first, a new account catches up, and a known one only at its next write, without deletes", async () => {
+    const known = newAccount("early-known");
+    const [deleted = "", ...kept] = write(known, 2);
+    await indexed(known, [deleted, ...kept]);
+    stop("tap");
+    stop("smokescreen-tap");
+    const missed = write(known, 3);
+    const gone = { repo: known.did, collection: COLLECTION, rkey: deleted.split("/").at(-1) };
+    xrpc("com.atproto.repo.deleteRecord", gone, `Bearer ${known.accessJwt}`);
+    const added = newAccount("early-new");
+    const ofAdded = write(added, 3);
+    start("tap");
+    await healthy("tap");
+    await Bun.sleep(15_000);
+    start("smokescreen-tap");
+    await indexed(added, ofAdded, RETRIES);
+    await Bun.sleep(2 * 60_000); // Tap keeps a failed lookup for two minutes (cmd/tap/tap.go `NewCacheDirectory`)
+
+    expect(missing(missed, recordsInIndex(known))).toEqual(missed);
+    const behind = revisions(known);
+    expect(behind.tap).not.toBe(behind.pds);
+
+    await indexed(known, [...kept, ...missed, ...write(known, 1)]);
+    await until("Tap at the PDS's revision", () => {
+      const { tap, pds } = revisions(known);
+      return tap === pds ? true : undefined;
+    });
+    expect(recordsOnPds(known)).not.toContain(deleted);
+    expect(recordsInIndex(known)).toContain(deleted);
+  }, 900_000);
 });
 
 describe("the indexer", () => {

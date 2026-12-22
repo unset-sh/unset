@@ -323,12 +323,15 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
+  /** Friend requests waiting for the member's answer; a follow needs none. */
   readonly requests: readonly (Person & {
-    readonly kind: "follow" | "friend";
+    readonly kind: "friend";
     readonly createdAt: string;
     readonly newMember?: true;
   })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+  /** Asks for the next part, when this one is not the last. */
+  readonly cursor?: string;
 };
 
 /** An article page's title, description, day and picture, each when the page names one. */
@@ -407,8 +410,8 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
-/** One of today's allowances while limited: how many were used and how many a day allows. */
-export type Allowance = { readonly used: number; readonly limit: number };
+/** One of today's allowances while limited: how many were used, null when unknown, and how many a day allows. */
+export type Allowance = { readonly used: number | null; readonly limit: number };
 
 /** The member's limits as a new member, and the ways to lift them early. */
 export type Trust =
@@ -535,19 +538,33 @@ export type Accounts = {
    * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
    * of a kind web does not know as `unknown`.
    */
-  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** `versions`: the public copy of each card whose private one in `cards` differs from it. */
+  ownCards(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[]; versions?: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
    */
-  /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
+  /**
+   * Who sees one card: its own level, or null to follow the page; the card may move between repo and space. `keep`: of
+   * two versions of the card, `cid` is the one to keep.
+   */
   setCardVisibility(
     token: string,
     rkey: string,
     cid: string,
     visibility: CardLevel | null,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; card: { readonly cid: string; readonly visibility?: CardLevel } } | Refusal>;
+    keep?: boolean,
+  ): Promise<
+    | {
+        ok: true;
+        card: { readonly cid: string; readonly visibility?: CardLevel; readonly unfinished?: "moving" };
+      }
+    | Refusal
+  >;
   saveDocuments(
     token: string,
     documents: readonly DocumentDraft[],
@@ -576,17 +593,17 @@ export type Accounts = {
     origin: UploadOrigin,
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
-  /** Who sees the member's profile, as their main page chooses it. */
+  /** Who sees the member's profile, as their main page chooses it. `unfinished`: as a card's (OwnedCard). */
   visibility(
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean; unfinished?: OwnedCard["unfinished"] } | Refusal>;
   /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"] } | Refusal>;
   preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
@@ -780,7 +797,7 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,
     did: string,
@@ -799,15 +816,10 @@ export type Accounts = {
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
   setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
-  inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
-  /** Approves or denies one request. */
-  answer(
-    token: string,
-    did: string,
-    kind: "follow" | "friend",
-    approved: boolean,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true } | Refusal>;
+  /** One part of the member's inbox: the first, or the one `cursor` asks for. */
+  inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;
+  /** Approves or denies one friend request. */
+  answer(token: string, did: string, approved: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's Search and AI choices; both off until they turn one on. */
   searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
   /** Replaces them; a refused text names its `field`. */

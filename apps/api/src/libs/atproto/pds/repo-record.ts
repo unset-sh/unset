@@ -5,7 +5,7 @@
 import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
+import type { CallOpts, PdsContext, PdsResult } from "./pds-call.ts";
 
 export type RecordAddress = { readonly collection: string; readonly rkey: string };
 export type StoredRecord = { readonly value: unknown; readonly cid: string | null };
@@ -14,7 +14,7 @@ export type PdsCall = <T>(
   ctx: PdsContext | null,
   did: Did,
   op: (xrpc: Agent) => Promise<T>,
-  opts: { readonly idempotent: boolean; readonly timeoutMs?: number },
+  opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
 export function isXrpcError(error: unknown, name: string): boolean {
@@ -90,14 +90,18 @@ export async function saveRecord<C extends string>(
   );
 }
 
-/** The repo's current commit CID (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
-export function latestCommit(pdsCall: PdsCall, ctx: PdsContext | null, did: Did): Promise<PdsResult<string>> {
+/** The repo's current commit, its CID and revision (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
+export function latestCommit(
+  pdsCall: PdsCall,
+  ctx: PdsContext | null,
+  did: Did,
+): Promise<PdsResult<{ readonly cid: string; readonly rev: string }>> {
   return pdsCall(
     ctx,
     did,
     async (agent) => {
       const { data } = await agent.com.atproto.sync.getLatestCommit({ did });
-      return data.cid;
+      return { cid: data.cid, rev: data.rev };
     },
     { idempotent: true },
   );

@@ -129,6 +129,7 @@ networks:
     internal: true
     name: unset-staging_synapse-media
   tap-egress:
+    internal: true
     name: unset-staging_tap-egress
   web-edge:
     internal: true
@@ -368,6 +369,7 @@ services:
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
+      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
@@ -591,6 +593,7 @@ services:
         required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
+      AUTHZ_MODE: ${AUTHZ_MODE:-openfga}
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
@@ -1594,7 +1597,7 @@ services:
         - "fetch('http://127.0.0.1:2582/_health').then((r) => process.exit(r.ok
           ? 0 : 1), () => process.exit(1))"
       timeout: 5s
-    image: oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643
+    image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
     logging:
       driver: journald
     mem_limit: 128m
@@ -2101,6 +2104,33 @@ services:
     security_opt:
       - no-new-privileges:true
     user: 65532:65532
+  smokescreen-tap:
+    cap_drop:
+      - ALL
+    command:
+      - --listen-ip=0.0.0.0
+      - --listen-port=4750
+      - --deny-range=0.0.0.0/8
+      - --deny-range=192.0.0.0/24
+      - --deny-range=198.18.0.0/15
+      - --deny-range=240.0.0.0/4
+      - --max-concurrent-requests=64
+      - --max-request-rate=50
+      - --max-concurrent-connect-tunnels=64
+    cpus: 0.25
+    image: ghcr.io/stripe/smokescreen:v1.0.1@sha256:e62052a184ce5ef97c32b00a32583fc5376d4ca5d9ec941cf9a4566eef0556e8
+    logging:
+      driver: journald
+    mem_limit: 128m
+    networks:
+      smokescreen-egress: null
+      tap-egress: null
+    pids_limit: 128
+    read_only: true
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    user: 65532:65532
   synapse:
     cap_drop:
       - ALL
@@ -2278,6 +2308,9 @@ services:
       pds:
         condition: service_healthy
         required: true
+      smokescreen-tap:
+        condition: service_started
+        required: true
       tap-data-owner:
         condition: service_completed_successfully
         required: true
@@ -2295,6 +2328,9 @@ services:
         export TAP_ADMIN_PASSWORD
         exec dumb-init -- /tap run
     environment:
+      HTTP_PROXY: http://smokescreen-tap:4750
+      HTTPS_PROXY: http://smokescreen-tap:4750
+      NO_PROXY: pds:2583
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_FULL_NETWORK: "true"
@@ -2374,6 +2410,10 @@ services:
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.address=127.0.0.1:8445
+      - --entrypoints.pdsapex.http.tls=true
+      - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
@@ -2397,7 +2437,7 @@ services:
     environment:
       DESEC_PROPAGATION_TIMEOUT: "600"
       DESEC_TOKEN_FILE: /run/secrets/desec_token
-    image: traefik@sha256:8771d62653c04d3de87c50268eae1a37506c4b3e70fa7a16cd2bfb5e45c38ee3
+    image: traefik@sha256:b6dce0b5902ca369f049d44a97f4932856472682764e2572f760694a9e61c968
     logging:
       driver: journald
     mem_limit: 256m
@@ -2462,7 +2502,7 @@ services:
         - CMD-SHELL
         - valkey-cli ping | grep -qE 'PONG|NOAUTH'
       timeout: 5s
-    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
+    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     logging:
       driver: journald
     mem_limit: 256m
@@ -2490,7 +2530,7 @@ services:
       - --appendonly
       - "yes"
       - --appendfsync
-      - everysec
+      - always
       - --maxmemory-policy
       - noeviction
       - --dir
@@ -2503,7 +2543,7 @@ services:
         - CMD-SHELL
         - valkey-cli ping | grep -qE 'PONG|NOAUTH'
       timeout: 5s
-    image: valkey/valkey:9.0.9@sha256:576f01afef3e5fa0110d73dfc24b33369a16c74c16d5f31846c71fc345355d9d
+    image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
     logging:
       driver: journald
     mem_limit: 256m

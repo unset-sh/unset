@@ -11,9 +11,13 @@ The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun.
 `bun install --frozen-lockfile` at the repository root and with the settings below supplied:
 
 ```sh
+bun run prerequisites
 bun run build
 bun server.ts
 ```
+
+`prerequisites` generates what web imports from the other workspace packages. Without it, a fresh checkout's build fails
+with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those packages changes.
 
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
@@ -134,7 +138,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   `deploy/environments/staging/traefik/README.md`). With
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
-  it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+  it does, and logs `ratelimit.shared_unavailable` at most once a minute. A connection that stops answering is replaced,
+  so limits are shared again within seconds of Valkey's return.
 - A picture upload (`POST /me/images`, and a draft from the member's pictures) passes the client address and the
   browser's user agent on to the API as `client-address` and `user-agent` (the address only in `header` mode, where
   the edge names it). The API keeps them only in the sealed
@@ -169,9 +174,9 @@ fails the type check. `routes.test.ts` compares the table with `route-access.jso
 change updates both, and the diff shows the change in access. Layout loads are not used for this: they run beside page loads rather than before them, and
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
-what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
-profile (60 seconds): its HTML for a GET that sent no cookie at all is `public, max-age=60`, so a visitor may see a
-page up to a minute behind a visibility or audience change.
+what it shows can differ for each browser. A public profile is no exception, so a page its member closes is gone for
+everyone at the next request. A route's `visitorCacheSeconds` would let a shared cache keep its HTML for a GET that sent
+no cookie at all; no route sets it.
 
 ## The app shell
 
@@ -393,7 +398,7 @@ page, script or log line holds it, and a fragment never reaches a server or a `R
 
 ## The image
 
-`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage
+`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun stage
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
 takes every setting above from its environment and holds no secret. It sets `LISTEN_HOST=0.0.0.0` so the private
 container network can reach it; local published ports must be restricted to loopback. A host process instead defaults

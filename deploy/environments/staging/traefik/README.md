@@ -18,9 +18,9 @@ describes these fields. If the challenge name has a CNAME, first confirm its des
 to the effective challenge record instead.
 
 Mount the token read-only as `/run/secrets/desec_token`, readable by UID 65534. The environment variable
-`DESEC_TOKEN_FILE` points to that file. Traefik 3.7.21 includes lego 5.7.0; its
-[deSEC provider](https://github.com/go-acme/lego/blob/v5.7.0/providers/dns/desec/desec.go) reads `DESEC_TOKEN`
-through lego's [file-aware environment reader](https://github.com/go-acme/lego/blob/v5.7.0/platform/env/env.go).
+`DESEC_TOKEN_FILE` points to that file. Traefik 3.7.23 includes lego 5.10.3; its
+[deSEC provider](https://github.com/go-acme/lego/blob/v5.10.3/providers/dns/desec/desec.go) reads `DESEC_TOKEN`
+through lego's [file-aware environment reader](https://github.com/go-acme/lego/blob/v5.10.3/platform/env/env.go).
 Do not set `DESEC_TOKEN` to a value or enable DNS client debug logging.
 
 Set `ACME_EMAIL` to the owner's real registration contact. Staging mounts its existing
@@ -100,7 +100,23 @@ recreated with another subnet (create it with `--subnet 172.21.0.0/16`, as the s
 
 Observed on 2026-12-10: a visitor's own `X-Forwarded-For` (one or two entries) and `X-Real-IP` are dropped, and web
 receives `X-Forwarded-For: <visitor>, 172.21.0.3`, so Pangolin overwrites the header. Not yet observed: two visitors
-from different addresses getting separate buckets. `pdssecure` keeps no forwarded trust and no limit.
+from different addresses getting separate buckets.
+
+The PDS's password and reset routes have a limit of their own, `password-per-address` in `pds.yaml`: 20 at once and
+6 a minute for one visitor address. The PDS's built-in limits stay off, because they would count all of the API's calls
+as one address; the API reaches the PDS through `pdsinternal`, which has no limit. That listener answers on every network
+Traefik joins, so its route takes only addresses of `pds-api`; if that network gets another range, update the
+`ClientIP` in `pds.yaml` too, or the API's PDS calls answer 404. Visitors reach the PDS in two ways,
+and only one names the visitor:
+
+- `staging.unset.ac` is an HTTPS resource in Pangolin, which sets `X-Forwarded-For`. Traefik recognises it by the TLS
+  name and the connector's network and hands it to `pdsapex`, a listener on loopback that keeps that header.
+- Handle names pass through Pangolin as raw TLS, so the client writes every header there. `pdssecure` keeps no
+  forwarded trust, and a handle's name answers only `/.well-known/atproto-did`.
+
+`deploy/test/edge` proves this with the real PDS, also from neighbour containers that write their own address, but not
+with Pangolin: [the staging guide](../README.md#check-the-pds-from-outside) lists what to check after a deploy. If the connector network gets another subnet, update the `ClientIP` in
+`pds.yaml` too: until then `staging.unset.ac` answers 404 from outside.
 
 ## Give every request a reference
 
@@ -118,4 +134,5 @@ nothing else: no stack trace, service name or error code.
 On web's routers (`request-id-page`), a 5xx that web did not send itself, such as a 502 while web is down, becomes a
 small page with the reference, and the plugin logs `http.unanswered` with the status and the id on Traefik's
 standard output. Web's own responses always carry a `Content-Security-Policy` header, which is how the plugin tells
-them apart. Run the plugin's tests with `go test ./...` in its folder.
+them apart. Run the plugin's tests with `go test ./...` in its folder; CI's `traefik`
+job runs them on every change.

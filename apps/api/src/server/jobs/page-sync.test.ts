@@ -8,6 +8,7 @@ import {
   runPageSync,
   syncPage,
   syncPageChanges,
+  type PageSync,
   type PageSyncPorts,
 } from "./page-sync.ts";
 
@@ -21,50 +22,42 @@ const ports = (overrides: Partial<PageSyncPorts>): PageSyncPorts => ({
   done: async () => undefined,
   later: async () => undefined,
   sweep: async () => undefined,
-  sync: async () => true,
+  sync: async () => "done",
   report: () => undefined,
   ...overrides,
 });
 
 describe("page sync", () => {
-  test("finishes each synced page, puts a failed one back with a longer wait, and drops one out of tries", async () => {
-    const done: [Did, number][] = [];
-    const later: [Did, number, number][] = [];
-    const reports: unknown[] = [];
-    const count = await syncPageChanges(
-      ports({
-        take: async () => [change(A, 0), change(B, 2), change(B, PAGE_SYNC_ATTEMPTS - 1)],
-        sync: async (did) => did === A,
-        done: async (c) => void done.push([c.did, c.attempts]),
-        later: async (c, delay) => void later.push([c.did, c.attempts, delay]),
-        report: (counts) => void reports.push(counts),
-      }),
-    );
-    expect(count).toBe(3);
-    expect(done).toEqual([
-      [A, 0],
-      [B, PAGE_SYNC_ATTEMPTS - 1],
-    ]);
-    expect(later).toEqual([[B, 2, 120_000]]);
-    expect(reports).toEqual([{ count: 3, failed: 2, dropped: 1 }]);
-  });
-
-  test("a sync that throws counts as failed and is not finished", async () => {
-    const done: Did[] = [];
-    const later: Did[] = [];
+  /** What becomes of a page whose try number `tries` ended as `ended`: let go, or how long until the next. */
+  const after = async (ended: PageSync, tries: number) => {
+    const fate: (string | number)[] = [];
     await syncPageChanges(
       ports({
-        take: async () => [change(A, 0)],
-        sync: () => Promise.reject(new Error("down")),
-        done: async (c) => void done.push(c.did),
-        later: async (c) => void later.push(c.did),
+        take: async () => [change(A, tries - 1)],
+        sync: async () => ended,
+        done: async () => void fate.push("let go"),
+        later: async (_change, delayMs) => void fate.push(delayMs / 60_000),
       }),
     );
-    expect(done).toEqual([]);
-    expect(later).toEqual([A]);
+    return fate;
+  };
+
+  test("a page is let go once synced, or out of tries with only a card out of place", async () => {
+    for (const tries of [1, PAGE_SYNC_ATTEMPTS, 40]) expect(await after("done", tries)).toEqual(["let go"]);
+    expect(await after("cards", 1)).toEqual([0.5]);
+    expect(await after("cards", PAGE_SYNC_ATTEMPTS - 1)).toEqual([32]);
+    expect(await after("cards", PAGE_SYNC_ATTEMPTS)).toEqual(["let go"]);
   });
 
-  test("the report logs dropped changes as an error, by count only", () => {
+  test.each(["unread", "closed", "unsettled"] as const)(
+    "a page left %s is never let go: tried hourly for a day, then every six hours",
+    async (ended) => {
+      const waits = await Promise.all([1, 3, 8, 29, 30, 1_000].map((tries) => after(ended, tries)));
+      expect(waits).toEqual([[0.5], [2], [64], [64], [360], [360]]);
+    },
+  );
+
+  test("the report logs dropped, kept and closed pages as errors, by count only", () => {
     const records: Record<string, unknown>[] = [];
     const log = createLogger({
       service: "graph-worker",
@@ -72,11 +65,13 @@ describe("page sync", () => {
       env: "test",
       write: (line) => records.push(JSON.parse(line) as Record<string, unknown>),
     });
-    reportPageSync(log)({ count: 3, failed: 2, dropped: 1 });
+    reportPageSync(log)({ count: 5, failed: 4, dropped: 1, kept: 2, closed: 1 });
     expect(records.map(({ level, event, count }) => ({ level, event, count }))).toEqual([
-      { level: "info", event: "page.sync_done", count: 3 },
-      { level: "warn", event: "page.sync_failed", count: 2 },
+      { level: "info", event: "page.sync_done", count: 5 },
+      { level: "warn", event: "page.sync_failed", count: 4 },
       { level: "error", event: "page.sync_dropped", count: 1 },
+      { level: "error", event: "page.level_unsettled", count: 2 },
+      { level: "error", event: "page.closed_unread", count: 1 },
     ]);
     expect(JSON.stringify(records)).not.toContain("did:");
   });
@@ -120,7 +115,7 @@ describe("page sync", () => {
     await syncPageChanges(
       ports({
         take: async () => [change(A, 0), change(B, 0)],
-        sync: async (did) => did === A,
+        sync: async (did) => (did === A ? "done" : "unread"),
         beat: () => void beats++,
       }),
     );
@@ -129,59 +124,41 @@ describe("page sync", () => {
 });
 
 describe("a page's sync in the worker", () => {
-  const steps: string[] = [];
-  let failures = 0;
-  const page = (answers: { synced?: boolean; unmoved?: number; lock?: "held" | "timeout" | "lost" }) =>
-    syncPage({
-      sync: async (did) => (steps.push(`sync ${did}`), answers.synced ?? true),
-      rehome: async (did) => (steps.push(`rehome ${did}`), answers.unmoved ?? 0),
-      locked: async (did, work) => {
-        if (answers.lock === "timeout") throw new Error("lock.timeout");
-        steps.push(`lock ${did}`);
-        const value = await work();
-        steps.push(`unlock ${did}`);
-        if (answers.lock === "lost") throw new Error("page lock lost");
-        return value;
-      },
+  const free = <T>(_did: Did, work: () => Promise<T>) => work();
+  /** How one try at a page ended, and the failures reported. */
+  const oneTry = async (page: Partial<Parameters<typeof syncPage>[0]>) => {
+    let failures = 0;
+    const ended = await syncPage({
+      whose: async () => "member",
+      repair: async () => undefined,
+      finish: async () => "done",
+      close: async () => false,
+      locked: free,
       failed: () => void (failures += 1),
+      ...page,
+    })(A);
+    return { ended, failures };
+  };
+
+  test("ends as the page was left, and a page that stays unread is closed once its day is over", async () => {
+    for (const left of ["done", "cards", "unread"] as const)
+      expect(await oneTry({ finish: async () => left })).toEqual({ ended: left, failures: 0 });
+    expect(await oneTry({ finish: async () => "unread", close: async () => true })).toEqual({
+      ended: "closed",
+      failures: 0,
     });
-
-  test("syncs the level, then moves the cards under the page's lock", async () => {
-    steps.length = 0;
-    expect(await page({})(A)).toBe(true);
-    expect(steps).toEqual([`sync ${A}`, `lock ${A}`, `rehome ${A}`, `unlock ${A}`]);
   });
 
-  test("is not done while a card stays where it was, the lock is not held, or the level did not sync", async () => {
-    steps.length = 0;
-    failures = 0;
-    expect(await page({ unmoved: 1 })(A)).toBe(false);
-    expect(failures).toBe(0);
-    expect(await page({ lock: "timeout" })(A)).toBe(false);
-    expect(failures).toBe(1);
-    steps.length = 0;
-    expect(await page({ synced: false })(A)).toBe(false);
-    expect(steps).toEqual([`sync ${A}`]);
-  });
-
-  test("a lock lost while the cards moved is not done, and is reported", async () => {
-    failures = 0;
-    expect(await page({ lock: "lost" })(A)).toBe(false);
-    expect(failures).toBe(1);
-  });
-
-  test("a change whose card stayed public is tried again later, not finished", async () => {
-    const done: Did[] = [];
-    const later: Did[] = [];
-    await syncPageChanges(
-      ports({
-        take: async () => [change(A, 0)],
-        sync: page({ unmoved: 1 }),
-        done: async (c) => void done.push(c.did),
-        later: async (c) => void later.push(c.did),
-      }),
-    );
-    expect(done).toEqual([]);
-    expect(later).toEqual([A]);
+  test("is unsettled, and reported, when it broke or its lock was not had or was lost", async () => {
+    const lost = async <T>(_did: Did, work: () => Promise<T>): Promise<T> => {
+      await work();
+      throw new Error("page lock lost");
+    };
+    for (const page of [
+      { finish: () => Promise.reject(new Error("down")) },
+      { locked: () => Promise.reject(new Error("lock.timeout")) },
+      { locked: lost },
+    ])
+      expect(await oneTry(page)).toEqual({ ended: "unsettled", failures: 1 });
   });
 });

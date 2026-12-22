@@ -12,8 +12,8 @@ params:
 ---
 
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset) is the product's server, shared by the web app
-and future clients. It holds the domain rules, the internal API, AT Protocol sign-in, database migrations and the
-server image.
+and future clients. It holds the domain rules, the internal API, AT Protocol sign-in and the server image. The
+database schema and its migrations live in `packages/db`.
 
 The running API serves health, sign-in, the caller's session and the caller's profile. Web is the only caller.
 Paths, status codes and the way each route wraps Better Auth are in
@@ -49,15 +49,10 @@ The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atpr
 identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
 which contains the change from pull request 186.
 
-`@atproto` still depends on Zod 3. `apps/api/package.json` pins `@atproto/api` 0.30.3 and
-`@atproto/oauth-client` 0.9.3. Those packages and `@atproto/lexicon` declare `zod` at `^3.23.8`. The lockfile
-resolves that range to `zod` 3.25.76 under each `@atproto` package. Better Auth resolves a separate `zod`
-4.6.7. [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below
-4.6.6, so the Better Auth copy sits outside the advisory and the `@atproto` copy sits inside it. On 28
-November 2026 the npm registry's current releases were `@atproto/api` 0.32.9, `@atproto/oauth-client` 0.9.8
-and `@atproto/lexicon` 0.7.22. Each of those releases, and the `next` and `alpha` tags published for the same
-packages, depends on `zod` `^3.23.8`. None depends on Zod 4.6.6 or later. The advisory stays open until
-upstream ships a release line that does not pull vulnerable Zod 3. These package versions are unchanged.
+The `@atproto` packages still depend on Zod 3 (`^3.23.8`), which the lockfile resolves to 3.25.76.
+[GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) covers every Zod release below 4.6.6, so that
+copy is inside the advisory; Better Auth's own copy, 4.6.7, is not. No Zod 3 release fixes it, and Zod 4 is not forced on
+packages written for 3. The accepted advisory and when to look again are in `scripts/audit-advisories.baseline.json`.
 
 ## Confirmed email
 
@@ -90,40 +85,39 @@ Web lets `unknown` through: the gate is an anti-abuse and contact measure, not a
 
 ## Expired sign-in state
 
-The API deletes expired OAuth state at startup and hourly in UTC through
-[Bun's native in-process cron](https://bun.com/docs/runtime/cron) (Bun 1.4.5). The
-[cleanup lifecycle](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)
-uses the existing database pool and role. It runs without delaying HTTP readiness, contains failures, and cancels
-active work on shutdown. Each query has a five-second cancellation deadline; shutdown waits up to five seconds
-for cleanup to settle. That drain limit does not guarantee the entire process has exited.
+The API deletes expired OAuth state at startup and hourly in UTC, in a
+[background job](https://github.com/unset-sh/unset/blob/staging/apps/api/docs/libs.md#background-jobs-libsvalkeyjobsts)
+named `oauth-state` on the queue Valkey. One API copy does each run. It uses the existing database pool and role, does
+not delay HTTP readiness, and its query is cancelled after five seconds or at shutdown.
 
-State expires after ten minutes whether cleanup succeeds or not. For an abandoned sign-in, a healthy hourly
+State expires after ten minutes whether the job runs or not. For an abandoned sign-in, a healthy hourly
 schedule therefore retains its expired row for roughly 70 minutes from creation at most, plus execution time.
-If the API is down or cleanup fails, storage retention grows; the next startup or scheduled attempt catches up.
-This API availability trade-off was accepted for housekeeping, without adding a separate worker deployment.
+If the API or the queue is down, storage retention grows; the job runs again as soon as both are back.
 
-Look for `oauth.state_sweep_done` with `count`, `ms` and `phase` to confirm a run. A failed run emits
-`oauth.state_sweep_failed` with a fixed `reason`, never state contents. Repeated `database` or `timeout` failures
-require investigating database availability, locks and backlog. A `schedule` failure requires correcting startup
-scheduling and restarting; `drain_timeout` means cancellation did not settle within the shutdown wait. Measure
-query time and backlog before adding an index or batching; retries stay on the normal schedule.
+Look for `oauth.state_sweep_done` with `count` and `ms` to confirm a run. A failed run logs `jobs.failed` with
+`job: oauth-state`, its `attempt` and the error's class as `kind`, never state contents, and is tried again after 1, 2,
+4 and 8 seconds. After the fifth it logs `jobs.exhausted` (error), and `jobsExhausted` in the API's `/health` answer
+counts it for 24 hours. Then investigate database availability, locks and backlog. Measure
+query time and backlog before adding an index or batching.
 
 ## Expired sessions
 
-The same schedule ends what a member who stopped visiting left behind. Better Auth deletes an expired session row
+At startup and hourly, a timer in the API
+([cleanup.ts](https://github.com/unset-sh/unset/blob/staging/apps/api/src/server/jobs/cleanup.ts)) ends what a member
+who stopped visiting left behind. Better Auth deletes an expired session row
 only when its token comes back, and the member's AT Protocol grant (which can write to their repository) lives as
 long as any row rides on it. Each run ends the grant of up to 50 accounts whose sessions have all expired, through
 the same last-session path a sign-out takes, then deletes the expired rows of accounts that still have a live session.
 An account it has not reached yet keeps its rows, so the next run finds it. A run may take a minute, since
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
-`session.sweep_failed`, which carry the same aggregate fields as the state sweep.
+`session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
 
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.
 Elysia's official OpenAPI plugin serves an interactive reference at `/openapi` and the specification at
 `/openapi/json` on the same internal listener, behind its existing transport access requirements. The JSON describes
-that running API; no OpenAPI snapshot is committed. Web uses the generated `internal/app.d.ts`, not committed.
+that running API; no OpenAPI snapshot is committed. Web uses the routes' type, compiled into `dist/` and not committed.
 Tests verify the live specification's route coverage, schemas and response content types. The server validates
 `sh.unset.*` records with `@unset-sh/lexicons`.
 

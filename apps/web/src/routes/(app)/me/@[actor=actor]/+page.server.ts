@@ -41,7 +41,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       asPublic,
       previewAs: null,
       restricted: false,
-      pageLevel: "public" as const,
+      pageLevel: null,
       style,
       sensitivePictures,
     };
@@ -49,7 +49,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
   const path = `/me${profilePath(read.profile)}`;
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
-  const pageLevel = page.ok ? page.visibility : "public";
+  // Null when it could not be read: the editor says so, and never takes the page for a public one.
+  const pageLevel = page.ok ? page.visibility : null;
   if (asPublic) {
     // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
     // (the default) is the public read itself, never the owner's own.
@@ -90,6 +91,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     profile: read.profile,
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
+    versions: own.ok ? (own.versions ?? []) : [],
     publicCards: [],
     asPublic: false,
     previewAs: null,

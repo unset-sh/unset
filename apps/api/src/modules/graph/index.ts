@@ -20,12 +20,14 @@ import {
   GraphRefused,
   HiddenBody,
   InboxBody,
+  InboxQuery,
   KindParams,
   RelationshipBody,
   SafetyBody,
   StateBody,
 } from "./model.ts";
 import type { GraphPort } from "./contracts.ts";
+import { within } from "../../shared/within.ts";
 
 export type GraphDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -69,12 +71,16 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
     : send(503, problem(503, "trust_unavailable"));
 }
 
+/** How long a list of accounts waits for one's name: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 5_000;
+const UNREAD_PROFILE = { ok: false, reason: "unavailable" } as const;
+
 export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: GraphDeps) {
-  /** The handle and display name of each account, from its public profile; none when it cannot be read. */
+  /** The handle and display name of each account, from its public profile; none when it cannot be read in time. */
   const named = async <T extends { readonly did: Did }>(entries: readonly T[]) =>
     Promise.all(
       entries.map(async (entry) => {
-        const read = await publicProfiles.read(entry.did);
+        const read = await within(publicProfiles.read(entry.did), NAME_PATIENCE_MS, UNREAD_PROFILE);
         const profile = read.ok ? read.profile : read.reason === "no_records" ? { handle: read.handle } : {};
         return {
           ...entry,
@@ -126,7 +132,8 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
           summary: "Block an account",
           description:
             "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
-            "caller's followers, friends and people chosen, and ends the caller's follow and friendship with it. " +
+            "caller's followers, friends and people chosen, takes its friend request out of the caller's " +
+            "notifications, and ends the caller's follow and friendship with it. " +
             "The caller's public page stays public. Safe to repeat.",
           tags: ["graph"],
         },
@@ -202,11 +209,12 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         },
       },
       async ({ session, params, status }) => {
-        const allowed = await trust.allow(session.did, params.kind);
-        if (allowed !== "ok") return limitRefusal(status, allowed);
+        const at = new Date();
+        const allowed = await trust.allow(session.did, params.kind, at);
+        if (allowed === "limited" || allowed === "unavailable") return limitRefusal(status, allowed);
         const asked = await graph.ask(session.did, params.actor as Did, params.kind);
         if (asked.ok) return { state: asked.value };
-        await trust.refund(session.did, params.kind);
+        if (allowed === "charged") await trust.refund(session.did, params.kind, at);
         return refusal(status, asked.failure);
       },
     )
@@ -231,27 +239,29 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       "/me/inbox",
       {
         authz: { resource: "account", action: "read_notifications" },
+        query: InboxQuery,
         response: { 200: InboxBody, ...refusals },
         detail: {
           summary: "Requests and notices others left for the caller",
           description:
-            "Reads the caller's inbox space now (made on the first read): follow and friend requests not yet " +
-            "answered, newest first, and the notices others left. Reading applies those notices to the caller's own " +
-            "records (a follow accepted, a friendship ended). When the caller takes followers at once, their follow " +
-            "requests are approved on the way and not listed. `newMember` marks an asker still under the " +
-            "new-account limits.",
+            "Reads the caller's inbox space now (made on the first read): friend requests not yet answered, newest " +
+            "first, and the notices others left. Reading applies those notices to the caller's own records (a " +
+            "friendship accepted or ended). `newMember` marks an asker still under the new-account limits. Anyone may " +
+            "write an inbox, so one answer takes the writers it has time for; `cursor` says there are more and asks " +
+            "for them.",
           tags: ["graph"],
         },
       },
-      async ({ session, status }) => {
-        const read = await graph.inbox(session.did);
+      async ({ session, query, status }) => {
+        const read = await graph.inbox(session.did, query.cursor);
         if (!read.ok) return refusal(status, read.failure);
         const requests = await Promise.all(
           (await named(read.value.requests)).map(async (request) =>
             (await trust.newcomer(request.did)) ? { ...request, newMember: true as const } : request,
           ),
         );
-        return { requests, notices: await named(read.value.notices) };
+        const { cursor } = read.value;
+        return { requests, notices: await named(read.value.notices), ...(cursor === undefined ? {} : { cursor }) };
       },
     )
     .post(
@@ -262,15 +272,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         body: AnswerBody,
         response: { 200: AnswerBody, ...refusals },
         detail: {
-          summary: "Approve or deny a request",
+          summary: "Approve or deny a friend request",
           description:
             "Keeps the answer in the caller's private space. Approving lets the asker read the caller's pages for " +
-            "followers (or friends) and leaves them a notice; a friendship is then mutual.",
+            "friends and leaves them a notice; the friendship is then mutual. Follows need no answer.",
           tags: ["graph"],
         },
       },
       async ({ session, body, status }) => {
-        const answered = await graph.answer(session.did, body.did as Did, body.kind, body.answer === "approved");
+        const answered = await graph.answer(session.did, body.did as Did, body.answer === "approved");
         return answered.ok ? body : refusal(status, answered.failure);
       },
     )

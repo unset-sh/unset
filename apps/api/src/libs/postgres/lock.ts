@@ -23,7 +23,8 @@ export const LockNamespace = {
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
-export type LockErrorCode = "lock.timeout";
+/** `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. */
+export type LockErrorCode = "lock.timeout" | "lock.unavailable";
 
 export class LockError extends Error {
   readonly code: LockErrorCode;
@@ -108,20 +109,24 @@ type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: fals
 
 /**
  * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock and a
- * connection to hold it with (`lock.timeout`); `fn` never starts after that, even if both arrive. `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
+ * connection to hold it with (`lock.timeout`); any other failure to take it is `lock.unavailable`. Only then has `fn` not
+ * run, and it never starts later: its own errors are thrown as they are. `fn` past `holdMs` is logged, not aborted; the
+ * transaction's idle timeout (`holdMs` + 5 s) ends
  * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
- * stands and `lock.lost` is logged: the lock was released with the transaction either way.
+ * stands and `lock.lost` is logged: the lock was released with the transaction either way. `fn` gets `ask`, which asks
+ * Postgres over the lock's own connection whether the lock is still held; no answer within `askMs` counts as no.
  */
 export async function withAdvisoryLock<T>(
   lock: LockPool,
   namespace: LockNamespace,
   key: string,
-  fn: () => Promise<T>,
-  options: { waitMs?: number; holdMs?: number; keepAlive?: boolean; onLost?: () => void } = {},
+  fn: (ask: () => Promise<boolean>) => Promise<T>,
+  options: { waitMs?: number; holdMs?: number; askMs?: number; keepAlive?: boolean; onLost?: () => void } = {},
 ): Promise<T> {
   const waitMs = milliseconds(options.waitMs ?? 10_000);
   const holdMs = milliseconds(options.holdMs ?? 30_000);
+  const askMs = milliseconds(options.askMs ?? 2_000);
   let running: Promise<Outcome<T>> | undefined;
   let lost = false;
   const markLost = () => {
@@ -159,14 +164,22 @@ export async function withAdvisoryLock<T>(
       left();
       // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
       // fn finishes or the connection is lost. The watchdog still reports long holds.
-      running = runWatched(lock.log, namespace, fn, holdMs);
+      const ask = async (): Promise<boolean> => {
+        if (lost) return false;
+        const answered = await answeredWithin(tx`SELECT 1`, askMs);
+        if (!answered) markLost();
+        return answered;
+      };
+      running = runWatched(lock.log, namespace, () => fn(ask), holdMs);
       await running;
     });
   } catch (error) {
     // Before `fn` started, nothing ran: the caller gets the failure. After, Bun.sql rejects `begin` as soon as the
     // connection drops, even while `fn` still runs, so `fn` is waited for and its outcome stands. The lock went with
     // the connection, so the line says the lock was lost (never the key, usually a DID).
-    if (running === undefined) throw error;
+    if (running === undefined) {
+      throw error instanceof LockError ? error : new LockError("lock.unavailable", { cause: error });
+    }
     markLost();
     lock.log.warn("lock.lost", { kind: namespaceName(namespace) });
   } finally {
@@ -186,6 +199,19 @@ export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean
       ...options,
       ...(onLost === undefined ? {} : { onLost }),
     });
+}
+
+/** Whether `query` succeeds within `ms`: a connection cut without a word leaves it waiting. */
+async function answeredWithin(query: PromiseLike<unknown>, ms: number): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  const answer = Promise.resolve(query).then(
+    () => true,
+    () => false,
+  );
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
 
 /** Runs `fn` to its outcome, logging `lock.hold_exceeded` once if it is still running at `holdMs`. */

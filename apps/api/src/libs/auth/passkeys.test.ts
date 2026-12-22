@@ -46,7 +46,9 @@ describe("finishRegistration", () => {
       }),
     } as unknown as Auth;
     const passkeys = createPasskeys(auth, oneAtATime());
-    const answer = { ceremony: "c", response: {} };
+    // {"fmt": "none", "attStmt": {}} in CBOR.
+    const attestationObject = Buffer.from("a263666d74646e6f6e656761747453746d74a0", "hex").toString("base64url");
+    const answer = { ceremony: "c", response: { response: { attestationObject } } };
     const both = await Promise.all([
       passkeys.finishRegistration(new Headers(), answer),
       passkeys.finishRegistration(new Headers(), answer),

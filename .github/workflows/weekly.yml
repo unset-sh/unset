@@ -1,8 +1,9 @@
 name: weekly
 
-# Once a week, and on demand: the release candidates and other prerelease pins against OSV and npm, the repository
-# scans on the week's staging, and Stryker's mutation score for the permission code (packages/authz, and the API's
-# OpenFGA adapter and route authorization) against OpenFGA.
+# Once a week, and on demand: the release candidates and other prerelease pins against OSV and npm, the advisories our
+# main packages and images publish in their own repositories, the repository scans on the week's staging, and Stryker's
+# mutation score for the permission code (packages/authz, and the API's OpenFGA adapter and route authorization) against
+# OpenFGA.
 
 on:
   schedule:
@@ -33,6 +34,13 @@ jobs:
       # Writes its table to the job summary; fails on an advisory not triaged in scripts/scan/osv-scanner.toml.
       - name: Prerelease pins against OSV and npm
         run: bun scripts/prerelease-watch.ts
+      # Advisories that only a project's own repository shows, for our main packages and images. The job's token can only
+      # read this repository; it is sent so that GitHub counts the requests for it, not for the runner's address.
+      - name: Advisories published in repositories
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: bun scripts/repository-advisories.ts
 
   scan:
     runs-on: ubuntu-24.04

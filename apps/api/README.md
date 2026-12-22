@@ -1,6 +1,7 @@
 # server
 
-Unset's product server: domain rules, the internal API, database migrations and the server image. This folder is
+Unset's product server: domain rules, the internal API and the server image. Its database schema and
+migrations live in [`packages/db`](../../packages/db). This folder is
 `apps/api` in [unset-sh/unset](https://github.com/unset-sh/unset).
 
 Web is the only caller, on the private network. What each operation does is in
@@ -31,7 +32,7 @@ this image: it writes Tap's events into the AppView index and builds nothing els
 | Product domains and operations, including identity and profiles | Product concepts, authorization and observable results   |
 | The internal service contract and its drift checks              | Operations web can call; web does not import this folder |
 | AT Protocol, Postgres, OpenFGA and other server adapters        | Technology details behind domain-owned ports             |
-| Process entry, database migrations and the server image         | Explicit composition, separate roles and credentials     |
+| Process entry and the server image                              | Explicit composition, separate roles and credentials     |
 
 Product queries use Bun's `SQL` client. Better Auth's tables use their own Bun `SQL` pool through Drizzle, as the role
 `backend_auth`. Who may do what goes through `@unset-sh/authz` (`may()`). Protocol records are validated with
@@ -40,7 +41,7 @@ Product queries use Bun's `SQL` client. Better Auth's tables use their own Bun `
 HTTP routes live in `src/modules/<feature>/`: `index.ts` is the Elysia controller, `model.ts` its schemas,
 `service.ts` the port it calls. `src/server/http/internal-api.ts` mounts them. The route schemas are the contract;
 the official OpenAPI plugin serves them at `/openapi/json`, with an interactive reference at `/openapi`.
-Web imports the generated, uncommitted `internal/app.d.ts` as `@unset-sh/api/app`, types only. Naming, status codes and the
+Web imports the routes' type as `@unset-sh/api/app`, from the compiled, uncommitted `dist/scripts/app-type.d.ts`. Naming, status codes and the
 Better Auth wrappers are in [docs/api-conventions.md](docs/api-conventions.md).
 
 Open `/openapi` on the API's configured address: for example, `http://127.0.0.1:8080/openapi` when the API runs
@@ -49,7 +50,7 @@ internal requests. These routes are not exposed through web or the health probe.
 API version; no OpenAPI file is committed. Export `/openapi/json` when a consumer needs a saved document.
 
 The integration uses [Elysia's official plugin](https://next.elysiajs.com/patterns/openapi),
-`@elysia/openapi` 2.0.0-rc.1, with Elysia 2.0.0-rc.6.
+`@elysia/openapi`, on the versions in the [stack](../../docs/stack.md).
 Scalar's browser bundle is pinned to 1.82.0 and loaded from its CDN; the interactive page needs access to that CDN,
 while the JSON endpoint does not. One documented correction remains in `src/server/http/openapi.ts`: this plugin
 version labels object responses as JSON, so we relabel problem schemas as `application/problem+json` to match
@@ -79,7 +80,7 @@ From the repository root, `bun install`. Then, in this folder:
 
 ```sh
 bun run check     # generate Eden types, type check, dependency-cruiser boundaries, bun test
-bun run app-types # write internal/app.d.ts (not committed), web's Eden type
+bun run generate  # compile web's Eden type into dist/ (not committed)
 bun run db:generate --name <what> # write the migration for a Drizzle schema change (Drizzle Kit)
 bun run auth:generate # rewrite packages/db/src/auth-schema.ts with Better Auth's CLI; auth:check verifies it
 ```
@@ -98,8 +99,8 @@ creates its library image (sh.unset.embed.image) in the same commit as the card.
 them until pictures are checked. Outside `dev` the worker is reached over mutual TLS (`IMAGE_WORKER_CA` with the
 API's `INTERNAL_TLS_CERT`) and Valkey needs `VALKEY_PASSWORD`.
 
-`GET /users/:actor/images/:rkey/:cid` answers anyone a library image's file, by the address a card's image use names
-(the owner's DID, the record key and the record's CID). It reads the record at that version and its file from the
+`GET /users/:actor/images/:rkey/:cid` answers a library image's file, by the address a card's image use names (the
+owner's DID, the record key and the record's CID), to its owner or with a card the caller is shown. It reads the record at that version and its file from the
 owner's PDS, and answers only a WebP of at most 1,500,000 bytes whose bytes match the blob's CID, so the answer never
 changes for that address. Web serves it to browsers at `/images/<did>/<rkey>/<cid>`.
 

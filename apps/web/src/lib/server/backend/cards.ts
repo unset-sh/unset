@@ -78,16 +78,22 @@ export function createCards(client: BackendClient): Pick<Accounts, CardMethods> 
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
         // A card of a kind web cannot draw, or without the keys a save names it by, is not a page web can edit safely.
-        const { cards } = result.data;
-        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "")) {
+        const { cards, versions } = result.data;
+        if (
+          ![...cards, ...(versions ?? [])].every(
+            (card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== "",
+          )
+        ) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, cards };
+        return { ok: true, cards, ...(versions === undefined ? {} : { versions }) };
       }),
 
-    setCardVisibility: (token, rkey, cid, visibility, deadline) =>
+    setCardVisibility: (token, rkey, cid, visibility, deadline, keep) =>
       call(async () => {
-        const result = await api.me.page.cards({ rkey }).visibility.put({ cid, visibility }, as(token, deadline));
+        const result = await api.me.page
+          .cards({ rkey })
+          .visibility.put({ cid, visibility, ...(keep === true ? { keep } : {}) }, as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
         return { ok: true, card: result.data };
       }),

@@ -13,6 +13,9 @@ x-api: &api
 services:
   api:
     <<: *api
+    # Longer than the API and the graph worker take to stop (apps/api src/libs/atproto/oauth/renewals.ts): a login being
+    # renewed when they are killed is lost.
+    stop_grace_period: 30s
 
   # One-shot: the same image runs the database migration (packages/db src/migrate-cli.ts).
   migrate:

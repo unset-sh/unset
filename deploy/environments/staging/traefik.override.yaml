@@ -23,6 +23,12 @@ services:
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      # Where `pdssecure` hands on the PDS's own name (traefik/pds.yaml `pds-own-name`), the only place on that way in
+      # where Pangolin, not the client, writes X-Forwarded-For. Only Traefik itself can reach it.
+      - --entrypoints.pdsapex.address=127.0.0.1:8445
+      - --entrypoints.pdsapex.http.tls=true
+      - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
       # The PDS for the API and graph worker on `pds-api`, at the port its URL names (traefik/pds.yaml).
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
@@ -41,7 +47,7 @@ services:
     environment:
       DESEC_TOKEN_FILE: /run/secrets/desec_token
       # lego's deSEC check gives up after 120 s by default (DESEC_PROPAGATION_TIMEOUT, providers/dns/desec/desec.go,
-      # lego v5.7.0, which Traefik v3.7.21 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
+      # lego v5.10.3, which Traefik v3.7.23 pins). On the first coolify-01 boot (2026-12-01) ns2.desec.org still
       # answered NXDOMAIN for the challenge record at that point, twice, so issuance failed. Wait up to 10 minutes.
       DESEC_PROPAGATION_TIMEOUT: "600"
     secrets: [desec_token]

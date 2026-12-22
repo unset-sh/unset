@@ -12,8 +12,7 @@
     "search": true,
     "session": "optional",
     "writeLimit": "profile",
-    "maxBody": 20480,
-    "visitorCacheSeconds": 60
+    "maxBody": 20480
   },
   "/(app)/communities": {
     "group": "app",
@@ -37,7 +36,7 @@
   "/(app)/communities/[actor=actor]/join": {
     "group": "app",
     "limit": "default",
-    "writeLimit": "communities",
+    "writeLimit": "communityJoins",
     "session": "required",
     "maxBody": 16384
   },
@@ -49,7 +48,7 @@
   "/(app)/communities/[actor=actor]/settings": {
     "group": "app",
     "limit": "default",
-    "writeLimit": "communities",
+    "writeLimit": "communitySettings",
     "session": "required",
     "maxBody": 65536
   },
@@ -276,7 +275,7 @@
   },
   "/api/auth/oauth2/authorize": {
     "group": "static",
-    "limit": "default",
+    "limit": "agentClients",
     "session": "optional"
   },
   "/auth/callback": {

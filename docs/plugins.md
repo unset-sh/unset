@@ -236,7 +236,7 @@ review flow, and manifest signing waits for outside authors.
 - **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
   token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
   plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
-  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  (from `publishConfig`), because Bun 1.5.0's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
   importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `unset-plugin-dev` to see why. A function

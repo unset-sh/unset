@@ -1,10 +1,17 @@
-// The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): expired OAuth state, old
-// notifications, expired sessions with their grants and chat devices, evidence past retention, erasures that stopped
-// part-way, and sign-ups abandoned before the terms. Reads enforce each expiry without them.
-import { createErasureRetry, createSessionSweep, createSignUpSweep } from "../libs/auth/index.ts";
+// The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
+// with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
+// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, a BullMQ job. Reads enforce each
+// expiry without them.
+import {
+  createAgentTokenSweep,
+  createErasureRetry,
+  createSessionSweep,
+  createSignUpSweep,
+} from "../libs/auth/index.ts";
 import { startCleanup } from "../server/jobs/cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
+import type { JobsWiring } from "./jobs.ts";
 import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -16,13 +23,19 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
+  jobs: JobsWiring,
 ) {
+  jobs?.start({
+    name: "oauth-state",
+    sweep: { id: "expired", cron: "0 * * * *" },
+    timeoutMs: 5_000,
+    run: async (_id, signal) => {
+      const from = performance.now();
+      const count = await stateStore.sweep({ signal });
+      log.info("oauth.state_sweep_done", { count, ms: Math.round(performance.now() - from) });
+    },
+  });
   const cleanups = [
-    startCleanup({
-      sweep: stateStore.sweep,
-      log,
-      events: { done: "oauth.state_sweep_done", failed: "oauth.state_sweep_failed" },
-    }),
     startCleanup({
       // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
       sweep: async () => {
@@ -51,6 +64,11 @@ export function wireHousekeeping(
       log,
       events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
       timeoutMs: 60_000,
+    }),
+    startCleanup({
+      sweep: createAgentTokenSweep(authDatabase),
+      log,
+      events: { done: "agents.token_sweep_done", failed: "agents.token_sweep_failed" },
     }),
   ];
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.

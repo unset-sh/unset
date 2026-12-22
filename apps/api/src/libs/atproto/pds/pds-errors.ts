@@ -1,16 +1,14 @@
 // Classifying a PDS failure. Pure: no I/O. The mappings are the error classes of the OAuth client and our own lock and
 // egress errors. A message is never logged: TokenRefreshError's text contains the DID.
 
-import { OAuthResponseError, TokenInvalidError, TokenRefreshError, TokenRevokedError } from "@atproto/oauth-client";
-import { NetGuardError } from "../../egress/index.ts";
-
-const NET_TRANSIENT = new Set([
-  "egress.timeout",
-  "egress.connect",
-  "egress.dns_failed",
-  "egress.dns_timeout",
-  "egress.tls",
-]);
+import {
+  AuthMethodUnsatisfiableError,
+  OAuthResponseError,
+  TokenInvalidError,
+  TokenRefreshError,
+  TokenRevokedError,
+} from "@atproto/oauth-client";
+import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 
 export function className(error: unknown): string {
   return error instanceof Error && error.name !== "" ? error.name : "Error";
@@ -53,25 +51,21 @@ export function isLockTimeout(error: unknown): boolean {
   return error.name === "LockError" && record(error)?.code === "lock.timeout";
 }
 
-function netTransient(error: unknown): boolean {
-  return error instanceof NetGuardError && NET_TRANSIENT.has(error.code);
-}
-
 /** What `client.restore` did. `unexpected` is still not a logout: the caller logs the class and returns transient. */
 export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "unavailable" | "unexpected" {
   if (
     error instanceof TokenRefreshError ||
     error instanceof TokenRevokedError ||
+    // Also a member who moved their PDS, and a stored set the library cannot read.
     error instanceof TokenInvalidError ||
+    // Our client key the set is bound to is no longer in the keyset.
+    error instanceof AuthMethodUnsatisfiableError ||
     errorCode(error) === "invalid_grant"
   ) {
     return "auth_dead";
   }
-  // The library throws TypeError('Issuer mismatch') when the user moved their PDS.
-  if (error instanceof TypeError && error.message === "Issuer mismatch") return "auth_dead";
-  if (error instanceof Error && error.name === "AuthMethodUnsatisfiableError") return "auth_dead";
   if (isLockTimeout(error)) return "lock_timeout";
-  if (netTransient(error)) return "unavailable";
+  if (isUnreachable(error)) return "unavailable";
   if (error instanceof OAuthResponseError && error.status >= 500) return "unavailable";
   return "unexpected";
 }
@@ -127,6 +121,8 @@ export function opFailure(error: unknown): OpFailure {
     const name = xrpcName(error);
     if (name !== undefined) return { kind: "rejected", xrpcError: name, status };
   }
-  if (netTransient(error) || (status !== undefined && status >= 500)) return { kind: "retryable" };
+  // Not a wrapped one, which the member's OAuth session throws: writes that lost their answer would be sent again.
+  if (error instanceof NetGuardError && isUnreachable(error)) return { kind: "retryable" };
+  if (status !== undefined && status >= 500) return { kind: "retryable" };
   return { kind: "unexpected" };
 }

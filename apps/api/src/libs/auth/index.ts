@@ -20,6 +20,7 @@ export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better
 export { createAuthDatabase } from "./database.ts";
 export { createAccounts } from "./accounts.ts";
 export { createAgents, disconnectAllAgents } from "./agents.ts";
+export { createAgentTokenSweep } from "./agent-token-sweep.ts";
 export { createCodeAttempts } from "./code-attempts.ts";
 export { createConfirmations, type MethodChanges } from "./confirmations.ts";
 export { createDeletionRequests } from "./deletion-requests.ts";

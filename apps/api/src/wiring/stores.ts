@@ -7,16 +7,18 @@ import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { createMemberEmail, createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import { createAuthConnection } from "../libs/auth/create.ts";
-import { createAuthz } from "../libs/openfga/create.ts";
 import { createDatabase } from "../libs/postgres/create.ts";
 import { createValkeys } from "../libs/valkey/create.ts";
+import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { BackendConfig } from "../config.ts";
 import { createHandleVerifier } from "../domains/identity/index.ts";
 import { createAtprotoRuntime } from "./atproto-runtime.ts";
+import { wireAuthz } from "./authz.ts";
 import type { Logger } from "../shared/log/index.ts";
 
 export type Base = { readonly config: BackendConfig; readonly log: Logger };
@@ -30,11 +32,10 @@ export async function wireStores({ config, log }: Base) {
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );
-  // Every decision on who may do what goes to OpenFGA, and sign-in records what it decides from.
-  const authz = createAuthz(config, log);
-  const { authorizer, facts, plugins: pluginProjection } = authz;
+  // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
+  const { authz, authorizer, publicPages, facts, pluginProjection, finishComparison } = wireAuthz(config, log, pool);
   const valkeys = createValkeys(config);
-  const { cache: valkey, queue: queueValkey } = valkeys;
+  const { cache: valkey, queue: queueValkey, queueOptions } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
   const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
   const tls =
@@ -48,13 +49,16 @@ export async function wireStores({ config, log }: Base) {
     onUnexpected: (error) => log.logError(error),
   });
   const appview = createAppviewIndex(pool);
+  const narrowings = createPageNarrowings(pool);
   const publicProfiles = createPublicProfiles({
     fetch: libraryFetch(runtime.guard, runtime.plcUrl),
     plcUrl: runtime.plcUrl,
     dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
     index: appview,
+    narrowings,
   });
   return {
+    narrowings,
     config,
     log,
     database,
@@ -66,14 +70,18 @@ export async function wireStores({ config, log }: Base) {
     groupGrants: createGroupGrantStores<SavedSession>({ pool, sealer: runtime.sealer, log }),
     authz,
     authorizer,
+    publicPages,
     facts,
     pluginProjection,
+    finishComparison,
     valkeys,
     valkey,
     queueValkey,
+    queueOptions,
     tls,
     handles,
     appview,
+    accountChecks: createAccountChecks(pool),
     publicProfiles,
     members: createMembers(pool),
     memberUser: createMemberUser(authDatabase),

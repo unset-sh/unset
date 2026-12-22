@@ -27,8 +27,6 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     // Follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes each URL-encoded.
     writeLimit: "profile",
     maxBody: 20_480,
-    // A visitor's copy may be a minute behind a visibility or audience change.
-    visitorCacheSeconds: 60,
   },
   // Communities: a member's own, as the group host lists them for them; a visitor reads what communities are.
   "/(app)/communities": {
@@ -59,7 +57,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/join": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communityJoins",
     session: "required",
     maxBody: 16_384,
   },
@@ -69,7 +67,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/settings": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communitySettings",
     session: "required",
     maxBody: 64 * 1024,
   },
@@ -301,7 +299,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
   // authorization server knows who is asking, and answers only with a redirect.
-  "/api/auth/oauth2/authorize": { group: "static", limit: "default", session: "optional" },
+  "/api/auth/oauth2/authorize": { group: "static", limit: "agentClients", session: "optional" },
   // A GET that changes state, bound to the browser by its nonce cookie, not by the Origin check; at the sign-in limit.
   // Backend's redirect URI (WEB_ORIGIN/auth/callback). The answer is a redirect and runs no script.
   "/auth/callback": { group: "public", limit: "login" },

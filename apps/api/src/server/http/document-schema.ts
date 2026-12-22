@@ -79,22 +79,29 @@ const Content = t.Union([
 /** A card's own level; absent follows the page. A card that is not public lives in the member's personal space. */
 export const CardLevel = t.UnionEnum(VISIBILITIES);
 
-const Owned = { rkey: Rkey, cid: Cid, layout: t.Optional(Layout), visibility: t.Optional(CardLevel) };
+const Owned = {
+  rkey: Rkey,
+  cid: Cid,
+  layout: t.Optional(Layout),
+  visibility: t.Optional(CardLevel),
+  /** A change to fewer people others are already held to: still being written, or waiting for the member's choice. */
+  unfinished: t.Optional(t.UnionEnum(["moving", "conflict"])),
+};
+const OwnedCard = t.Union([
+  ...cardSchema(Owned, { keepEmpty: true }).anyOf,
+  closed({ kind: t.Literal("unknown"), ...Owned, surface: t.Optional(Surface) }),
+]);
 
 /**
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
  * A card with nothing to show is listed too, so its lists and text may be empty, and a card whose kind this version
- * does not know is `{kind: "unknown", surface?}` with no body.
+ * does not know is `{kind: "unknown", surface?}` with no body. `versions` holds the public copy of each card whose
+ * private one in `cards` differs from it.
  */
 export const OwnedDocumentsBody = closed({
-  cards: t.Array(
-    t.Union([
-      ...cardSchema(Owned, { keepEmpty: true }).anyOf,
-      closed({ kind: t.Literal("unknown"), ...Owned, surface: t.Optional(Surface) }),
-    ]),
-    // The public page's 100 and the private page's 100.
-    { maxItems: 200 },
-  ),
+  // The public page's 100 and the private page's 100.
+  cards: t.Array(OwnedCard, { maxItems: 200 }),
+  versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
 });
 
 /**

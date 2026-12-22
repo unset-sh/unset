@@ -1,5 +1,5 @@
 <!--
-  The notifications page. Rows and filters are links, so both work with no script. Pending follow and friend requests
+  The notifications page. Rows and filters are links, so both work with no script. Pending friend requests
   are rows too, answered in their detail. Unread is what was new when this visit opened the page; its link carries
   when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
@@ -64,14 +64,10 @@
     requests: requests.length,
   });
   const chosen = $derived(inbox?.entries.find((entry) => entry.id === data.chosen) ?? null);
-  /** The notification each kind of pending request comes with, so its detail can lead to the answer. */
-  const REQUEST_REASONS = { follow: "follow_request", friend: "friend_request" } as const;
   const chosenRequest = $derived(requests.find((request) => `${request.kind}:${request.did}` === data.request) ?? null);
   const open = $derived(chosen !== null || chosenRequest !== null);
   // A failed answer to the request on screen is shown beside it, not again at the top.
-  const answerFailed = $derived(
-    !!form && "did" in form && "kind" in form && form.did === chosenRequest?.did && form.kind === chosenRequest?.kind,
-  );
+  const answerFailed = $derived(!!form && "did" in form && form.did === chosenRequest?.did);
   const newest = $derived(entries[0]);
   let now = $state(Date.now());
   $effect(() => {
@@ -79,14 +75,19 @@
     return () => clearInterval(tick);
   });
 
-  const REQUESTS_PROBLEM = "Your follow and friend requests couldn't be loaded";
+  const REQUESTS_PROBLEM = "Your friend requests couldn't be loaded";
 
-  /** The query of a link that keeps the filter (and selection mode) and adds `extra`: "f=unread&n=…". */
+  /** Whether requests are left that this part of the inbox does not list. */
+  const moreRequests = $derived((data.nextPart ?? null) !== null);
+  const NO_REQUESTS = $derived(moreRequests ? "No requests found so far" : "No pending requests");
+
+  /** The query of a link that keeps the filter (selection mode, part of the inbox) and adds `extra`: "f=unread&n=…". */
   const queryOf = (extra: Record<string, string>, keep = true) => {
     const kept: Record<string, string> = {
       ...(since !== null ? { u: since } : {}),
       ...(keep && filter !== "all" ? { f: filter } : {}),
       ...(keep && data.selecting ? { select: "1" } : {}),
+      ...(keep && data.part ? { more: data.part } : {}),
       ...extra,
     };
     const query = Object.entries(kept)
@@ -184,7 +185,7 @@
 
 {#if inbox === null && listedRequests.length === 0}
   {#if filter === "requests" && data.requests !== null}
-    <p class="text-sm text-muted-foreground">No pending requests.</p>
+    <p class="text-sm text-muted-foreground">{NO_REQUESTS}.</p>
   {/if}
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
@@ -201,7 +202,7 @@
     <LoadProblem title={REQUESTS_PROBLEM} />
   {:else if filter === "requests"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No pending requests</h2>
+      <h2 class="text-lg font-medium">{NO_REQUESTS}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         When someone asks to follow you or to be friends, you answer them here.
       </p>
@@ -260,14 +261,11 @@
                     ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
                       show={request.newMember === true}
                     />
-                    {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}</span
+                    wants to be friends</span
                   >
                   <span class="block text-xs text-muted-foreground"
                     >{#if request.handle && hasName(request)}@{request.handle} ·
-                    {/if}{request.kind === "follow" ? "Follow request" : "Friend request"} · {agoText(
-                      request.createdAt,
-                      now,
-                    )}</span
+                    {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
                   {#if request.description}
                     <span class="mt-0.5 block truncate text-sm text-muted-foreground">{request.description}</span>
@@ -346,6 +344,15 @@
   </div>
 {/if}
 
+{#if moreRequests && !open && (filter === "all" || filter === "requests" || filter === "people")}
+  <p class="mt-4 text-sm text-muted-foreground">
+    Your inbox is long, so its requests are read a part at a time.
+    <a data-role="text-link" href={resolve(`/(app)/notifications?${queryOf({ more: data.nextPart ?? "" })}`)}
+      >Show more requests</a
+    >
+  </p>
+{/if}
+
 {#if newest !== undefined}
   <ConfirmAction
     bind:this={dismissAll}
@@ -399,16 +406,16 @@
     {:else if entry.href !== "/(app)/notifications"}
       <Button href={resolve(...staticRoute(entry.href))} size="sm">{entry.action}</Button>
     {:else}
-      {@const pending = requests.filter((request) => REQUEST_REASONS[request.kind] === entry.reason)}
+      {@const pending = entry.reason === "friend_request" ? requests : []}
       {@const only = pending.length === 1 ? pending[0] : undefined}
       {#if pending.length > 0}
         <Button
           href={resolve(
-            `/(app)/notifications?${queryOf(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }, false)}`,
+            `/(app)/notifications?${queryOf({ ...(only ? { r: `${only.kind}:${only.did}` } : { f: "requests" }), ...(data.part ? { more: data.part } : {}) }, false)}`,
           )}
           size="sm">{entry.action}</Button
         >
-      {:else if entry.reason === "follow_request" || entry.reason === "friend_request"}
+      {:else if entry.reason === "friend_request"}
         <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
       {/if}
     {/if}
@@ -421,21 +428,16 @@
 
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
   {@const name = nameOf(request)}
-  {@const answered =
-    form && "answered" in form && form.answered?.did === request.did && form.answered.kind === request.kind
-      ? form.answered
-      : null}
+  {@const answered = form && "answered" in form && form.answered?.did === request.did ? form.answered : null}
   {@render back()}
-  <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">
-    {request.kind === "follow" ? "Follow request" : "Friend request"}
-  </p>
+  <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">
     <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
       <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
         show={request.newMember === true}
       />
-      {request.kind === "follow" ? "wants to follow you" : "wants to be friends"}
+      wants to be friends
     </h2>
   </div>
   <p class="mt-2 text-sm text-muted-foreground">
@@ -454,18 +456,15 @@
       <p class="mt-4 font-medium">{answered.approved ? "Request accepted" : "Request declined"}</p>
       <p class="mt-1 text-sm text-muted-foreground">
         {answered.approved
-          ? request.kind === "friend"
-            ? `You and ${name} are now friends. You can each see public, follower and friend content.`
-            : `${name} now follows you and sees your public and follower content.`
+          ? `You and ${name} are now friends. You can each see public, follower and friend content.`
           : `${name} isn't told you declined.`}
       </p>
     {/if}
   </div>
   {#if answered === null}
     <p class="mt-4 text-sm text-muted-foreground">
-      {request.kind === "friend"
-        ? "Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content stays separate."
-        : "Accepting lets them see your public and follower content."}
+      Accepting lets you each see content shared with friends, plus public and follower content. Close-friend content
+      stays separate.
     </p>
     {#if answerFailed}
       <p role="alert" class="mt-3 text-sm text-destructive">

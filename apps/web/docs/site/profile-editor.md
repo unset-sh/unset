@@ -27,7 +27,7 @@ address (`/@your-handle`, with a button that copies it).
 
 - Your avatar opens the About panel. In edit mode it has **Change picture**, which makes a picture of yours your
   avatar in every frame, round or square, and **Use generated avatar** to go back. Settings › Profile has the same.
-- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. Save a card's other changes before changing its audience.
+- Each saved card's menu has **Who sees this**: Same as page, Everyone, Followers, Friends, Close friends, or Only me. A card cannot reach a wider audience than its page. If unset cannot read your page's audience, the editor says so, and the menu offers only Same as page and Only me until you reload. Save a card's other changes before changing its audience.
 - **Editing** shows all your cards as drafts, including **Only me** cards. Nothing you change is stored until you save. Saved changes reach the card's audience without a separate publish step. The editor's address is `/me/@your-handle`; `/me/@<your DID>` goes there.
 - **View as** lets you choose Public, Follower, Friend, Close friend or Me. A banner names the audience and what it sees; each view shows the cards that audience may read, using saved content rather than unsaved drafts. **Exit preview** goes back to editing, where your drafts stayed.
 
@@ -233,11 +233,13 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 The shared `@unset-sh/authz/visibility` policy defines the audience order used by the editor, API and owner previews. **Close friends** keeps the stored identifier `chosen`. The API copies follower cards into follower, friend and chosen spaces, friend cards into friend and chosen spaces, and chosen cards into the chosen space. Public cards remain in the public repository; **Only me** cards are never copied to an audience space. Existing space membership still decides who may read each copy with their own credentials.
 
-In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, the canonical change does not run. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave fewer cards visible until retry. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**. A failed privacy change can already have changed the canonical record: reload its current state before retrying.
+In `apps/api/src/domains/profile/audience.ts`, withdrawal removes existing audience copies before a change can narrow access or remove content. If withdrawal fails, content is not changed. Publication then reads the current canonical records and page visibility, removing forbidden copies before adding permitted ones. A later failure can leave fewer cards visible until retry. A document-save response retains saved keys and CIDs with `stopped: pds_unreachable`, which the editor presents as **Save incomplete**.
 
-App saves and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Detected lock loss prevents subsequent writes, but cannot cancel a PDS request already in flight. Writes from other apps also remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+A change to fewer people that fails part way is in effect all the same, and the graph worker finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ or the card was opened again from outside unset.
 
-Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no persistent retry queue or automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
+App saves, the graph worker and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Each write asks first whether the lock is still held, which cannot cancel a PDS request already in flight. Writes from other apps remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+
+Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
 Within `src/lib/page-editor/`, `add-card-dialog.svelte` draws the card picker,
 `editor-card-body.svelte` chooses the editable body for each kind, and `editor-save-bar.svelte` draws save notices
@@ -349,8 +351,8 @@ The route's work is in `receive.ts`, with its numbers in `limits.ts`:
 - **One at a time.** Web holds one upload per member and four in all, claimed before the body is read. The member's
   second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
   right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
-  memory: until the API answers, or, for a body past its deadline, until reading it stops, which the answer's
-  `connection: close` brings about. The file is passed on as it came, not copied.
+  memory: until the API answers, or, for a body past its deadline, until it is cut off, a second after the answer. The
+  answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied.
 - **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
   least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
   send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by
@@ -402,7 +404,7 @@ card and adds cards no draft holds. Edited drafts, new cards and drafts whose ca
 reload never drops typed words; a page holding only empty new cards takes the reloaded cards instead.
 
 `saveBytes` measures the request body as SvelteKit's `enhance` sends it, `application/x-www-form-urlencoded`
-(`new URLSearchParams(form_data)`, SvelteKit 3.2.0 `src/runtime/app/forms/client.js`), which the gate checks against
+(`new URLSearchParams(form_data)`, SvelteKit 3.5.3 `src/runtime/app/forms/client.js`), which the gate checks against
 the route's `maxBody`.
 
 ### Tests

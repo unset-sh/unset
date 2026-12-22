@@ -12,6 +12,7 @@ import {
 } from "@unset-sh/authz/openfga";
 import type * as Domain from "../../domains/authz/index.ts";
 import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
+import type { Did } from "../../domains/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
@@ -69,7 +70,10 @@ export type OpenFgaOptions = {
 
 export function createOpenFgaAuthz(options: OpenFgaOptions): {
   authorizer: Authorizer;
-  facts: AuthzFacts;
+  /** Without the moment a level was read: only Postgres keeps when a member came back (wiring/authz.ts). */
+  facts: Omit<AuthzFacts, "readingNow" | "recordProfileVisibility"> & {
+    recordProfileVisibility(did: Did, visibility: Domain.ProfileVisibility): Promise<void>;
+  };
   plugins: InstallationProjection;
 } {
   const client = openFgaClient({

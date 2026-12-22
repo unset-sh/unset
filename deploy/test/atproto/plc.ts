@@ -1,5 +1,6 @@
 // Stands in for plc.directory in compose.yaml: keeps the last operation of each did:plc in memory and answers its DID
-// document. It checks no signature. Every PDS endpoint reads as the stack's own PDS, which has no public address.
+// document. It checks no signature. The endpoint staging's PDS names reads as that PDS's address on the test's outside
+// network; any other endpoint is given as it was registered.
 type Operation = {
   alsoKnownAs: string[];
   rotationKeys: string[];
@@ -19,10 +20,10 @@ const document = (did: string, operation: Operation) => ({
     controller: did,
     publicKeyMultibase: key.replace("did:key:", ""),
   })),
-  service: Object.entries(operation.services).map(([id, { type }]) => ({
+  service: Object.entries(operation.services).map(([id, { type, endpoint }]) => ({
     id: `#${id}`,
     type,
-    serviceEndpoint: "http://pds:2583",
+    serviceEndpoint: endpoint === "https://staging.unset.ac" ? "http://pds.outside.test:2583" : endpoint,
   })),
 });
 

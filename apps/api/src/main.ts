@@ -1,6 +1,7 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
@@ -21,6 +22,7 @@ import { wireCommunities } from "./wiring/communities.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireHousekeeping } from "./wiring/housekeeping.ts";
 import { wireImages } from "./wiring/images.ts";
+import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePages } from "./wiring/pages.ts";
@@ -61,7 +63,8 @@ const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
-const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth);
+const jobs = wireJobs(stores);
+const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, jobs);
 
 const clients = {
   db: stores.database,
@@ -85,6 +88,7 @@ const deps = {
   official: (did: string) => config.OFFICIAL_ACCOUNTS.includes(did),
   officialAccounts: config.OFFICIAL_ACCOUNTS,
   authorizer: stores.authorizer,
+  publicPages: stores.publicPages,
   webOrigin: config.WEB_ORIGIN,
 } satisfies InternalApiDeps;
 
@@ -96,6 +100,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await housekeeping.stop();
+    await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
+  },
+  stores.finishComparison,
+  STOP_WITHIN_MS,
+  async () => {
+    const jobsExhausted = await jobs?.exhausted();
+    return jobsExhausted === undefined ? {} : { jobsExhausted };
   },
 );

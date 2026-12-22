@@ -1,5 +1,5 @@
 // Generated output has one producer, its workspace's `generate` script, and Bun orders the scripts by package.json
-// dependencies. Bun 1.4.5 (src/runtime/cli/filter_run.rs) links only direct dependencies between packages that have the
+// dependencies. Bun 1.5.0 (src/runtime/cli/filter_run.rs) links only direct dependencies between packages that have the
 // script, and drops all ordering if they form a cycle.
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

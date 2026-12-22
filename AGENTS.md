@@ -72,13 +72,13 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 - AT Protocol uses Lexicon and XRPC. Reuse an approved lexicon before defining one ([which](packages/lexicons/AGENTS.md)).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
-- Background work belongs at the worker boundary (graph until N14, plugin events N15, Tap N34) with bounded retries, idempotency and timeouts. The
-  only exception is hourly housekeeping (until N29, [libs](apps/api/docs/libs.md)); expiry holds while it is paused.
+- New background work is a [BullMQ job in the API](apps/api/docs/libs.md#background-jobs-libsvalkeyjobsts), with bounded retries, idempotency and
+  timeouts. Graph work (until N14), plugin events (N15), Tap (N34) and hourly housekeeping (N29) keep their own loops; expiry holds while they are paused.
 
 ## Runtime, privacy and operations
 
 - Pinned Bun, exact versions, packages wait 72 hours ([docs/stack.md](docs/stack.md)). Keep the TypeScript 6 / 7 split.
-  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.6` are Alex's choice; another needs his approval ([one is given](docs/stack.md)).
+  Drizzle `1.0.0-rc.6` and Elysia `2.0.0-rc.10` are Alex's choice; another needs his approval ([stack](docs/stack.md)).
 - Keep private messages, personal data and needless identifiers out of logs, errors, screenshots, bundles, commits
   and prompts. Use synthetic fixtures. Source uploads need an explicit data-access decision.
 - Alex provisions production credentials, keys and write tokens. Until the first production deployment, agents

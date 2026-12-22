@@ -46,14 +46,180 @@ Every outbound request that a caller can influence names a policy. The guard res
 answer against the policy (public or private addresses, never a reserved range), and connects to the vetted address
 itself. A check followed by a second resolution would lose to DNS rebinding, so the name is never resolved again.
 
+`address-policy.ts` is the one place that decides which host names and addresses may be dialled. `ipaddr.js` reads
+the addresses; the ranges, from the IANA special-purpose registries, are ours. The rules:
+
+- One answer that is not allowed, or cannot be read, refuses the whole lookup.
+- When DNS leaves one address family unanswered, the addresses of the other are used, checked the same way. The missing
+  family has half the lookup's time to answer and is never dialled. When neither family gives an address, the request
+  is refused.
+- A public request reaches public addresses only. An internal one reaches private and loopback addresses only.
+- IPv6 outside `2000::/3` is refused, apart from unique-local and loopback addresses for internal requests and the two
+  forms below. 6to4, Teredo and IPv4-compatible addresses are refused whatever they hold.
+- An IPv4-mapped address counts as the IPv4 address in it. One behind the NAT64 prefix `64:ff9b::/96` is public when
+  the IPv4 address in it is, and otherwise refused, for internal requests too.
+- A host with a zone ID, an empty or overlong label, more than one trailing dot or a stray bracket is malformed, and
+  refused before any DNS question. One trailing dot is the DNS root and is dropped.
+
+`isPublicHost` applies the same rules to a URL that something else will fetch, such as a picture SearXNG proxies. It
+looks nothing up, so whatever fetches the URL has to check the answers itself.
+
+`apps/api/scripts/egress-socket-check.sh` checks on Linux, from the server's socket, that `fetch` connects to exactly
+the address the policy accepted. Run it with Docker after a Bun upgrade or a change to how the guard dials.
+
 On Bun the connection is `fetch` to the vetted address, with the original name kept for `Host`, SNI and the
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.
 
-Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. Time, raw bytes
-and decompressed bytes are all capped. Idempotent requests give each address but the last a short window to answer
-before trying the next; a POST keeps its whole deadline on one address, since a timeout does not prove the request was
-not applied.
+Redirects are followed only when a GET asks for them, and each hop is vetted again as a new request. A step from
+`https` to `http` is refused. So is another origin when the request carries `Authorization`, `Cookie`,
+`Proxy-Authorization` or `DPoP`; any other request goes there with `Accept` and `Accept-Language` only.
+
+One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
+arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
+connection.
+
+A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
+connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
+that is no HTTP, a certificate that does not fit and a body cut short are final. A POST is sent once, with its whole
+deadline, since a timeout does not prove that it was not applied.
+
+Every network failure leaves as a `NetGuardError` with its own code, and `isUnreachable` tells an outage from a refusal,
+also inside the error a library wraps it in. This keeps members signed in: the AT Protocol OAuth library deletes a token
+set when a `TypeError` reaches it, which is what Bun throws for a lost connection. The guard also reads the whole body
+before it hands over the answer, because the library does not wrap an error from reading one.
+`wiring/renewal-outage.integration.test.ts` holds both with the real library.
+
+## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
+
+Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
+objects and lists, since code that walks a record calls itself for each level. The indexer checks the depth of its
+messages too, before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what
+is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
+any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
+cannot be read, the erasure deletes none of them and reports that it did not finish.
+
+A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
+large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
+never empty or cut short.
+
+## Valkey (`libs/valkey`)
+
+The API uses two Valkeys: a cache, which may forget, and a queue, which keeps what it is told. `create.ts` opens one
+connection to each and every store in `libs/valkey` shares it. Only the background jobs, whose BullMQ brings ioredis,
+and the plugin event stream have their own. All go through `clientOf` in `client.ts` except BullMQ, so all behave alike
+when Valkey is slow, silent or gone. A command answers or fails within `VALKEY_TIMEOUT_MS`, connecting included. The plugin worker's
+blocking read is the one exception: it gets the time it asks Valkey to wait as well.
+
+```mermaid
+flowchart TD
+  A[A store sends a command] --> B{Connected?}
+  B -- yes --> E[Send it once]
+  B -- no --> C{Did connecting fail in the last 3 s?}
+  C -- yes --> F[Fail at once]
+  C -- no --> D[Connect; commands arriving meanwhile share this attempt]
+  D -- connected --> E
+  D -- refused or too late --> F2[Fail, and start the 3 s pause]
+  E -- answered in time --> G[Return the answer]
+  E -- no answer in time --> H[Fail and close the connection]
+```
+
+For example, Valkey stops for a minute while members add friends. The first request tries to connect and fails; for the
+next three seconds the others fail at once; then one tries again. After Valkey returns, the next attempt connects, at
+most three seconds later, and no one restarts the API. The same holds when Valkey was down as the API started.
+
+- **Nothing runs late.** Bun's Redis client can queue commands while it reconnects, for minutes, so a write would land long
+  after its request had failed. That queue is off, and no command is sent twice.
+- **No outage is too long.** Bun's own reconnecting gives up for good after about 30 seconds, so it is off too.
+- **One limit.** A command that reached Valkey just before it went silent may have run, although its caller saw a failure.
+- **A command that gets no answer in time takes the connection with it.** The others waiting on it fail too, and the next
+  one connects anew.
+
+What a failure means is the caller's choice. A limit never counts an action for free:
+
+| When its Valkey does not answer                 | The caller                                                                               |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| New members' daily counts                       | Refuses with 503 `trust_unavailable`; `GET /me/trust` answers null, and web says unknown |
+| Agent calls                                     | Refuses with 503                                                                         |
+| Picture drafts, and their daily count           | The upload answers 503 `unavailable`                                                     |
+| Plugin notices and plugin bookmarks             | The plugin's call fails; nothing is sent or saved                                        |
+| Plugin runs' places, the plugin worker's tokens | The run or the session is refused                                                        |
+| Reports once                                    | The report is sent, possibly twice                                                       |
+| Notification settings, picture check verdicts   | Reads the member's PDS, or checks the picture again                                      |
+
+Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
+and limits from process memory meanwhile.
+
+### Limits
+
+`counter.ts` counts at most so many in a window with one command, [`INCREX`](https://valkey.io/commands/increx/), which
+needs Valkey 9.2. It adds one, refuses past the limit without counting, and gives the count its expiry, all at once.
+An older queue Valkey would answer everything else and refuse every count, so the API is not ready with one: `/health`
+asks for the command once per connection, and answers 503 without it. The cache's version does not matter here.
+
+For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
+refused, and at 11:05 the count is gone.
+
+| Limit                     | Window                              | Key                                                 |
+| ------------------------- | ----------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
+| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
+| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+
+- **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
+  for ever. A refusal therefore reads the time left and gives such a count one more window.
+- **What is given back returns to its own day.** A spend made at 23:59 and given back after midnight leaves the new day's
+  count alone.
+- **A running place is not a count.** `plugin-run-slots.ts` keeps a lease per run in a script: each place ends by itself,
+  and only the run that took it gives it back.
+
+[`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
+restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).
+
+## Background jobs (`libs/valkey/jobs.ts`)
+
+Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
+retries and shutdown; what a job does stays with its feature. The first job deletes expired sign-in state
+(`wiring/housekeeping.ts`).
+
+Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work.
+
+```mermaid
+flowchart LR
+  A[Commit the change] --> B[enqueue its id]
+  B -- taken --> C[A worker in either API copy runs it]
+  B -- refused --> D[The row waits]
+  D --> E[The job's sweep: at start, soon after a refusal or a lost queue, and on its schedule]
+  E --> B
+  C -- fails --> F[Retry: 1, 2, 4 and 8 s later] --> C
+  C -- fifth start fails --> G[jobs.exhausted, and jobsExhausted in /health]
+```
+
+To add a job, call `jobs.start({ name, run, sweep, timeoutMs })` where the feature is wired, and call the `enqueue` it
+returns after the commit.
+
+- **`run(id, signal)`** rereads the rows and may run twice for the same change, so its effect is safe to repeat. It stops
+  when `signal` aborts. A job carries its id only, never content, an email address or a code.
+- **`enqueue(id)`** rejects when the queue did not take the request; it never reports work as asked for that was not.
+  Asking again before the run starts changes nothing. Asking while it runs gives one more run afterwards.
+- **`sweep`** names the id whose run finds what Postgres still holds. A feature with many rows lists the due ones there,
+  by Postgres's clock, and enqueues each.
+- **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
+  takes its job over while the first may still be busy, which is why a run is safe to repeat.
+- **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
+  must give up for good keeps its count in its own row.
+- **Failures** reach Valkey and the log as the error's class and phase, such as `run: PostgresError`. Its message, stack
+  and cause stay out, because a database error can hold a member's data.
+- **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
+  lower it. The health answer waits a second for it at most, then leaves it out.
+- **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
+  or after the restart.
+
+BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
+server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and the last 100 failed ones.
+[`jobs.integration.test.ts`](../src/libs/valkey/jobs.integration.test.ts) holds these rules against a real Valkey and
+Postgres.
 
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
@@ -69,7 +235,78 @@ library takes around every token read, from first use until the scope ends. Insi
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
 library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout.
+once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
+when `lost` says the lock went.
+
+Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
+deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
+read or wrote, by their ciphertext, and names them in everything it stores or deletes:
+
+| Work                                      | May store over                                           | May delete                   |
+| ----------------------------------------- | -------------------------------------------------------- | ---------------------------- |
+| A sign-in that read a set                 | only that set; not at all once it knows its lock is lost | that set, and its own        |
+| A sign-in that found none                 | nothing: it stores only where there is still none        | its own                      |
+| A renewal                                 | only the set it read                                     | the same                     |
+| A sign-out, or the deletion of an account | does not store                                           | the set stored when it began |
+
+So a sign-in fails when the set it read is gone, because the member signed out or deleted their account meanwhile. They
+can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
+
+A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke
+it. If a newer set is stored at the end, it fails: a sign-out keeps its session, and a deletion is tried again. For example:
+
+```mermaid
+sequenceDiagram
+  participant A as API process 1
+  participant DB as Postgres
+  participant B as API process 2
+  A->>DB: Read token set 1, under the account's lock
+  A->>A: The refresh is refused; the lock is let go
+  B->>DB: The member signs in again: token set 2 replaces 1
+  A->>DB: Delete token set 1, if it is still the one stored
+  DB-->>A: Nothing deleted
+  Note over A: The request answers "try again", and the new session stays
+```
+
+When nobody signed in meanwhile, the same delete removes the set and every session on it, and the member signs in again.
+A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
+`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
+stored key that does not load counts as such a failure too.
+
+### How long a renewal may take
+
+A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
+library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+
+| When                     | What                                             | Limit                                                    |
+| ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
+| before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
+| the token is sent        | wait for the server's answer                     | 10 s                                                     |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
+| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
+
+With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
+which costs a retry and never a login. The longest renewal after the token is sent is about 18 seconds, inside the 20 a
+stop allows. If Postgres is away for longer than the table allows, the member signs in again.
+
+A sign-out that cannot take the lock, count the other sessions or end the grant fails and keeps its session, so the member
+can try again. The hourly session sweep ends a grant that no session names once it is an hour old.
+
+What a sign-in beside the deletion of its account does is under [Account erasure](domains.md#account-erasure).
+
+unset's grants on communities (`libs/postgres/group-grants.ts`) follow the same rules in a smaller form. A renewal
+replaces only the grant it read, within the limits above, and deletes no other. Today nothing renews one: they are saved
+when a community is founded and revoked when the account is deleted. The save is tried for 4 s, because the community
+already exists by then, and is refused while the founder's account is being deleted.
+
+Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
+one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
+Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
@@ -118,12 +355,27 @@ or event bus. Each follows the same rule, and a new queue follows it too:
 - A consumer claims work with a lease and deletes it only once the work is done. `page_change` pushes `due_at` out by
   the lease and deletes only while that lease still holds, so a crash leaves the row to come back, and a change queued
   again during the run is not lost. The plugin stream's pending entries play the same part: an unfinished delivery is
-  claimed again once idle.
-- A `page_change` run syncs the page's level with the authorizer, then moves each card its level puts in the other
-  store under the page's own lease (`domains/page/page-lease.ts`), reading public pictures through the same Ozone check as
+  claimed again once idle. `graph_due` claims for 15 minutes, and its row keeps the place where a visit stopped in a
+  member's inbox (`place`), so the next one goes on there. A visit that outlives its claim changes nothing in the row
+  once another has claimed it.
+- A `page_change` run holds the page's own lease throughout (`domains/page/page-lease.ts`, wired in
+  `wiring/page-sync.ts`). It first copies the level Postgres holds to OpenFGA when that narrows the page, which needs nothing from the member's PDS.
+  Then it syncs the level with the page record, read from the public repo when the member's grant does not read it, and moves each card
+  that level puts in the other store, reading public pictures through the same Ozone check as
   the API (`wiring/picture-check.ts`) (`server/jobs/page-sync.ts` `syncPage`); a card that stays where it was keeps the change
   queued and backing off. `PATCH /me/page` and sign-in queue the page themselves when a card stayed, so a move the PDS
   refused is tried again even when the indexer saw no change.
+- Each write of a page level also queues the page beforehand, due a minute later, and takes that back once both stores
+  have the level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`). It is not taken back when anything else
+  queued the page.
+- A page out of tries (eight, about an hour) is dropped only when its record was read and just a card is out of place.
+  Otherwise it stays, tried every 64 minutes, then every six hours from the 30th try, and `page.level_unsettled` counts
+  it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
+  the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
+  first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
+- `app.page_narrowing` is not a queue of its own: before each pass the graph worker queues `page_change` for every
+  unfinished change that is due (`libs/postgres/page-narrowings.ts` `wake`), backing off from 30 seconds to about an
+  hour and never giving up, so a `page_change` dropped after its last try does not end one.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
@@ -152,6 +404,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   public and its `visibility` must apply.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
   indexers may share the channel.
+- An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
+  answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
+  the graph worker first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  reported keeps the read from its PDS, once the PDS says it is active.
+- A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the graph worker. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
@@ -166,7 +424,7 @@ adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider ch
 
 This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
-Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry and the
-abandoned sign-up sweep run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
-worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
-boundary, idempotency and partial-failure recovery.
+The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
+the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
+without them. Expired OAuth state is a [background job](#background-jobs-libsvalkeyjobsts), and so is any new background
+work.

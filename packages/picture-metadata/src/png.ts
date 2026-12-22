@@ -1,6 +1,6 @@
 // PNG: copies the critical chunks and those that set how pixels look, with their CRCs, and drops text, eXIf and every
 // other ancillary chunk; an animated file is refused. See docs/formats.md.
-import { Animated, ascii, be32, concat, fourcc, Malformed, slice, startsWith, u32 } from "./bytes.ts";
+import { Animated, ascii, be32, concat, Copy, fourcc, Malformed, slice, startsWith, u32 } from "./bytes.ts";
 import { orientationOf, orientationTiff } from "./exif.ts";
 
 const SIGNATURE = "\x89PNG\r\n\x1a\n";
@@ -45,7 +45,8 @@ export function isPng(bytes: Uint8Array): boolean {
 }
 
 export function stripPng(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const kept: Uint8Array[] = [];
+  const out = new Copy(bytes);
+  out.append(ascii(SIGNATURE));
   let orientation: number | undefined;
   let firstData = -1;
   let at = SIGNATURE.length;
@@ -53,18 +54,19 @@ export function stripPng(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
   for (;;) {
     const length = u32(bytes, at);
     const type = fourcc(bytes, at + 4);
-    const whole = slice(bytes, at, at + 12 + length);
+    const start = at;
     at += 12 + length;
+    if (at > bytes.byteLength) throw new Malformed();
     if (type === "acTL") throw new Animated();
-    if (type === "eXIf") orientation ??= orientationOf(whole.subarray(8, 8 + length));
+    if (type === "eXIf") orientation ??= orientationOf(slice(bytes, start + 8, start + 8 + length));
     if (!KEPT.has(type)) continue;
-    if (type === "IDAT" && firstData === -1) firstData = kept.length;
-    kept.push(whole);
+    if (type === "IDAT" && firstData === -1) firstData = out.length;
+    out.keep(start, at);
     if (type === "IEND") break;
   }
   if (firstData === -1) throw new Malformed();
   // eXIf goes before IDAT (the specification's chunk ordering table).
   if (orientation !== undefined && orientation !== 1)
-    kept.splice(firstData, 0, chunk("eXIf", orientationTiff(orientation)));
-  return concat([ascii(SIGNATURE), ...kept]);
+    out.insert(firstData, chunk("eXIf", orientationTiff(orientation)));
+  return out.done();
 }

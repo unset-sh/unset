@@ -2,43 +2,92 @@
 // pictures through the upload's check, so a picture Ozone refused stays where it is. The API and the graph worker
 // (graph-worker.ts) move cards with these same pieces.
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { createPageStore } from "../libs/atproto/pds/page-store.ts";
-import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import { PRIVATE_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
+import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import type { AuthzFacts } from "../domains/authz/index.ts";
 import type { Did } from "../domains/identity/index.ts";
-import { pictureFiles, rehomeCards } from "../domains/page/card-visibility.ts";
+import { type CardMoves, pictureFiles } from "../domains/page/card-visibility.ts";
+import { finishPage, type PageFinished } from "../domains/page/finish-narrowings.ts";
+import { AUDIENCE_SPACES, publishPage, withdrawAudience } from "../domains/profile/audience.ts";
 import { createProfileVisibility } from "../domains/profile/operations.ts";
-import { readOwnedDocuments } from "../domains/page/own-documents.ts";
 import { createPageLease } from "../domains/page/page-lease.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
+/**
+ * `facts` as a page change may use them: a page is read as of now, and its level recorded, only while its lock is held.
+ * Whoever has the lock next may be narrowing the page, and a level read after theirs would win over it.
+ */
+export const leasedFacts = <F extends Pick<AuthzFacts, "readingNow" | "recordProfileVisibility">>(
+  lease: Pick<ReturnType<typeof createPageLease>, "only">,
+  facts: F,
+): F => ({
+  ...facts,
+  readingNow: lease.only(() => facts.readingNow()),
+  recordProfileVisibility: lease.only((...level: Parameters<AuthzFacts["recordProfileVisibility"]>) =>
+    facts.recordProfileVisibility(...level),
+  ),
+});
+
 export function wirePageCards(
-  { log, pool, pageLockPool, pdsCall, facts }: PageCardDeps,
+  { log, pool, pageLockPool, pdsCall, facts, publicRepos }: PageCardDeps,
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const pageLease = createPageLease((did, work, onLost) =>
     withAdvisoryLock({ pool: pageLockPool, log }, LockNamespace.pageAudience, did, work, { keepAlive: true, onLost }),
   );
-  const pageCards = {
-    public: pageLease.guard(createCardRepo(pdsCall)),
-    private: pageLease.guard(createSpaceCardRepo(pdsCall)),
-  };
+  const guardedSpace = (type: SpaceType) =>
+    pageLease.guard(createSpaceCardRepo(pdsCall, type, () => log.warn("pds.space_unfenced")));
+  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
+  const recorded = createPageNarrowings(pool);
+  const narrowings = { ...recorded, begin: pageLease.only(recorded.begin) };
+  const now = () => new Date().toISOString();
+  const pages = createProfileVisibility({
+    store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
+    facts: leasedFacts(pageLease, facts),
+    narrowings,
+    now,
+  });
+  const audienceStores = {
+    followers: guardedSpace(AUDIENCE_SPACES.followers),
+    friends: guardedSpace(AUDIENCE_SPACES.friends),
+    chosen: guardedSpace(AUDIENCE_SPACES.chosen),
+  };
+  /** Caller holds the page's lock, as for every function here: takes each audience's copies away. */
+  const withdrawAudiences = async (did: Did): Promise<boolean> =>
+    (await withdrawAudience(did, audienceStores)) && pageLease.held();
+  /** The audiences' copies as the private page has them, each held to the member's unfinished changes. */
+  const publishAudiences = async (did: Did): Promise<boolean> => {
+    const published = await publishPage(did, {
+      pages,
+      narrowings,
+      private: createSpaceCardRepo(pdsCall),
+      audiences: audienceStores,
+    });
+    if (!published) log.warn("page.audience_unpublished");
+    return published && pageLease.held();
+  };
+  const moves: CardMoves = { stores: pageCards, files, narrowings, withdraw: withdrawAudiences, now };
   return {
-    pages: createProfileVisibility({
-      store: createPageStore(pdsCall),
-      facts,
-      now: () => new Date().toISOString(),
-    }),
+    pages,
+    narrowings,
+    withdrawAudiences,
+    publishAudiences,
     pageLease,
     pageCards,
     pageChanges: createPageChanges(pool),
-    /** Caller holds the page's lock: moves each card whose place no longer matches the page's level; answers how many stayed. */
-    moveCards: (did: Did) => rehomeCards(pageCards, did, new Date().toISOString(), files, readOwnedDocuments),
+    /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
+    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, publish: publishAudiences }, did),
   };
 }
 
-type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts">;
+type PageCardDeps = Pick<Stores, "log" | "pool" | "pageLockPool" | "pdsCall" | "facts"> & {
+  /** For the graph worker, which has no member at hand to sign in again: pages are read without a grant too. */
+  readonly publicRepos?: PublicRepos;
+};
 export type PageCards = ReturnType<typeof wirePageCards>;

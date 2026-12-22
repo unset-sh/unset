@@ -2,7 +2,7 @@
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { Visibility } from "../../domains/page/visibility.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/page/public-page.ts";
+import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
 import type { MemberStyle } from "../../domains/profile/style.ts";
 
 export type ProfileView = {
@@ -36,7 +36,14 @@ export type ProfilesPort = {
 /** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
 export type PublicProfileView = ProfileView & { readonly handle: string };
 export type PublicProfilesPort = {
-  read(actor: string): Promise<
+  /**
+   * `viewer`: who is reading. An account its host does not serve is not_found to everyone but its own member, and
+   * everyone but the member is held to their unfinished changes to fewer people (domains/page/narrowing.ts).
+   */
+  read(
+    actor: string,
+    viewer?: Did,
+  ): Promise<
     | {
         ok: true;
         profile: PublicProfileView;
@@ -45,6 +52,12 @@ export type PublicProfilesPort = {
         visibility: Visibility;
         /** The member has saved no page yet. */
         noPage?: true;
+        /** The page names no level: only the cards here are for anyone but its owner. */
+        noLevel?: true;
+        /** The most open level of each card an unfinished change still holds, by record key. */
+        held?: ReadonlyMap<string, Visibility>;
+        /** The changes to fewer people that this answer already accounts for, by version. */
+        changes?: ReadonlySet<string>;
         /** The member's look, whoever reads the page. */
         style: MemberStyle;
       }
@@ -54,12 +67,13 @@ export type PublicProfilesPort = {
   >;
 };
 
-/** A page for followers, friends or the people chosen, read as `viewer` from the owner's audience space. */
+/** The cards `keep` lets through of a page for followers, friends or the people chosen, read as `viewer` from its space. */
 export type AudiencePagesPort = {
   read(
     viewer: Did,
     owner: Did,
     audience: "followers" | "friends" | "chosen",
+    keep: (ref: CardRef) => boolean,
   ): Promise<
     | { readonly ok: true; readonly cards: readonly PublicCard[] }
     | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
@@ -68,21 +82,36 @@ export type AudiencePagesPort = {
 
 /**
  * `has`: whether an account is an unset member (it signed in, or holds a chat account), for one with no records yet.
- * `known`: whether unset.sh knows the account, as a member or through its records in the AppView index, and it has not
- * deleted its unset.sh account; the image routes fetch nothing for any other DID. Both throw when the database cannot answer.
+ * `standing`: `known` when unset.sh knows the account, as a member or through its records in the AppView index, and it
+ * has not deleted its unset.sh account; `hidden` while its host does not serve it, which only the member may look
+ * past; else `unknown`. Both throw when the database cannot answer.
  */
-export type MembersPort = { has(did: Did): Promise<boolean>; known(did: Did): Promise<boolean> };
+export type MembersPort = {
+  has(did: Did): Promise<boolean>;
+  standing(did: Did): Promise<"known" | "hidden" | "unknown">;
+};
 
 /** The member's private cards `keep` lets through, read with their own grant; ok: false when it cannot be read. */
 export type PrivatePagesPort = {
   read(
     did: Did,
-    keep: (ref: { readonly visibility?: string }) => boolean,
+    keep: (ref: CardRef) => boolean,
   ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }>;
 };
 
 /** The owner's main page as its public records give it: its level, and the cards in the repo. */
-export type OwnerPage = { readonly visibility: Visibility; readonly cards: readonly PublicCard[] };
+export type OwnerPage = {
+  readonly visibility: Visibility;
+  readonly cards: readonly PublicCard[];
+  /** There is no page record: never saved, or deleted. */
+  readonly noPage?: true;
+  /** The record names no level: only the cards in the repo are for anyone but the owner. */
+  readonly noLevel?: true;
+  /** The most open level of each card an unfinished change still holds. */
+  readonly held?: ReadonlyMap<string, Visibility>;
+  /** The changes to fewer people that this page already accounts for, by version. */
+  readonly changes?: ReadonlySet<string>;
+};
 
 export type SeenCards =
   | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }
@@ -91,4 +120,6 @@ export type SeenCards =
 /** Which of a member's cards one viewer sees (./visible-cards.ts). */
 export type VisibleCardsPort = {
   seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards>;
+  /** Asked last, before anyone but the owner is answered with something of `page`. */
+  narrowedSince(owner: Did, page: OwnerPage): Promise<"no" | "yes" | "unavailable">;
 };

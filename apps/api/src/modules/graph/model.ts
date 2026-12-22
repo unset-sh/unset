@@ -10,6 +10,8 @@ const Did = t.String({
 });
 const State = t.UnionEnum(["none", "pending", "accepted"]);
 const Kind = t.UnionEnum(["follow", "friend"]);
+/** The only kind that waits for an answer: a follow is made at once. */
+const Asked = t.Literal("friend");
 
 export const ActorParams = t.Object({ actor: Did });
 /** A handle or a DID. */
@@ -38,12 +40,16 @@ const Person = {
   handle: t.Optional(t.String()),
   displayName: t.Optional(t.String()),
 };
+export const InboxQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 512 })) });
+
+/** One part of the inbox. `cursor` is present when writers are left; send it back as `?cursor=` for the next part. */
 export const InboxBody = closed({
+  cursor: t.Optional(t.String()),
   /** `newMember`: the asker is a new member, still under the new-account limits. */
   requests: t.Array(
     closed({
       ...Person,
-      kind: Kind,
+      kind: Asked,
       createdAt: t.String(),
       newMember: t.Optional(t.Literal(true)),
     }),
@@ -62,7 +68,7 @@ export const HiddenBody = closed({
 });
 export const AnswerBody = closed({
   did: Did,
-  kind: Kind,
+  kind: Asked,
   answer: t.UnionEnum(["approved", "denied"]),
 });
 export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });
