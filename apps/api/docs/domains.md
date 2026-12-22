@@ -42,6 +42,12 @@ it is a conflict, and the page is rewritten from the copy the swap protects, its
 the CID too, as do a place-only entry (orders or lays out a card without its content), a restyle (changes only its
 surface) and a content write.
 
+A new card may name its record key (`key`, a TID, which atproto lets the writer choose: atproto.com/specs/record-key).
+The editor chooses it once per card, so a create sent again after its answer was lost cannot make a second card. A key
+that already holds a card, on the page or not, in the repo or in the personal space, is a conflict: the API cannot tell
+whether that card is this editor's, or was changed since, so it never writes over it. The editor reads the page, finds
+its card by the key and saves what is left as an edit on that card's CID. A create without a key gets one from the API.
+
 ### Page entry order
 
 The save names some of the page's cards, in the order the editor shows them, and the new ones. The places the named

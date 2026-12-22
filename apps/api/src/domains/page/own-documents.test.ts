@@ -1780,3 +1780,94 @@ describe("text checks", () => {
     expect(checked).toEqual([]);
   });
 });
+
+describe("a new card under the key its editor chose", () => {
+  const KEY = "3jzfcijpj2z2k";
+  const OTHER = "3jzfcijpj2z2m";
+  /** A PDS that keeps its cards and page, and refuses a create over a record as a repo does. */
+  const pds = () => {
+    const cards = new Map<string, { value: unknown; cid: string }>();
+    let listing: unknown = null;
+    let commits = 0;
+    const store = repo({
+      loadPage: async () => ({ ok: true, value: listing }),
+      loadCard: async (_did, rkey) => {
+        const found = cards.get(rkey);
+        return found === undefined ? { ok: false, failure: "not_found" } : { ok: true, ...found };
+      },
+      applyWrites: async (_did, batch) => {
+        if (batch.some((write) => write.op === "create" && cards.has(write.rkey)))
+          return { ok: false, failure: "failed" };
+        commits += 1;
+        const records = [];
+        for (const write of batch) {
+          if (write.op === "delete") cards.delete(write.rkey);
+          else {
+            const cid = `cid-${write.rkey}-${commits}`;
+            if (write.collection === "sh.unset.actor.page") listing = write.record;
+            else cards.set(write.rkey, { value: write.record, cid });
+            records.push({ rkey: write.rkey, cid });
+          }
+        }
+        return { ok: true, records };
+      },
+    });
+    const texts = () =>
+      Object.fromEntries(
+        [...cards].map(([rkey, { value }]) => [rkey, (value as { content: { text: string } }).content.text]),
+      );
+    return { store, cards, texts };
+  };
+
+  test("is made at that key, and sent again it is a conflict that writes nothing, its words changed or not", async () => {
+    const { store, texts } = pds();
+    const create = (text: string) => [{ rkey: "", cid: "", key: KEY, text }];
+    const made = await saveOwnedDocuments(store, DID, create("First"), NOW);
+    expect(made.saved).toEqual([{ rkey: KEY, cid: `cid-${KEY}-1`, index: 0 }]);
+    for (const text of ["First", "First, then more"]) {
+      const again = await saveOwnedDocuments(store, DID, create(text), NOW);
+      expect(again).toMatchObject({ saved: [], conflicts: [{ rkey: "", index: 0 }] });
+      expect(texts()).toEqual({ [KEY]: "First" });
+    }
+  });
+
+  test("never writes over a card another app put there, on the page or not, and the save's other cards go through", async () => {
+    const { store, cards, texts } = pds();
+    cards.set(KEY, { value: { ...card, content: { ...card.content, text: "Theirs" } }, cid: "cid-theirs" });
+    const result = await saveOwnedDocuments(
+      store,
+      DID,
+      [
+        { rkey: "", cid: "", key: KEY, content: { kind: "skills", items: ["Mine"] } },
+        { rkey: "", cid: "", key: OTHER, text: "Also mine" },
+      ],
+      NOW,
+    );
+    expect(result.conflicts).toEqual([{ rkey: "", index: 0 }]);
+    expect(result.saved).toEqual([{ rkey: OTHER, cid: `cid-${OTHER}-1`, index: 1 }]);
+    expect(texts()).toEqual({ [KEY]: "Theirs", [OTHER]: "Also mine" });
+  });
+
+  test("named twice in one save is refused the second time", async () => {
+    const { store, texts } = pds();
+    const result = await saveOwnedDocuments(
+      store,
+      DID,
+      [
+        { rkey: "", cid: "", key: KEY, text: "One" },
+        { rkey: "", cid: "", key: KEY, text: "Two" },
+      ],
+      NOW,
+    );
+    expect(result.refused).toEqual([{ rkey: "", index: 1, code: "card_repeated" }]);
+    expect(texts()).toEqual({ [KEY]: "One" });
+  });
+
+  test("is not written when the PDS cannot say whether the key is free", async () => {
+    const { store, texts } = pds();
+    const unread = { ...store, loadCard: async () => ({ ok: false, failure: "pds_unreachable" }) as const };
+    const result = await saveOwnedDocuments(unread, DID, [{ rkey: "", cid: "", key: KEY, text: "One" }], NOW);
+    expect(result).toMatchObject({ saved: [], unsaved: [{ rkey: "", index: 0 }], stopped: "pds_unreachable" });
+    expect(texts()).toEqual({});
+  });
+});

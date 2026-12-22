@@ -320,7 +320,10 @@ export function plugin({
             "writes nothing. A layout the save " +
             "changes must fit the board at that card's kind's sizes " +
             "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
-            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
+            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
+            "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
+            "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
+            "it is. Without one the API picks the key. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
             "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +

@@ -262,6 +262,10 @@ describe("saving the caller's cards", () => {
       [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true }],
       [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true, surface: "glass" }],
       [{ rkey: "3jzfcijpj2z2a", cid: "", restyle: true, surface: "plain" }],
+      // A new card's key is a TID: 13 characters of its alphabet, the first of them no later than j.
+      ...["", "self", "3jzfcijpj2z2", "3jzfcijpj2z2aa", "zjzfcijpj2z2a", "3jzfcijpj2z21", "3JZFCIJPJ2Z2A"].map(
+        (key) => [{ rkey: "", cid: "", key, text: "New" }],
+      ),
     ]) {
       const response = await save(app, documents);
       expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);

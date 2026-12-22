@@ -72,3 +72,36 @@ describe("text checks across the two stores", () => {
     ]);
   });
 });
+
+describe("a new card whose key is taken in the member's other store", () => {
+  // The first save made it before the page's level, or the card's own, changed: made again it would be there twice.
+  const KEY = "3jzfcijpj2z2k";
+  const listing = (visibility?: string) => ({
+    $type: "sh.unset.actor.page",
+    ...(visibility === undefined ? {} : { visibility }),
+    cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }],
+    createdAt: "2026-10-01T00:00:00.000Z",
+  });
+  const store = (page: unknown) =>
+    ({
+      latestCommit: async () => ({ ok: true, cid: CID }),
+      loadPage: async () => ({ ok: true, value: page }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      applyWrites: async () => {
+        throw new Error("nothing is written");
+      },
+    }) as unknown as CardRepo;
+
+  test.each([
+    ["the personal space", { public: store(null), private: store(listing("owner-only")) }],
+    ["the repo", { public: store(listing("owner-only")), private: store(null) }],
+  ])("%s, is a conflict and is not made again", async (_where, stores) => {
+    const result = await saveOwnedPages(
+      { ...stores, ...settled },
+      DID,
+      [{ rkey: "", cid: "", key: KEY, text: "Mine" }],
+      "2026-12-22T00:00:00.000Z",
+    );
+    expect(result).toMatchObject({ saved: [], conflicts: [{ rkey: "", index: 0 }], unsaved: [], refused: [] });
+  });
+});

@@ -21,6 +21,8 @@ import {
 export const Rkey = t.String({ minLength: 1, maxLength: 512, pattern: "^[A-Za-z0-9._:~-]+$" });
 /** An rkey, or empty when the editor is creating a card and has no key yet. */
 const RkeyOrNew = t.String({ maxLength: 512, pattern: "^[A-Za-z0-9._:~-]*$" });
+/** The key the editor chose for a card it creates: a TID, as sh.unset.card's record key is (atproto.com/specs/tid). */
+const NewKey = t.Optional(t.String({ pattern: "^[234567abcdefghij][234567abcdefghijklmnopqrstuvwxyz]{12}$" }));
 export const Cid = t.String({ minLength: 1, maxLength: 256 });
 const CidOrNew = t.String({ maxLength: 256 });
 const Index = t.Number({ minimum: 0, maximum: 99 });
@@ -114,6 +116,8 @@ export const OwnedDocumentsBody = closed({
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
  * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
  * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
+ * A create may name its record `key`; one whose key already holds a card is a conflict and writes nothing. `key` is
+ * read for a create only.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -121,6 +125,7 @@ export const DocumentEditBody = closed({
       closed({
         rkey: RkeyOrNew,
         cid: CidOrNew,
+        key: NewKey,
         text: Text,
         layout: t.Optional(t.Nullable(Layout)),
         surface: t.Optional(Surface),
@@ -134,6 +139,7 @@ export const DocumentEditBody = closed({
       closed({
         rkey: RkeyOrNew,
         cid: CidOrNew,
+        key: NewKey,
         content: Content,
         surface: t.Optional(Surface),
         layout: t.Optional(t.Nullable(Layout)),

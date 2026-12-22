@@ -30,10 +30,14 @@ import type { ConvertedImage } from "../image/upload.ts";
 import type { StoreFailure } from "../profile/store.ts";
 import { OPEN_SCREEN, type TextScreen } from "../text-safety/screen.ts";
 
-/** A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card. */
+/**
+ * A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card, under `key` (a
+ * TID the editor chose) when it names one: sent again, the same card is never made twice.
+ */
 export type DocumentEdit = {
   readonly rkey: string;
   readonly cid: string;
+  readonly key?: string;
   readonly text: string;
   readonly layout?: CardLayout | null;
   readonly surface?: Surface;
@@ -55,10 +59,14 @@ export type DocumentRestyle = {
   readonly surface: Surface;
   readonly layout?: CardLayout | null;
 };
-/** A stored card's content (any kind but markdown) written over the stored one; an empty rkey and CID create a card. */
+/**
+ * A stored card's content (any kind but markdown) written over the stored one; an empty rkey and CID create a card, as
+ * a DocumentEdit's do.
+ */
 export type DocumentContent = {
   readonly rkey: string;
   readonly cid: string;
+  readonly key?: string;
   readonly content: ContentWrite;
   readonly surface?: Surface;
   readonly layout?: CardLayout | null;
@@ -186,7 +194,7 @@ function textOf(value: unknown): string {
 /** One draft the commit carries: its card write, if any, and its place on the page unless it is a delete. */
 type Step = {
   readonly index: number;
-  /** A new card's allocated key. */
+  /** A new card's key: the one its draft names, else one allocated here. */
   readonly rkey: string;
   readonly kind: "create" | "edit" | "delete";
   /** The CID read for an edit; empty for a create. */
@@ -199,6 +207,10 @@ type Step = {
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
 const refOf = (step: Step): DraftRef => ({ rkey: step.kind === "create" ? "" : step.rkey, index: step.index });
+
+/** The record key a new card's draft names, or undefined for a stored card and for a draft that leaves it to the store. */
+const newKeyOf = (draft: DocumentDraft): string | undefined =>
+  draft.rkey === "" && ("text" in draft || "content" in draft) ? draft.key : undefined;
 
 /** The stored card with only `surface` changed, or undefined when the result breaks the lexicon. */
 function restyled(stored: unknown, surface: Surface): Readonly<Record<string, unknown>> | undefined {
@@ -261,12 +273,14 @@ export async function saveOwnedDocuments(
     if (draft === undefined) continue;
     const ref = { rkey: draft.rkey, index };
     // A card is edited, or deleted, once a save; the route refuses a repeat too, and this keeps the commit unambiguous.
-    if (draft.rkey !== "") {
-      if (named.has(draft.rkey)) {
+    const newKey = newKeyOf(draft);
+    const key = newKey ?? draft.rkey;
+    if (key !== "") {
+      if (named.has(key)) {
         refused.push({ ...ref, code: "card_repeated" });
         continue;
       }
-      named.add(draft.rkey);
+      named.add(key);
     }
     const placed = "delete" in draft || draft.layout === undefined ? {} : { layout: draft.layout };
     // A layout the save changes must fit the board at its kind's sizes; one it keeps as stored passes, even below
@@ -275,6 +289,24 @@ export async function saveOwnedDocuments(
       placed.layout != null &&
       !sameLayout(stored.get(draft.rkey), placed.layout) &&
       (kind === undefined || !fitsBoard(placed.layout, rulesOf(kind)));
+    if (newKey !== undefined) {
+      // A card already there may be this draft's, from a save whose answer was lost, or anyone's: either way it is read
+      // before it is changed, never written over.
+      const there = await repo.loadCard(did, newKey);
+      if (there.ok) {
+        conflicts.push(ref);
+        continue;
+      }
+      if (there.failure !== "not_found") {
+        const stop = stoppedOf(there.failure);
+        if (stop === undefined) {
+          unsaved.push(ref);
+          continue;
+        }
+        unsaved.push(...steps.map(refOf), ...all.slice(index));
+        return answer(stop);
+      }
+    }
     if ("text" in draft && draft.rkey === "") {
       if (misplaced("text")) {
         refused.push({ ...ref, code: "layout_invalid" });
@@ -285,7 +317,7 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: created.code });
         continue;
       }
-      const rkey = repo.allocateRkey();
+      const rkey = newKey ?? repo.allocateRkey();
       steps.push({
         index,
         rkey,
@@ -325,7 +357,7 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: created.code, ...(created.field === undefined ? {} : { field: created.field }) });
         continue;
       }
-      const rkey = repo.allocateRkey();
+      const rkey = newKey ?? repo.allocateRkey();
       steps.push({
         index,
         rkey,
@@ -757,8 +789,16 @@ export async function saveOwnedPages(
   const ready: { readonly draft: DocumentDraft; readonly index: number }[] = [];
   const misplaced = (draft: DocumentDraft) =>
     writesCard(draft) && !inSpace.has(draft.rkey) && repo?.ok === true && repo.closed.has(draft.rkey);
+  // A new card's key may hold a card in the store the new one would not go to, when the page's level or the card's own
+  // changed since that one was made.
+  const onPage = new Set(repo?.ok === true ? cardRefs(did, repo.at.page).map((ref) => ref.rkey) : []);
   let moves = 0;
   for (const [index, draft] of drafts.entries()) {
+    const newKey = newKeyOf(draft);
+    if (newKey !== undefined && (inSpace.has(newKey) || onPage.has(newKey))) {
+      conflicts.push({ rkey: draft.rkey, index });
+      continue;
+    }
     if (!misplaced(draft)) {
       ready.push({ draft, index });
       continue;
