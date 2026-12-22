@@ -182,6 +182,13 @@ describe("the graph job's queue", () => {
       return asked;
     }
 
+    test("asked for within another is taken back without keeping that one", async () => {
+      const [outer, inner] = [await ahead(), await ahead()];
+      await due.finished(inner);
+      await due.finished(outer);
+      expect(await sql("SELECT count(*) FROM app.graph_due")).toBe("0");
+    });
+
     test("comes a minute later when the change never says it finished, and not at all when it does", async () => {
       await due.finished(await ahead());
       expect(await rows()).toBe(0);
