@@ -4,6 +4,7 @@
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
+import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPool } from "../libs/postgres/pool.ts";
@@ -33,7 +34,7 @@ export function portsAt(hosts: string): GraphPorts {
     (path: string) =>
     async (...args: unknown[]) => {
       try {
-        const answer = await fetch(`${hosts}/${path}`, { method: "POST", body: JSON.stringify(args) });
+        const answer = await loopbackFetch(`${hosts}/${path}`, { method: "POST", body: JSON.stringify(args) });
         if (!answer.ok) throw new Error("away");
         return ((await answer.json()) as { value?: unknown }).value;
       } catch {

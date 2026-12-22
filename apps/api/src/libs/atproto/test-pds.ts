@@ -1,9 +1,11 @@
 // Test support: members' PDS over HTTP, for processes that share one. In memory, it answers what the page's adapters ask
 // and takes or refuses a batch as a whole, as the PDS does; with SPACES_PDS set, the same tests run against a real one
 // (accounts.check.ts). A gate in front of either cuts, delays or loses answers.
-import { Agent } from "@atproto/api";
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../domains/identity/index.ts";
+import type { Logger } from "../../shared/log/index.ts";
+import { loopbackFetch } from "../egress/test-loopback.ts";
+import { createPdsCall } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 
 export type PdsMember = { readonly did: Did; readonly bearer: string };
@@ -156,7 +158,7 @@ export async function startTestPds() {
       const body = request.method === "POST" ? await request.text() : undefined;
       const headers = { "content-type": "application/json", authorization: request.headers.get("authorization") ?? "" };
       const forward = () =>
-        fetch(`${pds.url}${url.pathname}${url.search}`, {
+        loopbackFetch(`${pds.url}${url.pathname}${url.search}`, {
           method: request.method,
           headers,
           ...(body === undefined ? {} : { body }),
@@ -204,22 +206,23 @@ export async function startTestPds() {
 }
 export type TestPds = Awaited<ReturnType<typeof startTestPds>>;
 
-/** One call to a member's PDS with their token, its failures told apart as far as the page needs. */
-export const callsTo =
-  (pds: string, members: readonly PdsMember[]): PdsCall =>
-  async (_context, did, op) => {
-    const bearer = members.find((member) => member.did === did)?.bearer ?? "";
-    const fetchHandler = (path: string, init: RequestInit) =>
-      fetch(`${pds}${path}`, {
-        ...init,
-        headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
-      });
-    try {
-      return { kind: "ok", value: await op(new Agent({ did, fetchHandler })) };
-    } catch (error) {
-      const { status, error: xrpcError } = error as { status?: number; error?: string };
-      return status !== undefined && status >= 400 && status < 500
-        ? { kind: "rejected", xrpcError: xrpcError ?? "", status }
-        : { kind: "transient", code: "pds_unavailable" };
-    }
-  };
+/** The API's own PDS call (pds-call.ts) with members' tokens in place of their OAuth sessions. */
+export const callsTo = (pds: string, members: readonly PdsMember[], log: Logger): PdsCall =>
+  createPdsCall({
+    client: {
+      restore: (did) => {
+        const bearer = members.find((member) => member.did === did)?.bearer ?? "";
+        const fetchHandler = (path: string, init: RequestInit) =>
+          loopbackFetch(`${pds}${path}`, {
+            ...init,
+            headers: { ...Object.fromEntries(new Headers(init.headers)), authorization: bearer },
+          });
+        return Promise.resolve(Object.assign({ did }, { fetchHandler }));
+      },
+    },
+    attempt: (use) => use(),
+    endSessions: () => Promise.resolve(),
+    tokenSetRemains: () => Promise.resolve(true),
+    log,
+    callTimeoutMs: 60_000,
+  }).pdsCall;

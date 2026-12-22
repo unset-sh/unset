@@ -19,6 +19,7 @@ import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
+import { createLogger } from "../shared/log/index.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
 import { startProcess, until } from "./test-process.ts";
 
@@ -28,6 +29,7 @@ if (!url || !password) throw new Error("page-job.integration.test.ts needs VALKE
 const VALKEY = { url, password, timeoutMs: 1_000 };
 const valkey = clientOf(VALKEY);
 
+const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
 const KEY = "3jzfcijpj2z2a";
 const NOW = "2026-12-22T12:00:00.000Z";
 const FRIENDS = AUDIENCE_SPACES.friends;
@@ -99,7 +101,7 @@ async function member() {
   members.push(made);
   await signedIn.signIn(made.did);
   const { did } = made;
-  const call = callsTo(pds.url, [made]);
+  const call = callsTo(pds.url, [made], log);
   const stores = {
     open: createCardRepo(call),
     closed: createSpaceCardRepo(call),

@@ -30,7 +30,10 @@ beforeAll(async () => {
   queue = createPageChanges(await postgres.connectAs(database, "backend", 2));
 });
 afterAll(() => postgres.stop());
-beforeEach(() => sql("DELETE FROM appview.page_change; DELETE FROM app.oauth_session"));
+beforeEach(() =>
+  sql(`DELETE FROM appview.page_change; DELETE FROM app.oauth_session; DELETE FROM app.profile_level;
+    DELETE FROM app.erased_member; DELETE FROM auth.account; DELETE FROM auth."user"`),
+);
 
 /** What the release before this one writes: its indexer and API queue a page, its worker leases one, by time alone. */
 const byOlderRelease = {

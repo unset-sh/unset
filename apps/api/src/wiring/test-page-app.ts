@@ -64,7 +64,7 @@ if (import.meta.main) {
       log,
       pool,
       pageJobLockPool,
-      pdsCall: callsTo(options.pds, options.members),
+      pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       plcUrl: new URL("http://127.0.0.1:9"),
       resolveDid: Object.assign(() => Promise.reject(new Error("no directory here")), { forget: () => undefined }),
