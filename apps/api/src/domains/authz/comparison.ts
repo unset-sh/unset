@@ -79,6 +79,8 @@ export function compareAuthorizers(
         decision: "unavailable",
         unverified: false,
       }));
+      // The deciding answer's own error reaches its caller; there is then nothing to compare.
+      // ast-grep-ignore: no-silent-catch
       const comparison = Promise.all([answer, other])
         .then(([decided, { decision, unverified }]) => {
           since.compared += 1;
@@ -86,7 +88,6 @@ export function compareAuthorizers(
           else if (decided !== decision) differ(`${resource.kind}_${action}`, decided, decision);
           counted();
         })
-        // The deciding answer threw, which its caller sees; there is nothing to compare.
         .catch(() => undefined)
         .finally(() => running.delete(comparison));
       running.add(comparison);

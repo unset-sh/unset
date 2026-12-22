@@ -39,7 +39,7 @@ function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly st
         },
       },
     };
-    const value = await op(agent as never);
+    const value = await op(agent as never, undefined as never);
     return refused ? { kind: "scope_missing" } : { kind: "ok", value };
   }) as PdsCall;
   const identity = {

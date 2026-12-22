@@ -6,6 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
+import { IdentityError } from "../domains/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -199,7 +200,7 @@ test("a member who signed in again meanwhile is not told their session ended", a
   await pause.reached;
   await b.signIn("new");
   pause.resume();
-  expect(await failing).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(await failing).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
   expect(await browsers()).toEqual(["old", "new"]);
 });
 
@@ -238,7 +239,7 @@ for (const part of ["store", "lock"] as const) {
     const a = await replica(undefined, broken);
     await a.signIn("only");
     broken[part] = new TypeError("undefined is not an object");
-    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(await browsers()).toEqual(["only"]);
     expect((await a.callPds()).kind).toBe("ok");
   });
@@ -299,7 +300,7 @@ describe("a renewed token set that cannot be stored at once", () => {
     await expire(a);
     broken.writes = "before";
     const from = performance.now();
-    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(performance.now() - from).toBeLessThan(10_000);
   }, 20_000);
 
@@ -359,7 +360,7 @@ test("a stored key the library cannot load is an outage, not the end of the memb
     key = saved.dpopJwk;
     return { ...saved, dpopJwk: null };
   });
-  expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+  expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
   expect(await browsers()).toEqual(["only"]);
   await restored(a, (saved) => ({ ...saved, dpopJwk: key }));
   expect((await a.callPds()).kind).toBe("ok");
@@ -381,7 +382,7 @@ const grantOf = (on: Replica) =>
     client: on.client,
     dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
     scopes: on.signInLock,
-    resolveHandle: async () => ({ status: "not_found" }),
+    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log: silent,
   });
 
@@ -660,7 +661,7 @@ describe("the time a renewal takes", () => {
     };
     const renewing = a.callPds();
     await spent.promise;
-    expect(await b.callPds()).not.toEqual({ kind: "transient", code: "lock_timeout" });
+    expect(await b.callPds()).not.toMatchObject({ kind: "transient", code: "lock_timeout" });
     expect((await renewing).kind).toBe("transient");
   }, 30_000);
 });
@@ -701,7 +702,7 @@ describe("a process told to stop", () => {
     await a.finishRenewals();
     expect((await a.callPds()).kind).toBe("ok");
     await expire(b);
-    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(await a.callPds()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect((await b.callPds()).kind).toBe("ok");
     expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
   });

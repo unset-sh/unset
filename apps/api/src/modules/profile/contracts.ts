@@ -1,7 +1,7 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { Visibility } from "../../domains/page/visibility.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
 import type { MemberStyle } from "../../domains/profile/style.ts";
 
@@ -33,8 +33,11 @@ export type ProfilesPort = {
   edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
 };
 
-/** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
-export type PublicProfileView = ProfileView & { readonly handle: string };
+/**
+ * A profile anyone can read. `handle` is the verified one, `handle.invalid` when it does not verify, and absent when it
+ * could not be checked; `lastHandle` then says what it was, for words alone.
+ */
+export type PublicProfileView = ProfileView & HandleNames;
 export type PublicProfilesPort = {
   /**
    * `viewer`: who is reading. An account its host does not serve is not_found to everyone but its own member, and
@@ -63,7 +66,7 @@ export type PublicProfilesPort = {
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves but holds neither an unset profile nor a page. */
-    | { ok: false; reason: "no_records"; did: Did; handle: string; style: MemberStyle }
+    | ({ ok: false; reason: "no_records"; did: Did; style: MemberStyle } & HandleNames)
   >;
 };
 

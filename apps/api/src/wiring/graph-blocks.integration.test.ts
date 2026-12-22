@@ -122,11 +122,12 @@ beforeEach(async () => {
     return (await members.sessions.viewer(headers))?.userId as string;
   };
   let keys = 0;
+  const handleOf = async (did: Did) => ({ status: "verified", handle: handles.get(did) as Handle }) as const;
   app = internalApi(
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: { may: async () => "allow" },
-      notifications: createNotifications(store, (headers) => members.sessions.viewer(headers)),
+      notifications: createNotifications(store, (headers) => members.sessions.viewer(headers), handleOf),
       graph: createGraph({
         ...servers(),
         serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work),
@@ -134,9 +135,7 @@ beforeEach(async () => {
         ...graphNotices({
           log,
           memberUser: (did) => userOf(did as Did),
-          handles: {
-            verifyHandle: async (did) => ({ status: "verified", handle: handles.get(did) as Handle, checkedAt: 0 }),
-          },
+          identity: { handleOf },
           settings: {
             choose: async () => {
               await hold.beforeWriting();
@@ -193,7 +192,7 @@ describe("blocking someone who asked to be friends", () => {
   test("takes their request out after they changed handle", async () => {
     await requestFrom(ASKER);
     handles.set(ASKER, "renamed.test");
-    expect(await announced()).toEqual(["friend_request asker.test"]);
+    expect(await announced()).toEqual(["friend_request renamed.test"]);
     expect(await block(ASKER)).toBe(200);
     expect(await announced()).toEqual([]);
   });
@@ -202,7 +201,7 @@ describe("blocking someone who asked to be friends", () => {
     await requestFrom(ASKER);
     handles.set(ASKER, "renamed.test").set(SOMEONE, "asker.test");
     await requestFrom(SOMEONE);
-    expect(await announced()).toEqual(["friend_request asker.test", "friend_request asker.test"]);
+    expect((await announced()).toSorted()).toEqual(["friend_request asker.test", "friend_request renamed.test"]);
     expect(await block(ASKER)).toBe(200);
     expect(await announced()).toEqual(["friend_request asker.test"]);
     // The entry that stays is the new holder's: blocking them takes it too.

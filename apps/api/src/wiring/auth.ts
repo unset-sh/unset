@@ -30,7 +30,7 @@ import { eraseMember } from "../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../domains/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { INBOX } from "../domains/graph/graph.ts";
-import { type Did, parseHandle, resolveHandle } from "../domains/identity/index.ts";
+import type { Did } from "../domains/identity/index.ts";
 import { notify } from "../domains/notifications/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
 import { agentTools } from "../modules/agents/tools.ts";
@@ -59,24 +59,21 @@ export function wireAuth(
     authDatabase,
     pdsCall,
     facts,
-    handles,
+    identity,
     memberUser,
   } = stores;
-  const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
     dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,
-    resolveHandle: async (handle) => {
-      const parsed = parseHandle(handle);
-      return parsed === null ? { status: "not_found" } : resolveHandle(network, parsed);
-    },
+    resolveHandle: identity.resolve,
     signUpServer: config.SIGN_UP_SERVER,
     log,
   });
   const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped
-  // part-way. Their chat goes through the chat lifecycle; the caches are the handle verifier's and the DID resolver's.
+  // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(
       {
@@ -92,10 +89,7 @@ export function wireAuth(
           clientFor,
         }),
         facts,
-        forgetCaches: (did) => {
-          handles.invalidateHandle(did);
-          resolveDid.forget(did);
-        },
+        forgetCaches: identity.forget,
       },
       member,
       deadline,
@@ -133,7 +127,11 @@ export function wireAuth(
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
   const notificationStore = stores.notificationStore;
-  const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
+  const notifications = createNotifications(
+    notificationStore,
+    (headers) => sessions.viewer(headers),
+    identity.handleOf,
+  );
   return {
     grant,
     erasedMembers,

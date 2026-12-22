@@ -3,10 +3,10 @@
 // the browser goes to; its errors become the few outcomes the sign-in page tells apart. The library's `callback`
 // spends its stored state (single use), checks `iss` against that state's issuer, exchanges the code, checks that the
 // token's `sub` is a DID whose PDS this issuer serves, and stores the token set; this returns what the callback route checks.
-import { OAuthCallbackError, OAuthResolverError, OAuthResponseError } from "@atproto/oauth-client";
-import { type Did, IdentityError, parseDid } from "../../../domains/identity/index.ts";
+import { OAuthCallbackError, OAuthResponseError } from "@atproto/oauth-client";
+import { type Did, type IdentityError, identityErrorIn, parseDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import { NetGuardError } from "../../egress/index.ts";
+import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import type { createOAuthClient } from "./oauth-client.ts";
 import { SCOPE } from "./scopes.ts";
 
@@ -27,19 +27,6 @@ export type AuthorizeOptions = {
 };
 
 const AUTHORIZE_TIMEOUT_MS = 10_000;
-/** net-guard codes that mean the server could not be reached, as opposed to being refused. */
-const UNREACHABLE: ReadonlySet<string> = new Set([
-  "egress.dns_failed",
-  "egress.dns_no_record",
-  "egress.dns_timeout",
-  "egress.connect",
-  "egress.tls",
-  "egress.timeout",
-]);
-/** The library's message when the DID document does not claim the handle it was given; the error class is not exported. */
-const NOT_CLAIMED = "does not include the handle";
-/** The library's prefix for every failure of the identity step. */
-const IDENTITY_STEP = "Failed to resolve identity";
 
 /** `input` is a handle, or the sign-up server's URL for a new account; the library also takes a DID. */
 export async function authorize(
@@ -87,23 +74,23 @@ function failure(error: unknown, log: Logger): AuthorizeResult {
 }
 
 function reasonOf(error: unknown): AuthorizeFailure {
-  const chain = causes(error);
-  if (chain.some((cause) => cause instanceof IdentityError && cause.kind === "unavailable")) {
-    return "identity_unavailable";
-  }
-  if (error instanceof OAuthResolverError && error.message.startsWith(IDENTITY_STEP)) {
-    return chain.some((cause) => cause instanceof Error && cause.message.includes(NOT_CLAIMED))
-      ? "handle_unverified"
-      : "handle_not_found";
-  }
-  return unreachable(chain) ? "pds_unreachable" : "failed";
+  const identity = identityErrorIn(error);
+  if (identity !== undefined) return identityReason(identity);
+  return unreachable(error) ? "pds_unreachable" : "failed";
 }
 
-/** The server could not be reached or failed itself, as opposed to refusing. */
-const unreachable = (chain: readonly unknown[]): boolean =>
-  chain.some(
+/** What the sign-in page is told of an identity that does not resolve. */
+export function identityReason({ kind }: IdentityError): AuthorizeFailure {
+  if (kind === "unavailable") return "identity_unavailable";
+  return kind === "unverified" ? "handle_unverified" : "handle_not_found";
+}
+
+/** The server could not be reached or failed itself, as opposed to refusing; a host with no address is one of them. */
+const unreachable = (error: unknown): boolean =>
+  isUnreachable(error) ||
+  causes(error).some(
     (cause) =>
-      (cause instanceof NetGuardError && UNREACHABLE.has(cause.code)) ||
+      (cause instanceof NetGuardError && cause.code === "egress.dns_no_record") ||
       (cause instanceof DOMException && (cause.name === "TimeoutError" || cause.name === "AbortError")) ||
       (cause instanceof OAuthResponseError && cause.status >= 500),
   );
@@ -195,7 +182,9 @@ function callbackReason(error: unknown): Exclude<CallbackFailure, "consent_denie
     // attach; every later failure carries ours.
     if (error.state === undefined) return "expired";
   }
-  return unreachable(causes(error)) ? "pds_unreachable" : "failed";
+  // The check of the token's `sub` asks for the identity afresh: one that could not be asked refused nobody.
+  if (identityErrorIn(error)?.kind === "unavailable") return "pds_unreachable";
+  return unreachable(error) ? "pds_unreachable" : "failed";
 }
 
 /** The error and its causes, outermost first; a short bounded walk, since a cause chain is the library's to build. */

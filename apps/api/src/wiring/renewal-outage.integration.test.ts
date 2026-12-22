@@ -86,7 +86,7 @@ const guarded = (request: Request): Promise<Response> => {
     },
   );
   const deadline = broken?.deadlineMs === undefined ? {} : { signal: AbortSignal.timeout(broken.deadlineMs) };
-  return libraryFetch(guard, new URL("https://plc.directory"))(request, deadline);
+  return libraryFetch(guard)(request, deadline);
 };
 
 /** A signed-in member whose access token has run out, so that the next call renews it. */
@@ -134,7 +134,7 @@ for (const at of STEPS) {
   test.each(outages)(`a renewal keeps the member signed in when, at ${at}, %s`, async (_what, broken, arrives) => {
     const member = await memberToRenew();
     outage = { ...broken, at };
-    expect(await member.callPds()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(await member.callPds()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(await member.tokens()).toBe("rt-1-0");
     // A refresh token is spent by its first use, so it is never sent twice.
     expect(posts).toEqual(arrives && at === "/oauth/token" ? [at] : []);

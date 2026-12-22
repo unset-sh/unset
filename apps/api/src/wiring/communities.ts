@@ -31,7 +31,7 @@ export function wireCommunities(
   { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, plcUrl, serviceIdentity, groupGrants, memberUser, notificationStore } =
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, memberUser, notificationStore, identity } =
     stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const foundCommunity =
@@ -45,7 +45,7 @@ export function wireCommunities(
           pdsCall,
           scope: GROUP_SCOPE,
           saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           log,
         });
   const communityDirectory =
@@ -55,7 +55,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const actAsGroup =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -65,7 +65,7 @@ export function wireCommunities(
           did: groupHostDid,
           client,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityMembership =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -75,7 +75,7 @@ export function wireCommunities(
           did: groupHostDid,
           pdsCall,
           asGroup: actAsGroup,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityTabs =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -85,7 +85,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -94,7 +94,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
         });
   const communityJoinForms =
@@ -107,7 +107,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
         });
   const communityImages =
@@ -118,7 +118,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });
   const communityAvatars =
@@ -128,7 +128,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
           convert: avatarConverter,
         });
@@ -200,6 +200,7 @@ export function wireCommunities(
       communities: communityDirectory,
       listedCommunities: (limit: number) => groupGrants.newest(limit),
       membership: communityMembership,
+      memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
       joinForms: communityJoinForms,

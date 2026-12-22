@@ -8,7 +8,7 @@ params:
 
 `src/libs/` holds our adapters to outside systems: Postgres, OpenFGA, Valkey, mail, the PDS, the chat homeserver and
 the rest. Ports and adapters calls them adapters; Elysia's project layout calls the folder `libs`. Each folder keeps a
-short header saying what it is for. This page holds the longer explanations behind four of them, how shared clients are
+short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
 
 Only libs import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
@@ -90,6 +90,51 @@ set when a `TypeError` reaches it, which is what Bun throws for a lost connectio
 before it hands over the answer, because the library does not wrap an error from reading one.
 `wiring/renewal-outage.integration.test.ts` holds both with the real library.
 
+## Public records and files (`libs/atproto/pds/repo-client.ts`)
+
+Everything in a public repo is read and written with the official client, `@atproto/lex-client`, typed by the
+`com.atproto` lexicons that `packages/lexicons` generates. `publicClient` asks with no session; `memberClient` runs on
+the session `pdsCall` gives an operation, so the token, the DPoP proof and the deadline are the same whichever client
+sends. No other file builds a client (`pds-call.guard.test.ts`). `@atproto/api` stays for spaces (until N22), service
+tokens and reports.
+
+The client reads an answer of any size, so it only ever gets a fetch that has already counted the bytes and the depth.
+Its own listing has no bound on pages, so listings stay in `listing.ts`. A file may be larger than 1 MiB; an error in
+place of one may not (`boundFileFetch`). The client never asks twice: `pdsCall` decides that.
+
+A public read (`public-record.ts`) has four outcomes, and one never stands for another:
+
+| Outcome       | When                                                                                        |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| The record    | The PDS sent one, of whatever type; the owning domain validates it                          |
+| `not_found`   | The PDS said so by name (`RecordNotFound`, `BlobNotFound`) with a 400 or 404                |
+| `failed`      | The answer broke the contract, was refused by a bound or a redirect, or was another refusal |
+| `unavailable` | Nobody answered in time, or the PDS answered 5xx or 429                                     |
+
+A record is swapped on the CID it was read at, or on "there is none". One that comes without its CID is not written
+over.
+
+**A write whose answer does not settle it stays unconfirmed.** It counts as failed, with nothing written, only after a
+refusal that the PDS source documents, under the status it comes with (`WROTE_NOTHING` in `pds-errors.ts`). A lost
+answer, a 5xx, a 408, a 429, a 409 that is no `InvalidSwap` and any other name leave it open, and so does a result that
+is not the one of its own write. A deleted card stays hidden from readers until the repo has been seen without it.
+
+A call that failed for now says when it certainly wrote nothing (`wroteNothing` in `pds-call.ts`):
+
+| `wroteNothing` | When                                                            | A commit of cards comes back as |
+| -------------- | --------------------------------------------------------------- | ------------------------------- |
+| `not_sent`     | The session could not be restored, or the time was already up   | `pds_unreachable`               |
+| `refused`      | A documented 401, while the member's credentials are still here | `failed`                        |
+| Left out       | Anything else, or an earlier attempt may have landed            | `unconfirmed`                   |
+
+**An uncertain write is never sent again.** Only a request that the PDS refused before it ran it goes out twice: the
+OAuth library answers a DPoP nonce challenge ([RFC 9449, section 9](https://www.rfc-editor.org/rfc/rfc9449#section-9))
+and an expired token once each.
+
+**An account is inactive only when its PDS says so**: `active: false`, or `RepoNotFound`. After any other answer the
+account stays as hidden as it was and is asked about again. A PDS without `getRepoStatus` (501) has said nothing about
+the account, so it is asked again too.
+
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
@@ -102,6 +147,55 @@ cannot be read, the erasure deletes none of them and reports that it did not fin
 A listing takes many answers, so `listing.ts` bounds their sum: 10,000 entries and about 16 MiB once parsed. A page too
 large for one answer is asked for again with 10 entries, then with 1. A listing that passes a bound is unavailable,
 never empty or cut short.
+
+## Identities (`libs/atproto/identity.ts`)
+
+Each process has one resolver for handles, DIDs and PDS addresses, built in `wiring/atproto-runtime.ts`. The official
+packages resolve, check and cache; `identity.ts` adds what they leave open.
+
+**A handle counts when both directions agree**: it resolves to the DID, and the DID's document names it first
+([handles](https://atproto.com/specs/handle), [DIDs](https://atproto.com/specs/did)). `resolve` answers only then, and
+`handleOf` says whether an account may be shown under its handle. No other file can ask for one direction alone.
+
+**"Not there" and "could not be asked" stay apart.** An `IdentityError` is `not_found`, `invalid_doc` or `unverified`
+when somebody answered, and `unavailable` when nobody did. A refusal is remembered for `IDENTITY_ABSENT_TTL_S`, an
+outage never.
+
+**A name from before an outage is not a verified one.** While a handle cannot be checked, `handleOf` answers
+`last_known` with the one that last verified, for at most an hour. An answer passes it on as `lastHandle`, never as
+`handle`, so a page can show it and nothing can link, match, credit or permit by it. A notification or a friend request
+says who did something, so there the DID stands in, not `lastHandle`. An answer that the handle or account is gone ends
+it at once.
+
+| What changed               | When it counts                                                                                 |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| The account's handle       | The new one works at once for whoever types it; the old one ends within `IDENTITY_CACHE_TTL_S` |
+| Who has the handle         | Within `IDENTITY_CACHE_TTL_S`; the former owner is not shown under it again                    |
+| The PDS                    | Reads follow within `IDENTITY_CACHE_TTL_S`; writes as below                                    |
+| The account is tombstoned  | Within `IDENTITY_CACHE_TTL_S`                                                                  |
+| The account is deactivated | Not in its DID document: the AppView index and the PDS's `getRepoStatus` say so                |
+
+**Sign-in.** The OAuth specification
+[recommends identity caches under ten minutes](https://atproto.com/specs/oauth#identity-authentication), so the start
+of a sign-in may use an answer up to five minutes old. Before a token's `sub` is trusted, and before each renewal, the
+library passes `noCache` and the DID's document is fetched again.
+
+**Writes after a move.** The OAuth library sends a member's writes to the PDS their token was issued for until it renews
+the token. How long a token lasts is each provider's choice: 60 minutes on the PDS we pin, longer perhaps on others. So
+`oauth-client.ts` (`followingMoves`) compares that PDS with the DID document this process holds, without asking for it,
+and when they differ the token counts as expired. The renewal goes on at the new PDS, or ends the session when that
+names another authorization server. What is left: a write goes to the old PDS for up to `IDENTITY_CACHE_TTL_S` after the
+move, or, in a process that holds no document of the account, until the token is renewed. An account deactivated there
+refuses it and the member sees an error; one still active takes it, and the member sees it saved.
+
+**A PDS address in a document is somebody else's text.** It must be a bare `https` origin on port 443, with a public
+name or one from `INTERNAL_HOSTS`, in the first matching service; anything else is no address. The egress guard then
+vets what the name resolves to.
+
+**Load.** Callers asking for one identity at once share one lookup, an outage included, and one question asks for a
+document once, failed or not. Each cache has one half for
+members and one for everyone else, of `IDENTITY_CACHE_MAX` entries and 32 MiB each, so looking up many strangers never
+costs a member their place.
 
 ## Valkey (`libs/valkey`)
 

@@ -1,20 +1,12 @@
-// Identity: who an account is. It resolves DIDs and handles and verifies the handle, with the network supplied through
-// the IdentityNetwork contract (implemented in src/libs/atproto on the egress guard).
-export type { FetchRequest, FetchTarget, HttpOutcome, IdentityNetwork, TxtOutcome } from "./contract.ts";
-export type { ResolvedDid } from "./did-doc.ts";
+// Identity: who an account is, in the app's own words. The lookups are libs/atproto/identity.ts.
 export {
-  type Consistency,
-  createDidResolver,
-  type DidResolverOptions,
+  type HandleNames,
+  type HandleVerdict,
   IdentityError,
   type IdentityErrorKind,
-} from "./resolve-did.ts";
-export { type HandleResolution, resolveHandle } from "./resolve-handle.ts";
+  identityErrorIn,
+  namesOf,
+  publicNamesOf,
+} from "./identity.ts";
 export { isReservedName, RESERVED_NAMES } from "./reserved-names.ts";
-export { type Did, type Handle, isHandleSyntax, MAX_ACCOUNT_NAME, parseDid, parseHandle } from "./syntax.ts";
-export {
-  createHandleVerifier,
-  displayHandle,
-  type HandleVerdict,
-  type HandleVerifierOptions,
-} from "./verify-handle.ts";
+export { type Did, type Handle, MAX_ACCOUNT_NAME, parseDid, parseHandle } from "./syntax.ts";

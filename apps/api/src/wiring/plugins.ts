@@ -44,7 +44,7 @@ export async function wirePlugins(
     publicPages,
     pluginProjection,
     publicProfiles,
-    handles,
+    identity,
   } = stores;
   const pluginStore =
     config.PLUGIN_STORE_URL && config.PLUGIN_STORE_ACCESS_KEY && config.PLUGIN_STORE_SECRET_KEY
@@ -106,7 +106,7 @@ export async function wirePlugins(
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
-            const verdict = await handles.verifyHandle(did);
+            const verdict = await identity.handleOf(did);
             return verdict.status === "verified" ? verdict.handle : null;
           },
           core: {
@@ -118,7 +118,7 @@ export async function wirePlugins(
               return {
                 did,
                 ...(displayName === undefined || displayName === null ? {} : { displayName }),
-                ...(handle === "handle.invalid" ? {} : { handle }),
+                ...(handle === undefined || handle === "handle.invalid" ? {} : { handle }),
               };
             },
             notify: pluginNotices({

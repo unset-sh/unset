@@ -46,7 +46,7 @@ the egress guard's `libraryFetch` into `createOAuthClient`, which wraps it with
 [`boundAtprotoFetch`](https://github.com/unset-sh/unset/blob/aa4199e203e10a05b25023df91df2c89128c415a/apps/api/src/libs/atproto/bounded-fetch.ts).
 The wrapper refuses a response larger than 1 MiB (1,048,576 bytes) before `@atproto` parses it, and
 `libraryFetch` asks the guard for the same limit. DID documents and well-known handle documents use the
-identity network, which stops at 64 KiB. This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
+identity network, which stops at 64 KiB ([identities](../libs.md#identities-libsatprotoidentityts)). This cap is on staging at `aa4199e203e10a05b25023df91df2c89128c415a`,
 which contains the change from pull request 186.
 
 The `@atproto` packages still depend on Zod 3 (`^3.23.8`), which the lockfile resolves to 3.25.76.

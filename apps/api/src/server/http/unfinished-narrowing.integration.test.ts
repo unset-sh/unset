@@ -27,6 +27,7 @@ import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../../libs/atproto/bounded-fetch.ts";
+import { online } from "../../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
 import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
 import { createSpaceCardRepo } from "../../libs/atproto/pds/space-repo.ts";
@@ -325,7 +326,10 @@ function memoryStore(gate: Faults, name: string) {
   };
   const space = createSpaceCardRepo(async (_context, _did, op) => {
     try {
-      return { kind: "ok", value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0]) };
+      return {
+        kind: "ok",
+        value: await op({ fetchHandler: serve } as unknown as Parameters<typeof op>[0], undefined as never),
+      };
     } catch (error) {
       if (error instanceof Gone) throw error;
       const { status, error: xrpcError } = error as { status?: number; error?: string };
@@ -623,38 +627,38 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
 
   const meanwhile = interruptions();
   const blocked = new Set<Did>();
-  const profiles = createPublicProfiles({
-    plcUrl: new URL("https://plc.test"),
-    dnsTimeoutMs: 100,
-    index: createAppviewIndex(pool),
-    narrowings: stored,
-    fetch: async (input) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.host === "plc.test")
-        return Response.json({
-          "@context": ["https://www.w3.org/ns/did/v1"],
-          id: decodeURIComponent(url.pathname.slice(1)),
-          alsoKnownAs: [],
-          service: [
-            {
-              id: "#atproto_pds",
-              type: "AtprotoPersonalDataServer",
-              serviceEndpoint: "https://pds.test",
-            },
-          ],
-        });
-      const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
-      if (open.outgrown(`${collection}/${rkey}`)) return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
-      const found = await open.read(collection, rkey);
-      return found.ok
-        ? Response.json({
-            uri: `at://${owner}/${collection}/${rkey}`,
-            cid: await open.cid(`${collection}/${rkey}`),
-            value: found.value,
-          })
-        : Response.json({ error: "RecordNotFound" }, { status: 400 });
-    },
-  });
+  const profiles = createPublicProfiles(
+    online({
+      index: createAppviewIndex(pool),
+      narrowings: stored,
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test")
+          return Response.json({
+            "@context": ["https://www.w3.org/ns/did/v1"],
+            id: decodeURIComponent(url.pathname.slice(1)),
+            alsoKnownAs: [],
+            service: [
+              {
+                id: "#atproto_pds",
+                type: "AtprotoPersonalDataServer",
+                serviceEndpoint: "https://pds.test",
+              },
+            ],
+          });
+        const [collection, rkey] = [url.searchParams.get("collection") ?? "", url.searchParams.get("rkey") ?? ""];
+        if (open.outgrown(`${collection}/${rkey}`)) return new Response(new Uint8Array(ATPROTO_RESPONSE_MAX_BYTES + 1));
+        const found = await open.read(collection, rkey);
+        return found.ok
+          ? Response.json({
+              uri: `at://${owner}/${collection}/${rkey}`,
+              cid: await open.cid(`${collection}/${rkey}`),
+              value: found.value,
+            })
+          : Response.json({ error: "RecordNotFound" }, { status: 400 });
+      },
+    }),
+  );
   const spacePages = createAudiencePages({
     read: async (viewer, space, _owner, collection, rkey) => {
       const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;

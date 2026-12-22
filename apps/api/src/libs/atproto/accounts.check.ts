@@ -3,10 +3,23 @@
 import { readFileSync } from "node:fs";
 import { Agent } from "@atproto/api";
 import type { PdsCall } from "./pds/repo-record.ts";
+import { createIdentity } from "./identity.ts";
 import type { Did } from "../../domains/identity/index.ts";
+import { memberClient } from "./pds/repo-client.ts";
 
 export const PDS = process.env.SPACES_PDS ?? "https://pds.local.unset.sh";
 export const PLC = new URL(process.env.SPACES_PLC ?? "https://plc.local.unset.sh");
+const directory = createIdentity({
+  network: { fetch: (input, init) => fetch(input, init), txt: () => Promise.resolve(null) },
+  plcUrl: PLC,
+  internalHosts: [new URL(PDS).hostname],
+  ttlMs: 300_000,
+  absentTtlMs: 60_000,
+  max: 100,
+  isMember: () => Promise.resolve(false),
+});
+/** Documents from the real directory. Every account here is on PDS, which a local run may reach over plain http. */
+export const identity = { documentOf: directory.documentOf, pdsOf: () => Promise.resolve(new URL(PDS)) };
 const HANDLE_DOMAIN = process.env.SPACES_HANDLE_DOMAIN ?? ".pds.local.unset.sh";
 /** A local PDS that asks for no invitation needs no admin password here. */
 const OPEN_SIGN_UP = process.env.SPACES_OPEN_SIGN_UP === "true";
@@ -80,7 +93,7 @@ export function agentOf(did: string): Agent {
 export const pdsCall = (async (_ctx, did, op) => {
   const agent = agentOf(did);
   try {
-    return { kind: "ok", value: await op(agent) };
+    return { kind: "ok", value: await op(agent, memberClient(agent, did)) };
   } catch (error) {
     const status = (error as { status?: number }).status ?? 400;
     const name = (error as { error?: string }).error ?? "rejected";

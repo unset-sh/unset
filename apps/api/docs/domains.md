@@ -35,7 +35,7 @@ content (`save-content.ts`). The route has already required `may(update)` on the
 surface did not change is omitted. The page record is rewritten only when its entries change: a card added or deleted,
 or a named card moved or laid out anew. A missing card is a conflict, not a create.
 
-The save is a compare-and-swap on the repo commit (`@atproto/api` 0.34.2 `applyWrites` `swapCommit`; there is no
+The save is a compare-and-swap on the repo commit (`com.atproto.repo.applyWrites` has a `swapCommit` and no
 per-record swap). The head is read first, then the page and cards, and the commit is refused if anything was written
 to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor opened
 it is a conflict, and the page is rewritten from the copy the swap protects, its visibility included. A delete names
@@ -449,8 +449,8 @@ which leave the session and its permission in place; then the AT Protocol grant,
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
-`app.erased_member`; once every step is done, this process drops its cached DID document and handle verdict (others
-expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the
+`app.erased_member`; once every step is done, this process drops its cached DID document and handle (others
+stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without

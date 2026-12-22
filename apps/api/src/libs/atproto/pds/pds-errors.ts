@@ -8,6 +8,8 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client";
+import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/lex-client";
+import { identityErrorIn } from "../../../domains/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 
 export function className(error: unknown): string {
@@ -38,12 +40,6 @@ function authenticate(error: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-/** RFC 9449 nonce handshake, not a dead credential; the library retries one itself. */
-export function isDpopNonceHandshake(error: unknown): boolean {
-  if (errorCode(error) === "use_dpop_nonce") return true;
-  return authenticate(error)?.includes('error="use_dpop_nonce"') === true;
-}
-
 export function isLockTimeout(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === "LockTimeout") return true;
@@ -65,21 +61,25 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
     return "auth_dead";
   }
   if (isLockTimeout(error)) return "lock_timeout";
-  if (isUnreachable(error)) return "unavailable";
+  // A renewal asks for the member's identity afresh first, so an outage there comes before any token is spent.
+  if (isUnreachable(error) || identityErrorIn(error)?.kind === "unavailable") return "unavailable";
   if (error instanceof OAuthResponseError && error.status >= 500) return "unavailable";
   return "unexpected";
 }
 
 export type OpFailure =
-  | { readonly kind: "handshake" }
   | { readonly kind: "unauthorized" }
   | { readonly kind: "rate_limited" }
   | { readonly kind: "scope_missing"; readonly scope?: string }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number }
   | { readonly kind: "retryable" }
+  /** No answer, or one that leaves open whether a write landed (`writeFailure`). Not sent again. */
+  | { readonly kind: "unanswered" }
   | { readonly kind: "unexpected" };
 
+/** The refusal a PDS named. Without one, a 4xx may come from a proxy on the way, which says nothing about the call. */
 function xrpcName(error: unknown): string | undefined {
+  if (error instanceof XrpcResponseError) return isXrpcErrorPayload(error.payload) ? error.error : undefined;
   if (!(error instanceof Error) || error.name === "" || error.name === "Error") return undefined;
   return error.name;
 }
@@ -103,9 +103,73 @@ function missingScope(error: unknown): string | undefined {
   return message === undefined ? undefined : /^Missing required scope "([^"\s]{1,256})"$/.exec(message)?.[1];
 }
 
-/** How one XRPC attempt failed. A handshake is not a 401 logout. */
+type Refusal = { readonly names: readonly string[]; readonly statuses: readonly number[] };
+
+/**
+ * Whether the official client's call was refused with one of `names`. A name counts only in an XRPC error body and under
+ * the status it comes with: a server that is down or busy (5xx, 429) says nothing of the record, whatever it names.
+ */
+export function isRefusal(error: unknown, { names, statuses }: Refusal): boolean {
+  if (!(error instanceof XrpcResponseError) || !statuses.includes(error.status)) return false;
+  return isXrpcErrorPayload(error.payload) && names.includes(error.error);
+}
+/** The lexicons give no status. @atproto/pds 0.6.0 answers 400; the other is what HTTP has for the same thing. */
+export const notFound = (name: "RecordNotFound" | "BlobNotFound" | "RepoNotFound"): Refusal => ({
+  names: [name],
+  statuses: [400, 404],
+});
+export const INVALID_SWAP: Refusal = { names: ["InvalidSwap"], statuses: [400, 409] };
+
+/**
+ * What a PDS refuses a commit with before it writes, read in @atproto/pds 0.6.0 (dist/) and what it runs on. A 429 is
+ * left out though that PDS sends one before it writes: a proxy or another PDS may count a commit it already carried out.
+ */
+const WROTE_NOTHING: readonly Refusal[] = [
+  // api/com/atproto/repo/{applyWrites,putRecord}.js, repo/prepare.js, actor-store/{repo,blob}/transactor.js, whose
+  // transaction a throw undoes; InvalidToken: auth-verifier.js.
+  {
+    names: ["InvalidRequest", "InvalidToken", "BlobNotFound", "InvalidMimeType", "InvalidSize"],
+    statuses: [400],
+  },
+  // auth-verifier.js, and @atproto/oauth-provider 0.28.0 errors/*.js for the token and its proof.
+  {
+    names: [
+      "AuthenticationRequired",
+      "AuthMissing",
+      "AccountTakedown",
+      "AccountDeactivated",
+      "invalid_token",
+      "invalid_dpop_proof",
+      "use_dpop_nonce",
+    ],
+    statuses: [401],
+  },
+  // auth-verifier.js.
+  { names: ["AccountNotFound"], statuses: [403] },
+  // @atproto/xrpc-server 0.13.20 util.js, and body-parser, which it reads a body with.
+  { names: ["PayloadTooLarge", "PayloadTooLargeError"], statuses: [413] },
+  { names: ["UnsupportedMediaType", "UnsupportedMediaTypeError"], statuses: [415] },
+];
+
+/** The PDS answered a write with what does not say whether it was carried out. */
+class UncertainWriteError extends Error {
+  override readonly name = "UncertainWriteError";
+}
+
+/** Whether the official client's call got one of the refusals after which nothing was written. */
+export const wroteNothing = (error: unknown): boolean => WROTE_NOTHING.some((refusal) => isRefusal(error, refusal));
+
+/** Why a write by the official client failed: `error` itself, unless it is an answer after which it may have landed. */
+export function writeFailure(error: unknown): unknown {
+  if (!(error instanceof XrpcResponseError)) return error;
+  if (wroteNothing(error)) return error;
+  // The grant does not cover the call (@atproto/oauth-scopes 0.6.0 scope-missing-error.js, RFC 6750 section 3.1).
+  if (error.status === 403 && scopeMissing(error)) return error;
+  return new UncertainWriteError("The answer does not say whether the write landed", { cause: error });
+}
+
+/** How one XRPC attempt failed. */
 export function opFailure(error: unknown): OpFailure {
-  if (isDpopNonceHandshake(error)) return { kind: "handshake" };
   const status = statusOf(error);
   if (status === 401) return { kind: "unauthorized" };
   if (status === 429) return { kind: "rate_limited" };
@@ -124,5 +188,6 @@ export function opFailure(error: unknown): OpFailure {
   // Not a wrapped one, which the member's OAuth session throws: writes that lost their answer would be sent again.
   if (error instanceof NetGuardError && isUnreachable(error)) return { kind: "retryable" };
   if (status !== undefined && status >= 500) return { kind: "retryable" };
+  if (error instanceof XrpcFetchError || error instanceof UncertainWriteError) return { kind: "unanswered" };
   return { kind: "unexpected" };
 }

@@ -343,11 +343,20 @@ describe("backend accounts", () => {
       sentAt: "2026-11-28T06:30:25.000Z",
       seen: false,
     };
-    const listed = over(200, { data: [entry], count: 1, cursor: entry.id });
+    // Whom an entry is about has to reach the page: it opens and matches entries by these.
+    const about = { ...entry, plugin: null, place: null };
+    const friend = {
+      ...about,
+      reason: "friend_request",
+      topic: "ada.example.com",
+      member: `did:plc:${"a".repeat(24)}`,
+    };
+    const joined = { ...about, reason: "community_accepted", topic: "riders", community: `did:plc:${"c".repeat(24)}` };
+    const listed = over(200, { data: [entry, friend, joined], count: 1, cursor: entry.id });
     const signal = deadline();
     expect(await listed.accounts.notifications(TOKEN, signal, 5)).toEqual({
       ok: true,
-      list: { entries: [entry], count: 1, more: true },
+      list: { entries: [entry, friend, joined], count: 1, more: true },
     });
     expect([listed.seen[0]?.method, listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
       "GET",

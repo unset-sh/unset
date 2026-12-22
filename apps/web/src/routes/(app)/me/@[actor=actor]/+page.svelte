@@ -51,6 +51,7 @@
       <ProfileHeader
         name={shown.name}
         handle={profile.handle}
+        lastHandle={profile.lastHandle}
         did={profile.did}
         description={profile.description}
         avatar={profile.avatar}

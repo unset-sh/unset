@@ -6,7 +6,6 @@ import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createAtprotoRuntime } from "./wiring/atproto-runtime.ts";
 import { NOTIFIED_SWEEP_MS, runGraphWorker, UNNOTIFIED_SWEEP_MS } from "./server/jobs/graph-worker.ts";
 import { createLogger, warnOnFailure } from "./shared/log/index.ts";
-import { libraryFetch } from "./libs/egress/index.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
 import { countProfileLevels } from "./libs/postgres/authorizer.ts";
 import { createPool } from "./libs/postgres/pool.ts";
@@ -17,14 +16,13 @@ import { createAuthDatabase } from "./libs/auth/database.ts";
 import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
 import { createAccountChecks } from "./libs/postgres/account-checks.ts";
-import { readHostStatus } from "./libs/atproto/pds/host-status.ts";
-import { createHandleVerifier, type Did } from "./domains/identity/index.ts";
 import { checkAccounts } from "./server/jobs/account-checks.ts";
 import { reportPageSync, runPageSync } from "./server/jobs/page-sync.ts";
 import { wireAuthz } from "./wiring/authz.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
+import { wirePublicRepos } from "./wiring/public-repos.ts";
 import { wirePageSync } from "./wiring/page-sync.ts";
 
 const config = bootOrExit(backendConfig);
@@ -63,12 +61,9 @@ const authDatabase = createAuthDatabase({
   max: config.PG_AUTH_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-const { pdsCall, guard, plcUrl, network, resolveDid, finishRenewals } = await createAtprotoRuntime(
-  config,
-  pool,
-  lockPool,
-  log,
-).catch(exitOnConfigError);
+const { pdsCall, guard, identity, finishRenewals } = await createAtprotoRuntime(config, pool, lockPool, log).catch(
+  exitOnConfigError,
+);
 // The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
 // verdict is shared with the API.
 const { cache: valkey } = createValkeys(config);
@@ -79,29 +74,18 @@ const { graph, graphDue, spaceNotify } = wireGraph({
   graphLockPool,
   pdsCall,
   guard,
-  plcUrl,
   valkey,
   notificationStore: createNotificationStore(pool),
   memberUser: createMemberUser(authDatabase),
-  handles: createHandleVerifier({
-    network,
-    resolveDid,
-    verifyTtlS: config.HANDLE_VERIFY_TTL_S,
-    invalidTtlS: config.HANDLE_INVALID_TTL_S,
-    cacheMax: config.HANDLE_CACHE_MAX,
-    onUnexpected: (error) => log.logError(error),
-  }),
+  identity,
 });
 const { queued } = wireAuthz(config, log, pool);
-const publicRepos = {
-  fetch: libraryFetch(guard, plcUrl),
-  pdsOf: async (did: Did) => (await resolveDid(did, { consistency: "fresh" })).pds,
-};
+const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pageLease, pageChanges, narrowings, finishPage } = wirePageCards(
   { log, pool, pageLockPool, pdsCall, facts: queued.facts, publicRepos },
-  wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
+  wireImages({ config, log, guard, identity, pdsCall, valkey }),
 );
 const pageSync = wirePageSync({ log, pool, pageChanges, pageLease, finishPage, repair: queued.repair });
 const accountChecks = createAccountChecks(pool);
@@ -109,10 +93,7 @@ const checkInactive = async (): Promise<void> => {
   try {
     const { count, failed } = await checkAccounts({
       ...accountChecks,
-      ask: async (did) => {
-        const pds = await publicRepos.pdsOf(did);
-        return pds === null ? undefined : readHostStatus(publicRepos.fetch, pds, did);
-      },
+      ask: hostStatus,
     });
     if (count > 0) log.info("account.checked", { count });
     if (failed > 0) log.warn("account.check_failed", { count: failed });

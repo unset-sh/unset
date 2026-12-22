@@ -108,6 +108,37 @@ test("a member sees the count, the invite link, the members and can leave", () =
   expect(screen.getByRole("button", { name: "Leave Riders" })).toBeInTheDocument();
 });
 
+test("people are linked by DID; the last known name serves in a list, never for who did or asks something", () => {
+  const [ANA, BEN, CAT] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}`);
+  const people = [
+    { did: ANA, handle: "ana.unset.test" },
+    { did: BEN, lastHandle: "ben.unset.test" },
+    { did: CAT, handle: "handle.invalid" },
+  ];
+  const at = "2026-12-09T01:00:00.000Z";
+  const community = { ...GROUP, about: { displayName: "Riders" } };
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const linked = (ben = BEN) => {
+    const names = { "@ana.unset.test": ANA, [ben ?? ""]: BEN, [CAT ?? ""]: CAT };
+    for (const [name, did] of Object.entries(names))
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", `/@${did}`);
+  };
+  const members = member(
+    standing,
+    people.map((each) => ({ ...each, roles: ["member"] })),
+  );
+  linked("@ben.unset.test");
+  members.unmount();
+  const requests = people.map((each) => ({ ...each, createdAt: at }));
+  const asking = page(community, { shell: { signedIn: true }, standing: { ...standing, requests } });
+  linked();
+  expect(screen.getByRole("button", { name: `Let ${BEN} in` })).toBeInTheDocument();
+  asking.unmount();
+  const entries = people.map((each) => ({ ...each, kind: "joined", at }));
+  page(community, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null } });
+  linked();
+});
+
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
   const shown = page(GROUP, {
     cards: [{ kind: "text", text: "Welcome, riders." }],
