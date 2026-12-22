@@ -695,6 +695,18 @@ A `moving` that stays means the member's PDS does not answer or their sign-in ha
 member's own choice. Neither can be finished for them: do not delete the rows, and roll back only once the owner accepts
 that those cards show again, or fix forward.
 
+Before restoring an API image from before migration `20261222214707_access_ended`, finish what members ended in the same
+way: that image does not read `app.access_ended`, so whoever was taken off would be let in again until their removal is
+done. With `web` stopped and `api` running, ask for the visits and count what is left:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "UPDATE app.graph_due SET due_at = now() WHERE did IN (SELECT actor FROM app.access_ended)"
+dc exec postgres psql -U postgres -d unset -c "SELECT state, count(*) FROM app.access_ended GROUP BY state"
+```
+
+A row that stays waits for a data server or for its member to sign in again. Do not delete it.
+
 Restore previous app digests only after checking schema compatibility, and together with the commit they were built
 from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
 needs its own commit's Compose files, with today's Tap definitions carried over as above. An image rollback does not undo a

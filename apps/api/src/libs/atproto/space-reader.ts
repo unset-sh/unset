@@ -57,8 +57,8 @@ const SCAN_DEADLINE_MS = 15_000;
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = boundAtprotoFetch(options.fetch);
   // One credential per (viewer, space) for 10 seconds, long enough for one page's reads. A space host checks the
-  // member list when it issues a credential, not on each read, so a longer hold would let someone just removed (an
-  // ended friendship) keep reading until it ran out.
+  // member list when it issues a credential, not on each read, so someone just removed could keep reading until it ran
+  // out: a page someone else shares is read with a reader of its own (audience-pages.ts).
   const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
 
   const issuing = new Map<string, ReturnType<typeof issue>>();

@@ -159,7 +159,7 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
           ? await at.put(undefined, as(token, deadline))
           : await at.delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true };
+        return result.data.waiting ? { ok: true, waiting: true } : { ok: true };
       }),
 
     answer: (token, did, approved, deadline) =>

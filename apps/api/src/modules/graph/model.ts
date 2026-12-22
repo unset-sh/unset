@@ -32,7 +32,9 @@ export const RelationshipBody = closed({
   blocked: t.Boolean(),
   muted: t.Boolean(),
 });
-export const SafetyBody = closed({ on: t.Boolean() });
+/** `waiting`: it holds on unset from now on, and a data server that did not answer is still to be told. */
+const waiting = t.Optional(t.Literal(true));
+export const SafetyBody = closed({ on: t.Boolean(), waiting });
 export const StateBody = closed({ state: State });
 
 const Person = {

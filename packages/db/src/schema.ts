@@ -282,6 +282,37 @@ export const pageUnpublished = app.table("page_unpublished", {
 });
 
 /**
+ * Access a member has taken back and whose records may still say otherwise (apps/api domains/graph/ended.ts): written
+ * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
+ * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
+ * friendship it ends once that is known, or the record someone wrote elsewhere meanwhile.
+ */
+export const accessEnded = app.table(
+  "access_ended",
+  {
+    actor: did().notNull(),
+    other: did().notNull(),
+    action: text().notNull(),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    askedAt: timestamp("asked_at", { withTimezone: true, mode: "date" }).notNull(),
+    state: text().notNull().default("pending"),
+    attempt: text(),
+  },
+  (table) => [
+    primaryKey({ name: "access_ended_key", columns: [table.actor, table.other, table.action] }),
+    index("access_ended_other").on(table.other, table.actor),
+    check(
+      "access_ended_action",
+      sql`${table.action} IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block')`,
+    ),
+    check("access_ended_state", sql`${table.state} IN ('pending', 'settling', 'conflict')`),
+    check("access_ended_attempt", sql`length(${table.attempt}) <= 128`),
+  ],
+);
+
+/**
  * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.

@@ -8,6 +8,7 @@ import { createGraph, type Graph } from "../domains/graph/graph.ts";
 import { A, B, C, inboxOf, world } from "../domains/graph/test-world.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -57,11 +58,12 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   prefix = `graph-test-${crypto.randomUUID()}`;
-  await sql(`DELETE FROM app.graph_due; DELETE FROM app.erased_member; DELETE FROM app.erasure_pending;
+  await sql(`DELETE FROM app.graph_due; DELETE FROM app.access_ended; DELETE FROM app.erased_member; DELETE FROM app.erasure_pending;
     INSERT INTO app.oauth_session SELECT * FROM app.grants ON CONFLICT DO NOTHING`);
   hosts = startHosts();
   graph = createGraph({
     ...hosts.world.ports,
+    ended: createAccessEnded(pool),
     pending: due.changed,
     ahead: async (did) => {
       const asked = await due.ahead(did);
@@ -203,6 +205,39 @@ test("an ending the other member's host missed is delivered, and his side ends t
   await makeDue();
   await delivered();
   await until(() => !friends().theirs);
+}, 60_000);
+
+const CHOSEN = "sh.unset.space.chosen";
+const chosen = () => hosts.world.list(A, CHOSEN).has(B);
+/** Alice takes Bob off the people she chose, and the process dies once that is recorded. */
+const removeThenDie = () =>
+  createAccessEnded(pool).begin({ actor: A, other: B, action: "remove_chosen", askedAt: new Date().toISOString() }, [
+    A,
+  ]);
+const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
+
+test("a removal recorded by a process that died before any write is finished without the member", async () => {
+  await graph.choose(A, B, true);
+  await removeThenDie();
+  expect({ chosen: chosen(), unfinished: await unfinished() }).toEqual({ chosen: true, unfinished: 1 });
+  start("only");
+  await makeDue();
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+}, 60_000);
+
+test("a removal waits for a grant that was lost, and goes on by itself once the member is back", async () => {
+  await graph.choose(A, B, true);
+  await sql(`DELETE FROM app.oauth_session WHERE did = '${A}'`);
+  await removeThenDie();
+  const app = start("only");
+  await makeDue();
+  await until(async () => !(await queued(A)));
+  expect({ chosen: chosen(), unfinished: await unfinished() }).toEqual({ chosen: true, unfinished: 1 });
+  await sql("INSERT INTO app.oauth_session SELECT * FROM app.grants ON CONFLICT DO NOTHING");
+  await until(async () => (await unfinished()) === 0);
+  expect(chosen()).toBe(false);
+  expect(app.logged("graph.look_failed")).toHaveLength(0);
 }, 60_000);
 
 test("a member is visited at once when prompted, without waiting for the next look", async () => {

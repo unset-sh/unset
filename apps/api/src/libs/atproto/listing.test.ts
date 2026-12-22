@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
 import { spacesOf } from "../../domains/account/export.ts";
+import { endedInMemory } from "../../domains/graph/test-world.ts";
 import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
@@ -271,6 +272,7 @@ describe("records others wrote in a space", () => {
       foreign: createForeignSpaceWrites(pdsCall),
       members: createMemberLists(pdsCall, silent),
       reader,
+      ended: endedInMemory(),
       isMember: async () => true,
       tell: async () => undefined,
       now: () => "2026-12-06T12:00:00.000Z",

@@ -25,6 +25,7 @@ export const socialDefaults = {
     inbox: unused("graph.inbox"),
     chosen: unused("graph.chosen"),
     choose: unused("graph.choose"),
+    closed: () => Promise.resolve({ ok: true, value: new Set() }),
     safety: unused("graph.safety"),
     block: unused("graph.block"),
     unblock: unused("graph.unblock"),

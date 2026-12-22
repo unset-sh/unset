@@ -26,6 +26,7 @@ export type Context = {
   readonly own: GraphPorts["own"];
   readonly foreign: GraphPorts["foreign"];
   readonly members: GraphPorts["members"];
+  readonly ended: GraphPorts["ended"];
   readonly now: () => string;
   readonly reader: GraphPorts["reader"];
   readonly tell: (to: Did, reason: TellReason, about: Did) => Promise<void>;
@@ -34,7 +35,7 @@ export type Context = {
 };
 
 export function createContext(ports: GraphPorts): Context {
-  const { own, foreign, members, now } = ports;
+  const { own, foreign, members, ended, now } = ports;
   const reader: GraphPorts["reader"] = {
     ...ports.reader,
     async read(viewer, space, repo, collection, rkey, left) {
@@ -71,5 +72,5 @@ export function createContext(ports: GraphPorts): Context {
     // A block made while a request was announced has already taken back what it found, so it is read again.
     if (reason === "friend_request" && (await shutOut(to, about))) await untell(to, about);
   };
-  return { ports, own, foreign, members, now, reader, tell, untell };
+  return { ports, own, foreign, members, ended, now, reader, tell, untell };
 }

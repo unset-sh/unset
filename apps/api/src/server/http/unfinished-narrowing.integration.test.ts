@@ -671,7 +671,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
     }),
   );
-  const spacePages = createAudiencePages({
+  const spacePages = createAudiencePages(() => ({
     read: async (viewer, space, _owner, collection, rkey) => {
       const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
       if (!ADMITTED[audience].includes(viewer)) return { ok: false, reason: "forbidden" };
@@ -680,7 +680,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       const found = await spaces[audience].read(collection, rkey);
       return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
     },
-  });
+  }));
   const authorizer = {
     may: meanwhile.at("a decision", (...asked: Parameters<Authorizer["may"]>) => levels.authorizer.may(...asked)),
   };

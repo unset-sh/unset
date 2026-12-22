@@ -5,6 +5,7 @@ import type { Connection } from "@unset-sh/server-kit";
 import type { GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPool } from "../libs/postgres/pool.ts";
@@ -29,7 +30,7 @@ export type GraphAppOptions = {
 };
 
 /** The ports of the world at `hosts`; a host that does not answer is unreachable, as the adapters say it. */
-export function portsAt(hosts: string): GraphPorts {
+export function portsAt(hosts: string): Omit<GraphPorts, "ended"> {
   const call =
     (path: string) =>
     async (...args: unknown[]) => {
@@ -53,7 +54,7 @@ export function portsAt(hosts: string): GraphPorts {
     tell: call("tell"),
     newKey: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
-  } as unknown as GraphPorts;
+  } as unknown as Omit<GraphPorts, "ended">;
 }
 
 if (import.meta.main) {
@@ -79,7 +80,7 @@ if (import.meta.main) {
       pool,
       graphDue: createGraphDue(pool),
       notified: options.notified,
-      ports: portsAt(options.hosts),
+      ports: { ...portsAt(options.hosts), ended: createAccessEnded(pool) },
       hold: (did, work, onLost) =>
         withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),

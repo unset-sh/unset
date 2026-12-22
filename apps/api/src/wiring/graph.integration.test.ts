@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
 import type { Did } from "../domains/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -55,6 +56,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
       },
       writers: async () => ({ ok: true, repos: [] }),
     },
+    ended: createAccessEnded(pool),
     isMember: async () => true,
     tell: async () => undefined,
     newKey: () => "k",

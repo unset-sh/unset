@@ -55,7 +55,7 @@ export type ProfileDeps = {
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
   readonly trust: Pick<TrustPort, "newcomer">;
 };
 

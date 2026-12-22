@@ -15,7 +15,7 @@ type Search = {
 
 export function createMemberExport(pool: Pool) {
   return async (userId: string, did: Did): Promise<AppHeld> => {
-    const [notifications, search, trust, chat, groups] = await Promise.all([
+    const [notifications, search, trust, chat, groups, ended] = await Promise.all([
       pool`
         SELECT reason, topic, text, plugin, created_at AS "createdAt", seen_at AS "seenAt"
           FROM app.notification WHERE user_id = ${userId}::uuid ORDER BY created_at DESC` as Promise<Notification[]>,
@@ -33,6 +33,10 @@ export function createMemberExport(pool: Pool) {
       pool`
         SELECT group_did AS "group", updated_at AS since
           FROM app.group_grant WHERE member_did = ${did} ORDER BY group_did` as Promise<{ group: Did; since: Date }[]>,
+      // Only what the member asked for: what others ended with them is not theirs to know.
+      pool`
+        SELECT action AS "ended", other AS "with", asked_at AS "askedAt"
+          FROM app.access_ended WHERE actor = ${did} ORDER BY asked_at` as Promise<AppHeld["removals"]>,
     ]);
     const [choices] = search;
     return {
@@ -50,6 +54,7 @@ export function createMemberExport(pool: Pool) {
       newMemberLimits: trust[0] ?? null,
       chat: chat[0] ?? null,
       communities: groups,
+      removals: ended,
     };
   };
 }

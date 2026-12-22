@@ -7,19 +7,23 @@
 //   host enforces;
 // - blocks and mutes: `block` and `mute` records in the member's private space, keyed by the other account's DID; a
 //   blocked account is also barred from the inbox (packages/lexicons/lexicons/sh/unset/graph/block.json) and ignored in chat.
-// Nothing here is stored by unset: the inbox is read when the member opens it, and the notices in it bring the
+// Unset stores none of this, only what a member ended until the records say so too (./ended.ts): the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
 import type { Did } from "../identity/index.ts";
+import type { Audience } from "../profile/audience.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext } from "./context.ts";
+import { closedAudiences } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
 import { createPublisher } from "./publish.ts";
+import { createRemovals, type Removed } from "./removals.ts";
 import { fail, OK, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
 
+export type { Removed } from "./removals.ts";
 export {
   ANSWER,
   BLOCK,
@@ -44,6 +48,7 @@ export function createGraph(ports: GraphPorts) {
   const blocks = createBlocks(ctx, follows, friendships);
   const inbox = createInbox(ctx, friendships, blocks);
   const chosen = createChosen(ctx);
+  const removals = createRemovals(ctx, { remove_chosen: ({ actor, other }) => chosen.takeOff(actor, other) });
   const { publish, publishing } = createPublisher(ctx);
 
   const graph = {
@@ -98,6 +103,7 @@ export function createGraph(ports: GraphPorts) {
     <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
+  const unchoose = removals.remove("remove_chosen", locked);
   return {
     side: reading(graph.side),
     ask: locked(publishing(graph.ask)),
@@ -140,13 +146,30 @@ export function createGraph(ports: GraphPorts) {
     unblock: locked(graph.unblock),
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
-    choose: locked(graph.choose),
+    /** Adds `other` to the people the member picked (`on`), once an earlier removal is finished, or takes them off. */
+    choose: async (me: Did, other: Did, on: boolean): Promise<Outcome<Removed>> => {
+      if (!on) return unchoose(me, other);
+      const known = await ctx.ended.between(me, other).catch(() => null);
+      if (known === null) return fail("failed");
+      return locked(async () => {
+        const first = await removals.finishFirst(me, other, "remove_chosen", known);
+        const added = first.ok ? await graph.choose(me, other) : first;
+        return added.ok ? { ok: true, value: { waiting: false } } : added;
+      })(me);
+    },
+    /** The audiences of `owner` that something ended keeps from `viewer`; fails when that cannot be read. */
+    closed: async (viewer: Did, owner: Did): Promise<Outcome<ReadonlySet<Audience>>> => {
+      const ended = await ctx.ended.between(viewer, owner).catch(() => null);
+      return ended === null ? fail("failed") : { ok: true, value: closedAudiences(ended, owner, viewer) };
+    },
     /**
-     * Retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
+     * Finishes what the member ended, retries portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists; used by
      * the standalone worker too. One run takes the inbox writers it has time for and answers the `place` the next one
      * goes on from; the caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
+      // What the member ended goes before anything that could let someone in.
+      const removed = await locked(removals.finishAll)(me);
       const sent = await locked(graph.sendPending)(me);
       const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
       let next = place;
@@ -166,7 +189,8 @@ export function createGraph(ports: GraphPorts) {
         const published = await publish(me, true);
         return settled.ok && !published.ok ? published : settled;
       })(me);
-      return next === undefined ? result : { ...result, place: next };
+      const all = result.ok && !removed.ok ? removed : result;
+      return next === undefined ? all : { ...all, place: next };
     },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

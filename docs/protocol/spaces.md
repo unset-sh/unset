@@ -13,7 +13,7 @@ Members' private data lives in [atproto spaces](https://atproto.com/guides/space
 
 Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fallback. Private data a member owns is never kept in Unset's Postgres, not even as a copy for when spaces fail. If a member's PDS cannot serve spaces, the features that need them answer "unavailable" or "unsupported" and fail closed. They never fall back to a public record or to a store Unset controls.
 
-Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph job and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
+Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph job and the space reader cache nothing private between requests. The reader keeps a credential for a member's own space for 10 seconds, and one for a page someone else shares only while it reads that page.
 
 Reads go straight to the member's PDS, and that stays the baseline. One pilot, after the refactor's bookmark work, may keep a private projection of the owner's bookmarks in Postgres, each row readable only by its owner. No other private data joins it without a recorded decision, and nothing waits for it.
 
@@ -45,7 +45,7 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 ## The behaviour Unset depends on
 
 1. Only the owner can read the private space. Another account's read is refused.
-2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, which is why the reader keeps one for only 10 seconds.
+2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, so the reader asks for a new one for each page someone else shares. What the member ended holds even before their server has the change ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)).
 3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
 4. A record deleted from a space is gone for every reader.
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.

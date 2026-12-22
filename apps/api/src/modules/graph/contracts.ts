@@ -12,6 +12,7 @@ export type GraphPort = Pick<
   | "inbox"
   | "chosen"
   | "choose"
+  | "closed"
   | "safety"
   | "block"
   | "unblock"

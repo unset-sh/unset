@@ -822,7 +822,13 @@ export type Accounts = {
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
-  setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /** `waiting`: it holds on unset, and the member's data server is still to be told. */
+  setChosen(
+    token: string,
+    did: string,
+    on: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; waiting?: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
   /** One part of the member's inbox: the first, or the one `cursor` asks for. */
   inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;

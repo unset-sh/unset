@@ -448,6 +448,7 @@ Three tables remember what is left; the queue holds DIDs and nothing else.
 | `appview.page_change`  | Look at this page                                       | A try that began after the last ask found it right                 |
 | `app.page_narrowing`   | A change to fewer people is unfinished, or was finished | [Its own states](domains.md#changes-to-fewer-people)               |
 | `app.page_unpublished` | The audiences' copies may differ from the page          | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.access_ended`     | What a member ended is not in the records yet           | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
 flowchart TD
@@ -534,6 +535,18 @@ flowchart TD
 - **The member's lock** is the requests' own, on two connections kept for the job. Before each write and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
+
+### What a member ended
+
+Taking someone off the people chosen is recorded in `app.access_ended` before anything else
+([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `domains/graph/ended.ts` says who
+is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
+
+- The row, a visit in a minute and a new version of the page are one transaction, made before the lock is asked for.
+- The request then changes the records under the member's lock. When that fails it answers `waiting`, and the visit goes on.
+- A visit finishes what its member ended before it does anything else.
+- Each look at who is due adds members with something unfinished and a grant but no visit, which is how one who signs in
+  again after losing the grant is found.
 
 [`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
 queue, takes the other member's host away and shifts the clock.

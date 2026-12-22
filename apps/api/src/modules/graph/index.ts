@@ -2,7 +2,7 @@
 // pages. Each route acts as the caller, on their own records and the other account's inbox (src/domains/graph).
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
-import { CHOSEN_LIMIT, type Failure } from "../../domains/graph/graph.ts";
+import { CHOSEN_LIMIT, type Failure, type Removed } from "../../domains/graph/graph.ts";
 import type { Did, HandleNames } from "../../domains/identity/index.ts";
 import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
@@ -70,6 +70,8 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
     ? send(429, problem(429, "new_member_limit"))
     : send(503, problem(503, "trust_unavailable"));
 }
+
+const waitingOf = ({ waiting }: Removed) => (waiting ? { waiting: true as const } : {});
 
 /** How long a list of accounts waits for one's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 5_000;
@@ -395,12 +397,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: 'Take an account off the caller\'s "People I choose"',
+          description:
+            "Holds from now on, also when the caller's data server does not answer: then `waiting`, and unset tells it " +
+            "once it does.",
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const done = await graph.choose(session.did, params.did as Did, false);
-        return done.ok ? { on: false } : refusal(status, done.failure);
+        return done.ok ? { on: false, ...waitingOf(done.value) } : refusal(status, done.failure);
       },
     );
 }

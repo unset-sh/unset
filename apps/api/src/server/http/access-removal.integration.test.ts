@@ -1,0 +1,338 @@
+// Someone taken off a relationship gets nothing more through it from that moment, over HTTP: with the data server of the
+// member who ended it away, with an answer already on its way, on another copy of the API, and whatever is asked in
+// between. Sessions, locks, permissions and what was ended are real, in Postgres. The members' data servers are in memory
+// (domains/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createPublicPages } from "../../domains/authz/public-page.ts";
+import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
+import { A as OWNER, B as READER, world } from "../../domains/graph/test-world.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import { CARD_COLLECTION, type PublicRecordRead } from "../../domains/page/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../domains/page/visibility.ts";
+import { startTestMembers } from "../../libs/auth/test-members.ts";
+import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
+import { online } from "../../libs/atproto/identity.fake.ts";
+import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
+import { createAccessEnded } from "../../libs/postgres/access-ended.ts";
+import { createAppviewIndex } from "../../libs/postgres/appview-index.ts";
+import { createPostgresAuthorizer, createStandings } from "../../libs/postgres/authorizer.ts";
+import { createGraphDue } from "../../libs/postgres/graph-due.ts";
+import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
+import { createMemberExport } from "../../libs/postgres/member-export.ts";
+import { createMembers } from "../../libs/postgres/members.ts";
+import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
+import type { Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { internalApi } from "./internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+
+type Audience = "followers" | "friends" | "chosen";
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+const CREATED = "2026-12-01T12:00:00.000Z";
+const PICTURE = { rkey: "3n3pfgfshrz2d", cid: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" };
+const listOf = (audience: Audience) => `sh.unset.space.${audience}` as const;
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+let lockPools: readonly Pool[];
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+const tokens = new Map<Did, string>();
+let servers: ReturnType<typeof startServers>;
+const sql = (text: string) => postgres.sql(database, text);
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+  lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
+  members = await startTestMembers(postgres, database, WEB_ORIGIN);
+  for (const did of [OWNER, READER]) tokens.set(did, await members.signIn(did));
+  const page = { $type: PAGE_COLLECTION, createdAt: CREATED, visibility: "public", cards: [] };
+  await sql(`
+    INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${OWNER}', 'public', true);
+    INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
+      ('${OWNER}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Owner"}'),
+      ('${OWNER}', '${PAGE_COLLECTION}', '${MAIN_PAGE}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(page)}')`);
+}, 60_000);
+afterAll(async () => {
+  await members?.close();
+  await postgres?.stop();
+});
+beforeEach(async () => {
+  await sql("DELETE FROM app.access_ended; DELETE FROM app.graph_due");
+  servers = startServers();
+});
+
+/** What the owner's space for `audience` holds: one card, which shows a picture. */
+function shared(audience: Audience, path: string): PublicRecordRead {
+  if (path === `${PAGE_COLLECTION}/${MAIN_PAGE}`) {
+    const cards = [{ uri: `at://${OWNER}/${CARD_COLLECTION}/${audience}`, visibility: audience }];
+    return { ok: true, value: { $type: PAGE_COLLECTION, createdAt: CREATED, visibility: "public", cards } };
+  }
+  if (path !== `${CARD_COLLECTION}/${audience}`) return { ok: false, reason: "not_found" };
+  const image = { uri: `at://${OWNER}/sh.unset.embed.image/${PICTURE.rkey}`, cid: PICTURE.cid };
+  const content = { $type: "sh.unset.card.pictures", images: [{ image, alt: audience }] };
+  return { ok: true, value: { $type: CARD_COLLECTION, content } };
+}
+
+/** The two members' data servers. */
+function startServers() {
+  const w = world();
+  const away = new Set<Did>();
+  let held: { what: string; did: Did; reached: () => void; go: Promise<void> } | undefined;
+  const arrive = async (what: string, did: Did) => {
+    if (held?.what === what && held.did === did) {
+      const here = held;
+      held = undefined;
+      here.reached();
+      await here.go;
+    }
+    return !away.has(did);
+  };
+  const unreachable = { ok: false as const, failure: "pds_unreachable" as const, reason: "unavailable" as const };
+  type Call = (...args: never[]) => Promise<unknown>;
+  /** `group`, each of whose calls goes to the server of the account `at` names among its arguments. */
+  const over = <G extends object>(name: string, group: G, at: (args: readonly unknown[]) => unknown): G =>
+    Object.fromEntries(
+      Object.entries(group as Record<string, Call>).map(([call, run]) => [
+        call,
+        async (...args: never[]) =>
+          (await arrive(`${name}.${call}`, at(args) as Did)) ? run(...args) : { ...unreachable },
+      ]),
+    ) as G;
+  const first = (args: readonly unknown[]) => args[0];
+  const { own, foreign, reader, published } = w.ports;
+  const ports: GraphPorts = {
+    ...w.ports,
+    own: over("own", own, first),
+    foreign: over("foreign", foreign, first),
+    members: over("members", w.ports.members, first),
+    // A record in a space is read from its writer's server.
+    reader: over("reader", reader, (args) => (args.length > 2 ? args[2] : args[0])),
+    ...(published === undefined ? {} : { published: over("published", published, first) }),
+    ended: createAccessEnded(pool),
+    pending: createGraphDue(pool).changed,
+    now: () => new Date().toISOString(),
+    newKey: () => crypto.randomUUID(),
+  };
+  return {
+    world: w,
+    away,
+    arrive,
+    ports,
+    /** Holds the next `what` at `did`'s server, until `release`. */
+    hold: (what: string, did: Did) => {
+      const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      held = { what, did, reached: reached.resolve, go: go.promise };
+      return { reached: reached.promise, release: go.resolve };
+    },
+  };
+}
+
+/** One copy of the API: what it answers with, and the visit its graph job makes. */
+function copy(at: 0 | 1 = 0) {
+  const { ports, arrive, world: w } = servers;
+  const lockPool = lockPools[at] as Pool;
+  const graph = createGraph({
+    ...ports,
+    serialize: (did, work) =>
+      withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+  });
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
+  const app = internalApi(
+    testDeps({
+      sessions: { current: (headers) => members.sessions.current(headers) },
+      authorizer,
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicProfiles: createPublicProfiles(
+        online({
+          index: createAppviewIndex(pool),
+          narrowings: createPageNarrowings(pool),
+          fetch: async (input) => {
+            const url = new URL(input instanceof Request ? input.url : String(input));
+            if (url.host !== "plc.test") return Response.json({ error: "RecordNotFound" }, { status: 400 });
+            return Response.json({
+              "@context": ["https://www.w3.org/ns/did/v1"],
+              id: decodeURIComponent(url.pathname.slice(1)),
+              alsoKnownAs: [],
+              service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://pds.test" }],
+            });
+          },
+        }),
+      ),
+      discoverability: { get: async () => ({ searchEngines: false, aiSearch: false }) as never },
+      narrowings: createPageNarrowings(pool),
+      members: createMembers(pool),
+      privatePages: { read: async () => ({ ok: true, cards: [] }) },
+      audiencePages: createAudiencePages(() => {
+        // As a space host does: the member list is asked once, for the credential the rest of the page is read with.
+        const admitted = new Map<string, boolean>();
+        return {
+          read: async (viewer, space, owner, collection, rkey) => {
+            const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
+            const may = admitted.get(space) ?? w.list(owner, listOf(audience)).has(viewer);
+            admitted.set(space, may);
+            if (!(await arrive(`shared.${collection}`, owner))) return { ok: false, reason: "unavailable" };
+            if (!may) return { ok: false, reason: "forbidden" };
+            const found = shared(audience, `${collection}/${rkey}`);
+            return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
+          },
+        };
+      }),
+      libraryImages: {
+        read: async (owner: Did) => {
+          await arrive("picture", owner);
+          return { ok: true, bytes: new Uint8Array([1]) };
+        },
+      } as never,
+      graph,
+      trust: { ...testDeps().trust, allow: async () => "unlimited", newcomer: async () => false } as never,
+    }),
+  );
+  const send = async (as: Did, method: string, path: string) => {
+    const response = await app.handle(
+      new Request(`http://backend${path}`, { method, headers: { authorization: `Bearer ${tokens.get(as)}` } }),
+    );
+    const json = response.headers.get("content-type")?.includes("json") === true;
+    return { status: response.status, body: json ? ((await response.json()) as Record<string, unknown>) : {} };
+  };
+  return {
+    graph,
+    send,
+    /** The audiences whose card the reader is shown on the owner's page. */
+    shown: async () => {
+      const { status, body } = await send(READER, "GET", `/users/${OWNER}/profile`);
+      if (status !== 200) return status;
+      return (body.cards as { images: { alt: string }[] }[]).map(({ images }) => images[0]?.alt);
+    },
+    picture: async () => (await send(READER, "GET", `/users/${OWNER}/images/${PICTURE.rkey}/${PICTURE.cid}`)).status,
+  };
+}
+
+type Copy = ReturnType<typeof copy>;
+type Ending = {
+  readonly name: string;
+  readonly audience: Audience;
+  /** Who ends it; the reader loses the owner's card either way. */
+  readonly actor: Did;
+  readonly letIn: (api: Copy) => Promise<unknown>;
+  readonly end: (api: Copy) => ReturnType<Copy["send"]>;
+};
+const ENDINGS: readonly Ending[] = [
+  {
+    name: "taken off the people chosen",
+    audience: "chosen",
+    actor: OWNER,
+    letIn: (api) => api.send(OWNER, "PUT", `/me/chosen/${READER}`),
+    end: (api) => api.send(OWNER, "DELETE", `/me/chosen/${READER}`),
+  },
+];
+const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
+const listed = (audience: Audience) => servers.world.list(OWNER, listOf(audience)).has(READER);
+
+describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
+  test("holds at once while the data server is away, and finishes by itself", async () => {
+    const api = copy();
+    await letIn(api);
+    expect(await api.shown()).toEqual([audience]);
+    servers.away.add(actor);
+    const ended = await end(api);
+    expect(ended).toMatchObject({ status: 200, body: { waiting: true } });
+    servers.away.clear();
+    expect(await api.shown()).toEqual([]);
+    expect(await api.picture()).toBe(404);
+    expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+    expect(await api.shown()).toEqual([]);
+  });
+
+  test("a page being read when it ends no longer shows the card, though all is finished by then", async () => {
+    const api = copy();
+    await letIn(api);
+    const held = servers.hold(`shared.${CARD_COLLECTION}`, OWNER);
+    const reading = api.shown();
+    await held.reached;
+    expect((await end(copy(1))).status).toBe(200);
+    expect(await unfinished()).toBe(0);
+    held.release();
+    expect(await reading).toEqual([]);
+  });
+
+  test("a picture being fetched when it ends is not given, though all is finished by then", async () => {
+    const api = copy();
+    await letIn(api);
+    expect(await api.picture()).toBe(200);
+    const held = servers.hold("picture", OWNER);
+    const fetching = api.picture();
+    await held.reached;
+    expect((await end(copy(1))).status).toBe(200);
+    expect(await unfinished()).toBe(0);
+    held.release();
+    expect(await fetching).toBe(404);
+  });
+
+  test("holds with the grant gone, which the member is told, until they are back", async () => {
+    const api = copy();
+    await letIn(api);
+    servers.world.gone.add(actor);
+    expect((await end(api)).status).toBe(401);
+    expect(await unfinished()).toBe(1);
+    servers.world.gone.clear();
+    expect(await api.shown()).toEqual([]);
+    expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+  });
+
+  test("nobody is let in again before it is finished, and once let in they stay", async () => {
+    const api = copy();
+    await letIn(api);
+    servers.away.add(actor);
+    await end(api);
+    await letIn(api);
+    servers.away.clear();
+    expect(await api.shown()).toEqual([]);
+    await letIn(api);
+    expect(await api.shown()).toEqual([audience]);
+    expect((await api.graph.reconcile(actor)).ok).toBe(true);
+    expect(await api.shown()).toEqual([audience]);
+  });
+});
+
+describe("the people chosen", () => {
+  test("a removal asked for while an addition is under way is the one that holds", async () => {
+    const [one, two] = [copy(), copy(1)];
+    const held = servers.hold("members.add", OWNER);
+    const adding = one.send(OWNER, "PUT", `/me/chosen/${READER}`);
+    await held.reached;
+    const removing = two.send(OWNER, "DELETE", `/me/chosen/${READER}`);
+    while ((await unfinished()) === 0) await Bun.sleep(5);
+    expect(await two.shown()).toEqual([]);
+    held.release();
+    expect((await Promise.all([adding, removing])).map(({ status }) => status)).toEqual([200, 200]);
+    expect({ listed: listed("chosen"), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+  });
+
+  test("the member's own list leaves out who they are taking off, whom it tells nothing", async () => {
+    const api = copy();
+    await api.send(OWNER, "PUT", `/me/chosen/${READER}`);
+    const { ports } = servers;
+    ports.members.remove = async () => ({ ok: false, failure: "pds_unreachable" });
+    const before = await api.send(READER, "GET", `/users/${OWNER}/relationship`);
+    await copy().send(OWNER, "DELETE", `/me/chosen/${READER}`);
+    expect((await api.send(OWNER, "GET", "/me/chosen")).body).toEqual({ members: [] });
+    expect(await api.send(READER, "GET", `/users/${OWNER}/relationship`)).toEqual(before);
+  });
+
+  test("the member's own copy of their data names it, the other person's does not", async () => {
+    servers.away.add(OWNER);
+    await copy().send(OWNER, "DELETE", `/me/chosen/${READER}`);
+    const held = createMemberExport(pool);
+    expect((await held(crypto.randomUUID(), OWNER)).removals.map(({ ended, with: who }) => [ended, who])).toEqual([
+      ["remove_chosen", READER],
+    ]);
+    expect((await held(crypto.randomUUID(), READER)).removals).toEqual([]);
+  });
+});

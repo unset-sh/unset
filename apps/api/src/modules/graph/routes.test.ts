@@ -278,9 +278,9 @@ describe("graph routes", () => {
   test("People I choose lists, adds and drops for the caller, and refuses a blocked account or a full list", async () => {
     const calls: unknown[] = [];
     const answer: {
-      current: { ok: true; value: undefined } | { ok: false; failure: string };
+      current: { ok: true; value: { waiting: boolean } } | { ok: false; failure: string };
     } = {
-      current: { ok: true, value: undefined },
+      current: { ok: true, value: { waiting: false } },
     };
     const graph = {
       chosen: async () => ({ ok: true, value: [OTHER] }),

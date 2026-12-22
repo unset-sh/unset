@@ -1,5 +1,6 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import type { Did } from "../identity/index.ts";
+import type { AccessEnded, Ended } from "./ended.ts";
 import { createGraph, type GraphPorts } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -87,6 +88,7 @@ export function world(chatKeeps = true) {
       put: (did, c, r, v) => ok(repo.set(`${did} ${c} ${r}`, v)),
       remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
     },
+    ended: endedInMemory(ahead),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
@@ -129,6 +131,27 @@ export function world(chatKeeps = true) {
     discoveryFailures,
     pending,
     ahead,
+  };
+}
+
+/** What members ended, for a test that needs no Postgres (libs/postgres/access-ended.ts is the real one). */
+export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
+  const rows = new Map<string, Ended>();
+  const keyOf = ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) => `${actor} ${other} ${action}`;
+  const holding = (did: Did) => [...rows.values()].filter((row) => row.actor === did || row.other === did);
+  return {
+    of: (did) => Promise.resolve(holding(did)),
+    between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
+    begin: (ask) => {
+      const held = rows.get(keyOf(ask));
+      const attempt = held?.state === "conflict" ? held.attempt : null;
+      const ended: Ended = { ...ask, version: crypto.randomUUID(), state: "pending", attempt };
+      rows.set(keyOf(ask), ended);
+      ahead.add(ask.actor);
+      const finished = () => Promise.resolve(void ahead.delete(ask.actor));
+      return Promise.resolve({ ended, finished });
+    },
+    clear: (ended) => Promise.resolve(rows.get(keyOf(ended))?.version === ended.version && rows.delete(keyOf(ended))),
   };
 }
 

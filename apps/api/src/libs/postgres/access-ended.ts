@@ -1,0 +1,80 @@
+// What members ended and is not finished (domains/graph/ended.ts), in app.access_ended as `backend`. An ask, the graph
+// job's visit that finishes it and the new version of each page it closes for someone are one transaction: none of them
+// is there without the others. Every later change names the version it read, so one that comes late touches no newer ask.
+import type { AccessEnded, Ended } from "../../domains/graph/ended.ts";
+import { REOPENED } from "../../domains/page/narrowing.ts";
+import type { Did } from "../../domains/identity/index.ts";
+import { askAhead, createGraphDue } from "./graph-due.ts";
+import type { Pool } from "./pool.ts";
+
+type Row = Omit<Ended, "askedAt"> & { readonly askedAt: Date };
+const endedOf = (row: Row): Ended => ({ ...row, askedAt: row.askedAt.toISOString() });
+
+export function createAccessEnded(pool: Pool): AccessEnded & {
+  /** Has the graph job visit each signed-in member with an unfinished ask that nothing else will finish. */
+  wake(): Promise<void>;
+} {
+  const due = createGraphDue(pool);
+  return {
+    async between(one, other) {
+      const rows = (await pool`
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt FROM app.access_ended
+         WHERE (actor = ${one} AND other = ${other}) OR (actor = ${other} AND other = ${one})`) as Row[];
+      return rows.map(endedOf);
+    },
+    async of(did) {
+      const rows = (await pool`
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt FROM app.access_ended
+         WHERE actor = ${did} OR other = ${did} ORDER BY asked_at`) as Row[];
+      return rows.map(endedOf);
+    },
+    async begin({ actor, other, action, askedAt }, pages) {
+      const { row, asked } = await pool.begin(async (tx) => {
+        const [row] = (await tx`
+          INSERT INTO app.access_ended AS held (actor, other, action, asked_at)
+          SELECT ${actor}, ${other}, ${action}, ${askedAt}::timestamptz
+           WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
+          ON CONFLICT (actor, other, action) DO UPDATE
+          SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
+            attempt = CASE WHEN held.state = 'conflict' THEN held.attempt END
+          RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
+        if (row === undefined) throw new Error("access end not recorded");
+        // In one order, so two asks about the same two people never wait for each other.
+        for (const did of [...new Set(pages)].sort()) await pageChanged(tx, did);
+        return { row, asked: await askAhead(tx, actor) };
+      });
+      return {
+        ended: endedOf(row),
+        finished: async () => {
+          if (asked !== null) await due.finished(asked);
+        },
+      };
+    },
+    async clear({ actor, other, action, version }) {
+      const gone = (await pool`
+        DELETE FROM app.access_ended
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND version = ${version}::uuid
+        RETURNING 1`) as unknown[];
+      return gone.length > 0;
+    },
+    async wake() {
+      await pool`
+        INSERT INTO app.graph_due (did)
+        SELECT DISTINCT actor FROM app.access_ended a
+         WHERE state = 'pending' AND EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = a.actor)
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = a.actor)
+        ON CONFLICT (did) DO NOTHING`;
+    },
+  };
+}
+
+/**
+ * Gives `did`'s page a new version, the one a change to fewer people leaves (page-narrowings.ts), so that an answer read
+ * before now is read again. It says nothing of who or why. Someone who is no member has no page here.
+ */
+async function pageChanged(sql: Pool, did: Did): Promise<void> {
+  await sql`
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+    SELECT ${did}, ${REOPENED}, 'public', 'finished', now() WHERE EXISTS (SELECT 1 FROM app.member WHERE did = ${did})
+    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`;
+}

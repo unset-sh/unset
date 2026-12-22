@@ -2,6 +2,7 @@
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "../profile/store.ts";
+import type { AccessEnded } from "./ended.ts";
 
 const lex = sh.unset.graph;
 export const FOLLOW = lex.follow.$nsid;
@@ -124,6 +125,8 @@ export type GraphPorts = {
     put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
     remove(did: Did, collection: string, rkey: string): Done<unknown>;
   };
+  /** What members ended and is not finished; everything here holds to it before the records do. */
+  readonly ended: AccessEnded;
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
