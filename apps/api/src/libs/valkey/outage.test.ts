@@ -15,6 +15,10 @@ const target = new URL(url);
 const TIMEOUT_MS = 300;
 /** Well past the timeout for a loaded machine, and far below the minutes a queued command could wait. */
 const SOON_MS = 2_000;
+/** How long after an outage a store may still fail: the client asks a Valkey it cannot reach only every few seconds. */
+const BACK_MS = 6_000;
+/** Longer than Bun's own client keeps retrying (about 30 s), after which it never connects again by itself. */
+const LONG_OUTAGE_MS = 40_000;
 
 /**
  * `open` passes everything on, first what `mute` held; `mute` accepts and holds what it is sent, as a stalled network
@@ -33,6 +37,8 @@ class Relay {
   #server: Server | undefined;
   #port = 0;
   readonly #sockets = new Set<Socket>();
+  /** Connections accepted so far. */
+  connections = 0;
 
   static async start(): Promise<Relay> {
     const relay = new Relay();
@@ -52,6 +58,7 @@ class Relay {
 
   async up(): Promise<void> {
     const server = createServer((client) => {
+      this.connections += 1;
       const valkey = connect(Number(target.port || 6379), target.hostname);
       for (const [socket, other] of [
         [client, valkey],
@@ -96,6 +103,19 @@ async function failsAfter(work: Promise<unknown>): Promise<number> {
   return performance.now() - from;
 }
 
+/** Asks again until `work` succeeds, as members' next requests do; fails when that takes longer than `BACK_MS`. */
+async function worksAgain<T>(work: () => Promise<T>): Promise<T> {
+  const until = performance.now() + BACK_MS;
+  for (;;) {
+    try {
+      return await work();
+    } catch (error) {
+      if (performance.now() > until) throw error;
+      await Bun.sleep(100);
+    }
+  }
+}
+
 test("a spend fails soon while Valkey is down, never lands later, and works once it is back", async () => {
   const relay = await Relay.start();
   const counts = createDailyCounts(relay.options);
@@ -105,19 +125,46 @@ test("a spend fails soon while Valkey is down, never lands later, and works once
   expect(await failsAfter(counts.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
   expect(await failsAfter(counts.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
   await relay.up();
-  expect(await counts.spend(alice, "friend", 10)).toBe(true);
+  expect(await worksAgain(() => counts.spend(alice, "friend", 10))).toBe(true);
   expect(await direct.used(alice, "friend")).toBe(2);
 });
 
-test("a store first used while Valkey is down works once it is back", async () => {
+test(
+  "stores work again after an outage longer than Bun's client retries, also one that never connected before",
+  async () => {
+    const relay = await Relay.start();
+    const [used, fresh] = [createDailyCounts(relay.options), createDailyCounts(relay.options)];
+    const [alice, bob] = [member(), member()];
+    expect(await used.spend(alice, "friend", 10)).toBe(true);
+    await relay.down();
+    const back = performance.now() + LONG_OUTAGE_MS;
+    while (performance.now() < back) {
+      expect(await failsAfter(used.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
+      expect(await failsAfter(fresh.spend(bob, "friend", 10))).toBeLessThan(SOON_MS);
+      await Bun.sleep(500);
+    }
+    await relay.up();
+    expect(await worksAgain(() => used.spend(alice, "friend", 10))).toBe(true);
+    expect(await worksAgain(() => fresh.spend(bob, "friend", 10))).toBe(true);
+    expect(await direct.used(alice, "friend")).toBe(2);
+    expect(await direct.used(bob, "friend")).toBe(1);
+  },
+  LONG_OUTAGE_MS + 20_000,
+);
+
+test("many requests during an outage make few connections, and only the ones that try wait", async () => {
   const relay = await Relay.start();
-  await relay.down();
+  relay.mode = "mute";
   const counts = createDailyCounts(relay.options);
   const alice = member();
-  expect(await failsAfter(counts.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
-  await relay.up();
-  expect(await counts.spend(alice, "friend", 10)).toBe(true);
-  expect(await direct.used(alice, "friend")).toBe(1);
+  await failsAfter(counts.spend(alice, "friend", 10));
+  const from = performance.now();
+  await Promise.all(Array.from({ length: 50 }, () => failsAfter(counts.spend(alice, "friend", 10))));
+  expect(performance.now() - from).toBeLessThan(TIMEOUT_MS);
+  expect(relay.connections).toBe(1);
+  relay.mode = "open";
+  expect(await worksAgain(() => counts.spend(alice, "friend", 10))).toBe(true);
+  expect(relay.connections).toBe(2);
 });
 
 test("a spend fails soon while Valkey is silent, never lands later, and works once it answers", async () => {
@@ -129,7 +176,7 @@ test("a spend fails soon while Valkey is silent, never lands later, and works on
   expect(await failsAfter(counts.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
   expect(await failsAfter(counts.spend(alice, "friend", 10))).toBeLessThan(SOON_MS);
   relay.mode = "open";
-  expect(await counts.spend(alice, "friend", 10)).toBe(true);
+  expect(await worksAgain(() => counts.spend(alice, "friend", 10))).toBe(true);
   expect(await direct.used(alice, "friend")).toBe(2);
 });
 
