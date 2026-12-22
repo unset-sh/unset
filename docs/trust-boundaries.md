@@ -162,5 +162,7 @@ the queue Valkey gives each its own ACL user; the API reaches OpenFGA with a key
 
 ## Known gaps
 
-- The API does not yet check, per route, which caller a client certificate names (P15).
+- The API cannot tell which caller a client certificate names (P15). A certificate alone opens nothing private, which
+  `apps/api/src/app-tests/door-certificate.test.ts` checks on every route.
+  [Decision 0026](decisions/0026-the-chat-door-gets-its-own-api-listener.md) proposes a listener for each caller.
 - Input size caps are not yet complete across routes and listeners (P14).
