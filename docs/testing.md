@@ -247,9 +247,9 @@ entry fails the scan again.
 - `bun scripts/repository-advisories.ts` reads the advisories that our main packages and images publish in their own
   GitHub repositories, as many of them reach neither `bun audit` nor the image scan. `scripts/repository-advisories.json`
   names each repository and what we use of it; a deployed image missing there fails its test. It fails on an advisory
-  that covers our version and is not triaged in `scripts/scan/osv-scanner.toml`. It uses no token: a repository it could
-  not read, often because GitHub's limit for the runner's address is used up, is listed as "not checked", and a run
-  that could check nothing fails.
+  that covers our version and is not triaged in `scripts/scan/osv-scanner.toml`; `waiting` in the list only says who
+  decides about one. It sends the job's read-only token to GitHub's API and nowhere else. A repository it could not
+  read is listed as "not checked", and a run that could check nothing fails.
 - `sh scripts/scan/scan.sh` on the week's code, so a new advisory against an unchanged lockfile still shows.
 - `bun run mutation`: Stryker (`scripts/scan/stryker.config.json`) on `packages/authz`, the permission code, with
   OpenFGA running. It reruns `bun test packages/authz` once per mutant in a sandbox copy, so it is slow and kept to

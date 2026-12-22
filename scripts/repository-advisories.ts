@@ -1,7 +1,7 @@
 // Asks GitHub for the security advisories that the projects we use publish in their own repositories, and compares
 // them with the versions we run. `bun audit` and OSV miss an advisory that has no CVE, and neither knows our images.
-// The list is repository-advisories.json. It sends no token, so GitHub answers 60 requests an hour for each address:
-// what it could not ask is "not checked", never a clean result. An advisory is triaged in scripts/scan/osv-scanner.toml.
+// The list is repository-advisories.json. With GITHUB_TOKEN, any read-only one, GitHub counts the requests for that
+// token; without it, 60 an hour for each address. What it could not ask is "not checked", never a clean result. An advisory is triaged in scripts/scan/osv-scanner.toml.
 // https://docs.github.com/en/rest/security-advisories/repository-advisories
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -19,6 +19,8 @@ export type Source = { repository: string; holds: Hold[] };
 type Applies = { id: string; severity: string; summary: string; hold: Hold; triaged: boolean; unread?: string };
 export type Row = { source: Source; published: number; applies: Applies[]; unchecked?: string };
 type Elsewhere = { image: string; where: string };
+/** By advisory id, who a finding waits for. It is a label only: the finding still fails the check. */
+type Waiting = Readonly<Record<string, string>>;
 
 type Vulnerability = { ecosystem: string; name: string; range: string; patched: string };
 type Advisory = { id: string; severity: string; summary: string; vulnerabilities: Vulnerability[] };
@@ -142,8 +144,16 @@ const nextPage = (link: string | null): string | undefined => /<([^>]+)>;\s*rel=
 const isLimit = ({ status, headers }: Response): boolean =>
   status === 429 || (status === 403 && (headers.get("x-ratelimit-remaining") === "0" || headers.has("retry-after")));
 
+/** The headers of one request; the token goes to GitHub's API alone. */
+export function headersFor(url: string, token: string | undefined): Record<string, string> {
+  const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
+  const mayHaveIt = token !== undefined && token !== "" && new URL(url).origin === GITHUB;
+  return mayHaveIt ? { ...headers, authorization: `Bearer ${token}` } : headers;
+}
+
+type Github = { api?: string; token?: string | undefined };
 type Answer = { advisories: Advisory[]; unchecked?: string; limited?: true };
-async function ask(repository: string, api: string): Promise<Answer> {
+async function ask(repository: string, { api = GITHUB, token }: Github): Promise<Answer> {
   const advisories: Advisory[] = [];
   let url: string | undefined = `${api}/repos/${repository}/security-advisories?per_page=100&state=published`;
   for (let page = 0; url !== undefined; page += 1) {
@@ -153,8 +163,8 @@ async function ask(repository: string, api: string): Promise<Answer> {
     let response: Response;
     let body: unknown;
     try {
-      const headers = { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" };
-      response = await fetch(url, { headers, signal: AbortSignal.timeout(30_000) });
+      const headers = headersFor(url, token);
+      response = await fetch(url, { headers, redirect: "manual", signal: AbortSignal.timeout(30_000) });
       if (isLimit(response)) return { advisories, unchecked: "rate limit", limited: true };
       if (!response.ok) return { advisories, unchecked: `GitHub answered ${response.status}` };
       body = await response.json();
@@ -170,11 +180,15 @@ async function ask(repository: string, api: string): Promise<Answer> {
 }
 
 /** Asks about each source in turn. A rate limit ends the asking, and the rest is not checked. */
-export async function check(sources: readonly Source[], triaged: ReadonlySet<string>, api = GITHUB): Promise<Row[]> {
+export async function check(
+  sources: readonly Source[],
+  triaged: ReadonlySet<string>,
+  github: Github = {},
+): Promise<Row[]> {
   const rows: Row[] = [];
   let limited = false;
   for (const source of sources) {
-    const answer: Answer = limited ? { advisories: [], unchecked: "rate limit" } : await ask(source.repository, api);
+    const answer: Answer = limited ? { advisories: [], unchecked: "rate limit" } : await ask(source.repository, github);
     limited ||= answer.limited === true;
     rows.push({
       source,
@@ -194,12 +208,13 @@ export const exitCode = (rows: readonly Row[]): 0 | 1 =>
 
 const cell = (value: string): string => value.replaceAll(/[\r\n]+/g, " ").replaceAll("|", "\\|");
 const label = ({ name, version }: Hold): string => `${name} ${version ?? "(version unknown)"}`;
-function finding({ id, severity, summary, hold, triaged, unread }: Applies): string {
-  const state = [triaged ? "triaged" : "", unread === undefined ? "" : `read it: ${unread}`].filter(Boolean).join("; ");
+function finding({ id, severity, summary, hold, triaged, unread }: Applies, waiting: Waiting): string {
+  const read = unread === undefined ? "" : `read it: ${unread}`;
+  const state = [triaged ? "triaged" : (waiting[id] ?? ""), read].filter(Boolean).join("; ");
   return `${id}${state === "" ? "" : ` (${state})`} ${severity || "unrated"}, ${label(hold)}: ${summary}`;
 }
 
-export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[]): string {
+export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[], waiting: Waiting = {}): string {
   const lines = [
     "## Advisories published in repositories",
     "",
@@ -209,7 +224,7 @@ export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[]): 
   for (const { source, published, applies, unchecked } of rows) {
     const results = [
       ...(unchecked === undefined ? [] : [`**not checked: ${unchecked}**`]),
-      ...applies.map(finding),
+      ...applies.map((one) => finding(one, waiting)),
       ...(unchecked === undefined && applies.length === 0 ? ["none applies"] : []),
     ];
     const cells = [source.repository, source.holds.map(label).join(", "), String(published), results.join("<br>")];
@@ -243,10 +258,10 @@ export function deployedImages(root: string): Image[] {
 
 type ListedPackages = { repository: string; names: string[] };
 type ListedImage = { repository: string; image: string; digest?: string; version?: string; package?: string };
-type List = { packages: ListedPackages[]; images: ListedImage[]; elsewhere: Elsewhere[] };
+type List = { packages: ListedPackages[]; images: ListedImage[]; elsewhere: Elsewhere[]; waiting: Waiting };
 
 /** The list with the versions we run now. It throws on a line that matches nothing we run, so the list cannot age. */
-export function readSources(root: string): { sources: Source[]; elsewhere: Elsewhere[] } {
+export function readSources(root: string): { sources: Source[]; elsewhere: Elsewhere[]; waiting: Waiting } {
   const list = JSON.parse(readFileSync(join(root, LIST), "utf8")) as List;
   const locked = lockedPackages(readFileSync(join(root, "bun.lock"), "utf8")).registry;
   const images = deployedImages(root);
@@ -277,14 +292,15 @@ export function readSources(root: string): { sources: Source[]; elsewhere: Elsew
       [...new Set(versions)].map((version) => ({ name, version, npm: listed.package !== undefined })),
     );
   }
-  return { sources: [...sources.values()], elsewhere: list.elsewhere };
+  return { sources: [...sources.values()], elsewhere: list.elsewhere, waiting: list.waiting };
 }
 
 async function main(): Promise<void> {
   const root = join(import.meta.dirname, "..");
-  const { sources, elsewhere } = readSources(root);
-  const rows = await check(sources, triagedIds(readFileSync(join(root, TRIAGE), "utf8")));
-  const table = summary(rows, elsewhere);
+  const { sources, elsewhere, waiting } = readSources(root);
+  const triaged = triagedIds(readFileSync(join(root, TRIAGE), "utf8"));
+  const rows = await check(sources, triaged, { token: process.env.GITHUB_TOKEN });
+  const table = summary(rows, elsewhere, waiting);
   process.stdout.write(table);
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (summaryFile !== undefined && summaryFile !== "") appendFileSync(summaryFile, table);

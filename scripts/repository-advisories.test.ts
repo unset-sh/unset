@@ -1,7 +1,16 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { check, deployedImages, exitCode, readSources, summary, type Source } from "./repository-advisories.ts";
+import {
+  check,
+  deployedImages,
+  exitCode,
+  headersFor,
+  readSources,
+  summary,
+  type Source,
+} from "./repository-advisories.ts";
+import { triagedIds } from "./prerelease-watch.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -35,7 +44,7 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => server?.stop(true));
 type Reply = (url: URL, api: string) => Response;
 /** Runs the check against a server that answers as GitHub does; returns what it reports and which paths it asked. */
-async function checked(sources: Source[], reply: Reply, triaged: string[] = []) {
+async function checked(sources: Source[], reply: Reply, triaged: string[] = [], waiting: Record<string, string> = {}) {
   const asked: string[] = [];
   const api = (server = Bun.serve({
     port: 0,
@@ -47,8 +56,8 @@ async function checked(sources: Source[], reply: Reply, triaged: string[] = []) 
       return reply(url, api.url.origin);
     },
   }));
-  const rows = await check(sources, new Set(triaged), api.url.origin);
-  return { rows, asked, table: summary(rows, []), exit: exitCode(rows) };
+  const rows = await check(sources, new Set(triaged), { api: api.url.origin, token: "a-token" });
+  return { rows, asked, table: summary(rows, [], waiting), exit: exitCode(rows) };
 }
 const nodemailer = (version: string): Source => ({
   repository: "nodemailer/nodemailer",
@@ -96,6 +105,31 @@ describe("a version against its repository's advisories", () => {
     expect(run.exit).toBe(0);
     expect(run.table).toContain("GHSA-ppgq-hq5v-jvjg (triaged)");
     expect(run.table).not.toContain("GHSA-88gx-fmgj-xx9h");
+  });
+});
+
+test("an advisory that waits for somebody says for whom, and still fails the check", async () => {
+  const waiting = { "GHSA-ppgq-hq5v-jvjg": "chat, waiting for Alex" };
+  const run = await checked([nodemailer("10.6.10")], () => Response.json(saved.nodemailer), [], waiting);
+  expect(run.table).toContain("GHSA-ppgq-hq5v-jvjg (chat, waiting for Alex) high, nodemailer 10.6.10");
+  expect(run.exit).toBe(1);
+});
+
+describe("the token", () => {
+  test("goes to GitHub's API and to no other address", () => {
+    expect(headersFor("https://api.github.com/repos/a/b", "a-token").authorization).toBe("Bearer a-token");
+    for (const url of ["http://api.github.com/x", "https://api.github.com.example/x", "https://github.com/x"])
+      expect(headersFor(url, "a-token").authorization).toBeUndefined();
+  });
+  test.each([undefined, ""])("is not needed: %p", (token) => {
+    expect(headersFor("https://api.github.com/repos/a/b", token).authorization).toBeUndefined();
+  });
+  test("does not follow a redirect, so a moved repository is not checked", async () => {
+    const run = await checked([nodemailer("10.6.10")], (url) =>
+      url.pathname.startsWith("/repos/") ? Response.redirect("/elsewhere", 301) : Response.json([]),
+    );
+    expect(run.rows[0]?.unchecked).toBe("GitHub answered 301");
+    expect(run.asked).toHaveLength(1);
   });
 });
 
@@ -216,6 +250,12 @@ describe("the list", () => {
     ]);
     expect(deployedImages(root).filter(({ name }) => !listed.has(name))).toEqual([]);
     expect(deployedImages(root).length).toBeGreaterThan(10);
+  });
+
+  test("says who waits only for advisories nobody has triaged", () => {
+    const { waiting } = readSources(root);
+    const triaged = triagedIds(readFileSync(join(root, "scripts/scan/osv-scanner.toml"), "utf8"));
+    expect(Object.keys(waiting).filter((id) => triaged.has(id))).toEqual([]);
   });
 
   test("names only packages that bun.lock holds, and fits GitHub's 60 requests an hour", () => {

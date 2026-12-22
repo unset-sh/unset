@@ -34,10 +34,12 @@ jobs:
       # Writes its table to the job summary; fails on an advisory not triaged in scripts/scan/osv-scanner.toml.
       - name: Prerelease pins against OSV and npm
         run: bun scripts/prerelease-watch.ts
-      # Advisories that only a project's own repository shows, for our main packages and images. It uses no token, so a
-      # busy runner address may be over GitHub's limit: its table then says "not checked".
+      # Advisories that only a project's own repository shows, for our main packages and images. The job's token can only
+      # read this repository; it is sent so that GitHub counts the requests for it, not for the runner's address.
       - name: Advisories published in repositories
         if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: bun scripts/repository-advisories.ts
 
   scan:

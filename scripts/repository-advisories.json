@@ -1,5 +1,5 @@
 {
-  "note": "What scripts/repository-advisories.ts asks GitHub about, most exposed first: without a token GitHub answers 60 requests an hour. Package versions come from bun.lock, and an image's from its tag. An image without a version in its tag is listed with its digest and the version that digest holds, so a new digest needs a new line here.",
+  "note": "What scripts/repository-advisories.ts asks GitHub about, most exposed first: without a token GitHub answers 60 requests an hour. `waiting` names who decides about an advisory that covers us: a label in the table, and the check still fails. Package versions come from bun.lock, and an image's from its tag. An image without a version in its tag is listed with its digest and the version that digest holds, so a new digest needs a new line here.",
   "packages": [
     {
       "repository": "better-auth/better-auth",
@@ -200,6 +200,19 @@
       "image": "axllent/mailpit"
     }
   ],
+  "waiting": {
+    "GHSA-5932-7xvf-gh5q": "chat, waiting for Alex",
+    "GHSA-85qm-j8xp-c5c8": "chat, waiting for Alex",
+    "GHSA-x5rg-w87j-96q7": "chat, waiting for Alex",
+    "GHSA-8rmq-64fp-85fp": "chat, waiting for Alex",
+    "GHSA-gww6-985p-v6q7": "chat, waiting for Alex",
+    "GHSA-g6m5-2jr6-xcjx": "chat, waiting for Alex",
+    "GHSA-5ccj-452h-mpmh": "chat, waiting for Alex",
+    "GHSA-jx97-gwvc-pfxx": "chat, waiting for Alex",
+    "GHSA-hvv8-5v86-r45x": "chat, waiting for Alex",
+    "GHSA-j3h4-m3m2-7p7j": "chat, waiting for Alex: apps/chat-door registers passkeys without the API's refusal",
+    "GHSA-2g3p-m8c9-hhwh": "chat, waiting for Alex: apps/chat-door registers passkeys without the API's refusal"
+  },
   "elsewhere": [
     {
       "image": "postgres",
