@@ -36,7 +36,7 @@ configMapGenerator:
       # The relay is the one PDS, which has no listReposByCollection, so Tap lists every repo it hosts.
       - TAP_FULL_NETWORK=true
       # Members' repos are fetched from the PDS by its public name, through the edge.
-      - SSL_CERT_FILE=/run/ca/edge-ca.crt
+      - SSL_CERT_FILE=/run/secrets/edge-ca.crt
   - { name: handle-dns, literals: [HANDLE_DOMAIN=.k3s.unset.name, "PDS_URL=http://pds:2583"] }
   - { name: handle-dns-files, files: [../../../services/atproto/handle-dns.ts] }
   - { name: picture-hash-list, files: [../../staging/picture-hash-list.txt] }

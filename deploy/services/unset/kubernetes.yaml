@@ -17,7 +17,7 @@ spec:
       containers:
         - name: migrate
           image: unset/api
-          args: [src/libs/postgres/migrate-cli.ts] # N23 changes this line: /app/packages/db/src/migrate-cli.ts
+          args: [/app/packages/db/src/migrate-cli.ts]
           envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
           env:
             - { name: PG_USER, value: migrator }

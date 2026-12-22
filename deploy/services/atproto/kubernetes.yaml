@@ -157,20 +157,40 @@ spec:
       containers:
         - name: tap
           image: ghcr.io/bluesky-social/indigo/tap@sha256:5e20bfe416d29fcd215ed8bf99f10b2ab825a6de4e5599846dd33967ade2abeb
+          # compose.yaml's command and check: Tap answers anyone without a password, so it does not start without one.
+          command:
+            - /bin/sh
+            - -c
+            - |
+              file=/run/secrets/tap_admin_password
+              TAP_ADMIN_PASSWORD="$(head -c 64 "$file")" || exit 1
+              is() { printf "$1" "$TAP_ADMIN_PASSWORD" | cmp -s - "$file"; }
+              refuse() { echo "tap_admin_password must be 64 hexadecimal characters and at most one line end" >&2; exit 1; }
+              case "$TAP_ADMIN_PASSWORD" in *[!0-9A-Fa-f]*) refuse ;; esac
+              [ "${#TAP_ADMIN_PASSWORD}" -eq 64 ] || refuse
+              is '%s' || is '%s\n' || is '%s\r\n' || refuse
+              export TAP_ADMIN_PASSWORD
+              exec dumb-init -- /tap run
           envFrom: [{ configMapRef: { name: tap } }]
-          env:
-            - name: TAP_ADMIN_PASSWORD
-              valueFrom: { secretKeyRef: { name: tap, key: tap_admin_password } }
           ports: [{ containerPort: 2480 }]
-          readinessProbe: { tcpSocket: { port: 2480 } }
-          livenessProbe: { tcpSocket: { port: 2480 }, periodSeconds: 20, failureThreshold: 6 }
+          readinessProbe: &probe
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - |
+                  basic="$(printf 'admin:%s' "$(head -c 64 /run/secrets/tap_admin_password)" | base64 | tr -d '\n')"
+                  printf 'GET /health HTTP/1.0\r\nAuthorization: Basic %s\r\n\r\n' "$basic" |
+                    nc 127.0.0.1 2480 | head -n 1 | grep -q ' 200 '
+            timeoutSeconds: 5
+          livenessProbe: { <<: *probe, periodSeconds: 20, failureThreshold: 6 }
           resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
           volumeMounts:
             - { name: data, mountPath: /data }
-            - { name: ca, mountPath: /run/ca, readOnly: true }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
             - { name: tmp, mountPath: /tmp }
       volumes:
-        - { name: ca, secret: { secretName: tap, defaultMode: 0440, items: [{ key: edge-ca.crt, path: edge-ca.crt }] } }
+        - { name: secrets, secret: { secretName: tap, defaultMode: 0440 } }
         - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
   volumeClaimTemplates:
     - metadata: { name: data }
