@@ -1,7 +1,7 @@
 # Unset brand usage
 
 Unset is quiet, clear and technical. Recognition comes from the official
-three-fisheye mark, typography, proportion and consistent details. The contract
+07 mark, typography, proportion and consistent details. The contract
 in `src/contract.json` defines values and decision status; the guide and gallery
 demonstrate them. No artwork or ASCII texture is required.
 
@@ -71,8 +71,8 @@ icon-only controls need accessible names. Semantic status text remains necessary
 ## Mark and shape
 
 Use supplied mark assets and preserve geometry/clear space. Choose the appropriate
-variant and check contrast on the real surface. Keep three units horizontal and
-together except supplied single-unit favicon/app icons. See [logo.md](logo.md).
+variant and check contrast on the real surface. [logo.md](logo.md) lists the
+files and their header sizes.
 
 Use the shared spacing scale and the 5px base radius: controls take
 `radius-md` (5px), surfaces such as cards, dialogs, menus and alerts take
