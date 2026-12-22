@@ -11,7 +11,11 @@ import { join } from "node:path";
 if (process.env.HEALTH_STACK !== "1")
   throw new Error("atproto.test.ts needs Docker: set HEALTH_STACK=1 (deploy/test/atproto/compose.yaml)");
 
-const COMPOSE = ["docker", "compose", "-f", join(import.meta.dir, "compose.yaml")];
+// Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
+const PROJECT = `unset-atproto-${crypto.randomUUID().slice(0, 8)}`;
+const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
+/** On each container started outside the project, so `docker ps --all --filter label=<this>` finds it. */
+const LABEL = `sh.unset.test=${PROJECT}`;
 const COLLECTION = "sh.unset.graph.follow";
 const FULL = 2; // https://sqlite.org/pragma.html#pragma_synchronous
 const secrets = mkdtempSync(join(tmpdir(), "unset-atproto-"));
@@ -194,15 +198,24 @@ beforeAll(() => {
     "tap-admin-password": adminPassword.tap,
   };
   for (const [name, value] of Object.entries(files)) {
-    writeFileSync(join(secrets, name), `${value}\n`);
+    // Tap's ends as a Windows editor saves it, so Tap, its health check and the indexer must read it alike.
+    writeFileSync(join(secrets, name), `${value}${name === "tap-admin-password" ? "\r\n" : "\n"}`);
     chmodSync(join(secrets, name), 0o644); // each container reads it as its own user
   }
   compose("up", "-d", "--wait", "--wait-timeout", "300");
 }, 15 * 60_000);
 
 afterAll(() => {
-  Bun.spawnSync([...COMPOSE, "down", "--volumes", "--remove-orphans"], { env });
-  rmSync(secrets, { recursive: true, force: true });
+  try {
+    const left = run(["docker", "ps", "--all", "--quiet", "--filter", `label=${LABEL}`]);
+    if (left !== "") run(["docker", "rm", "--force", ...left.split("\n")]);
+  } finally {
+    try {
+      compose("down", "--volumes", "--remove-orphans");
+    } finally {
+      rmSync(secrets, { recursive: true, force: true });
+    }
+  }
 }, 120_000);
 
 describe("the PDS", () => {
@@ -278,32 +291,69 @@ describe("Tap", () => {
     expect(inspect("tap", "{{if .State.Health}}{{.State.Health.Status}}{{end}}")).toBe("healthy");
   });
 
+  /** Staging's Tap by itself, with no network, reading `file` as its password; as the stack's Tap in all else. */
+  const alone = (file: string | undefined, ...flags: string[]) => {
+    const [program = "", ...args] = JSON.parse(inspect("tap", "{{json .Config.Entrypoint}}")) as string[];
+    const mount = file === undefined ? [] : ["--volume", `${file}:/run/secrets/tap_admin_password:ro`];
+    const user = inspect("tap", "{{.Config.User}}");
+    return ["docker", "run", ...flags, "--label", LABEL, "--network", "none", "--user", user, "--read-only"].concat(
+      ["--tmpfs", "/data:mode=1777", ...mount, "--entrypoint", program, inspect("tap", "{{.Config.Image}}")],
+      args,
+    );
+  };
+  const passwordFile = (name: string, content: string, mode = 0o644) => {
+    const file = join(secrets, `alone-${name.replaceAll(" ", "-")}`);
+    writeFileSync(file, content);
+    chmodSync(file, mode);
+    return file;
+  };
+
   test.each([
-    ["missing", undefined],
     ["empty", ""],
-    ["short", "too-short"],
+    ["whitespace only", " ".repeat(64)],
+    ["too short", adminPassword.tap.slice(1)],
+    ["too long", `${adminPassword.tap}0`],
+    ["not hexadecimal", `${adminPassword.tap.slice(1)}g`],
+    ["two line ends", `${adminPassword.tap}\n\n`],
+    ["two lines", `${adminPassword.tap}\n${adminPassword.tap}\n`],
   ])(
-    "does not start with a %s password",
-    (_, value) => {
-      const file = join(secrets, "refused");
-      writeFileSync(file, value ?? "");
-      const mount = value === undefined ? [] : ["-v", `${file}:/run/secrets/tap_admin_password:ro`];
-      const entrypoint = JSON.parse(inspect("tap", "{{json .Config.Entrypoint}}")) as string[];
-      const image = inspect("tap", "{{.Config.Image}}");
-      const [program = "", ...args] = entrypoint;
-      const started = Bun.spawnSync(
-        ["docker", "run", "--rm", "--network", "none", "--tmpfs", "/data", ...mount].concat(
-          "--entrypoint",
-          program,
-          image,
-          ...args,
-        ),
-        { env, stderr: "pipe", timeout: 20_000 },
-      );
+    "does not start with a password file that is %s",
+    (name, content) => {
+      const started = Bun.spawnSync(alone(passwordFile(name, content), "--rm"), { stderr: "pipe", timeout: 20_000 });
       expect(started.exitCode).toBe(1);
-      expect(started.stderr.toString()).toContain("tap_admin_password");
+      expect(started.stderr.toString()).toContain("tap_admin_password must be 64 hexadecimal characters");
     },
     30_000,
+  );
+
+  test.each([
+    ["missing", undefined],
+    ["unreadable", 0o000],
+  ])(
+    "does not start with a password file that is %s",
+    (name, mode) => {
+      const file = mode === undefined ? undefined : passwordFile(name, adminPassword.tap, mode);
+      const started = Bun.spawnSync(alone(file, "--rm"), { stderr: "pipe", timeout: 20_000 });
+      expect(started.exitCode).toBe(1);
+      expect(started.stderr.toString()).toContain("/run/secrets/tap_admin_password");
+    },
+    30_000,
+  );
+
+  test.each([
+    ["no line end", ""],
+    ["LF", "\n"],
+    ["CRLF", "\r\n"],
+  ])(
+    "starts, and its health check passes, with a password file that ends in %s",
+    async (name, end) => {
+      const id = run(alone(passwordFile(`ends ${name}`, `${adminPassword.tap}${end}`), "--detach"));
+      const [, check = ""] = JSON.parse(inspect("tap", "{{json .Config.Healthcheck.Test}}")) as string[];
+      await until("its health check", () =>
+        Bun.spawnSync(["docker", "exec", id, "sh", "-c", check]).exitCode === 0 ? true : undefined,
+      );
+    },
+    90_000,
   );
 
   test("keeps its repos, its password and every record when it is killed and restarted", async () => {
@@ -311,7 +361,11 @@ describe("Tap", () => {
     const { acknowledged, finished } = startWriter(account);
     await until("20 acknowledged records", () => (acknowledged.length >= 20 ? true : undefined));
     kill("tap");
-    await until("20 more while Tap is down", () => (acknowledged.length >= 40 ? true : undefined));
+    expect(inspect("tap", "{{.State.Running}}")).toBe("false");
+    // Counted on the PDS, since the writer's output may lag: whatever is past this was written with Tap down.
+    const before = recordsOnPds(account).length;
+    await until("20 more while Tap is down", () => (acknowledged.length >= before + 20 ? true : undefined));
+    expect(missing(acknowledged, recordsInIndex(account)).length).toBeGreaterThanOrEqual(20);
     kill("probe-pds");
     await finished;
     compose("start", "probe-pds", "tap");
