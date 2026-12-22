@@ -1,6 +1,6 @@
-// Reading a paged listing whole (records, members, writers) from a server we do not run. Each answer is capped by the
-// fetch (bounded-fetch.ts); this bounds their sum. A listing past a bound, or one that never ends, throws, so a caller
-// answers it as a server it cannot reach and never takes part of a list for the whole.
+// Reading a paged listing whole (records, members, writers) from a server we do not run. bounded-fetch.ts caps each
+// answer; this bounds their sum. A listing past a bound, or one that never ends, throws, so a caller answers it as a
+// server it cannot reach and never takes part of a list for the whole.
 type Json = Record<string, unknown>;
 
 /** What a read may still take. Each page takes from it, so listings that share one share the bound. */
