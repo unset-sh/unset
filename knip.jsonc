@@ -46,7 +46,7 @@
       "entry": [
         "src/**/*.test.ts",
         // The process member-grants.integration.test.ts starts and stops.
-        "src/wiring/member-grants.process.ts",
+        "src/wiring/test-stopping-process.ts",
         // Emits internal/app.d.ts: tsconfig.app-types.json names it, bun scripts/app-types.ts compiles it.
         "scripts/app-type.ts",
         // Better Auth's CLI takes it as --config (package.json auth:generate and auth:check).

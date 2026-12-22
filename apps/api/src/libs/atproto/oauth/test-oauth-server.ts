@@ -1,4 +1,4 @@
-// The systems around a member's OAuth grant that are not ours, for the tests of the wiring (wiring/member-grants.*): the
+// The systems around a member's OAuth grant that are not ours, for the tests of the wiring (wiring/member-grants.integration.test.ts): the
 // member's PDS with its authorization server, the lookup of the member's identity, and a client key for unset.
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";

@@ -6,10 +6,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { did, PDS, standInServer } from "../libs/atproto/oauth/stand-in-server.ts";
+import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { memberGrants, silent } from "./member-grants.fixture.ts";
+import { memberGrants, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
 
@@ -559,7 +559,7 @@ describe("a process told to stop", () => {
     const a = await replica();
     await a.signIn("only");
     await expire(a);
-    const child = Bun.spawn([process.execPath, `${import.meta.dir}/member-grants.process.ts`], {
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-stopping-process.ts`], {
       env: {
         ...process.env,
         GRANTS_POSTGRES: JSON.stringify(await postgres.connectionAs(database, "backend")),
