@@ -2,7 +2,7 @@
 // account that started it; a wrong scope or a mismatch names its grant for the caller to end once it is the last;
 // ending a grant leaves no token set even when the revocation fails.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import { type Did, IdentityError, type IdentityErrorKind } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";
 import { SCOPE } from "./scopes.ts";
@@ -27,7 +27,7 @@ const scopes: SignInScopes = {
 /** The appState a sign-in for `did` from the browser holding `nonce` seals (grant.ts `sealState`). */
 const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, did });
 /** The handle resolves to DID. */
-const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ status: "found", did: DID, via: "dns" });
+const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
 const deps = { dropTokenSet: async () => undefined, scopes, resolveHandle, log };
 
 /** A library client whose callback answers `state` and `scope`, recording revocations. */
@@ -136,7 +136,7 @@ describe("grant", () => {
       ...deps,
       resolveHandle: async () => {
         resolved += 1;
-        return { status: "not_found" };
+        throw new IdentityError("not_found");
       },
     });
     expect((await grant.start(DID, NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
@@ -191,17 +191,19 @@ describe("grant", () => {
         return new URL("https://pds.example/authorize?request_uri=urn%3Aexample");
       },
     } as unknown as GrantOptions["client"];
-    const answers: Record<string, Awaited<ReturnType<GrantOptions["resolveHandle"]>>> = {
-      "gone.example.com": { status: "not_found" },
-      "slow.example.com": { status: "unavailable" },
+    const answers: Record<string, IdentityErrorKind> = {
+      "gone.example.com": "not_found",
+      "other.example.com": "unverified",
+      "slow.example.com": "unavailable",
     };
     const grant = createGrant({
       client: fake,
       ...deps,
-      resolveHandle: async (handle) => answers[handle] ?? { status: "not_found" },
+      resolveHandle: (handle) => Promise.reject(new IdentityError(answers[handle] ?? "not_found")),
     });
     const start = (handle: string) => grant.start(handle, NONCE, AbortSignal.timeout(1000));
     expect(await start("gone.example.com")).toEqual({ ok: false, reason: "handle_not_found" });
+    expect(await start("other.example.com")).toEqual({ ok: false, reason: "handle_unverified" });
     expect(await start("slow.example.com")).toEqual({ ok: false, reason: "identity_unavailable" });
     expect(await start("not a handle")).toEqual({ ok: false, reason: "handle_not_found" });
     expect(asked).toBe(0);

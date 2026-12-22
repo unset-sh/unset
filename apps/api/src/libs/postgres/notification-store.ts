@@ -3,6 +3,7 @@
 // an entry marked older-sessions-only stays out of reach of any browser signed in after it was sent.
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
+import { parseDid } from "../../domains/identity/index.ts";
 import {
   type Entry,
   KEEP_DAYS,
@@ -20,6 +21,7 @@ type Row = {
   id: string;
   reason: string;
   topic: string | null;
+  about: string | null;
   text: string | null;
   plugin: string | null;
   plugin_place: string | null;
@@ -33,6 +35,7 @@ const entryOf = (row: Row): Entry | null => {
     id: row.id as NotificationId,
     reason: row.reason as Reason,
     topic: row.topic,
+    about: row.about === null ? null : parseDid(row.about),
     text: row.text,
     plugin: row.plugin,
     place: row.plugin_place,
@@ -87,7 +90,7 @@ export function createNotificationStore(pool: Pool) {
     async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
       const rows = await pool<(Row & { unseen: number })[]>`
         WITH visible AS (
-          SELECT n.id, n.user_id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
+          SELECT n.id, n.user_id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.counted,
                  coalesce(n.created_at <= ss.seen_at, false)
                    OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
                    OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
@@ -106,7 +109,7 @@ export function createNotificationStore(pool: Pool) {
         tallied AS (
           SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.counted) OVER ())::int AS unseen FROM visible v
         )
-        SELECT n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
+        SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.seen, n.unseen
           FROM tallied n
          -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
          WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
@@ -128,7 +131,7 @@ export function createNotificationStore(pool: Pool) {
            AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
            AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                 OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },
@@ -148,7 +151,7 @@ export function createNotificationStore(pool: Pool) {
                 AND (u.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                      OR u.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
            )
-        RETURNING n.id, n.reason, n.topic, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
+        RETURNING n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, false AS seen
       `;
       return rowsOf(rows);
     },

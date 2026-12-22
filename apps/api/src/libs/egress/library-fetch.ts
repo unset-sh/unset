@@ -1,7 +1,7 @@
-// The fetch shape for libraries that take a custom fetch: @atproto/oauth-client, identity resolvers. Built
+// The fetch shape for libraries that take a custom fetch, such as @atproto/oauth-client. Built
 // on the guarded request, so policy, pinning, the no-redirect rule and the decompression cap all apply; a plain fetch
 // would follow redirects and decompress by itself.
-import { atproto, atprotoBlobUpload, LOCAL_PLC_ORIGIN, localPlc, PICTURE_HOP_BYTES, type Policy } from "./policies.ts";
+import { atproto, atprotoBlobUpload, PICTURE_HOP_BYTES, type Policy } from "./policies.ts";
 import { type GuardedRequest, type GuardedResponse, type NetGuard, NULL_BODY_STATUSES } from "./request.ts";
 
 export type FetchDefaults = { timeoutMs?: number; maxBytes?: number; accept?: readonly string[] };
@@ -54,19 +54,17 @@ export const KEY_COPY_READ = "x-unset-key-copy";
 /**
  * The one fetch handed to atproto libraries; our own PDS is reached through the guard's internal hosts. A POST
  * to uploadBlob goes under atprotoBlobUpload, whose body may reach 5 MiB, and the key copy's getBlob (KEY_COPY_READ)
- * may answer as much; every other request, a private picture's read included, keeps atproto's 1 MiB. When `plcUrl`
- * (PLC_URL) is the in-stack directory, a GET to that origin goes under localPlc; otherwise atproto refuses it.
+ * may answer as much; every other request, a private picture's read included, keeps atproto's 1 MiB. DID documents are
+ * not asked for here (../atproto/identity-network.ts).
  */
-export function libraryFetch(guard: NetGuard, plcUrl: URL): Fetch {
+export function libraryFetch(guard: NetGuard): Fetch {
   const defaults = { timeoutMs: 10_000, maxBytes: 1024 * 1024 };
-  const inStackPlc = plcUrl.origin === LOCAL_PLC_ORIGIN;
   return async (input, init) => {
     const req = toRequest(input, init);
-    const { origin, pathname } = new URL(req.url);
+    const { pathname } = new URL(req.url);
     if (req.method === "POST" && pathname === BLOB_UPLOAD_PATH) return send(guard, atprotoBlobUpload, defaults, req);
     const keyCopy = req.headers.has(KEY_COPY_READ) && req.method === "GET" && pathname === SPACE_BLOB_PATH;
     req.headers.delete(KEY_COPY_READ);
-    if (inStackPlc && req.method === "GET" && origin === LOCAL_PLC_ORIGIN) return send(guard, localPlc, defaults, req);
     return send(guard, atproto, keyCopy ? { ...defaults, maxBytes: PICTURE_HOP_BYTES } : defaults, req);
   };
 }

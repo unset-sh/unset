@@ -8,6 +8,7 @@ import {
   TokenRefreshError,
   TokenRevokedError,
 } from "@atproto/oauth-client";
+import { identityErrorIn } from "../../../domains/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 
 export function className(error: unknown): string {
@@ -65,7 +66,8 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
     return "auth_dead";
   }
   if (isLockTimeout(error)) return "lock_timeout";
-  if (isUnreachable(error)) return "unavailable";
+  // A renewal asks for the member's identity afresh first, so an outage there comes before any token is spent.
+  if (isUnreachable(error) || identityErrorIn(error)?.kind === "unavailable") return "unavailable";
   if (error instanceof OAuthResponseError && error.status >= 500) return "unavailable";
   return "unexpected";
 }

@@ -1,3 +1,4 @@
+import { createIdentity } from "../libs/atproto/identity.ts";
 import { createIdentityNetwork } from "../libs/atproto/identity-network.ts";
 import {
   createOAuthClient,
@@ -11,6 +12,7 @@ import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
+import { createMembers } from "../libs/postgres/members.ts";
 import {
   createOAuthSessionStore,
   createOAuthStateStore,
@@ -21,11 +23,10 @@ import {
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createSealer, type Sealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
-import { createDidResolver } from "../domains/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 
-/** The API and graph worker share token restoration, sealing, refresh locks and network policy. */
+/** The API and graph worker share token restoration, sealing, refresh locks, network policy and one identity resolver. */
 export async function createAtprotoRuntime(
   config: BackendConfig,
   pool: Pool,
@@ -40,20 +41,23 @@ export async function createAtprotoRuntime(
     commit: config.UNSET_COMMIT,
   });
   const plcUrl = new URL(config.PLC_URL);
-  const network = createIdentityNetwork({
-    guard,
+  const identity = createIdentity({
+    network: createIdentityNetwork({
+      guard,
+      plcUrl,
+      internalHosts: config.INTERNAL_HOSTS,
+      httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
+      dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+    }),
     plcUrl,
     internalHosts: config.INTERNAL_HOSTS,
-    httpTimeoutMs: config.IDENTITY_HTTP_TIMEOUT_MS,
-    dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+    ttlMs: config.IDENTITY_CACHE_TTL_S * 1000,
+    absentTtlMs: config.IDENTITY_ABSENT_TTL_S * 1000,
+    max: config.IDENTITY_CACHE_MAX,
+    isMember: (did) => createMembers(pool).has(did),
+    onUnexpected: (error) => log.logError(error),
   });
-  const resolveDid = createDidResolver({
-    network,
-    plcUrl,
-    cacheTtlS: config.DID_DOC_CACHE_TTL_S,
-    cacheMax: config.DID_DOC_CACHE_MAX,
-  });
-  const oauthFetch = libraryFetch(guard, plcUrl);
+  const oauthFetch = libraryFetch(guard);
   const grants = await createMemberGrants({
     pool,
     lockPool,
@@ -63,15 +67,14 @@ export async function createAtprotoRuntime(
     redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
     ...(config.ATPROTO_OAUTH_KEYSET ? { signingKeyset: config.ATPROTO_OAUTH_KEYSET } : {}),
     fetch: (input, init) => timedStep("pds-fetch", () => oauthFetch(input, init)),
-    network,
-    resolveDid,
+    identityResolver: identity.oauth,
   });
-  return { sealer, guard, plcUrl, network, resolveDid, ...grants };
+  return { sealer, guard, identity, ...grants };
 }
 
 type MemberGrantsOptions = Pick<
   OAuthClientOptions,
-  "redirectUri" | "signingKeyset" | "fetch" | "network" | "resolveDid" | "log"
+  "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "log"
 > & {
   readonly pool: Pool;
   readonly lockPool: Pool;
@@ -111,8 +114,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
     groupLock: (name, fn) => groupLock(name, renewals.under(fn)),
     fetch: renewals.fetch(options.fetch),
-    network: options.network,
-    resolveDid: options.resolveDid,
+    identityResolver: options.identityResolver,
     log,
   });
   // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and

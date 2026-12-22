@@ -109,7 +109,7 @@ export type DiscoverabilityOptions = {
   readonly pageVisibility: (did: Did) => Promise<Visibility | undefined>;
   /** Those whose public page a signed-out visitor may read (authz/public-page.ts). Never throws. */
   readonly openToVisitors: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
-  /** The member's handle verdict (identity/verify-handle.ts), cached there. Never throws. */
+  /** The member's handle verdict (libs/atproto/identity.ts), cached there. Never throws. */
   readonly handleOf: (did: Did) => Promise<HandleVerdict>;
 };
 

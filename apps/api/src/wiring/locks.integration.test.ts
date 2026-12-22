@@ -173,8 +173,7 @@ test.each([
         sessionStore,
         signInLock: createSignInLock({ store: sessionStore, lock }),
         groupGrants: { groupsOf: async () => [] },
-        handles: { invalidateHandle: () => undefined },
-        resolveDid: { forget: () => undefined },
+        identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
       } as never,
       {

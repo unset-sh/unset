@@ -1,6 +1,7 @@
 // The notification routes' request and response schemas. The reason list is the domain's, so a new reason fails
 // this schema's type until it is named here too.
 import { t } from "elysia";
+import { MAX_ACCOUNT_NAME } from "../../domains/identity/index.ts";
 import { PAGE_LIMIT, REASONS } from "../../domains/notifications/notifications.ts";
 import { Problem } from "../../server/http/problem.ts";
 import { closed } from "../../server/http/schema.ts";
@@ -10,7 +11,8 @@ const reasons = [REASONS[0], ...REASONS.slice(1)] as [string, ...string[]];
 export const NotificationEntry = closed({
   id: t.String({ format: "uuid" }),
   reason: t.UnionEnum(reasons),
-  topic: t.Nullable(t.String({ minLength: 1, maxLength: 64 })),
+  // A member an entry is about is named by handle or DID, either of which may be long.
+  topic: t.Nullable(t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME })),
   /** A plugin's notice's own text; null for every other reason. */
   text: t.Nullable(t.String({ minLength: 1, maxLength: 1400 })),
   /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */

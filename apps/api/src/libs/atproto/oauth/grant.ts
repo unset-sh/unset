@@ -2,12 +2,18 @@
 // one thing the Better Auth `atproto` plugin (src/libs/auth/) knows of the OAuth client, so the plugin holds no
 // @atproto type and this file holds no Better Auth one.
 import { timingSafeEqual } from "node:crypto";
-import { type Did, type HandleResolution, parseDid, parseHandle } from "../../../domains/identity/index.ts";
+import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient } from "./oauth-client.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";
 import { grantCovers } from "./scopes.ts";
-import { type AuthorizeFailure, authorize, type CallbackFailure, completeAuthorization } from "./sign-in.ts";
+import {
+  type AuthorizeFailure,
+  authorize,
+  type CallbackFailure,
+  completeAuthorization,
+  identityReason,
+} from "./sign-in.ts";
 
 type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
 
@@ -121,8 +127,8 @@ export type GrantOptions = {
   /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
-  /** The identity domain's `resolveHandle`, so the callback knows which account the typed handle named. */
-  readonly resolveHandle: (handle: string) => Promise<HandleResolution>;
+  /** identity.ts `resolve`, so the callback knows which account the typed handle named; throws an IdentityError. */
+  readonly resolveHandle: (handle: string) => Promise<{ readonly did: Did }>;
   /** Where a new member creates their account (config SIGN_UP_SERVER); undefined leaves sign-up closed. */
   readonly signUpServer?: string | undefined;
   readonly log: Logger;
@@ -145,18 +151,21 @@ export function createGrant(options: GrantOptions): Grant {
   return {
     async start(handle, nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
-      // Resolved here as well as in the library: the library checks
-      // that the DID document claims the handle, and the callback refuses any other account the server sends back.
+      // Resolved here as well as in the library, from the same answers: the callback refuses any other account the
+      // server sends back than the one the handle named.
       // A DID names the account itself: web's "Sign in again" for a member whose sign-in lacks a newer permission.
       const named = parseDid(handle);
       let did: Did;
       if (named !== null) did = named;
       else {
         if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
-        const found = await options.resolveHandle(handle);
-        if (found.status === "not_found") return { ok: false, reason: "handle_not_found" };
-        if (found.status === "unavailable") return { ok: false, reason: "identity_unavailable" };
-        did = found.did;
+        try {
+          ({ did } = await options.resolveHandle(handle));
+        } catch (error) {
+          const known = identityErrorIn(error);
+          if (known === undefined) throw error;
+          return { ok: false, reason: identityReason(known) };
+        }
       }
       const appState = sealState({ nonce, did });
       const result = await authorize(client, handle, { appState, deadline, log });

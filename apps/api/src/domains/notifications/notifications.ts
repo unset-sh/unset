@@ -90,6 +90,8 @@ export type Entry = {
   readonly id: NotificationId;
   readonly reason: Reason;
   readonly topic: string | null;
+  /** The member a follow or friend entry is about, whose handle now is its topic; null for every other entry. */
+  readonly about: Did | null;
   /** A plugin's notice's text; null for every other reason. */
   readonly text: string | null;
   /** The plugin whose page a plugin's notice opens, and the place in it; null for every other entry. */

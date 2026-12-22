@@ -81,13 +81,12 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
     Promise.all(
       entries.map(async (entry) => {
         const read = await within(publicProfiles.read(entry.did), NAME_PATIENCE_MS, UNREAD_PROFILE);
-        const profile = read.ok ? read.profile : read.reason === "no_records" ? { handle: read.handle } : {};
+        const handle = read.ok ? read.profile.handle : read.reason === "no_records" ? read.handle : undefined;
+        const displayName = read.ok ? read.profile.displayName : undefined;
         return {
           ...entry,
-          ...("handle" in profile && profile.handle !== undefined ? { handle: profile.handle } : {}),
-          ...("displayName" in profile && profile.displayName !== undefined
-            ? { displayName: profile.displayName }
-            : {}),
+          ...(handle === undefined ? {} : { handle }),
+          ...(displayName === undefined ? {} : { displayName }),
         };
       }),
     );
@@ -339,8 +338,10 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       },
       async ({ params, status }) => {
         const read = await publicProfiles.read(params.actor);
-        if (read.ok) return { did: read.profile.did, handle: read.profile.handle };
-        if (read.reason === "no_records") return { did: read.did, handle: read.handle };
+        if (read.ok || read.reason === "no_records") {
+          const { did, handle } = read.ok ? read.profile : read;
+          return { did: did as Did, ...(handle === undefined ? {} : { handle }) };
+        }
         if (read.reason === "not_found") return status(404, problem(404, "not_found"));
         return refusal(status, read.reason === "unavailable" ? "pds_unreachable" : "failed");
       },

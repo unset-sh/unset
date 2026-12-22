@@ -236,7 +236,7 @@ export type Bookmark = {
   readonly did?: string;
   readonly rkey?: string;
   readonly createdAt: string;
-  readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly owner?: { readonly handle?: string; readonly displayName?: string; readonly avatar?: string };
   readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
   readonly via?: { readonly name: string; readonly title: string };
 };
@@ -810,7 +810,7 @@ export type Accounts = {
     actor: string,
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  ): Promise<{ ok: true; did: string; handle?: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */

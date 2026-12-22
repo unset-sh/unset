@@ -85,7 +85,7 @@ export type ErasurePorts = {
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
-   * processes' copies expire within DID_DOC_CACHE_TTL_S and HANDLE_VERIFY_TTL_S.
+   * processes' copies expire within IDENTITY_CACHE_TTL_S.
    */
   readonly forgetCaches?: (did: Did) => void;
 };

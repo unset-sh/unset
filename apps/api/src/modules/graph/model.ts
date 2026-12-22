@@ -18,7 +18,8 @@ export const ActorParams = t.Object({ actor: Did });
 export const ActorText = t.Object({
   actor: t.String({ minLength: 3, maxLength: 2048 }),
 });
-export const IdentityBody = closed({ did: Did, handle: t.String() });
+/** `handle` is absent when it could not be checked. */
+export const IdentityBody = closed({ did: Did, handle: t.Optional(t.String()) });
 export const KindParams = t.Object({ actor: Did, kind: Kind });
 export const DidParams = t.Object({ did: Did });
 

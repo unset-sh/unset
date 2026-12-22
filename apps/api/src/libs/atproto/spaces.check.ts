@@ -14,7 +14,7 @@ import {
   createMemberLists,
   createPrivateRecords,
 } from "./pds/space-repo.ts";
-import { newAccount as newTestAccount, pdsCall, PLC } from "./accounts.check.ts";
+import { newAccount as newTestAccount, identity, pdsCall } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
 import { context, findSpace, type Json, SPACE_POLICIES, type SpaceType, xrpc } from "./pds/space-client.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -26,7 +26,7 @@ const own = createPrivateRecords(pdsCall);
 const lists = createMemberLists(pdsCall, { warn: () => undefined });
 const foreign = createForeignSpaceWrites(pdsCall);
 /** A new reader each time: the reader holds a space credential for ten seconds, and a check must not ride on it. */
-const reader = () => createSpaceReader({ pdsCall, fetch: (input, init) => fetch(input, init), plcUrl: PLC });
+const reader = () => createSpaceReader({ pdsCall, fetch: (input, init) => fetch(input, init), identity });
 const note = (text: string) => ({ $type: NOTE, text, createdAt: new Date().toISOString() });
 
 test("the private space answers its owner and no one else", async () => {

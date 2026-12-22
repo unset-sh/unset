@@ -1,5 +1,5 @@
 // What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, OpenFGA, the two Valkeys,
-// unset's service identity, handle checks and the public read of members' pages.
+// unset's service identity and the public read of members' pages.
 import { exitOnConfigError } from "@unset-sh/server-kit";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
 import { type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
@@ -16,7 +16,6 @@ import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { BackendConfig } from "../config.ts";
-import { createHandleVerifier } from "../domains/identity/index.ts";
 import { createAtprotoRuntime } from "./atproto-runtime.ts";
 import { wireAuthz } from "./authz.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -40,20 +39,11 @@ export async function wireStores({ config, log }: Base) {
   const { INTERNAL_TLS_CERT: cert, INTERNAL_TLS_KEY: key, INTERNAL_TLS_CLIENT_CA: clientCa } = config;
   const tls =
     cert && key && clientCa ? { cert: cert.reveal(), key: key.reveal(), clientCa: clientCa.reveal() } : undefined;
-  const handles = createHandleVerifier({
-    network: runtime.network,
-    resolveDid: runtime.resolveDid,
-    verifyTtlS: config.HANDLE_VERIFY_TTL_S,
-    invalidTtlS: config.HANDLE_INVALID_TTL_S,
-    cacheMax: config.HANDLE_CACHE_MAX,
-    onUnexpected: (error) => log.logError(error),
-  });
   const appview = createAppviewIndex(pool);
   const narrowings = createPageNarrowings(pool);
   const publicProfiles = createPublicProfiles({
-    fetch: libraryFetch(runtime.guard, runtime.plcUrl),
-    plcUrl: runtime.plcUrl,
-    dnsTimeoutMs: config.IDENTITY_DNS_TIMEOUT_MS,
+    fetch: libraryFetch(runtime.guard),
+    identity: runtime.identity,
     index: appview,
     narrowings,
   });
@@ -78,7 +68,6 @@ export async function wireStores({ config, log }: Base) {
     valkey,
     queueValkey,
     tls,
-    handles,
     appview,
     accountChecks: createAccountChecks(pool),
     publicProfiles,

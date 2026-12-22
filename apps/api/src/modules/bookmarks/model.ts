@@ -18,7 +18,8 @@ export const ListQuery = t.Object({
 });
 
 const Owner = closed({
-  handle: t.String(),
+  /** Absent when a member's could not be checked. */
+  handle: t.Optional(t.String()),
   displayName: t.Optional(t.String()),
   avatar: t.Optional(t.String()),
 });

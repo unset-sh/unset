@@ -199,7 +199,8 @@ export function plugin({
           summary: "A public profile by DID or handle",
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
-            "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
+            "from that account's PDS with no session. `handle` is one that verifies both ways, `handle.invalid` when it " +
+            "does not, and absent when it could not be checked. " +
             "`cards` are the cards on sh.unset.actor.page/self in page order, then, for a signed-in caller, the private " +
             "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
             "the caller answers its profile with no cards and `restricted`. Cards come " +
@@ -231,7 +232,7 @@ export function plugin({
           const search = searchPresence(visibility, choices);
           const shown = {
             did: profile.did,
-            handle: profile.handle,
+            ...(profile.handle === undefined ? {} : { handle: profile.handle }),
             ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
@@ -280,7 +281,7 @@ export function plugin({
           if (await members.has(result.did)) {
             return {
               did: result.did,
-              handle: result.handle,
+              ...(result.handle === undefined ? {} : { handle: result.handle }),
               cards: [],
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,

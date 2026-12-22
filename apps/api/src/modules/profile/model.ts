@@ -37,7 +37,8 @@ const PublicCard = cardSchema(
  */
 export const PublicProfileBody = closed({
   did: t.String({ minLength: 1 }),
-  handle: t.String({ minLength: 1 }),
+  /** `handle.invalid` when it does not verify; absent when it could not be checked. */
+  handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
   avatar: t.Optional(t.String({ minLength: 1 })),

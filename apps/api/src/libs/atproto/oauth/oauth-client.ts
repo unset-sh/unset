@@ -1,6 +1,6 @@
 // The one atproto OAuth client. DPoP-bound tokens; state and token sets live in the sealed Postgres stores
 // (postgres/oauth-stores.ts); a refresh is serialised across replicas by the advisory lock; every request goes through
-// the egress guard; identities resolve through the identity domain (identity-resolvers.ts). Localhost uses atproto's
+// the egress guard; identities resolve through the shared resolver (../identity.ts). Localhost uses atproto's
 // loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";
 import {
@@ -17,14 +17,13 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client";
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import type { Consistency, Did, IdentityNetwork, ResolvedDid } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
 import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
-import { didResolverForOAuth, handleResolverForOAuth } from "./identity-resolvers.ts";
+import type { Identity } from "../identity.ts";
 import { SCOPE } from "./scopes.ts";
 
 /** A private JWK as the library writes one (`Key.privateJwk`); read back with JoseKey.fromJWK. */
@@ -224,16 +223,9 @@ export type OAuthClientOptions = {
   readonly groupLock?: RuntimeLock;
   /** The egress guard's libraryFetch: the `atproto` policy. */
   readonly fetch: Fetch;
-  readonly network: IdentityNetwork;
-  readonly resolveDid: (did: Did, consistency: Consistency) => Promise<ResolvedDid>;
+  /** identity.ts `oauth`: at most minutes old when a sign-in starts, fresh whenever a token's `sub` is checked. */
+  readonly identityResolver: Identity["oauth"];
   readonly log: Logger;
-};
-
-/** A cache that never holds anything, so every identity lookup reaches the domain's resolvers. */
-const NO_CACHE = {
-  get: () => Promise.resolve(undefined),
-  set: () => Promise.resolve(),
-  del: () => Promise.resolve(),
 };
 
 /**
@@ -259,12 +251,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       fetch: Object.assign(boundAtprotoFetch(options.fetch), {
         preconnect: () => undefined,
       }),
-      handleResolver: handleResolverForOAuth(options.network),
-      didResolver: didResolverForOAuth(options.resolveDid),
-      // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
-      // than the OAuth spec allows and past our own "fresh" lookup.
-      didCache: NO_CACHE,
-      handleCache: NO_CACHE,
+      identityResolver: options.identityResolver,
       allowHttp: false,
       onSessionDeleted,
     });

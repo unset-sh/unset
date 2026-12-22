@@ -46,7 +46,7 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
   }
 }
 
-type Owner = { kind: "member" | "community"; handle: string; displayName?: string; avatar?: string };
+type Owner = { kind: "member" | "community"; handle?: string; displayName?: string; avatar?: string };
 
 export function plugin({ sessions, bookmarks, publicProfiles, communities, authorizer, plugins }: BookmarkDeps) {
   /** Who `did` is: a member's public profile, else a community on unset's group host; null when neither reads. */
@@ -56,7 +56,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
       const { handle, displayName, avatar } = read.profile;
       return {
         kind: "member",
-        handle,
+        ...(handle === undefined ? {} : { handle }),
         ...(displayName === undefined ? {} : { displayName }),
         ...(avatar === undefined ? {} : { avatar }),
       };
@@ -70,7 +70,8 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         ...(name === undefined ? {} : { displayName: name }),
       };
     }
-    return read.reason === "no_records" ? { kind: "member", handle: read.handle } : null;
+    if (read.reason !== "no_records") return null;
+    return { kind: "member", ...(read.handle === undefined ? {} : { handle: read.handle }) };
   }
 
   type Plugin = { name: string; title: string };
@@ -81,7 +82,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
     subject?: string;
     did?: string;
     rkey?: string;
-    owner?: { handle: string; displayName?: string; avatar?: string };
+    owner?: { handle?: string; displayName?: string; avatar?: string };
     place?: { plugin: Plugin; href: string };
     via?: Plugin;
   };
@@ -116,7 +117,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
           ? {}
           : {
               owner: {
-                handle: owner.handle,
+                ...(owner.handle === undefined ? {} : { handle: owner.handle }),
                 ...(owner.displayName === undefined ? {} : { displayName: owner.displayName }),
                 ...(owner.avatar === undefined ? {} : { avatar: owner.avatar }),
               },

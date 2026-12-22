@@ -237,7 +237,11 @@ beforeAll(async () => {
       authorizer: fga.access.authorizer,
       passkeys: { gate: async () => confirmation },
       plugins,
-      notifications: createNotifications(notifications, (headers) => members.sessions.viewer(headers)),
+      notifications: createNotifications(
+        notifications,
+        (headers) => members.sessions.viewer(headers),
+        async () => ({ status: "invalid" }),
+      ),
       pluginWorker: {
         open: async () => "refused",
         check: async (token) => (token === WORKER ? "ok" : "refused"),

@@ -19,19 +19,19 @@ import type { Stores } from "./stores.ts";
 /** A library image's address, the same in the repo and in the personal space. */
 const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
-export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: ImageDeps) {
+export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
   // Anyone may read an avatar, so its conversion is kept; an upload's picture is new each time.
   const avatarConverter = imageConverter === undefined ? undefined : keepConversions(imageConverter);
   const publicImages = createPublicImages({
-    fetch: libraryFetch(guard, plcUrl),
+    fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
     fileFetch: guardedFetch(guard, atproto, {
       timeoutMs: 10_000,
       maxBytes: MAX_FILE_BYTES,
     }),
-    plcUrl,
+    identity,
     convert: avatarConverter,
   });
   const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
@@ -70,5 +70,5 @@ export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: Imag
   };
 }
 
-type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "plcUrl" | "pdsCall" | "valkey">;
+type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "identity" | "pdsCall" | "valkey">;
 export type Images = ReturnType<typeof wireImages>;

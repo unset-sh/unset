@@ -1,7 +1,7 @@
 // What the notification routes call. No Elysia here: the controller turns each outcome into an HTTP answer.
 // The viewer is this browser's Better Auth session. The user id and session id stay inside the API.
 import { deviceLabel } from "../../domains/identity/device-label.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did, HandleVerdict } from "../../domains/identity/index.ts";
 import {
   type Entry,
   listOf,
@@ -11,6 +11,7 @@ import {
   readSize,
 } from "../../domains/notifications/notifications.ts";
 import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import { within } from "../../shared/within.ts";
 
 export type InboxViewer = NotificationViewer & { readonly did: Did };
 
@@ -37,18 +38,30 @@ export type NotificationsPort = {
   recordSignIn(viewer: InboxViewer, userAgent: string | undefined): Promise<void>;
 };
 
+/** How long the inbox waits for a member's name: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 2_000;
+
 export function createNotifications(
   store: NotificationStore,
   viewerOf: (headers: Headers) => Promise<InboxViewer | null>,
+  handleOf: (did: Did) => Promise<HandleVerdict>,
 ): NotificationsPort {
+  /**
+   * An entry about a member names them as they are called now, or by their DID: the handle they had when it was sent
+   * can be someone else's since.
+   */
+  const named = async (entry: Entry): Promise<Entry> => {
+    if (entry.about === null) return entry;
+    const verdict = await within(handleOf(entry.about), NAME_PATIENCE_MS, { status: "unavailable" });
+    return { ...entry, topic: verdict.status === "verified" ? verdict.handle : entry.about };
+  };
   return {
     async list(headers, limit, after) {
       const viewer = await viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
-      return {
-        ok: true,
-        list: listOf(await store.list(viewer, readSize(limit), parseNotificationId(after ?? null) ?? undefined), limit),
-      };
+      const read = await store.list(viewer, readSize(limit), parseNotificationId(after ?? null) ?? undefined);
+      const list = listOf(read, limit);
+      return { ok: true, list: { ...list, entries: await Promise.all(list.entries.map(named)) } };
     },
     async markSeen(headers, upTo) {
       const viewer = await viewerOf(headers);

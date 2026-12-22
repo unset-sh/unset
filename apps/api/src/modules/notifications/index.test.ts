@@ -80,6 +80,7 @@ describe("the caller's notification inbox", () => {
         id: FIRST,
         reason: "sign_in",
         topic: null,
+        about: null,
         text: null,
         plugin: null,
         place: null,
@@ -90,6 +91,7 @@ describe("the caller's notification inbox", () => {
         id: SECOND,
         reason: "sign_in",
         topic: null,
+        about: null,
         text: null,
         plugin: null,
         place: null,
@@ -114,7 +116,7 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map((entry) => ({
+        data: entries.map(({ about: _, ...entry }) => ({
           ...entry,
           sentAt: SENT.toISOString(),
         })),

@@ -17,7 +17,7 @@ import { createMemberUser } from "./libs/auth/member-user.ts";
 import { createNotificationStore } from "./libs/postgres/notification-store.ts";
 import { createAccountChecks } from "./libs/postgres/account-checks.ts";
 import { readHostStatus } from "./libs/atproto/pds/host-status.ts";
-import { createHandleVerifier, type Did } from "./domains/identity/index.ts";
+import type { Did } from "./domains/identity/index.ts";
 import { checkAccounts } from "./server/jobs/account-checks.ts";
 import { reportPageSync, runPageSync } from "./server/jobs/page-sync.ts";
 import { wireAuthz } from "./wiring/authz.ts";
@@ -62,12 +62,9 @@ const authDatabase = createAuthDatabase({
   max: config.PG_AUTH_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
 });
-const { pdsCall, guard, plcUrl, network, resolveDid, finishRenewals } = await createAtprotoRuntime(
-  config,
-  pool,
-  lockPool,
-  log,
-).catch(exitOnConfigError);
+const { pdsCall, guard, identity, finishRenewals } = await createAtprotoRuntime(config, pool, lockPool, log).catch(
+  exitOnConfigError,
+);
 // The cache Valkey the API uses, so a save there reaches this worker's delivery at once, and a picture check's
 // verdict is shared with the API.
 const valkey =
@@ -86,29 +83,21 @@ const { graph, graphDue, spaceNotify } = wireGraph({
   graphLockPool,
   pdsCall,
   guard,
-  plcUrl,
   valkey,
   notificationStore: createNotificationStore(pool),
   memberUser: createMemberUser(authDatabase),
-  handles: createHandleVerifier({
-    network,
-    resolveDid,
-    verifyTtlS: config.HANDLE_VERIFY_TTL_S,
-    invalidTtlS: config.HANDLE_INVALID_TTL_S,
-    cacheMax: config.HANDLE_CACHE_MAX,
-    onUnexpected: (error) => log.logError(error),
-  }),
+  identity,
 });
 const { queued } = wireAuthz(config, log, pool);
 const publicRepos = {
-  fetch: libraryFetch(guard, plcUrl),
-  pdsOf: async (did: Did) => (await resolveDid(did, { consistency: "fresh" })).pds,
+  fetch: libraryFetch(guard),
+  pdsOf: (did: Did) => identity.pdsOf(did, { noCache: true }),
 };
 // Moving a page's cards with the API's own pieces: the same guarded stores, page lock and checked picture reads, so a
 // picture Ozone refused stays where it is and the change is tried again.
 const { pageLease, pageChanges, narrowings, finishPage } = wirePageCards(
   { log, pool, pageLockPool, pdsCall, facts: queued.facts, publicRepos },
-  wireImages({ config, log, guard, plcUrl, pdsCall, valkey }),
+  wireImages({ config, log, guard, identity, pdsCall, valkey }),
 );
 const pageSync = wirePageSync({ log, pool, pageChanges, pageLease, finishPage, repair: queued.repair });
 const accountChecks = createAccountChecks(pool);
@@ -116,10 +105,7 @@ const checkInactive = async (): Promise<void> => {
   try {
     const { count, failed } = await checkAccounts({
       ...accountChecks,
-      ask: async (did) => {
-        const pds = await publicRepos.pdsOf(did);
-        return pds === null ? undefined : readHostStatus(publicRepos.fetch, pds, did);
-      },
+      ask: async (did) => readHostStatus(publicRepos.fetch, await publicRepos.pdsOf(did), did),
     });
     if (count > 0) log.info("account.checked", { count });
     if (failed > 0) log.warn("account.check_failed", { count: failed });

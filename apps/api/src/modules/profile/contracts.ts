@@ -33,8 +33,11 @@ export type ProfilesPort = {
   edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
 };
 
-/** A profile anyone can read. `handle` is the resolver's string, including `handle.invalid`. */
-export type PublicProfileView = ProfileView & { readonly handle: string };
+/**
+ * A profile anyone can read. `handle` is the verified one, `handle.invalid` when it does not verify, and absent when it
+ * could not be checked.
+ */
+export type PublicProfileView = ProfileView;
 export type PublicProfilesPort = {
   /**
    * `viewer`: who is reading. An account its host does not serve is not_found to everyone but its own member, and
@@ -63,7 +66,7 @@ export type PublicProfilesPort = {
       }
     | { ok: false; reason: "not_found" | "unavailable" | "failed" }
     /** The account resolves but holds neither an unset profile nor a page. */
-    | { ok: false; reason: "no_records"; did: Did; handle: string; style: MemberStyle }
+    | { ok: false; reason: "no_records"; did: Did; handle?: string; style: MemberStyle }
   >;
 };
 
