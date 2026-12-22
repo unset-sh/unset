@@ -3,7 +3,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
@@ -607,6 +607,37 @@ describe("agents' protocol calls", () => {
       body: "x".repeat(70 * 1024),
     });
     expect(answer.status).toBe(413);
+  });
+
+  /** A caller that sends `first` bytes of a `total` body, then the rest once it has the start of an answer. */
+  function sendsInTwo(total: number, first: number) {
+    return new Promise<{ sent: number; answer: string; broken: boolean }>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const result = { sent: 0, answer: "", broken: false };
+      const send = (bytes: number) => socket.write("x".repeat(bytes), (failed) => (result.sent += failed ? 0 : bytes));
+      socket.on("data", (chunk: Buffer) => {
+        if (result.answer === "") send(total - first);
+        result.answer += chunk.toString("utf8");
+      });
+      socket.once("error", () => (result.broken = true));
+      socket.once("close", () => done(result));
+      socket.write(
+        `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ncontent-length: ${total}\r\n\r\n`,
+      );
+      send(first);
+    });
+  }
+
+  test("a caller still sending a body over the cap reads the 413 and is not cut off", async () => {
+    const { sent, answer, broken } = await sendsInTwo(3_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 [^]*http\.payload_too_large\n/);
+    expect({ sent, broken }).toEqual({ sent: 3_000_000, broken: false });
+  });
+
+  test("a caller that sends far past the cap is not read to the end", async () => {
+    const { sent, answer } = await sendsInTwo(60_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+    expect(sent).toBeLessThan(60_000_000);
   });
 
   test("a form post elsewhere with no origin is still refused", async () => {

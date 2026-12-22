@@ -188,7 +188,8 @@ export type CoreOperations = {
     member: Did,
     plugin: { readonly name: string; readonly title: string },
     notice: PluginNotice,
-  ): Promise<"sent" | "rate_limited" | "no_inbox">;
+    allowed: StillAllowed,
+  ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
   /**
    * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
    * Throws when the member's space cannot be reached.
@@ -415,10 +416,11 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const sent = await core.notify(member, { name: manifest.name, title: manifest.title }, body).catch(() => null);
+        const from = { name: manifest.name, title: manifest.title };
+        const sent = await core.notify(member, from, body, allowed).catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
-        return sent === "rate_limited" ? { ok: false, error: "rate_limited" } : { ok: true, value: undefined };
+        return sent === "sent" ? { ok: true, value: undefined } : { ok: false, error: sent };
       }
       case "sh.unset.plugin.bookmark.add": {
         const body = parseInput(operation, input);

@@ -143,7 +143,7 @@ function faults() {
 }
 type Faults = ReturnType<typeof faults>;
 
-const SPACE = "at:space/did:plc:owner/sh.unset.space.private/3n3nuu23k2l2d";
+const spaceOf = (member: string, type: string) => `at:space/${member}/${type}/3n3nuu23k2l2d`;
 type SpaceWrite = { $type: string; collection: string; rkey: string; value?: unknown };
 
 /** A repo or a space: records by path, each named by its content, and a head that moves with every commit. */
@@ -241,6 +241,7 @@ function memoryStore(gate: Faults, name: string) {
    * when it arrives and never by when it was sent (com.atproto.space.applyWrites). The store's own adapter talks to it.
    */
   const answer = (error: string, status: number) => Response.json({ error, message: error }, { status });
+  let address = "";
   const apply = async (writes: readonly SpaceWrite[]) => {
     const there = new Set(records.keys());
     for (const { $type, collection, rkey } of writes) {
@@ -260,7 +261,7 @@ function memoryStore(gate: Faults, name: string) {
       }
       records.set(path, structuredClone(value as Record<string, unknown>));
       revs.set(path, rev());
-      results.push({ uri: `${SPACE}/${path}`, cid: await cid(path) });
+      results.push({ uri: `${address}/${path}`, cid: await cid(path) });
     }
     return Response.json({ results });
   };
@@ -268,7 +269,8 @@ function memoryStore(gate: Faults, name: string) {
     const url = new URL(path, "https://pds.test");
     switch (url.pathname) {
       case "/xrpc/com.atproto.space.listSpaces":
-        return Response.json({ spaces: [{ space: SPACE }] });
+        address = spaceOf(url.searchParams.get("spaceDid") ?? "", url.searchParams.get("spaceType") ?? "");
+        return Response.json({ spaces: [{ space: address }] });
       case "/xrpc/com.atproto.space.getLatestCommit":
         return Response.json({ commit: { rev: `${name}${head}` } });
       case "/xrpc/com.atproto.space.listRecords": {
