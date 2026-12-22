@@ -230,6 +230,24 @@ describe("uploads at once", () => {
     expect(landed.status).toBe(201);
   });
 
+  test("a member who leaves while their picture waits is not converted", async () => {
+    const { app, send, running, working } = server(LONG_MS);
+    app.listen({ ...apiListen(0) });
+    open.push(app);
+    const { port } = app.server as { port: number };
+    const before = [send("a"), send("b")];
+    await running(2);
+    const socket = await Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } });
+    socket.write("POST /me/images HTTP/1.1\r\nhost: backend\r\nx-member: c\r\ncontent-length: 4\r\n\r\nfull");
+    await Bun.sleep(50);
+    socket.terminate();
+    await Bun.sleep(50);
+    for (const finish of working) finish(DRAFT);
+    expect((await Promise.all(before)).map(({ status }) => status)).toEqual([201, 201]);
+    await Bun.sleep(50);
+    expect(working).toHaveLength(2);
+  });
+
   test("a caller who leaves half-way through sending, or while waiting, gives the place back", async () => {
     const { app } = server(LONG_MS, async () => DRAFT);
     app.listen({ ...apiListen(0) });

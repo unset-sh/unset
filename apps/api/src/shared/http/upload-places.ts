@@ -88,6 +88,8 @@ export function createUploadPlaces({
         if (typeof picture === "string") return { ok: false, reason: picture };
         done = await convert();
         if (done === null) return { ok: false, reason: "busy" };
+        // The sender left while it waited: nobody would get the draft.
+        if (request.signal.aborted) return { ok: false, reason: "incomplete" };
         return { ok: true, value: await work(picture) };
       } finally {
         done?.();
