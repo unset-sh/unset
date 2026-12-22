@@ -294,6 +294,12 @@ export const graphDue = app.table("graph_due", {
   attempts: integer().notNull().default(0),
   // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
+  /** Changes with each ask and each visit, so a visit ends only the ask it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  /** Visits begun since the last that got somewhere; `attempts` is above zero only while a failure is waited out. */
+  tries: integer().notNull().default(0),
 });
 
 export const memberTrust = app.table(
