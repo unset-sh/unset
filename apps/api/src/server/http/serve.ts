@@ -88,9 +88,12 @@ const underRequestId =
   (request: Request, ...rest: unknown[]) =>
     withRequestId(requestIdOf(request.headers), () => withSteps(() => handle(request, ...rest)));
 
-/** The internal API with its request log, not yet listening. An upload waits up to `uploadWaitMs` for its turn. */
-export function createServer(deps: InternalApiDeps, log: Logger, uploadWaitMs?: number) {
-  const uploads = createUploadPlaces(uploadWaitMs);
+/**
+ * The internal API with its request log, not yet listening. An upload waits up to `waitMs` for its turn, and its body
+ * then has `bodyMs` to arrive.
+ */
+export function createServer(deps: InternalApiDeps, log: Logger, limits?: { waitMs?: number; bodyMs?: number }) {
+  const uploads = createUploadPlaces(limits?.waitMs, limits?.bodyMs);
   const started = new WeakMap<Request, number>();
   const api = internalApi(deps, log);
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
@@ -104,12 +107,23 @@ export function createServer(deps: InternalApiDeps, log: Logger, uploadWaitMs?: 
         uploads.giveBack(request);
       }
     })
-    .onRequest(async ({ request, set, status }) => {
-      started.set(request, performance.now());
-      // Bun streams a body and Elysia reads it after this hook, so an upload that waits here holds none of it.
-      if (endpointOf(request) === UPLOAD && !(await uploads.take(request))) {
-        set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
-        return status(503, problem(503, "busy"));
+    .onRequest(async (context) => {
+      const { set, status } = context;
+      let { request } = context;
+      const begun = performance.now();
+      started.set(request, begun);
+      // Bun streams a body and Elysia reads it after this hook, so an upload that waits here holds none of it. Elysia
+      // reads `context.request` (dist/adapter/web-standard/parse.mjs, 2.0.0-rc.6), so the one whose body ends in time
+      // takes its place.
+      if (endpointOf(request) === UPLOAD) {
+        const placed = await uploads.take(request);
+        if (placed === null) {
+          set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+          return status(503, problem(503, "busy"));
+        }
+        request = placed;
+        context.request = placed;
+        started.set(placed, begun);
       }
       const cap = bodyCap(request);
       const length = await bodyLength(request, cap);

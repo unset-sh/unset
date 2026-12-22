@@ -29,7 +29,7 @@ function picture() {
 }
 
 /** The API with a member per `x-member` header, whose picture work ends when the test says so. */
-function server(waitMs: number, upload?: () => Promise<UploadResult>) {
+function server(waitMs: number, upload?: () => Promise<UploadResult>, bodyMs?: number) {
   const working: ((result: UploadResult) => void)[] = [];
   const started = { count: 0, more: () => {} };
   const app = createServer(
@@ -56,7 +56,7 @@ function server(waitMs: number, upload?: () => Promise<UploadResult>) {
       },
     }),
     quiet,
-    waitMs,
+    { waitMs, ...(bodyMs === undefined ? {} : { bodyMs }) },
   );
   const send = (member: string | undefined, body: ReadableStream | Uint8Array = new Uint8Array(16)) =>
     Promise.resolve(
@@ -123,6 +123,40 @@ describe("uploads at once", () => {
     expect(statuses).toEqual([401, 500, 401, 500, 401, 500]);
     works = true;
     expect((await send("a")).status).toBe(201);
+  });
+
+  test("two callers who send a byte a second are cut off, and the pictures waiting behind them land", async () => {
+    const { app } = server(LONG_MS, async () => DRAFT, 1_500);
+    app.listen({ ...apiListen(0) });
+    open.push(app);
+    const { port } = app.server as { port: number };
+    const slow = async () => {
+      let heard = (_answer: string) => {};
+      const answer = new Promise<string>((answered) => (heard = answered));
+      const socket = await Bun.connect({
+        hostname: "127.0.0.1",
+        port,
+        socket: { data: (_socket, data) => heard(data.toString()) },
+      });
+      socket.write("POST /me/images HTTP/1.1\r\nhost: backend\r\nx-member: a\r\ncontent-length: 1000000\r\n\r\nhalf");
+      const drip = setInterval(() => socket.write("x"), 1_000);
+      open.push({ stop: () => (clearInterval(drip), socket.terminate()) });
+      return { answer };
+    };
+    const cut = await Promise.all([slow(), slow()]);
+    await Bun.sleep(50);
+    const landed = await Promise.all(
+      ["b", "c"].map((member) =>
+        fetch(`http://127.0.0.1:${port}/me/images`, {
+          method: "POST",
+          headers: { "content-type": "application/octet-stream", "x-member": member },
+          body: new Uint8Array(16),
+          signal: AbortSignal.timeout(4_000),
+        }).then(({ status }) => status),
+      ),
+    );
+    expect(landed).toEqual([201, 201]);
+    for (const { answer } of cut) expect(await answer).toStartWith("HTTP/1.1 400 ");
   });
 
   test("a caller who leaves half-way through sending, or while waiting, gives the place back", async () => {
