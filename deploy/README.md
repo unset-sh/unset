@@ -23,6 +23,9 @@ Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model
 certificate-verification prerequisite, and the four simulated testers (`apps/personas`). Staging
 configuration requires Alex's review and owner-supplied secrets.
 
+A second staging for the refactor is being built beside it on Kubernetes: [K3s staging](environments/k3s-staging/README.md)
+says what runs where, how to deploy, check and recover it, and what does not work yet.
+
 ## services/
 
 Each group's `compose.yaml` holds what every environment shares: the image of outside software (by digest), its

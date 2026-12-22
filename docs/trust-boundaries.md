@@ -53,7 +53,8 @@ listener with that run's token, which names the plugin, the member and the opera
 budget (`apps/api/src/modules/plugin-calls/index.ts`). The runner holds no session or secret.
 The runner itself accepts any caller that reaches it: only the API and the runner join the internal `plugins` network,
 which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3s or outside plugin authors bring
-mutual TLS to the runner.
+mutual TLS to the runner. On [K3s staging](../deploy/environments/k3s-staging/README.md#what-runs-where) network rules
+take the place of that network; the runner still has no mutual TLS there.
 
 **Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access
 (`apps/web/src/routes/(app)/plugins/[name]/+page.svelte`), from content-hashed files.

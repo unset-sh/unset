@@ -4,7 +4,7 @@
 # The commit goes in each image's org.opencontainers.image.revision label. Images go to the cluster's own registry only.
 set -euo pipefail
 cd "$(dirname "$0")"
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/unset-staging.yaml}"
+export KUBECONFIG="${KUBECONFIG:?Set KUBECONFIG to the file for this cluster}"
 root=$(git rev-parse --show-toplevel)
 commit=$(git rev-parse --verify "${1:-HEAD}^{commit}")
 k() { kubectl -n unset-build "$@"; }

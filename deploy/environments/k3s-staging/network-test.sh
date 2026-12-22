@@ -2,7 +2,7 @@
 # Shows from inside the running pods that the network rules hold: what each may open answers, and what it may not is
 # refused. A refusal alone proves little, so every pod also shows one path that works, where it has one.
 set -euo pipefail
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/unset-staging.yaml}"
+export KUBECONFIG="${KUBECONFIG:?Set KUBECONFIG to the file for this cluster}"
 failed=0
 address() { kubectl -n "${2:-unset}" get service "$1" -o jsonpath='{.spec.clusterIP}'; }
 # check <workload> <open|refused> <what> <address> <port>

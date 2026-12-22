@@ -1,8 +1,80 @@
 # K3s staging
 
-Unset on a three-node K3s cluster, open to its LAN only, with synthetic members. Chat, Synapse, the group host, Ozone,
-search and mail to the outside are left out. It shares nothing with [staging](../staging/README.md): its own PDS, PLC
-directory, certificate authority and secrets.
+A second staging for the refactor, on a three-node K3s cluster that only its own network can reach. It is being built
+beside [today's staging](../staging/README.md), which still runs on Docker Compose through Coolify, and shares nothing
+with it: it has its own PDS, PLC directory, certificate authority, secrets and synthetic members.
+
+This page is for whoever deploys, checks or repairs it. The addresses and set-up of the machines are kept in the
+private infrastructure repositories.
+
+## What does not work yet
+
+- **Left out:** chat, Synapse, the group host, Ozone and reports, search, the simulated testers, and mail to the outside.
+- **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
+- **No backup outside the cluster.** Losing the cluster loses its data.
+- **One copy of the API and of most other services**, so [some node failures interrupt it](#when-a-node-stops).
+
+## What runs where
+
+This is a container view, in the [C4](https://c4model.com/diagrams/container) sense: each box is a running workload, and
+each arrow points from the one that opens the connection to the one that accepts it. Kubernetes may place any box on any
+node, except that Traefik runs on all three. A box with a number runs that many copies.
+
+The first diagram follows a member's request.
+
+```mermaid
+flowchart LR
+  browser[Browser on the network] -->|HTTPS| edge[Traefik x3]
+  edge -->|pages| web[Web x2]
+  edge -->|sign-in, records| pds[PDS]
+  web -->|product requests| api[API]
+  web -->|rate limits| queue[(Valkey: queue)]
+  api -->|application data| pg[(Postgres x3)]
+  api -->|permissions| fga[OpenFGA x2]
+  fga -->|its own database| pg
+  api -->|cache| cache[(Valkey: cache)]
+  api -->|events| queue
+  api -->|pictures| image[Image worker]
+  api -->|plugin packages and data| store[(RustFS)]
+  api -->|plugin runs| runner[Plugin runner]
+  runner -->|plugin calls, port 8082| api
+  api -->|records and blobs| edge
+```
+
+The second shows what runs without a request, and how identity is resolved.
+
+```mermaid
+flowchart LR
+  indexer[Indexer] -->|reads events| tap[Tap]
+  indexer -->|writes projections| pg[(Postgres x3)]
+  tap -->|reads repositories| pds[PDS]
+  tap -->|account documents| plc[PLC directory]
+  pds -->|registers accounts| edge[Traefik x3]
+  edge -->|plc name, cluster only| plc
+  plc --> plcdb[(PLC Postgres)]
+  api[API] -->|account documents| plc
+  grapher[Graph worker] -->|account documents| plc
+  grapher -->|application data| pg
+  grapher -->|permissions| fga[OpenFGA x2]
+  events[Plugin worker] -->|takes events| queue[(Valkey: queue)]
+  events -->|starts runs| api
+  dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
+  names -->|looks up the handle| pds
+  pds -->|mail| mail[Mailpit]
+```
+
+The diagrams leave out DNS lookups, the set-up Jobs, the graph worker's Valkey connections, and Tap's and the graph
+worker's calls through Traefik.
+
+What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
+allowed, in or out, and each rule opens one path. For example, a plugin's code can ask the API for data on port 8082. It
+cannot open the API's main port, Postgres, DNS or the internet, and `network-test.sh` checks each of those from the
+running pod. No pod of the app can reach the internet.
+
+Four namespaces separate the parts: `unset` holds the app, `unset-edge` Traefik, `unset-build` the image builder and
+registry, and `unset-keys` the generated key material, with no pods.
+
+## Files
 
 | File                    | What it is                                                                                     |
 | ----------------------- | ---------------------------------------------------------------------------------------------- |
@@ -18,17 +90,29 @@ directory, certificate authority and secrets.
 ## Deploy
 
 The cluster needs K3s with its network policies on, a default storage class, the CloudNativePG operator, and port 443 of
-the nodes open to the LAN. `KUBECONFIG` defaults to `~/.kube/unset-staging.yaml`. Needs `kubectl`, `jq`, `openssl` and
-`bun`.
+the nodes open to the network. You need `kubectl`, `jq`, `openssl`, `bun` and the cluster's kubeconfig. From this folder:
 
 ```sh
-./images.sh          # the images of HEAD, or of the commit given
+export KUBECONFIG=<the cluster's kubeconfig>
+./images.sh          # builds HEAD, or the commit given; never uncommitted changes
 ./deploy.sh          # safe to run again
+```
+
+The images are built in the cluster and stay in its own registry. `deploy.sh` waits for each step: data services,
+OpenFGA, the identity services and Traefik, the database migration, then the API and the rest. It ends with
+`Deployed <commit>`. The API is replaced, not overlapped, so it is away for some seconds on each deployment that changes it.
+
+## Check it
+
+```sh
 ./network-test.sh
 (cd ../../../apps/web && NODE_IP=<a node> bun e2e/k3s-staging/smoke.ts)
 ```
 
-To go back, run `images.sh` and `deploy.sh` with the earlier commit; migrations only go forward.
+`network-test.sh` prints `ok` or `WRONG` for each path. `smoke.ts` signs up a new member on the PDS, confirms the mailed
+code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
+the PDS until it shows on the page. It leaves that member behind. Set `BROWSER` to a Chromium when Playwright has none.
+Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
 
 ## Open it
 
@@ -57,10 +141,27 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
-## What stops when a node does
+## When a node stops
 
-Web, OpenFGA, `handle-dns`, Postgres and Traefik keep answering from the other nodes; there is no shared
-address, so a client moves to another node itself. One copy each, down until rescheduled: the API, the PDS, Tap, the indexer, the
-graph worker, the plugin worker and runner, the image worker, RustFS, both Valkeys, the PLC directory with its database,
-Mailpit and the image registry. A node that never ran one of them pulls its image from the registry, which may be moving
-too: in one drain two pods waited three minutes for that.
+Web, OpenFGA, `handle-dns`, Postgres and Traefik have copies on other nodes. No address is shared between the nodes, so a
+client moves to another node itself. These have one copy and are away until Kubernetes starts them elsewhere: the API, the
+PDS, Tap, the indexer, the graph worker, the plugin worker and runner, the image worker, RustFS, both Valkeys, the PLC
+directory with its database, Mailpit and the image registry. While the API is away, web answers but cannot serve members.
+
+A node that never ran a service pulls its image from the registry. When the registry is moving too, that takes minutes.
+A Postgres copy waits for its node to return, because no two share one.
+
+## Recover
+
+| What you see                                | What to do                                                                                                                                                  |
+| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`   | The API and web still run the earlier version. Read `kubectl -n unset logs job/migrate`, correct the migration, and build and deploy again.                 |
+| The API stays unready after Valkey was away | Wait: its client does not reconnect after a long outage, so the liveness probe restarts it after about two minutes.                                         |
+| A pod stays at `ImagePullBackOff`           | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.  |
+| Saving fails with `too many connections`    | The pools ask for more than the 40 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
+| A secret is missing                         | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                         |
+
+## Roll back
+
+Run `./images.sh <earlier commit>` and `./deploy.sh`. Migrations only go forward, so this works only when the earlier
+version can use the newer database. Neither a rollback nor a restore has been rehearsed here.

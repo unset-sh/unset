@@ -5,7 +5,7 @@
 # whose manifest did not change. Ids made on the way are kept in the cluster's `ids` ConfigMap.
 set -euo pipefail
 cd "$(dirname "$0")"
-export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/unset-staging.yaml}"
+export KUBECONFIG="${KUBECONFIG:?Set KUBECONFIG to the file for this cluster}"
 k() { kubectl -n unset "$@"; }
 value() { sed -n "s/^$1=//p" local/images.env; }
 id() { k get configmap ids -o json 2>/dev/null | jq -r --arg key "$1" '.data[$key] // empty'; }
