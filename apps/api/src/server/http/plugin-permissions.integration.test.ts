@@ -1,0 +1,349 @@
+// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or the
+// worker does for an event, and the plugin calls back with its run token on the runner's own listener (POST
+// /plugin-calls). Sessions and installations are in Postgres and OpenFGA decides; the runner stands in, and does what
+// `plugin` tells it with the token it was handed. Fails, never skips, without Postgres and OpenFGA.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  type EventName,
+  GRANTS,
+  grantOf,
+  isEvent,
+  LIMITS,
+  type Manifest,
+  OPERATION_NAMES,
+  type OperationName,
+} from "@unset-sh/plugin-contract";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createPlugins, type InstallationStore } from "../../domains/plugins/index.ts";
+import { startTestMembers } from "../../libs/auth/test-members.ts";
+import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
+import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { internalApi } from "./internal-api.ts";
+import { servePluginCalls } from "./serve.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
+const AUTHOR = "did:web:unset.sh";
+const WORKER = "W".repeat(43);
+
+/** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
+const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
+  "sh.unset.plugin.bookmark.add": { href: "/a" },
+  "sh.unset.plugin.bookmark.list": {},
+  "sh.unset.plugin.bookmark.remove": { key: "a".repeat(32) },
+  "sh.unset.plugin.notify": { text: "Hello" },
+  "sh.unset.plugin.profile.read": {},
+  "sh.unset.plugin.settings.read": {},
+  "sh.unset.plugin.storage.read": { key: "a" },
+  "sh.unset.plugin.storage.write": { key: "a", value: { b: 1 } },
+};
+const CALLS = Object.keys(INPUTS) as (keyof typeof INPUTS)[];
+const EVENTS = OPERATION_NAMES.filter(isEvent);
+
+const manifest = (name: string): Manifest => ({
+  $type: "sh.unset.plugin.manifest",
+  name,
+  version: "1.0.0",
+  author: AUTHOR,
+  core: "^2.0.0",
+  title: name,
+  description: "A test plugin.",
+  operations: [...OPERATION_NAMES],
+  backend: "backend.js",
+  ui: "ui.html",
+  settings: [],
+});
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+let postgres: TestPostgres;
+let database: string;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
+let store: InstallationStore;
+let app: ReturnType<typeof internalApi>;
+let listener: ReturnType<typeof servePluginCalls>;
+const tokens = new Map<Did, string>();
+/** Every value a plugin stored, by member and plugin. */
+const values = new Map<string, Readonly<Record<string, object>>>();
+/** What the plugin does with the run token it gets, and the clock its deadline is read from. */
+let plugin: (token: string) => Promise<unknown>;
+let now: () => number;
+/** Whom the running system asks: OpenFGA, unless a test takes it away. */
+let decides: Pick<Authorizer, "may">;
+
+/** One call from a running plugin, as the runner sends it. */
+async function callCore(token: string, operation: string, input: unknown): Promise<unknown> {
+  const response = await fetch(`http://127.0.0.1:${listener.server?.port}/plugin-calls`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({ operation, input }),
+  });
+  const answer = (await response.json()) as { ok: boolean; error?: string };
+  return answer.ok ? "ok" : answer.error;
+}
+
+const post = async (path: string, body: unknown, bearer?: string) => {
+  const response = await app.handle(
+    new Request(`http://backend${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+  return { status: response.status, body: (await response.json()) as { ok?: boolean; value?: unknown; code?: string } };
+};
+
+/** What `member`'s run of `name` answers: the plugin's own value, or why it did not run. */
+async function run(member: Did, name = "one"): Promise<unknown> {
+  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null }, tokens.get(member));
+  return status === 200 && body.ok === true ? body.value : status === 200 ? "unavailable" : `${status} ${body.code}`;
+}
+
+/** Records an installation as a finished install leaves it: the row, then OpenFGA's copy. */
+async function install(
+  member: Did,
+  operations: readonly OperationName[],
+  { name = "one", enabled = true, author = AUTHOR } = {},
+): Promise<void> {
+  const state = { enabled, operations, author };
+  await store.save(member, name, state);
+  await fga.access.plugins.project(member, name, state);
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  members = await startTestMembers(postgres, database, WEB_ORIGIN);
+  fga = await startTestOpenFga(fetch);
+  store = createPluginInstallations(await postgres.connectAs(database, "backend"));
+  const plugins = createPlugins({
+    catalog: {
+      list: async () =>
+        ["one", "two"].map((name) => ({
+          package: name.padEnd(64, "0"),
+          manifest: manifest(name),
+          backend: "b".repeat(64),
+          ui: "c".repeat(64),
+        })),
+    },
+    packages: { file: async () => "export default (input) => input;" },
+    store,
+    projection: fga.access.plugins,
+    runner: {
+      timeoutMs: 1_000,
+      run: async (_package, _module, _input, token) => ({ ok: true, value: await plugin(token) }),
+    },
+    authorizer: { may: (...asked) => decides.may(...asked), ready: async () => true },
+    blockedBy: async () => false,
+    core: {
+      readProfile: async (_member, did) => ({ did }),
+      notify: async () => "sent",
+      saveBookmark: async () => ({ key: "a".repeat(32) }),
+      listBookmarks: async () => [],
+      removeBookmark: async () => "removed",
+      clearBookmarkPlaces: async () => undefined,
+    },
+    data: {
+      read: async (member, name) => values.get(`${member}/${name}`) ?? {},
+      write: async (member, name, written) => void values.set(`${member}/${name}`, written),
+    },
+    now: () => now(),
+  });
+  listener = servePluginCalls(plugins, 0, log);
+  app = internalApi(
+    testDeps({
+      sessions: { current: (headers) => members.sessions.current(headers) },
+      plugins,
+      pluginWorker: {
+        open: async () => "refused",
+        check: async (token) => (token === WORKER ? "ok" : "refused"),
+        schedule: async () => 0,
+        // The queue's id names the event here, so each case raises its own.
+        held: async (id) => ({
+          did: ME,
+          plugin: "one",
+          event: EVENTS[Number(id.split("-")[1])] as EventName,
+          input: {},
+        }),
+        runEvent: ({ did, plugin: name, event, input }) => plugins.runEvent(did, name, event, input),
+      },
+    }),
+  );
+  for (const did of [ME, OTHER]) {
+    tokens.set(did, await members.signIn(did));
+    await fga.access.facts.recordProfileOwner(did);
+  }
+}, 60_000);
+
+afterAll(async () => {
+  await listener?.stop();
+  await members?.close();
+  await postgres?.stop();
+});
+
+beforeEach(async () => {
+  now = Date.now;
+  decides = fga.access.authorizer;
+  plugin = async () => "ran";
+  values.clear();
+  for (const did of [ME, OTHER]) {
+    for (const name of ["one", "two"]) {
+      await store.remove(did, name);
+      await fga.access.plugins.project(did, name, null);
+    }
+  }
+});
+
+test("the calls and the events are the eleven operations a member can grant", () => {
+  expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
+  expect(GRANTS).toHaveLength(11);
+});
+
+describe.each(CALLS)("a plugin's call to %s", (operation) => {
+  const others = OPERATION_NAMES.filter((name) => name !== operation);
+  const call = (token: string) => callCore(token, operation, INPUTS[operation]);
+
+  test("is answered with the grant, and denied without it", async () => {
+    plugin = call;
+    await install(ME, [operation]);
+    expect(await run(ME)).toBe("ok");
+    await install(ME, others);
+    expect(await run(ME)).toBe("denied");
+  });
+
+  test("is denied once the grant is narrowed, switched off or removed while it runs", async () => {
+    for (const change of [
+      () => install(ME, others),
+      () => install(ME, [operation], { enabled: false }),
+      () => store.remove(ME, "one"),
+      () => install(ME, [operation], { author: "did:web:someone.else" }),
+    ]) {
+      await install(ME, [operation]);
+      plugin = async (token) => [await call(token), await change(), await call(token)];
+      expect(await run(ME)).toEqual(["ok", null, "denied"]);
+    }
+  });
+
+  test("needs the record and OpenFGA to agree, and is refused when OpenFGA cannot answer", async () => {
+    plugin = call;
+    await store.save(ME, "one", { enabled: true, operations: [operation], author: AUTHOR });
+    expect(await run(ME)).toBe("denied");
+    await install(ME, [operation]);
+    decides = fga.down.authorizer;
+    expect(await run(ME)).toBe("unavailable");
+  });
+
+  test("is denied under another plugin that was not granted it, and after the run's deadline", async () => {
+    await install(ME, [operation]);
+    await install(ME, others, { name: "two" });
+    plugin = call;
+    expect(await run(ME, "two")).toBe("denied");
+    plugin = (token) => {
+      now = () => Date.now() + LIMITS.runMs + 60_000;
+      return call(token);
+    };
+    expect(await run(ME)).toBe("denied");
+  });
+});
+
+describe.each(EVENTS)("a run for %s", (event) => {
+  const raise = async (bearer = WORKER) => {
+    const answer = await post("/internal/plugin-worker/run", { id: `1765281600000-${EVENTS.indexOf(event)}` }, bearer);
+    return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
+  };
+  const others = OPERATION_NAMES.filter((name) => name !== event);
+  let ran = 0;
+  beforeEach(() => {
+    ran = 0;
+    plugin = async (token) => {
+      ran += 1;
+      return callCore(token, event, {});
+    };
+  });
+
+  test("starts only with the grant, switched on, for the worker's own token", async () => {
+    await install(ME, [event]);
+    await raise();
+    expect(ran).toBe(1);
+    expect(await raise(tokens.get(ME))).toBe("401 worker_refused");
+    await install(ME, others);
+    await raise();
+    await install(ME, [event], { enabled: false });
+    await raise();
+    await store.save(ME, "one", { enabled: true, operations: [event], author: AUTHOR });
+    await fga.access.plugins.project(ME, "one", null);
+    await raise();
+    decides = fga.down.authorizer;
+    await raise();
+    expect(ran).toBe(1);
+  });
+
+  test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
+    await install(ME, [event]);
+    expect(await run(ME)).toBe("undeclared");
+  });
+});
+
+describe("a member's run", () => {
+  test("needs a session and an installation of their own", async () => {
+    await install(ME, OPERATION_NAMES);
+    expect(await run(ME)).toBe("ran");
+    expect(await run(OTHER)).toBe("404 not_found");
+    expect((await post("/me/plugins/one/invoke", { input: null })).status).toBe(401);
+    await install(ME, OPERATION_NAMES, { enabled: false });
+    expect(await run(ME)).toBe("404 not_found");
+  });
+
+  test("a token is refused after its run, and one nobody issued always is", async () => {
+    await install(ME, OPERATION_NAMES);
+    let kept = "";
+    plugin = async (token) => {
+      kept = token;
+      return callCore(token, "sh.unset.plugin.settings.read", {});
+    };
+    expect(await run(ME)).toBe("ok");
+    expect(await callCore(kept, "sh.unset.plugin.settings.read", {})).toBe("denied");
+    expect(await callCore("N".repeat(43), "sh.unset.plugin.settings.read", {})).toBe("denied");
+  });
+
+  test("a member has two runs at once, and another member's are their own", async () => {
+    await install(ME, OPERATION_NAMES);
+    await install(OTHER, OPERATION_NAMES);
+    const started = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<string>();
+    let going = 0;
+    plugin = () => {
+      going += 1;
+      if (going === LIMITS.runsAtOnce) started.resolve(undefined);
+      return finish.promise;
+    };
+    const held = Array.from({ length: LIMITS.runsAtOnce }, () => run(ME));
+    await started.promise;
+    plugin = async () => "ran";
+    expect(await run(ME)).toBe("unavailable");
+    expect(await run(OTHER)).toBe("ran");
+    finish.resolve("done");
+    expect(await Promise.all(held)).toEqual(["done", "done"]);
+    expect(await run(ME)).toBe("ran");
+  });
+
+  test("a run has fifty calls and no more", async () => {
+    await install(ME, OPERATION_NAMES);
+    plugin = async (token) => {
+      const answers = [];
+      for (let i = 0; i <= LIMITS.callsPerRun; i += 1)
+        answers.push(await callCore(token, "sh.unset.plugin.settings.read", {}));
+      return answers;
+    };
+    const answers = (await run(ME)) as string[];
+    expect(answers.slice(0, LIMITS.callsPerRun).every((answer) => answer === "ok")).toBe(true);
+    expect(answers.at(-1)).toBe("denied");
+  });
+});

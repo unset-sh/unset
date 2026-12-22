@@ -7,7 +7,7 @@ const root = join(import.meta.dir, "..");
 const markers: Record<Service, RegExp> = {
   postgres: /startTestPostgres\(|startIndexDatabase\(|startDoorDatabase\(/,
   valkey: /process\.env\.VALKEY_URL/,
-  openfga: /process\.env\.FGA_URL/,
+  openfga: /process\.env\.FGA_URL|startTestOpenFga\(/,
   synapse: /process\.env\.SYNAPSE|env\("SYNAPSE_URL"\)/,
   docker: /process\.env\.HEALTH_STACK/,
 };
