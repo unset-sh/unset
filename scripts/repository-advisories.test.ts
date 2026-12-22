@@ -8,9 +8,9 @@ import {
   headersFor,
   readSources,
   summary,
+  type Judged,
   type Source,
 } from "./repository-advisories.ts";
-import { triagedIds } from "./prerelease-watch.ts";
 
 const root = join(import.meta.dirname, "..");
 
@@ -44,7 +44,7 @@ let server: ReturnType<typeof Bun.serve> | undefined;
 afterEach(() => server?.stop(true));
 type Reply = (url: URL, api: string) => Response;
 /** Runs the check against a server that answers as GitHub does; returns what it reports and which paths it asked. */
-async function checked(sources: Source[], reply: Reply, triaged: string[] = [], waiting: Record<string, string> = {}) {
+async function checked(sources: Source[], reply: Reply, judged: Partial<Judged> = {}) {
   const asked: string[] = [];
   const api = (server = Bun.serve({
     port: 0,
@@ -56,8 +56,12 @@ async function checked(sources: Source[], reply: Reply, triaged: string[] = [], 
       return reply(url, api.url.origin);
     },
   }));
-  const rows = await check(sources, new Set(triaged), { api: api.url.origin, token: "a-token" });
-  return { rows, asked, table: summary(rows, [], waiting), exit: exitCode(rows) };
+  const rows = await check(
+    sources,
+    { exceptions: [], known: [], ...judged },
+    { api: api.url.origin, token: "a-token" },
+  );
+  return { rows, asked, table: summary(rows, []), exit: exitCode(rows) };
 }
 const nodemailer = (version: string): Source => ({
   repository: "nodemailer/nodemailer",
@@ -97,22 +101,54 @@ describe("a version against its repository's advisories", () => {
     expect((await checked([nodemailer("11.0.0-rc.2")], answers(range))).exit).toBe(1);
   });
 
-  test("a withdrawn advisory and a triaged one do not fail the check; the triaged one is still shown", async () => {
+  test("a withdrawn advisory does not count", async () => {
     const withdrawn = { ...saved.nodemailer[1], withdrawn_at: "2026-12-22T00:00:00Z" };
-    const run = await checked([nodemailer("10.6.1")], answers([saved.nodemailer[0], withdrawn]), [
-      "GHSA-ppgq-hq5v-jvjg",
-    ]);
+    const run = await checked([nodemailer("10.6.9")], answers([withdrawn]));
     expect(run.exit).toBe(0);
-    expect(run.table).toContain("GHSA-ppgq-hq5v-jvjg (triaged)");
     expect(run.table).not.toContain("GHSA-88gx-fmgj-xx9h");
   });
 });
 
-test("an advisory that waits for somebody says for whom, and still fails the check", async () => {
-  const waiting = { "GHSA-ppgq-hq5v-jvjg": "chat, waiting for Alex" };
-  const run = await checked([nodemailer("10.6.10")], () => Response.json(saved.nodemailer), [], waiting);
-  expect(run.table).toContain("GHSA-ppgq-hq5v-jvjg (chat, waiting for Alex) high, nodemailer 10.6.10");
-  expect(run.exit).toBe(1);
+describe("an exception", () => {
+  const exception = {
+    id: "GHSA-ppgq-hq5v-jvjg",
+    of: "nodemailer 10.6.10",
+    until: new Date(Date.now() + 60_000).toISOString(),
+    reason: "A made-up reason",
+  };
+  const run = (version: string, change: Partial<typeof exception> = {}) =>
+    checked([nodemailer(version)], answers(saved.nodemailer), { exceptions: [{ ...exception, ...change }] });
+
+  test("counts for the version it was written for, and the finding is still shown", async () => {
+    const { exit, table } = await run("10.6.10");
+    expect(exit).toBe(0);
+    expect(table).toContain("GHSA-ppgq-hq5v-jvjg (triaged)");
+  });
+  test("does not count for another version", async () => {
+    expect((await run("10.6.9")).exit).toBe(1);
+  });
+  test("does not count once it has lapsed", async () => {
+    expect((await run("10.6.10", { until: new Date(Date.now() - 1).toISOString() })).exit).toBe(1);
+  });
+});
+
+describe("a version known to be affected", () => {
+  const known = [{ id: "GHSA-dddd-dddd-dddd", of: "nodemailer 10.6.11", says: "chat, waiting for Alex" }];
+  test.each([
+    [
+      "the advisory names another version",
+      [advisory("GHSA-dddd-dddd-dddd", "npm", "nodemailer", "= 12.0.0", "12.0.1")],
+    ],
+    ["the advisory covers it", [advisory("GHSA-dddd-dddd-dddd", "npm", "nodemailer", "< 12.0.0", "12.0.1")]],
+    ["the advisory is gone", []],
+  ])("stays a finding that says who decides: %s", async (_, body) => {
+    const run = await checked([nodemailer("10.6.11")], answers(body), { known });
+    expect(run.table.match(/GHSA-dddd-dddd-dddd \(chat, waiting for Alex\)/g)).toHaveLength(1);
+    expect(run.exit).toBe(1);
+  });
+  test("is not reported once we run another", async () => {
+    expect((await checked([nodemailer("10.6.12")], answers([]), { known })).exit).toBe(0);
+  });
 });
 
 describe("the token", () => {
@@ -138,6 +174,7 @@ describe("a range it cannot read for certain asks for a reader", () => {
     ["one bound for each release line", saved.valkey, null],
     ["words", "all versions", null],
     ["nothing", null, null],
+    ["one bound for each release line, and a fix in ours", saved.valkey, "9.1.4, 8.1.5"],
   ])("%s", async (_, range, patched) => {
     const body = [advisory("GHSA-dddd-dddd-dddd", "other", "valkey-server", range, patched)];
     const run = await checked([image("valkey-io/valkey", "valkey/valkey", "8.1.5")], answers(body));
@@ -172,6 +209,7 @@ describe("a range it cannot read for certain asks for a reader", () => {
     "alpha.13 - alpha.81",
     "7.2.10, 43.0.0",
     "<= 7.2.10, 99.0.0",
+    "<= 4.0.0, >= 3.0.0, <= 2.0.0",
   ])("still when an older version may not be the end of it: %s", async (range) => {
     const body = [advisory("GHSA-dddd-dddd-dddd", "other", "matrix-js-sdk", range, "")];
     const run = await checked([image("matrix-org/matrix-js-sdk", "matrix-js-sdk", "43.0.0")], answers(body));
@@ -179,7 +217,7 @@ describe("a range it cannot read for certain asks for a reader", () => {
   });
 
   test("not when it names a fix in our own release line that we have", async () => {
-    const body = [advisory("GHSA-dddd-dddd-dddd", "other", "valkey-server", saved.valkey, "9.1.4, 9.0.8, 8.1.12")];
+    const body = [advisory("GHSA-dddd-dddd-dddd", "other", "valkey-server", "<= 9.1.3", "9.1.4, 9.0.8, 8.1.12")];
     const source = image("valkey-io/valkey", "valkey/valkey", "9.0.9");
     expect((await checked([source], answers(body))).exit).toBe(0);
   });
@@ -191,7 +229,7 @@ describe("a range it cannot read for certain asks for a reader", () => {
   });
 });
 
-describe("what it could not ask is not checked, never clean", () => {
+describe("what it could not ask is not checked, and fails", () => {
   const limited = () =>
     Response.json(
       { message: "API rate limit exceeded" },
@@ -206,11 +244,7 @@ describe("what it could not ask is not checked, never clean", () => {
     expect(run.asked).toHaveLength(2);
     expect(run.table.match(/not checked: rate limit/g)).toHaveLength(2);
     expect(run.table.toLowerCase()).not.toContain("clean");
-    expect(run.exit).toBe(0);
-  });
-
-  test("a check that reached nothing fails", async () => {
-    expect((await checked([nodemailer("10.6.11")], limited)).exit).toBe(1);
+    expect(run.exit).toBe(1);
   });
 
   test.each([
@@ -218,9 +252,12 @@ describe("what it could not ask is not checked, never clean", () => {
     ["a page that is not JSON", () => new Response("<html>")],
     ["an answer that is not a list", answers({ message: "hello" })],
     ["a list of something else", answers([{ id: 1 }])],
-  ])("%s", async (_, reply) => {
-    const run = await checked([nodemailer("10.6.11"), second], reply);
-    expect(run.rows.map((row) => row.unchecked !== undefined)).toEqual([true, true]);
+  ] satisfies [string, Reply][])("%s from one repository", async (_, reply: Reply) => {
+    let first = true;
+    const once: Reply = (url, api) => (first ? ((first = false), reply(url, api)) : Response.json([]));
+    const run = await checked([nodemailer("10.6.11"), second], once);
+    expect(run.rows.map((row) => row.unchecked !== undefined)).toEqual([true, false]);
+    expect(run.exit).toBe(1);
   });
 
   test("a later page that fails leaves the whole source unchecked, with what the first page showed", async () => {
@@ -252,10 +289,14 @@ describe("the list", () => {
     expect(deployedImages(root).length).toBeGreaterThan(10);
   });
 
-  test("says who waits only for advisories nobody has triaged", () => {
-    const { waiting } = readSources(root);
-    const triaged = triagedIds(readFileSync(join(root, "scripts/scan/osv-scanner.toml"), "utf8"));
-    expect(Object.keys(waiting).filter((id) => triaged.has(id))).toEqual([]);
+  test("judges each finding once, with a reason and for at most 60 days", () => {
+    const { exceptions, known } = readSources(root).judged;
+    const all = [...exceptions, ...known].map(({ id, of }) => `${id} ${of}`);
+    expect(new Set(all).size).toBe(all.length);
+    for (const { until, reason } of exceptions) {
+      expect(Date.parse(until)).toBeLessThan(Date.now() + 60 * 86_400_000);
+      expect(reason.length).toBeGreaterThan(40);
+    }
   });
 
   test("names only packages that bun.lock holds, and fits GitHub's 60 requests an hour", () => {

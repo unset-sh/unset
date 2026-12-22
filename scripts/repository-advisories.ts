@@ -1,26 +1,36 @@
 // Asks GitHub for the security advisories that the projects we use publish in their own repositories, and compares
 // them with the versions we run. `bun audit` and OSV miss an advisory that has no CVE, and neither knows our images.
 // The list is repository-advisories.json. With GITHUB_TOKEN, any read-only one, GitHub counts the requests for that
-// token; without it, 60 an hour for each address. What it could not ask is "not checked", never a clean result. An advisory is triaged in scripts/scan/osv-scanner.toml.
+// token; without it, 60 an hour for each address. What it could not ask is "not checked", and that fails the check. A finding is judged in the
+// list too, for one version of one thing, unlike an OSV exception, which holds for an id at any version.
 // https://docs.github.com/en/rest/security-advisories/repository-advisories
 import { appendFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { triagedIds } from "./prerelease-watch.ts";
 import { lockedPackages } from "./release-age.ts";
 
 const LIST = "scripts/repository-advisories.json";
-const TRIAGE = "scripts/scan/osv-scanner.toml";
 const GITHUB = "https://api.github.com";
 const MAX_PAGES = 5;
 
 /** One thing we run from a repository. No version means that nobody knows it, so every advisory is for a reader. */
 type Hold = { name: string; version: string | undefined; npm: boolean };
 export type Source = { repository: string; holds: Hold[] };
-type Applies = { id: string; severity: string; summary: string; hold: Hold; triaged: boolean; unread?: string };
+type Applies = {
+  id: string;
+  severity: string;
+  summary: string;
+  hold: Hold;
+  triaged: boolean;
+  says?: string;
+  unread?: string;
+};
 export type Row = { source: Source; published: number; applies: Applies[]; unchecked?: string };
 type Elsewhere = { image: string; where: string };
-/** By advisory id, who a finding waits for. It is a label only: the finding still fails the check. */
-type Waiting = Readonly<Record<string, string>>;
+/** Why a finding does not count, until a day; `of` is a name and version as the table shows them. */
+type Exception = { id: string; of: string; until: string; reason: string };
+/** A version we know to be affected, whatever range the advisory names, and who decides about it. */
+type Known = { id: string; of: string; says: string };
+export type Judged = { exceptions: readonly Exception[]; known: readonly Known[] };
 
 type Vulnerability = { ecosystem: string; name: string; range: string; patched: string };
 type Advisory = { id: string; severity: string; summary: string; vulnerabilities: Vulnerability[] };
@@ -53,8 +63,8 @@ function within(version: string, { operator, version: bound }: Bound): boolean {
 
 const NAMED = /(<=|>=|<|>|=|≤|≥)?\s*(?:[a-z]+-|v)?(\d+(?:\.\d+){0,2})(?:-?(?:alpha|beta|rc|next|canary)[\w.]*)?/gi;
 /**
- * Whether every version a range names is older than ours, which settles most ranges `boundsOf` cannot read. Only when
- * nothing else in the text could reach further: no other words than these, and no lower bound as its highest version.
+ * Whether a range is over before our version however it is meant: it names only older versions, each lower bound has an
+ * upper one after it, and it holds no other words. Every other range `boundsOf` cannot read goes to a reader.
  */
 function isPast(version: string, range: string): boolean {
   const named = [...range.matchAll(NAMED)].map(([, operator = "", number = ""]) => {
@@ -63,11 +73,12 @@ function isPast(version: string, range: string): boolean {
   });
   const rest = range.replaceAll(NAMED, " ").replaceAll(/\band (?:below|earlier|prior)\b|\bthrough\b|\bto\b/gi, " ");
   if (named.length === 0 || /[^\s,;|-]/.test(rest)) return false;
-  const open = named.filter(({ opens }) => opens);
-  const closed = named.filter(({ opens }) => !opens);
   return (
     named.every((one) => Bun.semver.order(one.version, version) < 0) &&
-    open.every((from) => closed.some((to) => Bun.semver.order(from.version, to.version) <= 0))
+    named.every(
+      (from, at) =>
+        !from.opens || named.slice(at).some((to) => !to.opens && Bun.semver.order(from.version, to.version) <= 0),
+    )
   );
 }
 
@@ -83,28 +94,40 @@ function hasFix(version: string, patched: string): boolean {
 type Verdict = "applies" | "does not" | "unread";
 function verdict({ version }: Hold, { range, patched }: Vulnerability): Verdict {
   if (version === undefined) return "unread";
-  if (hasFix(version, patched)) return "does not";
   const bounds = boundsOf(range);
   if (bounds === undefined) return isPast(version, range) ? "does not" : "unread";
-  return bounds.every((bound) => within(version, bound)) ? "applies" : "does not";
+  return bounds.every((bound) => within(version, bound)) && !hasFix(version, patched) ? "applies" : "does not";
 }
 
 /** An npm entry with another package's name is that package's; an entry of any other kind may mean ours. */
 const concerns = (hold: Hold, { ecosystem, name }: Vulnerability): boolean =>
   !hold.npm || ecosystem !== "npm" || name === "" || name === hold.name;
 
-function applying(source: Source, advisories: readonly Advisory[], triaged: ReadonlySet<string>): Applies[] {
-  return advisories.flatMap(({ id, severity, summary, vulnerabilities }) =>
+const label = ({ name, version }: Hold): string => `${name} ${version ?? "(version unknown)"}`;
+
+function applying(source: Source, advisories: readonly Advisory[], { exceptions, known }: Judged): Applies[] {
+  const found = advisories.flatMap(({ id, severity, summary, vulnerabilities }) =>
     source.holds.flatMap((hold): Applies[] => {
       const about = vulnerabilities.filter((vulnerability) => concerns(hold, vulnerability));
-      const found = { id, severity, summary, hold, triaged: triaged.has(id) };
-      if (about.some((vulnerability) => verdict(hold, vulnerability) === "applies")) return [found];
+      const triaged = exceptions.some(
+        (one) => one.id === id && one.of === label(hold) && Date.parse(one.until) > Date.now(),
+      );
+      const says = known.find((one) => one.id === id && one.of === label(hold))?.says;
+      const finding = { id, severity, summary, hold, triaged, ...(says !== undefined && { says }) };
+      if (says !== undefined || about.some((vulnerability) => verdict(hold, vulnerability) === "applies"))
+        return [finding];
       const unread = about.filter((vulnerability) => verdict(hold, vulnerability) === "unread");
       return unread.length === 0
         ? []
-        : [{ ...found, unread: unread.map(({ range }) => range || "no range").join("; ") }];
+        : [{ ...finding, unread: unread.map(({ range }) => range || "no range").join("; ") }];
     }),
   );
+  const gone = known.flatMap(({ id, of, says }) =>
+    source.holds
+      .filter((hold) => label(hold) === of && !found.some((one) => one.id === id && one.hold === hold))
+      .map((hold) => ({ id, severity: "", summary: "not in the answer now", hold, triaged: false, says })),
+  );
+  return [...found, ...gone];
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -180,11 +203,7 @@ async function ask(repository: string, { api = GITHUB, token }: Github): Promise
 }
 
 /** Asks about each source in turn. A rate limit ends the asking, and the rest is not checked. */
-export async function check(
-  sources: readonly Source[],
-  triaged: ReadonlySet<string>,
-  github: Github = {},
-): Promise<Row[]> {
+export async function check(sources: readonly Source[], judged: Judged, github: Github = {}): Promise<Row[]> {
   const rows: Row[] = [];
   let limited = false;
   for (const source of sources) {
@@ -193,28 +212,25 @@ export async function check(
     rows.push({
       source,
       published: answer.advisories.length,
-      applies: applying(source, answer.advisories, triaged),
+      applies: applying(source, answer.advisories, judged),
       ...(answer.unchecked !== undefined && { unchecked: answer.unchecked }),
     });
   }
   return rows;
 }
 
-/** 1 when an advisory nobody triaged applies or needs a reader, and when nothing at all could be checked. */
+/** 1 when a finding has no exception, and when any repository could not be read to the end. */
 export const exitCode = (rows: readonly Row[]): 0 | 1 =>
-  rows.some(({ applies }) => applies.some(({ triaged }) => !triaged)) || rows.every(({ unchecked }) => unchecked)
-    ? 1
-    : 0;
+  rows.some(({ applies, unchecked }) => unchecked !== undefined || applies.some(({ triaged }) => !triaged)) ? 1 : 0;
 
 const cell = (value: string): string => value.replaceAll(/[\r\n]+/g, " ").replaceAll("|", "\\|");
-const label = ({ name, version }: Hold): string => `${name} ${version ?? "(version unknown)"}`;
-function finding({ id, severity, summary, hold, triaged, unread }: Applies, waiting: Waiting): string {
+function finding({ id, severity, summary, hold, triaged, says = "", unread }: Applies): string {
   const read = unread === undefined ? "" : `read it: ${unread}`;
-  const state = [triaged ? "triaged" : (waiting[id] ?? ""), read].filter(Boolean).join("; ");
+  const state = [triaged ? "triaged" : says, read].filter(Boolean).join("; ");
   return `${id}${state === "" ? "" : ` (${state})`} ${severity || "unrated"}, ${label(hold)}: ${summary}`;
 }
 
-export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[], waiting: Waiting = {}): string {
+export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[]): string {
   const lines = [
     "## Advisories published in repositories",
     "",
@@ -224,7 +240,7 @@ export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[], w
   for (const { source, published, applies, unchecked } of rows) {
     const results = [
       ...(unchecked === undefined ? [] : [`**not checked: ${unchecked}**`]),
-      ...applies.map((one) => finding(one, waiting)),
+      ...applies.map(finding),
       ...(unchecked === undefined && applies.length === 0 ? ["none applies"] : []),
     ];
     const cells = [source.repository, source.holds.map(label).join(", "), String(published), results.join("<br>")];
@@ -258,10 +274,10 @@ export function deployedImages(root: string): Image[] {
 
 type ListedPackages = { repository: string; names: string[] };
 type ListedImage = { repository: string; image: string; digest?: string; version?: string; package?: string };
-type List = { packages: ListedPackages[]; images: ListedImage[]; elsewhere: Elsewhere[]; waiting: Waiting };
+type List = { packages: ListedPackages[]; images: ListedImage[]; elsewhere: Elsewhere[] } & Judged;
 
 /** The list with the versions we run now. It throws on a line that matches nothing we run, so the list cannot age. */
-export function readSources(root: string): { sources: Source[]; elsewhere: Elsewhere[]; waiting: Waiting } {
+export function readSources(root: string): { sources: Source[]; elsewhere: Elsewhere[]; judged: Judged } {
   const list = JSON.parse(readFileSync(join(root, LIST), "utf8")) as List;
   const locked = lockedPackages(readFileSync(join(root, "bun.lock"), "utf8")).registry;
   const images = deployedImages(root);
@@ -292,15 +308,18 @@ export function readSources(root: string): { sources: Source[]; elsewhere: Elsew
       [...new Set(versions)].map((version) => ({ name, version, npm: listed.package !== undefined })),
     );
   }
-  return { sources: [...sources.values()], elsewhere: list.elsewhere, waiting: list.waiting };
+  const { elsewhere, exceptions, known } = list;
+  const run = new Set([...sources.values()].flatMap(({ holds }) => holds.map(label)));
+  const old = [...exceptions, ...known].find(({ of }) => !run.has(of));
+  if (old !== undefined) throw new Error(`${LIST}: ${old.id} is judged for ${old.of}, which we do not run`);
+  return { sources: [...sources.values()], elsewhere, judged: { exceptions, known } };
 }
 
 async function main(): Promise<void> {
   const root = join(import.meta.dirname, "..");
-  const { sources, elsewhere, waiting } = readSources(root);
-  const triaged = triagedIds(readFileSync(join(root, TRIAGE), "utf8"));
-  const rows = await check(sources, triaged, { token: process.env.GITHUB_TOKEN });
-  const table = summary(rows, elsewhere, waiting);
+  const { sources, elsewhere, judged } = readSources(root);
+  const rows = await check(sources, judged, { token: process.env.GITHUB_TOKEN });
+  const table = summary(rows, elsewhere);
   process.stdout.write(table);
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
   if (summaryFile !== undefined && summaryFile !== "") appendFileSync(summaryFile, table);
