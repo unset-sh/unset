@@ -1,6 +1,6 @@
 import type { Agent } from "@atproto/api";
 import type { Did } from "../../../domains/identity/index.ts";
-import { pagesOf } from "../listing.ts";
+import { type Allowance, pagesOf } from "../listing.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";
 
@@ -48,12 +48,23 @@ export async function xrpcText(agent: Pick<Agent, "fetchHandler">, nsid: string,
 }
 
 /** Every page of a listing the member's PDS answers, 100 entries at a time (../listing.ts). */
-export const listed = (agent: Pick<Agent, "fetchHandler">, nsid: string, field: "members" | "records", query: Json) =>
-  pagesOf(field, (cursor) => xrpcText(agent, nsid, { query: { ...query, limit: 100, ...cursor } }));
+export const listed = (
+  agent: Pick<Agent, "fetchHandler">,
+  nsid: string,
+  field: "members" | "records",
+  query: Json,
+  left?: Allowance,
+) => pagesOf(field, (cursor) => xrpcText(agent, nsid, { query: { ...query, limit: 100, ...cursor } }), left);
 
 /** Every page of `collection` in the member's public repo; a record without its address or CID fails the listing. */
-export async function* publicRecords(agent: Pick<Agent, "fetchHandler">, did: Did, collection: string) {
-  for await (const page of listed(agent, "com.atproto.repo.listRecords", "records", { repo: did, collection })) {
+export async function* publicRecords(
+  agent: Pick<Agent, "fetchHandler">,
+  did: Did,
+  collection: string,
+  left?: Allowance,
+) {
+  const query = { repo: did, collection };
+  for await (const page of listed(agent, "com.atproto.repo.listRecords", "records", query, left)) {
     yield page.map(({ uri, cid, value }) => {
       if (typeof uri !== "string" || typeof cid !== "string") throw new Error("A listed record has no address");
       return { rkey: uri.slice(uri.lastIndexOf("/") + 1), cid, value };

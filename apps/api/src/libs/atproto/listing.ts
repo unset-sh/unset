@@ -16,9 +16,6 @@ export type Allowance = {
  */
 export const listingAllowance = (): Allowance => ({ memory: 16 * 1024 * 1024, records: 10_000 });
 
-/** 10,000 records at 100 a page, with room for short pages. */
-const MAX_PAGES = 200;
-
 const QUOTE = 0x22;
 const COMMA = 0x2c;
 const BACKSLASH = 0x5c;
@@ -64,7 +61,9 @@ export async function* pagesOf(
 ): AsyncGenerator<readonly Json[]> {
   const seen = new Set<string>();
   let cursor: string | undefined;
-  for (let page = 0; page < MAX_PAGES; page += 1) {
+  // Pages hold up to 100 entries; twice as many as that takes leaves room for short ones, and none for endless ones.
+  const pages = 1 + Math.ceil(left.records / 50);
+  for (let page = 0; page < pages; page += 1) {
     const body = parseWithin(await ask(cursor === undefined ? {} : { cursor }), left);
     const entries: unknown = body[field];
     if (!Array.isArray(entries)) throw new Error("The answer holds no list");

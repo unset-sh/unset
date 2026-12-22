@@ -31,7 +31,8 @@ import {
   NOTICE,
   spaceOf,
 } from "../../../domains/graph/graph.ts";
-import type { Did } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import type { Allowance } from "../listing.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
@@ -591,118 +592,107 @@ const chunks = <T>(items: readonly T[]): T[][] =>
     items.slice(at * WRITES_PER_CALL, (at + 1) * WRITES_PER_CALL),
   );
 
-/** Every record key the member wrote to `collection` in `space`. */
-async function spaceKeys(agent: Agent, did: Did, space: string, collection: string): Promise<string[]> {
-  const keys: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const data = await xrpc(agent, "com.atproto.space.listRecords", {
-      query: { space, repo: did, collection, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-    });
-    const listed = Array.isArray(data.records) ? (data.records as Json[]) : [];
-    for (const record of listed) if (typeof record.rkey === "string") keys.push(record.rkey);
-    cursor = listed.length > 0 && typeof data.cursor === "string" ? data.cursor : undefined;
-  } while (cursor !== undefined);
-  return keys;
-}
+/**
+ * What one listing of an erasure may take: each page is deleted before the next is asked for, so none is held, and a
+ * try that stops part-way leaves less for the next. A listing past this fails the try. Going on from a cursor after
+ * its page is deleted misses nothing where the cursor is a record's key, as in the reference PDS.
+ */
+const erasureAllowance = (): Allowance => ({ memory: Number.POSITIVE_INFINITY, records: 100_000 });
 
-/** Every record key of `collection` in the member's public repo. */
-async function repoKeys(agent: Agent, did: Did, collection: string): Promise<string[]> {
-  const keys: string[] = [];
-  let cursor: string | undefined;
-  do {
-    const { data } = await agent.com.atproto.repo.listRecords({
-      repo: did,
-      collection,
-      limit: 100,
-      ...(cursor === undefined ? {} : { cursor }),
-    });
-    for (const record of data.records) keys.push(record.uri.slice(record.uri.lastIndexOf("/") + 1));
-    cursor = data.records.length > 0 ? data.cursor : undefined;
-  } while (cursor !== undefined);
-  return keys;
+/** Each page of the records the member wrote to `collection` in `space`. */
+const spacePages = (agent: Agent, did: Did, space: string, collection: string) =>
+  listed(agent, "com.atproto.space.listRecords", "records", { space, repo: did, collection }, erasureAllowance());
+
+const keysOf = (page: readonly Json[]) => page.flatMap(({ rkey }) => (typeof rkey === "string" ? [rkey] : []));
+
+async function deleteFromSpace(agent: Agent, did: Did, space: string, collection: string, page: readonly Json[]) {
+  for (const keys of chunks(keysOf(page))) {
+    const writes = keys.map((rkey) => ({ $type: "com.atproto.space.applyWrites#delete", collection, rkey }));
+    await xrpc(agent, "com.atproto.space.applyWrites", { body: { space, repo: did, writes } });
+  }
 }
 
 /** What a member writes into another account's inbox: requests and notices (domains/graph/graph.ts). */
 const INBOX_WRITES = [NOTICE, FOLLOW_REQUEST, FRIEND_REQUEST] as const;
-/** The member's own graph records, each keyed by the other account's DID (an answer by `kind:did`). */
-const GRAPH_SIDES = [FOLLOW, FRIEND, ANSWER, BLOCK, MUTE] as const;
+const DELIVERY = sh.unset.graph.delivery.$type;
+/** The member's own graph records that name another account. A block or mute is kept until the rest is gone. */
+const GRAPH_SIDES = [FOLLOW, FRIEND, ANSWER, DELIVERY, BLOCK, MUTE] as const;
+const KEPT_TO_THE_END: ReadonlySet<string> = new Set([BLOCK, MUTE]);
+
+/** The account a graph record names: in its key (an answer's is `kind:did`), or a delivery's subject. */
+function otherIn(collection: string, { rkey, value }: Json): string[] {
+  if (collection === DELIVERY) {
+    // One record the data model cannot read must not stop the erasure for good.
+    try {
+      const parsed = sh.unset.graph.delivery.$safeParse(fromJson(value));
+      return parsed.success ? [parsed.value.subject] : [];
+    } catch {
+      return [];
+    }
+  }
+  const at = typeof rkey === "string" ? rkey.indexOf("did:") : -1;
+  return at === -1 ? [] : [String(rkey).slice(at)];
+}
+
+/** How many inboxes are cleared at once. */
+const INBOXES_AT_ONCE = 8;
 
 /**
- * Every account the member may have written into the inbox of: those their own graph records name, and those on any
- * of their list spaces (followers, friends, the people chosen, and the inbox's barred accounts).
+ * Deletes what the member wrote into other members' inboxes: of everyone their own graph records name, each such record
+ * going once its inbox is clear, and of everyone on their list spaces (followers, friends, the people chosen, and the
+ * inbox's barred accounts).
  */
-async function correspondents(agent: Agent, did: Did): Promise<Set<string>> {
-  const found = new Set<string>();
+async function clearInboxes(agent: Agent, did: Did): Promise<void> {
+  const cleared = new Set<string>([did]);
+  const clear = async (others: readonly string[]) => {
+    // A key that names no account has no inbox, and must not stop the erasure for good.
+    const left = [...new Set(others)].filter((other) => parseDid(other) !== null && !cleared.has(other));
+    for (let at = 0; at < left.length; at += INBOXES_AT_ONCE) {
+      const group = left.slice(at, at + INBOXES_AT_ONCE);
+      await Promise.all(group.map((other) => clearInboxWrites(agent, did, other)));
+      for (const other of group) cleared.add(other);
+    }
+  };
   const own = await findSpace(agent, did);
   if (own !== undefined) {
     for (const collection of GRAPH_SIDES) {
-      for (const rkey of await spaceKeys(agent, did, own, collection)) {
-        const at = rkey.indexOf("did:");
-        if (at !== -1) found.add(rkey.slice(at));
+      for await (const page of spacePages(agent, did, own, collection)) {
+        await clear(page.flatMap((record) => otherIn(collection, record)));
+        if (!KEPT_TO_THE_END.has(collection)) await deleteFromSpace(agent, did, own, collection, page);
       }
     }
-    // Delivery keys are attempt IDs, so the recipient comes from the private record's subject.
-    let cursor: string | undefined;
-    do {
-      const listed = await xrpc(agent, "com.atproto.space.listRecords", {
-        query: {
-          space: own,
-          repo: did,
-          collection: sh.unset.graph.delivery.$type,
-          limit: 100,
-          ...(cursor === undefined ? {} : { cursor }),
-        },
-      });
-      const records = Array.isArray(listed.records) ? (listed.records as { value?: unknown }[]) : [];
-      for (const record of records) {
-        // One record the data model cannot read must not stop the erasure for good.
-        try {
-          const parsed = sh.unset.graph.delivery.$safeParse(fromJson(record.value));
-          if (parsed.success) found.add(parsed.value.subject);
-        } catch {
-          continue;
-        }
-      }
-      cursor = records.length > 0 && typeof listed.cursor === "string" ? listed.cursor : undefined;
-    } while (cursor !== undefined);
   }
   for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
     if (type === PRIVATE_SPACE) continue;
     const space = await findSpace(agent, did, type);
     if (space === undefined) continue;
-    let cursor: string | undefined;
-    do {
-      const listed = await xrpc(agent, "com.atproto.memberspace.listMembers", {
-        query: { space, limit: 100, ...(cursor === undefined ? {} : { cursor }) },
-      });
-      const members = Array.isArray(listed.members) ? (listed.members as { did?: unknown }[]) : [];
-      for (const member of members) if (typeof member.did === "string") found.add(member.did);
-      cursor = members.length > 0 && typeof listed.cursor === "string" ? listed.cursor : undefined;
-    } while (cursor !== undefined);
+    const pages = listed(agent, "com.atproto.memberspace.listMembers", "members", { space }, erasureAllowance());
+    for await (const page of pages) {
+      await clear(page.flatMap((member) => (typeof member.did === "string" ? [member.did] : [])));
+    }
   }
-  found.delete(did);
-  return found;
 }
 
 /** Deletes the member's requests and notices from `other`'s inbox; an inbox that is gone holds nothing of theirs. */
 async function clearInboxWrites(agent: Agent, did: Did, other: string) {
   const space = spaceOf(other, INBOX);
   for (const collection of INBOX_WRITES) {
-    let keys: string[];
     try {
-      keys = await spaceKeys(agent, did, space, collection);
+      for await (const page of spacePages(agent, did, space, collection)) {
+        for (const rkey of keysOf(page)) await deleteInboxWrite(agent, did, space, collection, rkey);
+      }
     } catch (error) {
       if (isNotFound(error)) return;
       throw error;
     }
-    for (const rkey of keys) {
-      try {
-        await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
-      } catch (error) {
-        if (!isNotFound(error)) throw error;
-      }
-    }
+  }
+}
+
+async function deleteInboxWrite(agent: Agent, did: Did, space: string, collection: string, rkey: string) {
+  try {
+    await xrpc(agent, "com.atproto.space.deleteRecord", { body: { space, repo: did, collection, rkey } });
+  } catch (error) {
+    if (!isNotFound(error)) throw error;
   }
 }
 
@@ -710,43 +700,40 @@ async function clearInboxWrites(agent: Agent, did: Did, other: string) {
  * Deletes every record Unset wrote on the member's PDS: the requests and notices they left in other members' inboxes
  * (found through their graph records and list spaces, so these go first), each sh.unset.* collection of their public
  * repo, and their own records in each space. Records others left in their inbox stay. Blobs no record names are the
- * PDS's to drop. Safe to run again.
+ * PDS's to drop. Only a run that reached the end of every listing is `ok`; any other goes on where it stopped when run
+ * again.
  * unverified: that the member's PDS lists their own records in another account's space (com.atproto.space.listRecords
  * with `repo` the member) has not been tried against a running PDS; space-repo.test.ts covers the calls made.
  */
-export function createMemberRecordsCleanup(pdsCall: PdsCall) {
+export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS) {
   return async (did: Did): Promise<"ok" | "session_ended" | "failed"> => {
     const result = await pdsCall(
-      context(CLEANUP_MS),
+      context(timeoutMs),
       did,
       async (agent) => {
-        for (const other of await correspondents(agent, did)) await clearInboxWrites(agent, did, other);
+        await clearInboxes(agent, did);
         const { data } = await agent.com.atproto.repo.describeRepo({ repo: did });
         for (const collection of data.collections.filter((name) => name.startsWith("sh.unset."))) {
-          for (const keys of chunks(await repoKeys(agent, did, collection))) {
-            await agent.com.atproto.repo.applyWrites({
-              repo: did,
-              writes: keys.map((rkey) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
-            });
+          for await (const page of publicRecords(agent, did, collection, erasureAllowance())) {
+            for (const records of chunks(page)) {
+              await agent.com.atproto.repo.applyWrites({
+                repo: did,
+                writes: records.map(({ rkey }) => ({ $type: "com.atproto.repo.applyWrites#delete", collection, rkey })),
+              });
+            }
           }
         }
         for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
           const space = await findSpace(agent, did, type);
           if (space === undefined) continue;
           for (const collection of UNSET_RECORD_COLLECTIONS) {
-            for (const keys of chunks(await spaceKeys(agent, did, space, collection))) {
-              await xrpc(agent, "com.atproto.space.applyWrites", {
-                body: {
-                  space,
-                  repo: did,
-                  writes: keys.map((rkey) => ({ $type: "com.atproto.space.applyWrites#delete", collection, rkey })),
-                },
-              });
+            for await (const page of spacePages(agent, did, space, collection)) {
+              await deleteFromSpace(agent, did, space, collection, page);
             }
           }
         }
       },
-      { idempotent: true, timeoutMs: CLEANUP_MS },
+      { idempotent: true, timeoutMs },
     );
     if (result.kind === "ok") return "ok";
     return result.kind === "auth_dead" ? "session_ended" : "failed";
