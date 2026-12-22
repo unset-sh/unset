@@ -11,7 +11,7 @@
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
   import { pending } from "#lib/components/pending.ts";
-  import { profileName } from "#lib/profile/path.ts";
+  import { actorName, profileName } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import ShareButton from "#lib/profile/share-button.svelte";
   import IconButton from "#lib/components/icon-button.svelte";
@@ -174,8 +174,7 @@
           {#each data.activity.entries as entry (`${entry.kind} ${entry.did} ${entry.at}`)}
             <li class="flex flex-col gap-1 border-b pb-3 last:border-b-0">
               <span>
-                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: entry.did })}
-                  >{profileName(entry)}</a
+                <a class="underline" href={resolve("/(app)/@[actor=actor]", { actor: entry.did })}>{actorName(entry)}</a
                 >
                 {entry.kind === "joined" ? "joined" : "asked to join"}
                 <span class="text-sm text-muted-foreground">· <time datetime={entry.at}>{when(entry.at)}</time></span>
@@ -269,7 +268,7 @@
         {:else}
           <ul class="flex flex-col gap-2">
             {#each requests as request (request.did)}
-              {@const who = profileName(request)}
+              {@const who = actorName(request)}
               <li class="flex flex-wrap items-center justify-between gap-3">
                 <span class="flex min-w-0 flex-col gap-1">
                   <a class="truncate underline" href={resolve("/(app)/@[actor=actor]", { actor: request.did })}>{who}</a

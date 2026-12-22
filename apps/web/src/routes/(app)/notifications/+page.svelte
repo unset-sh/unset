@@ -12,7 +12,7 @@
   import { page } from "$app/state";
   import ConfirmAction from "#lib/components/confirm/confirm-action.svelte";
   import { confirmHref } from "#lib/components/confirm/confirm-href.ts";
-  import { hasName, profileName, profilePath } from "#lib/profile/path.ts";
+  import { actorName, hasName, profilePath } from "#lib/profile/path.ts";
   import { staticRoute } from "#lib/static-route.ts";
   import { Icon } from "@unset-sh/ui/components/icon/index.js";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -98,9 +98,6 @@
 
   /** Where a dismissal returns: this filter, and for Unread, the visit's start. */
   const returnQuery = $derived(queryOf(filter === "all" ? {} : { f: filter }, false));
-
-  /** Who asks: their handle only while it verifies, never the last one known, as the member answers on the strength of it. */
-  const nameOf = ({ lastHandle: _, ...request }: Parameters<typeof profileName>[0]) => profileName(request);
 
   /** An answer is on its way: the buttons say so to a screen reader. */
   let answering = $state(false);
@@ -259,7 +256,7 @@
                 <Icon name="tabler:users-plus" size={20} class="mt-0.5 shrink-0" />
                 <span class="min-w-0">
                   <span class="block truncate font-medium"
-                    ><span dir="auto">{nameOf(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
+                    ><span dir="auto">{actorName(request)}</span><OfficialBadge did={request.did} /><NewMemberTag
                       show={request.newMember === true}
                     />
                     wants to be friends</span
@@ -428,7 +425,7 @@
 {/snippet}
 
 {#snippet requestDetail(request: NonNullable<typeof chosenRequest>)}
-  {@const name = nameOf(request)}
+  {@const name = actorName(request)}
   {@const answered = form && "answered" in form && form.answered?.did === request.did ? form.answered : null}
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>

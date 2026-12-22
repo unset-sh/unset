@@ -19,5 +19,12 @@ export function profileName(profile: {
   return handle && handle !== "handle.invalid" ? `@${handle}` : profile.did;
 }
 
+/**
+ * `profileName` where the name says who did or asks something: a handle counts only while it verifies, never the last
+ * one known, as the reader acts on the strength of it.
+ */
+export const actorName = ({ lastHandle: _, ...profile }: Parameters<typeof profileName>[0]): string =>
+  profileName(profile);
+
 /** Whether the member has a display name, so their handle is worth showing under it rather than as their name. */
 export const hasName = (profile: { readonly displayName?: string }): boolean => !!profile.displayName?.trim();
