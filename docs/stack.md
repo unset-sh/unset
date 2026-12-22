@@ -47,8 +47,10 @@ Elysia publishes no release notes for its candidates, and advisories written for
 `2.0.0-rc.10` was adopted, the cases of those advisories were tried on it, and
 `apps/api/src/server/http/elysia-contract.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
 route, a query limit is enforced, and an undeclared field reaches neither the handler nor the answer. For example,
-`2.0.0-rc.6` accepted `?size=5` where the schema allowed only 1. Eden and the OpenAPI plugin stay on `2.0.0-rc.1`: their `rc.2` changes only parts we
-do not use. Any other release candidate needs Alex's approval, and Drizzle stays on its pin.
+`2.0.0-rc.6` accepted `?size=5` where the schema allowed only 1.
+
+Eden and the OpenAPI plugin stay on `2.0.0-rc.1`: their `rc.2` changes only parts we do not use. Any other release
+candidate needs Alex's approval, and Drizzle stays on its pin.
 
 **The 72-hour wait and the refactor.** The wait stays the rule for the whole repository. Alex made one exception
 (2026-12-22): a package that a [refactor row](current-status.md#rules-that-are-changing) upgrades may be adopted sooner.
