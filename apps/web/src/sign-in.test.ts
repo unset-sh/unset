@@ -6,10 +6,9 @@ import { createServer as createHttpServer, request as httpRequest, type Server }
 import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
-// @ts-expect-error jsdom 31.2.0 ships no types; `Dom` below says what is used of it.
-import { JSDOM } from "jsdom";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
+import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
 /** The versions web serves now: the dates at the top of its legal files. */
@@ -592,11 +591,9 @@ async function signedIn(): Promise<Browser> {
 
 // What a browser with script off does with a page: it reads <noscript> as markup, and submits a form by its own rules.
 
-const Dom = JSDOM as new (html: string) => { window: { document: Document } };
-
 /** An answer as that browser shows it: jsdom runs no script, and what is in <script> is never on the page. */
 function parsed(answer: Answer): Document {
-  const page = new Dom(answer.body).window.document;
+  const page = readPage(answer.body, `${ORIGIN}/`).document;
   for (const script of page.querySelectorAll("script")) script.remove();
   return page;
 }
@@ -1761,6 +1758,34 @@ describe("appearance POST responses", () => {
     expect((await browser.call("/")).body).toContain('data-theme="light"');
     expect((await browser.call("/home")).body).toContain('data-theme="light"');
     expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
+  });
+
+  test("a_member_at_the_root_can_go_home_and_change_the_theme", async () => {
+    const browser = await signedIn();
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBeUndefined();
+    const home = await browser.call(new URL(page.leadsTo("Go to your home") ?? "https://no-such-link.test/").pathname);
+    expect(readPage(home.body, `${ORIGIN}/home`).getByRole("heading", { level: 1, name: /^Hi, / })).toBeDefined();
+    const light = page.getByRole<HTMLButtonElement>("button", { name: "Light" });
+    const { pathname, search } = new URL(light.form?.action ?? "https://no-such-form.test/");
+    await browser.call(pathname + search, { form: { [light.name]: light.value } });
+    const after = readPage((await browser.call("/")).body, `${ORIGIN}/`);
+    expect(after.getByRole("button", { name: "Light", pressed: true })).toBeDefined();
+    expect(after.document.documentElement.dataset.theme).toBe("light");
+  });
+
+  test("a_browser_whose_session_ended_gets_the_visitors_page_at_the_root", async () => {
+    const browser = await signedIn();
+    state.tokens.clear();
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
+    expect(page.leadsTo("Go to your home")).toBeUndefined();
+    expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {

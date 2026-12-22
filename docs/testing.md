@@ -94,7 +94,7 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
 `up.sh`:
 
 - `chat`: the chat browser test.
-- `no-js` (`e2e/no-js/`): sign-in, pictures and the safety menu with JavaScript off.
+- `no-js` (`e2e/no-js/`): the visitor's page at the root, sign-in, pictures and the safety menu with JavaScript off.
 - `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`): sign-in and setup, a text card, the card editor, a community
   and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
 
