@@ -72,4 +72,20 @@ describe("plugin installations", () => {
     ]);
     expect(await store.granting(HOURLY, first[1], 2)).toEqual([{ did: DAN, plugin: "feed" }]);
   });
+
+  test("a member being erased has no installation to run, while the erasure still finds what to delete", async () => {
+    const store = createPluginInstallations(backend);
+    const HOURLY = "sh.unset.plugin.event.hourly" as const;
+    const state = { enabled: true, operations: [HOURLY] };
+    await store.save(ALICE, "hello", state);
+    await store.save(BOB, "hello", state);
+    await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
+    );
+    expect(await store.get(ALICE, "hello")).toBeNull();
+    expect(await store.get(BOB, "hello")).toEqual(state);
+    expect(await store.granting(HOURLY, undefined, 5)).toEqual([{ did: BOB, plugin: "hello" }]);
+    expect(await store.list(ALICE)).toEqual(new Map([["hello", state]]));
+  });
 });
