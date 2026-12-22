@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 type Service = {
@@ -86,3 +86,15 @@ test.each([join(staging, "compose.coolify.yaml"), join(staging, "..", "chatbrows
     });
   },
 );
+
+// Every environment includes these files, and Docker does not start a container with a swap limit and no memory limit.
+test("a_shared_service_with_a_swap_limit_has_its_memory_limit_beside_it", () => {
+  const services = join(import.meta.dir, "..", "deploy", "services");
+  const limited = readdirSync(services)
+    .map((name) => join(services, name, "compose.yaml"))
+    .filter((file) => existsSync(file))
+    .flatMap((file) => Object.entries((Bun.YAML.parse(readFileSync(file, "utf8")) as Compose).services))
+    .filter(([, service]) => service.memswap_limit !== undefined);
+  expect(limited.map(([name]) => name)).toContain("image-worker");
+  for (const [name, service] of limited) expect([name, service.mem_limit]).toEqual([name, service.memswap_limit]);
+});
