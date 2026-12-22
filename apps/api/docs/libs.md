@@ -331,14 +331,18 @@ Every unset.sh session rides on its DID's token set and is deleted with it (migr
 
 So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
 library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
-for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
-library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
+for that account reuse what the scope holds, so one scope uses one lock however often the
+library asks. A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+once, and its lock is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the lock went.
 
-Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+The lock is a lease in Postgres ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Right before a
+refresh token is sent, the renewal asks whether it still has the lock (`renewals.ts`): a server that sees a token twice
+ends the whole grant.
+
+Holding the lock is not enough on its own. It ends when its process sleeps, and the work under it may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
@@ -394,7 +398,7 @@ answer a read with the result of another that is under way, and so hand an older
 
 A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
-`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
+`store.unavailable` or `lease.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
 
 ### How long a renewal may take
@@ -485,7 +489,7 @@ flowchart TD
   L[Look: every 5 s and at start] -- unfinished narrowings, owed publications --> P
   P -- pages that are due --> L
   L --> Q
-  Q --> T[A try: count it and set the next one, take the page's lock, do the work]
+  Q --> T[A try: count it and set the next one, take the page's lease, do the work]
   T -- all done, and nobody asked since --> X[Delete the row]
   T -- anything left, or the process died --> P
 ```
@@ -503,10 +507,10 @@ flowchart TD
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
   without the page, until something asks for it, it is tried again or the member signs in.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
-  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
-- **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
-  so page jobs never take a request's. A process that lost the lock is refused by the
+- **The page's lease is held throughout** (`domains/page/page-lease.ts`), for five minutes at most. A try waits 20 seconds
+  for it, longer than a killed process's lease lasts. A process that lost the lease is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
 - **What one try does** (`server/jobs/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
   narrows the page, finishes unfinished changes, brings both stores to the level the page record holds, moves the cards
@@ -560,7 +564,7 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
+- **The member's lease** is the requests' own. Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 

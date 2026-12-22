@@ -575,6 +575,23 @@ it the `backend` role runs out of connections during a rolling restart.
    before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
 3. Deploy. Migrations run first, then the new API starts. It looks at every signed-in member once, whatever the worker left.
 
+**Stop every old API copy before the first API with leases starts**, on the update that brings migration
+`20261222205907_work_lease`. The older one takes a lock in Postgres where the newer one takes a lease
+([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)), and neither sees the other's, so two could change one
+page or spend one refresh token at once. The site answers with errors in between. Do it after step 1 above:
+
+1. Stop and remove the old API and check that none is left:
+
+   ```sh
+   docker stop $(docker ps -q --filter label=com.docker.compose.service=api)
+   docker rm $(docker ps -aq --filter label=com.docker.compose.service=api)
+   docker ps -a --filter label=com.docker.compose.service=api
+   ```
+
+2. Deploy. Migrations run first, then the new API starts alone.
+
+Going back to an older image is the same, the other way round: stop the newer API first. Later updates need none of this.
+
 **Going back to an image that has a graph worker:** stop the newer API first, then deploy the older Compose file, which
 starts the worker again. It goes on from the same rows, places and counts of failures. Two things wait for the next
 release that has the job: copies a cut-off save still owes an audience (`app.page_unpublished`), and any page the older

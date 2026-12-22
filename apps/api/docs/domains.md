@@ -170,10 +170,12 @@ give up.
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.
 
-One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
-the lock is still held, and so does each request it sends that writes, one sent again included (`pds-call.ts`
-`underLease`). A public write also names the repo head it was built from, and every move changes that head, so
-the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
+One process at a time changes a member's page, under a lease in Postgres (`page-lease.ts`,
+[decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A write outside a lease is refused. Each write
+asks first whether the lease is still held, and each request that writes asks again as it leaves, after any token renewal
+and when it is sent a second time (`last-check.ts`). A page that stays busy for five seconds answers 503 `busy` with
+`Retry-After`. A public write also names the repo head it was built from, and every move changes that head, so
+the public repo refuses a write from a process that lost the lease. A space has no such check. So each batch to the
 personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
 makes the next (`libs/atproto/pds/space-fence.ts`,
 [decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)).
@@ -481,7 +483,7 @@ queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
 one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
 erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
-erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
+erasure lease, so it never races a retry that rechecks and erases an abandoned sign-up.
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
@@ -491,10 +493,11 @@ account, and a second deletion of the same account finds no session and clears n
 its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
 sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
 later. A sign-up after the old user is gone forgets the erasure at once.
-Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
-until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lease;
+a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both are
+renewed until the retry's work ends. Each erasure step starts only within the erasure's deadline, and asks first whether the
+sign-in lock is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
+only while the erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in

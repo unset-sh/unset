@@ -16,7 +16,7 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `PROBE_PORT`                                           | api, chat-door, image-worker              | 8081, 8092, 8091      | The health listener                                                               |
 | `PG_AUTH_USER`                                         | api                                       | `backend_auth`        | Postgres role for Better Auth's tables                                            |
 | `PG_AUTH_POOL_MAX`                                     | api                                       | 5                     | Connections for that role                                                         |
-| `LOCK_POOL_MAX`                                        | api                                       | 4                     | Connections for OAuth locks and a few others (`create.ts`)                        |
+| `LOCK_POOL_MAX`                                        | api                                       | 4                     | Connections that leases are asked for on, in short queries (`create.ts`)          |
 | `MAIL_SMTP_URL`, `MAIL_FROM`                           | api                                       | none                  | Both or neither. With neither, no mail is sent                                    |
 | `IDENTITY_CACHE_TTL_S`                                 | api                                       | 300                   | How old a DID document or handle may be, below the ten minutes OAuth recommends   |
 | `IDENTITY_ABSENT_TTL_S`                                | api                                       | 60                    | How long "no such account or handle" is remembered                                |

@@ -30,6 +30,7 @@ line names it. New records for this repository go only in this folder.
 | [0022](0022-built-ins-and-proven-packages-first.md)             | Built-ins and proven packages come before our own code            |
 | [0023](0023-a-pending-change-only-removes-access.md)            | A pending change may remove access, never grant it                |
 | [0024](0024-a-fence-orders-writes-to-a-members-spaces.md)       | A fence orders the writes to a member's spaces                    |
+| [0026](0026-long-work-holds-a-lease.md)                         | Work that waits on other servers holds a lease                    |
 
 ## Rules at a glance
 
