@@ -2,8 +2,8 @@
 // is sealed with the context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved
 // to another row does not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing:
 // an expired login for state, a new sign-in for a token set. A row sealed under a key id this process does not hold is
-// kept and the read fails as unavailable, because a corrected key ring would open it. Database errors are thrown; the
-// library surfaces them as a failed sign-in.
+// kept and the read fails as unavailable, because a corrected key ring would open it. Every other failure is thrown as
+// `store.unavailable` too, whatever the driver threw: the library deletes a token set on any TypeError it meets.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";
@@ -30,7 +30,7 @@ const STATE_TTL_S = 600;
 /**
  * The value, or undefined when its seal is damaged or belongs to another row (`seal.format`, `seal.auth_failed`,
  * `seal.too_large`): the caller deletes that row. An unknown key id is a key ring that lacks a key, not a bad row, so
- * it throws `store.unavailable` and the row survives. Any other error is thrown as it is.
+ * it throws `store.unavailable` and the row survives.
  */
 function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown): V | undefined {
   try {
@@ -46,6 +46,21 @@ function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown):
   }
 }
 
+/** `store`, whose every failure is a StoreError: one that is not yet becomes the cause of `store.unavailable`. */
+function failingAsStore<S extends Record<string, (...args: never[]) => Promise<unknown>>>(store: S): S {
+  const guarded = Object.entries(store).map(([name, call]) => [
+    name,
+    async (...args: never[]) => {
+      try {
+        return await call(...args);
+      } catch (error) {
+        throw error instanceof StoreError ? error : new StoreError("store.unavailable", { cause: error });
+      }
+    },
+  ]);
+  return Object.fromEntries(guarded) as S;
+}
+
 /** The state store, plus API housekeeping's sweep: an abandoned login never reaches `del`. */
 export type OAuthStateStore<V> = SealedStore<V> & {
   readonly sweep: (options?: { readonly signal?: AbortSignal }) => Promise<number>;
@@ -58,7 +73,7 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
   const del = async (key: string, read?: { readonly signal?: AbortSignal }) => {
     await untilAbort(compile(pool, db.delete(oauthState).where(eq(oauthState.key, key))), read?.signal);
   };
-  return {
+  return failingAsStore({
     async get(key, read) {
       const rows = await untilAbort(
         compile<{ sealed: string }[]>(
@@ -95,7 +110,7 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
       );
       return deleted.count;
     },
-  };
+  });
 }
 
 function stateUpsert(db: Db, key: string, sealed: string) {
@@ -132,7 +147,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
   const delSealed = async (did: string, sealed: string) => {
     await compile(pool, db.delete(oauthSession).where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, sealed))));
   };
-  return {
+  return failingAsStore({
     async get(did, read) {
       const rows = await untilAbort(
         compile<{ sealed: string }[]>(
@@ -173,7 +188,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       if (sealed === undefined) throw new Error("oauth session store: a value this store never held");
       await delSealed(did, sealed);
     },
-  };
+  });
 }
 
 /** Whether a token set is stored for `did`. It reads no sealed value, so it takes no sealer. */

@@ -17,7 +17,6 @@ import {
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import { createOAuthClient, type SavedSession, type SavedState } from "./oauth-client.ts";
-import { StoreError } from "../../../shared/store-error.ts";
 import { restoreOutcome } from "../pds/pds-errors.ts";
 import { SCOPE } from "./scopes.ts";
 import { authorize, completeAuthorization } from "./sign-in.ts";
@@ -67,9 +66,6 @@ type World = {
   token?: () => Response;
   /** Where DID is hosted now; PDS unless a test moves it. */
   pds?: string;
-  /** Runs before each read of the session store, and around each lock, so a test can make one fail. */
-  beforeRead?: () => void;
-  beforeLock?: () => void;
   /** Other accounts the PLC stand-in publishes, each hosted at its own PDS. */
   others?: readonly { did: string; pds: string }[];
 };
@@ -155,17 +151,11 @@ async function setup(world: World = {}) {
       del: async (key) => void states.delete(key),
     },
     sessionStore: {
-      get: async (key) => {
-        world.beforeRead?.();
-        return sessions.get(key);
-      },
+      get: async (key) => sessions.get(key),
       set: async (key, value) => void sessions.set(key, value),
       del: async (key) => void sessions.delete(key),
     },
-    requestLock: async (_name, fn) => {
-      world.beforeLock?.();
-      return fn();
-    },
+    requestLock: async (_name, fn) => fn(),
     fetch: async (input, init) => {
       const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
       requests.push(request.clone());
@@ -542,29 +532,16 @@ describe("restore", () => {
     expect(flow.sessions.has(DID)).toBe(false);
   });
 
-  // The library deletes a session on any TypeError it meets while reading one. None of these is about the session.
-  test("restore_keeps_the_session_when_the_store_the_lock_or_the_network_fails", async () => {
+  // The library deletes a session on any TypeError it meets while reading one, and `fetch` fails with one. The store and
+  // the lock failing are in src/wiring/member-grants.integration.test.ts, over the real ones.
+  test("restore_keeps_the_session_when_the_network_fails", async () => {
     const world: World = {};
     const flow = await expired(world);
-    const keeps = async () => {
-      expect(await outcome(flow.client.restore(DID))).not.toBe("auth_dead");
-      expect(flow.sessions.has(DID)).toBe(true);
-    };
-    world.beforeRead = () => {
-      throw new StoreError("store.unavailable");
-    };
-    await keeps();
-    delete world.beforeRead;
-    world.beforeLock = () => {
-      // src/libs/postgres/lock.ts throws this; restoreOutcome reads it by name.
-      throw Object.assign(new Error("lock.timeout"), { name: "LockError", code: "lock.timeout" });
-    };
-    await keeps();
-    delete world.beforeLock;
     world.server = () => {
       throw new TypeError("fetch failed");
     };
-    await keeps();
+    expect(await outcome(flow.client.restore(DID))).not.toBe("auth_dead");
+    expect(flow.sessions.has(DID)).toBe(true);
     delete world.server;
     expect(await outcome(flow.client.restore(DID))).toBe("restored");
   });

@@ -23,7 +23,8 @@ export const LockNamespace = {
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
-export type LockErrorCode = "lock.timeout";
+/** `lock.unavailable`: Postgres or its driver failed before the lock was held; the cause says how. */
+export type LockErrorCode = "lock.timeout" | "lock.unavailable";
 
 export class LockError extends Error {
   readonly code: LockErrorCode;
@@ -45,7 +46,8 @@ type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: fals
 
 /**
  * Runs `fn` while holding the lock on (`namespace`, `key`) in every replica. Waits at most `waitMs` for the lock
- * (`lock.timeout`). `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
+ * (`lock.timeout`); any other failure to take it is `lock.unavailable`. Only then has `fn` not run: its own errors are
+ * thrown as they are. `fn` past `holdMs` is logged, not aborted; the transaction's idle timeout (`holdMs` + 5 s) ends
  * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
  * stands and `lock.lost` is logged: the lock was released with the transaction either way.
@@ -92,7 +94,9 @@ export async function withAdvisoryLock<T>(
     // Before `fn` started, nothing ran: the caller gets the failure. After, Bun.sql rejects `begin` as soon as the
     // connection drops, even while `fn` still runs, so `fn` is waited for and its outcome stands. The lock went with
     // the connection, so the line says the lock was lost (never the key, usually a DID).
-    if (running === undefined) throw error;
+    if (running === undefined) {
+      throw error instanceof LockError ? error : new LockError("lock.unavailable", { cause: error });
+    }
     markLost();
     lock.log.warn("lock.lost", { kind: namespaceName(namespace) });
   }
