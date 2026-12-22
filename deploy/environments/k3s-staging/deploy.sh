@@ -58,7 +58,8 @@ job() {
   until [[ -n $(k get job "$1" -o jsonpath='{.status.succeeded}{.status.conditions[?(@.type=="Failed")].type}') ]]; do sleep 2; done
   if [[ $(k get job "$1" -o jsonpath='{.status.succeeded}') != 1 ]]; then
     k describe job "$1" >&2
-    echo "Job $1 failed; run it alone to see its output" >&2
+    k logs -l "batch.kubernetes.io/job-name=$1" --tail=20 --ignore-errors >&2 || true
+    echo "Job $1 failed" >&2
     exit 1
   fi
   k logs "job/$1" --tail=20

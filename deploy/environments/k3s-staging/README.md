@@ -135,7 +135,7 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. The API's copies and the graph worker can open 77 of the 80 connections the `backend` role may hold.
+  its own memory. The API's copies and the graph worker can open 81 of the 84 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
@@ -150,13 +150,16 @@ A Postgres copy waits for its node to return, because no two share one.
 
 ## Recover
 
-| What you see                                | What to do                                                                                                                                                  |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`   | The API and web still run the earlier version. Read `kubectl -n unset logs job/migrate`, correct the migration, and build and deploy again.                 |
-| The API stays unready after Valkey was away | Wait: its client does not reconnect after a long outage, so the liveness probe restarts it after about two minutes.                                         |
-| A pod stays at `ImagePullBackOff`           | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.  |
-| Saving fails with `too many connections`    | The pools ask for more than the 80 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
-| A secret is missing                         | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                         |
+| What you see                                            | What to do                                                                                                                                                  |
+| ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`               | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                  |
+| The migration reports `checksum_mismatch`               | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration.                                       |
+| The API stays unready after the queue Valkey was away   | Wait: its client does not reconnect after a long outage, so the liveness probe restarts it after about two minutes.                                         |
+| Every upload is refused after the cache Valkey was away | `kubectl -n unset rollout restart deploy/api`. The same client fault, but readiness does not show it, so nothing restarts the API.                          |
+| Pages do not follow what members change                 | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                           |
+| A pod stays at `ImagePullBackOff`                       | Check `kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `images.sh` and `deploy.sh`.  |
+| Saving fails with `too many connections`                | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up. |
+| A secret is missing                                     | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                         |
 
 ## Roll back
 

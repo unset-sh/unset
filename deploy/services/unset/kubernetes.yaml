@@ -12,7 +12,7 @@ spec:
     metadata:
       labels: { app: migrate }
     spec:
-      restartPolicy: OnFailure
+      restartPolicy: Never
       securityContext: { runAsUser: 65532, runAsGroup: 65532, fsGroup: 65532 }
       containers:
         - name: migrate
