@@ -1,9 +1,8 @@
 // Email codes through the internal API, against the migrated database, Better Auth, the real mailer and a mail server
 // that keeps what it is given: which addresses get a code, what the server is told, and how many one inbox can get.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
-import { makeSignature } from "better-auth/crypto";
 import type { Did } from "../../domains/identity/index.ts";
 import { createCodeAttempts } from "../../libs/auth/code-attempts.ts";
 import { createConfirmations } from "../../libs/auth/confirmations.ts";
@@ -90,7 +89,7 @@ async function ask(method: string, path: string, body?: unknown): Promise<{ stat
     new Request(`http://backend${path}`, {
       method,
       headers: {
-        authorization: `Bearer ${token}.${await makeSignature(token, SECRET)}`,
+        authorization: `Bearer ${token}.${createHmac("sha256", SECRET).update(token).digest("base64")}`,
         ...(body === undefined ? {} : { "content-type": "application/json" }),
       },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
