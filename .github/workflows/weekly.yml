@@ -63,7 +63,8 @@ jobs:
   # Stryker's command runner (the test command once per mutant, no coverage analysis) on packages/authz, with the
   # OpenFGA service its tests need. thresholds.break in scripts/scan/stryker.config.json fails the job below 90%; the
   # HTML and JSON reports are kept as the check-output artifact. scripts/mutation-score.ts writes the score to the
-  # summary and fails a run in which no mutant ran; the command keeps Stryker's exit status.
+  # summary and fails a run in which no mutant ran; the command keeps Stryker's exit status. --force runs every mutant
+  # even when an incremental file holds earlier results.
   mutation-authz:
     uses: unset-sh/tooling/.github/workflows/ci-check.yml@4b9eef4f030e87d6407a214e165ad6c6bf3fb803
     permissions:
@@ -76,8 +77,8 @@ jobs:
       keep: reports/mutation
       command: >-
         status=0;
-        bun run mutation || status=$?;
-        bun scripts/mutation-score.ts reports/mutation/mutation.json "packages/authz" >> "$GITHUB_STEP_SUMMARY";
+        bun run mutation --force || status=$?;
+        bun scripts/mutation-score.ts reports/mutation/mutation.json "packages/authz" >> "$GITHUB_STEP_SUMMARY" || exit 1;
         exit "$status"
 
   # The same for the API's permission code: its OpenFGA adapter and route authorization
@@ -95,6 +96,6 @@ jobs:
       keep: reports/mutation-api
       command: >-
         status=0;
-        bun run mutation:api || status=$?;
-        bun scripts/mutation-score.ts reports/mutation-api/mutation.json "the API permission code" >> "$GITHUB_STEP_SUMMARY";
+        bun run mutation:api --force || status=$?;
+        bun scripts/mutation-score.ts reports/mutation-api/mutation.json "the API permission code" >> "$GITHUB_STEP_SUMMARY" || exit 1;
         exit "$status"
