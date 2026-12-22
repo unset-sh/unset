@@ -84,10 +84,11 @@ const FORBIDDEN = /[^\x21-\x7e]|[#%/:<>?@[\\\]^|]/;
 /** A last label the URL standard reads as an IPv4 number, so the name is a malformed address and not a DNS name. */
 const NUMERIC = /^(?:\d+|0x[\da-f]*)$/;
 const MAX_NAME = 253;
+const MAX_LABEL = 63;
 
 /**
  * A URL's `hostname`, or a bare host, or null when it is malformed: an empty label (so more than one trailing dot), a
- * zone id, a stray bracket, an address in a form other than the plain one.
+ * name or label longer than DNS allows, a zone id, a stray bracket, an address in a form other than the plain one.
  */
 export function parseHost(raw: string): Host | null {
   const literal = /^\[([^\]]*:[^\]]*)\]$/.exec(raw)?.[1] ?? raw;
@@ -96,7 +97,8 @@ export function parseHost(raw: string): Host | null {
   if (raw.length > MAX_NAME + 1 || FORBIDDEN.test(raw)) return null;
   const name = raw.toLowerCase().replace(/\.$/, "");
   const labels = name.split(".");
-  if (name.length > MAX_NAME || labels.includes("") || NUMERIC.test(labels.at(-1) ?? "")) return null;
+  if (name.length > MAX_NAME || labels.some((label) => label === "" || label.length > MAX_LABEL)) return null;
+  if (NUMERIC.test(labels.at(-1) ?? "")) return null;
   return { name, address: null };
 }
 

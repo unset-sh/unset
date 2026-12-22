@@ -1,11 +1,12 @@
 // The address policy as a caller meets it: a guarded request, real DNS answers from a server of ours, a real TLS
 // server where the accepted ones land. `dialled` holds each address the guard was about to connect to.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { isPublicHost } from "./address-policy.ts";
 import { dnsServer, type Query, type Reply } from "./dns.fake.ts";
 import { atproto, internalPolicy, linkPage, plc, type Policy } from "./policies.ts";
 import { type FakeServer, fakeResolver, httpsServer, loopbackDial, testCertificate } from "./remote.fake.ts";
 import { createNetGuardWith, type GuardedRequest, type NetGuardHooks } from "./request.ts";
-import { NetGuardError } from "./resolve.ts";
+import { NetGuardError, resolveVettedWith } from "./resolve.ts";
 
 const tls = testCertificate();
 const PUBLIC = "93.184.215.14";
@@ -185,6 +186,24 @@ describe("a public request", () => {
     });
     await ask(atproto, { url: "https://b\u00fccher.example/" });
     expect([...new Set(dns.queries.map((q) => q.name))]).toEqual(["files.example", "xn--bcher-kva.example"]);
+  });
+
+  test("takes a label of 63 characters and refuses one of 64, in a URL, a bare host and the public-host check", async () => {
+    reply = () => [PUBLIC];
+    const [longest, tooLong] = [`${"a".repeat(63)}.example`, `${"a".repeat(64)}.example`];
+    expect(isPublicHost(longest)).toBe(true);
+    expect(await resolveVettedWith(longest, { allow: "public" }, dns.seam)).toEqual([PUBLIC]);
+    expect((await ask(atproto, { url: `https://${longest}/` })).dialled).toEqual([PUBLIC]);
+    dns.queries.length = 0;
+    expect(isPublicHost(tooLong)).toBe(false);
+    expect(isPublicHost(`x.${"a".repeat(64)}`)).toBe(false);
+    const refused = resolveVettedWith(tooLong, { allow: "public" }, dns.seam);
+    expect(await refused.catch((error: unknown) => (error as NetGuardError).code)).toBe("egress.dns_failed");
+    expect(await ask(atproto, { url: `https://${tooLong}/` })).toEqual({
+      outcome: "egress.host_not_allowed",
+      dialled: [],
+    });
+    expect(dns.queries).toEqual([]);
   });
 
   test("keeps a fixed policy to its exact host", async () => {

@@ -58,7 +58,7 @@ the addresses; the ranges, from the IANA special-purpose registries, are ours. T
   forms below. 6to4, Teredo and IPv4-compatible addresses are refused whatever they hold.
 - An IPv4-mapped address counts as the IPv4 address in it. One behind the NAT64 prefix `64:ff9b::/96` is public when
   the IPv4 address in it is, and otherwise refused, for internal requests too.
-- A host with a zone ID, an empty label, more than one trailing dot or a stray bracket is malformed, and
+- A host with a zone ID, an empty or overlong label, more than one trailing dot or a stray bracket is malformed, and
   refused before any DNS question. One trailing dot is the DNS root and is dropped.
 
 `isPublicHost` applies the same rules to a URL that something else will fetch, such as a picture SearXNG proxies. It
