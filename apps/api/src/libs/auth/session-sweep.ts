@@ -4,6 +4,8 @@
 // expired, through the same `endIfLast` a last sign-out uses (it recounts under the account's lock, so a sign-in that
 // lands meanwhile keeps its grant), then deletes the expired rows of DIDs that still have a live session. A DID whose
 // grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so the next run still finds it.
+// A grant no session names is ended the same way: a refused sign-in whose cleanup failed, or a process that stopped
+// between storing the grant and making the session, leaves one that no sign-out would ever reach.
 // A live session's sign-in address is cleared 30 days after the sign-in.
 import { and, eq, exists, gt, lte, ne, notExists, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -20,6 +22,9 @@ const ADDRESS_KEPT = "30 days";
 /** Grants ended per run; the rest wait for the next run, so one run stays within its deadline. */
 const GRANTS_PER_RUN = 50;
 
+/** Longer than a sign-in takes from storing its grant to making its session. */
+const NO_SESSION_AFTER_S = 60 * 60;
+
 export function createSessionSweep(
   database: AuthDatabase,
   grant: Pick<Grant, "endIfLast">,
@@ -29,6 +34,13 @@ export function createSessionSweep(
   const { db } = database;
   const live = sql`now()`;
   const checkGrants = createGrantChecks(grants, log);
+  /** Grants that no session, live or expired, names. shortcut: reads every DID once a run; page it past ~100,000. */
+  const unnamed = async (): Promise<{ did: string }[]> => {
+    const grantsHeld = await grants.olderThan(NO_SESSION_AFTER_S);
+    if (grantsHeld.length === 0) return [];
+    const named = new Set((await db.selectDistinct({ did: session.did }).from(session)).map((row) => row.did));
+    return grantsHeld.filter((did) => !named.has(did)).map((did) => ({ did }));
+  };
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const other = alias(session, "other");
@@ -46,7 +58,7 @@ export function createSessionSweep(
       .limit(GRANTS_PER_RUN);
     let ended = 0;
     const failed: unknown[] = [];
-    for (const row of stale) {
+    for (const row of [...stale, ...(await unnamed())].slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
       const did = parseDid(row.did);
       if (did === null) continue;
