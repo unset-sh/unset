@@ -8,7 +8,7 @@
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
 import type { Pool } from "./pool.ts";
 
-/** The reasons whose topic names another member, by verified handle or DID (wiring/graph.ts `tell`). */
+/** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
 const GRAPH_REASONS = [
   "follow_request",
   "friend_request",
@@ -35,7 +35,10 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
         await tx`DELETE FROM app.notification
           WHERE reason = ANY(${GRAPH_REASONS}::text[])
-            AND (topic = ${member.did} OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))`;
+            AND (about = ${member.did}
+              -- Sent before the entry kept whom it is about.
+              OR (about IS NULL AND (topic = ${member.did}
+                OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))))`;
         await tx`DELETE FROM appview.record WHERE did = ${member.did}`;
         await tx`DELETE FROM appview.account WHERE did = ${member.did}`;
         await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;

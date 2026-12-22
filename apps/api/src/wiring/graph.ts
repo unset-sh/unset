@@ -71,38 +71,7 @@ export function wireGraph(deps: GraphDeps) {
     members: memberLists,
     reader: spaceReader,
     isMember: (did) => createMembers(pool).has(did),
-    // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
-    tell: async (to, reason, about) => {
-      try {
-        const userId = await memberUser(to);
-        if (userId === null) return;
-        const verdict = await handles.verifyHandle(about);
-        const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
-        await notify(
-          // One entry per reason and account a day, however often they follow, unfollow and follow again.
-          {
-            insert: async (notification) => {
-              const choice = await notificationSettings.choose(to, notification);
-              if (!choice.show) return;
-              await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
-            },
-          },
-          { reason, topic },
-        );
-      } catch {
-        log.warn("graph.tell_failed", { reason });
-      }
-    },
-    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
-      const userId = await memberUser(to);
-      if (userId === null) return;
-      const verdict = await handles.verifyHandle(about);
-      await notificationStore.retract(
-        userId,
-        reason,
-        verdict.status === "verified" ? [verdict.handle, about] : [about],
-      );
-    }),
+    ...graphNotices({ log, memberUser, handles, settings: notificationSettings, store: notificationStore }),
     ...(chatBlocks === undefined ? {} : { chat: (me: Did, other: Did, on: boolean) => chatBlocks.keep(me, other, on) }),
     pending: warnOnFailure(log, "graph.pending_failed", graphDue.changed),
     newKey: newRecordKey,
@@ -133,6 +102,47 @@ export function wireGraph(deps: GraphDeps) {
     },
   };
 }
+
+/** The entries follows and friendships put in another member's notification list, and take back. */
+export function graphNotices({ log, memberUser, handles, settings, store }: GraphNoticeDeps): GraphNotices {
+  return {
+    // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
+    tell: async (to, reason, about) => {
+      try {
+        const userId = await memberUser(to);
+        if (userId === null) return;
+        const verdict = await handles.verifyHandle(about);
+        const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
+        await notify(
+          // One entry per reason and account a day, however often they follow, unfollow and follow again.
+          {
+            insert: async (notification) => {
+              const choice = await settings.choose(to, notification);
+              if (!choice.show) return;
+              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+            },
+          },
+          { reason, topic, about },
+        );
+      } catch {
+        log.warn("graph.tell_failed", { reason });
+      }
+    },
+    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
+      const userId = await memberUser(to);
+      if (userId === null) return;
+      const verdict = await handles.verifyHandle(about);
+      await store.retract(userId, reason, verdict.status === "verified" ? [verdict.handle, about] : [about]);
+    }),
+  };
+}
+
+type GraphNoticeDeps = Pick<Stores, "log" | "memberUser"> & {
+  readonly handles: Pick<Stores["handles"], "verifyHandle">;
+  readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "choose">;
+  readonly store: Pick<Stores["notificationStore"], "insertUnder" | "retract">;
+};
+type GraphNotices = Required<Pick<Parameters<typeof createGraph>[0], "tell" | "untell">>;
 
 type GraphDeps = Pick<
   Stores,

@@ -581,9 +581,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       for (;;) {
         const [{ waiting }] = (await pool`
           SELECT count(*)::int AS waiting FROM pg_locks
-           WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pageAudience}`) as [
-          { waiting: number },
-        ];
+           WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pageAudience}
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) as [{ waiting: number }];
         if (waiting > 0) return;
       }
     },

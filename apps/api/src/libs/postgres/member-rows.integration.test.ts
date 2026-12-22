@@ -5,6 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../domains/identity/index.ts";
 import { createMemberRows } from "./member-rows.ts";
+import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -93,6 +94,20 @@ describe("member rows", () => {
     ).toBe(`chat_key_reset d.test\nfollow_request ${kept}\nsign_in -`);
   });
 
+  test("another member's entry about them goes too when they have changed their handle since", async () => {
+    const [gone, other] = [await seed("g"), await seed("h")];
+    const inbox = createNotificationStore(backend);
+    const about = { about: gone.did, topic: "earlier.test" };
+    await inbox.insert(other.userId, { reason: "new_follower", ...about }, new Date());
+    await inbox.insertUnder(other.userId, { reason: "friend_request", ...about }, 1, 24);
+    await inbox.insert(other.userId, { reason: "new_follower", topic: "g.test", about: other.did }, new Date());
+    await createMemberRows(backend).forget(gone);
+    expect(
+      await admin(`SELECT reason || ' ' || about FROM app.notification
+        WHERE user_id = '${other.userId}' AND topic IS NOT NULL`),
+    ).toBe(`new_follower ${other.did}`);
+  });
+
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
@@ -112,6 +127,7 @@ describe("member rows", () => {
       "app.graph_due.did",
       "app.group_grant.member_did",
       "app.member_trust.did",
+      "app.notification.about",
       "app.notification.user_id",
       "app.notification_account_seen.user_id",
       "app.notification_session_seen.session_id",

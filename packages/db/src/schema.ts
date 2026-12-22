@@ -84,6 +84,8 @@ export const notification = app.table(
     userId: uuid("user_id").notNull(),
     reason: text("reason").notNull(),
     topic: text("topic"),
+    /** The member a follow or friend entry is about, whatever handle `topic` shows; null for the others. */
+    about: did("about"),
     text: text("text"),
     /** A plugin's notice only: the plugin's name, whose page it opens, and the place in that page. */
     plugin: text("plugin"),

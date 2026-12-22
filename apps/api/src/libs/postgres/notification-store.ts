@@ -63,12 +63,13 @@ export function createNotificationStore(pool: Pool) {
           `;
         await tx`
         INSERT INTO app.notification
-          (user_id, reason, topic, text, plugin, plugin_place, dedupe_key, older_sessions_only, requester_session_id,
-           created_at, counted)
+          (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, older_sessions_only,
+           requester_session_id, created_at, counted)
         VALUES (
           ${userId}::uuid,
           ${notification.reason},
           ${notification.topic ?? null},
+          ${notification.about ?? null},
           ${notification.text ?? null},
           ${notification.plugin ?? null},
           ${notification.place ?? null},
@@ -207,8 +208,9 @@ export function createNotificationStore(pool: Pool) {
                AND plugin = ${notification.plugin ?? null}
           `;
         const rows = await tx<{ id: string }[]>`
-          INSERT INTO app.notification (user_id, reason, topic, text, plugin, plugin_place, dedupe_key, counted)
-          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${notification.text ?? null},
+          INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
+          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${notification.about ?? null},
+                  ${notification.text ?? null},
                   ${notification.plugin ?? null}, ${notification.place ?? null}, ${notification.dedupeKey ?? null},
                   ${notification.counted ?? true})
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
