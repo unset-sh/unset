@@ -4,7 +4,7 @@ import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
-import { ofAttempt } from "./ended.ts";
+import { type Ended, ofAttempt } from "./ended.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -193,19 +193,22 @@ export function createInbox(
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
    * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
    * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
-   * holding up the rest of it.
+   * holding up the rest of it. `sure`: it is known that the follow of then is gone (`settleUnfollow`).
    */
-  async function followEnded(me: Did, from: Did, at: string): Promise<Outcome<boolean | "later">> {
+  async function followEnded(me: Did, from: Did, at: string, sure = false): Promise<Outcome<boolean | "later">> {
     const theirs = await own.get(from, FOLLOW, me);
-    if (!theirs.ok) return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
-    const since = field(theirs.value?.value, "createdAt");
-    if (theirs.value !== null && (typeof since !== "string" || since > at)) return { ok: true, value: false };
+    if (!theirs.ok && (!sure || theirs.failure === "pds_unreachable"))
+      return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
+    const since = theirs.ok ? field(theirs.value?.value, "createdAt") : undefined;
+    if (theirs.ok && theirs.value !== null && (typeof since !== "string" || since > at))
+      return { ok: true, value: false };
     const listed = await members.list(me, "sh.unset.space.followers");
     if (!listed.ok) return fail(listed.failure);
     const wasListed = listed.value.includes(from);
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
     const again = await own.get(from, FOLLOW, me);
+    if (!again.ok && sure) return { ok: true, value: true };
     if (!again.ok) {
       if (wasListed) {
         const back = await members.add(me, "sh.unset.space.followers", [from]);
@@ -220,6 +223,13 @@ export function createInbox(
     if (blocked.value) return { ok: true, value: true };
     const restored = await members.add(me, "sh.unset.space.followers", [from]);
     return restored.ok ? { ok: true, value: true } : fail(restored.failure);
+  }
+
+  /** Takes whoever unfollowed the member off their list, where the follower's own request could not. */
+  async function settleUnfollow({ actor, other: me, askedAt }: Ended): Promise<Outcome> {
+    const applied = await followEnded(me, actor, askedAt, true);
+    if (!applied.ok) return applied;
+    return applied.value === "later" ? fail("pds_unreachable") : OK;
   }
 
   /** The member's inbox space, made if it is not there yet. */
@@ -536,5 +546,6 @@ export function createInbox(
     noticesFrom,
     applyNotices,
     sync,
+    settleUnfollow,
   };
 }

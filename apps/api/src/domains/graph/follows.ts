@@ -1,7 +1,18 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
-import { DONE, type Ended, type Finished, followEndedBy, friendEndedBy, madeSince, STANDS } from "./ended.ts";
+import {
+  DONE,
+  type Ended,
+  type Finished,
+  followEndedBy,
+  friendEndedBy,
+  madeElsewhere,
+  madeSince,
+  type Seen,
+  seenOf,
+  STANDS,
+} from "./ended.ts";
 import {
   FOLLOW,
   FOLLOW_REQUEST,
@@ -11,7 +22,6 @@ import {
   SIDE,
   fail,
   field,
-  grantGone,
   spaceOf,
   stateOf,
   theirs,
@@ -20,6 +30,9 @@ import {
   type Kind,
   type Failure,
 } from "./types.ts";
+
+/** How long a removal goes on telling someone whose server does not answer. Who is let in never rests on it. */
+const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export function createFollows({
   ports,
@@ -30,6 +43,7 @@ export function createFollows({
   now,
   tell,
   blocked: hasBlocked,
+  watch,
 }: Context) {
   /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
   async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
@@ -40,12 +54,14 @@ export function createFollows({
   /**
    * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
    * block is never revealed; `unblock` adds them to the followers then. An earlier removal by `other` that is not
-   * finished is over with it: anyone may follow again. `sync` brings the member's side up to date with what `other` left.
+   * finished is over with it: anyone may follow again. One asked for since (`unchanged`) wins. `sync` brings the member's
+   * side up to date with what `other` left.
    */
   async function follow(
     me: Did,
     other: Did,
     sync: (me: Did, other: Did) => Promise<Outcome<unknown>>,
+    unchanged: () => Promise<boolean>,
   ): Promise<Outcome<State>> {
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const removalIn = (ended: readonly Ended[]) =>
@@ -77,13 +93,21 @@ export function createFollows({
       });
       if (!kept.ok) return fail(kept.failure);
     }
-    if (!blocked.value) {
+    // Following already, there is nothing to add that something ended meanwhile would have to take back.
+    const there = made || blocked.value ? undefined : await members.list(other, "sh.unset.space.followers");
+    if (!blocked.value && !(there?.ok === true && there.value.includes(me))) {
       const admitted = await members.add(other, "sh.unset.space.followers", [me]);
       if (!admitted.ok) return made ? undo(me, other, theirs(admitted.failure)) : fail(theirs(admitted.failure));
       // A block made while this follow was on its way removed the member before the add landed: read it again.
       const since = await hasBlocked(other, me);
       if (!since.ok || since.value) await members.remove(other, "sh.unset.space.followers", [me]);
       if (!since.ok) return made ? undo(me, other, theirs(since.failure)) : fail(theirs(since.failure));
+      // Either ended something meanwhile, and that may be finished by now: it was asked for last, so it holds.
+      if (!since.value && !(await unchanged())) {
+        const off = await members.remove(other, "sh.unset.space.followers", [me]);
+        if (!off.ok) return fail(theirs(off.failure));
+        return made ? undo(me, other, "failed") : fail("failed");
+      }
       // Finished while this went on, the removal took the member off again.
       if (
         removed !== undefined &&
@@ -94,6 +118,9 @@ export function createFollows({
         if (!again.ok) return made ? undo(me, other, theirs(again.failure)) : fail(theirs(again.failure));
       }
     }
+    // The member is on the list by this follow now, not by the one they ended.
+    const left = before.find((each) => each.actor === me && each.action === "unfollow" && each.state === "settling");
+    if (left !== undefined && !blocked.value) await endings.clear(left);
     if (!made) return current;
     // The follow is made; the notification is best-effort and must not delay the answer.
     // ast-grep-ignore: no-silent-catch
@@ -136,56 +163,79 @@ export function createFollows({
     };
   }
 
+  const see = async (me: Did, other: Did): Promise<Seen | undefined> => {
+    const held = await own.get(me, FOLLOW, other);
+    return held.ok ? seenOf(held.value?.value) : undefined;
+  };
+
+  /** Whether to stop telling the other person: their inbox refused it, or their server has not answered for a week. */
+  const undeliverable = (failure: Failure, askedAt: string): boolean =>
+    failure === "failed" || (failure === "pds_unreachable" && Date.parse(now()) - Date.parse(askedAt) > NOTICE_MS);
+
   /**
-   * Brings the records in line with a follow the member ended: off the followers list with `other`'s grant, or `other`
-   * told, whose own visit then does it, and then the follow itself goes. A follow made since, which on a retry another
-   * app must have done (`first` is the request itself), is not ended: the member is not followed through unset until
-   * they say which they want.
+   * Brings the records in line with a follow the member ended: off the followers list with `other`'s grant, `other`
+   * told, and then the follow itself goes. Where that grant did not take the member off the list, it stands until
+   * `other`'s own visit has. A follow another app made since is not ended: the member is not followed through unset
+   * until they say which they want.
    */
-  async function finishUnfollow(ended: Ended, first: boolean): Promise<Outcome<Finished>> {
+  async function finishUnfollow(ended: Ended, seen?: Seen): Promise<Outcome<Finished>> {
     const { actor: me, other, askedAt, version } = ended;
+    const conflict = async () => {
+      await endings.update(ended, { state: "conflict", attempt: null });
+      return STANDS;
+    };
     const held = await own.get(me, FOLLOW, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
-    if (!first && madeSince(field(record, "createdAt"), askedAt)) {
-      await endings.update(ended, { state: "conflict", attempt: null });
-      return STANDS;
-    }
+    if (madeElsewhere(record, ended, seen)) return conflict();
     const withdrawn = await foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self");
-    if (!withdrawn.ok && withdrawn.failure !== "failed") return fail(withdrawn.failure);
-    if (held.value === null) return DONE;
-    if (stateOf(record) === "accepted") {
-      const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
-      const told = await notify(me, other, "follow-ended", askedAt, version);
-      if (!told.ok && told.failure === "pds_unreachable") return fail(told.failure);
-      // Told, their side follows by itself, unless their server only said no. An account that blocked the member takes
-      // no notice from them, and has them off its list.
-      const left = dropped.ok || grantGone(dropped.failure) || (told.ok && dropped.failure === "pds_unreachable");
-      if (!left) return fail(dropped.failure);
+    if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
+    // Nothing to end when it was asked. On a retry an earlier try may have got this far and no further.
+    if (held.value === null && seen === null) return DONE;
+    const dropped = await members.remove(other, "sh.unset.space.followers", [me]);
+    // Where it cannot be delivered, the list is left to say whether it is over.
+    const told = await notify(me, other, "follow-ended", askedAt, version);
+    if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);
+    if (held.value !== null) {
+      const still = await own.get(me, FOLLOW, other);
+      if (!still.ok) return fail(still.failure);
+      if (still.value !== null && seenOf(still.value.value) !== seenOf(record)) return conflict();
+      const removed = await own.remove(me, FOLLOW, other);
+      if (!removed.ok) return fail(removed.failure);
     }
-    const removed = await own.remove(me, FOLLOW, other);
-    return removed.ok ? DONE : fail(removed.failure);
+    // An account that does not use unset has no list here, and no visit.
+    if (dropped.ok || !(await ports.isMember(other))) return DONE;
+    return (await endings.update(ended, { state: "settling", attempt: null })) ? STANDS : fail("failed");
   }
 
-  /** Brings the records in line with a follower the member took off: off the list, and told. */
+  /** Brings the records in line with a follower the member took off: off the list, and told where that can be done. */
   async function finishRemoveFollower({ actor: me, other, askedAt, version }: Ended): Promise<Outcome<Finished>> {
     const dropped = await members.remove(me, "sh.unset.space.followers", [other]);
     if (!dropped.ok) return fail(dropped.failure);
     const told = await notify(me, other, "follower-removed", askedAt, version);
-    return told.ok ? DONE : fail(told.failure);
+    return told.ok || undeliverable(told.failure, askedAt) ? DONE : fail(told.failure);
   }
 
   /** `other` followed again while the member's removal of them was being finished, which took them off once more. */
   async function followedAgain({ actor: me, other, askedAt }: Ended): Promise<Outcome> {
+    const unchanged = await watch(me, other);
     const [follow, blocked] = await Promise.all([own.get(other, FOLLOW, me), hasBlocked(me, other)]);
     if (!follow.ok) return fail(theirs(follow.failure));
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value || !madeSince(field(follow.value?.value, "createdAt"), askedAt)) return OK;
-    const added = await members.add(me, "sh.unset.space.followers", [other]);
-    return added.ok ? OK : fail(added.failure);
+    return admit(me, other, unchanged);
   }
 
-  return { follow, side, notify, finishUnfollow, finishRemoveFollower, followedAgain };
+  /** Puts `other` on the member's followers list, unless either ended something meanwhile (`unchanged`). */
+  async function admit(me: Did, other: Did, unchanged: () => Promise<boolean>): Promise<Outcome> {
+    const added = await members.add(me, "sh.unset.space.followers", [other]);
+    if (!added.ok) return fail(added.failure);
+    if (await unchanged()) return OK;
+    const off = await members.remove(me, "sh.unset.space.followers", [other]);
+    return fail(off.ok ? "failed" : off.failure);
+  }
+
+  return { follow, see, admit, side, notify, finishUnfollow, finishRemoveFollower, followedAgain };
 }
 
 /** When `other` last took `me` off or blocked them, of what is unfinished. */

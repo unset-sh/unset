@@ -2,7 +2,17 @@
 import type { Did } from "../identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../profile/preferences.ts";
 import type { Context } from "./context.ts";
-import { DONE, type Ended, type Finished, friendEndedBy, madeSince, ofAttempt, STANDS } from "./ended.ts";
+import {
+  DONE,
+  type Ended,
+  type Finished,
+  friendEndedBy,
+  madeElsewhere,
+  ofAttempt,
+  type Seen,
+  seenOf,
+  STANDS,
+} from "./ended.ts";
 import {
   ANSWER,
   DECLINED,
@@ -213,17 +223,15 @@ export function createFriendships({
       ({ action, attempt }) => action === "end_friendship" && ofAttempt({ requestId }, attempt),
     );
 
-  async function endFriend(me: Did, other: Did): Promise<Outcome> {
-    if (me === other) return fail("self");
-    const held = await own.get(me, FRIEND, other);
-    if (!held.ok) return fail(held.failure);
+  /** Ends the friendship or request `record` is about, and no other made meanwhile (`deliver` compares). */
+  async function endFriend(me: Did, other: Did, record: unknown): Promise<Outcome> {
     const jobs = await own.list(me, DELIVERY);
     if (!jobs.ok) return fail(jobs.failure);
     const accepting = jobs.value.find(
       (record) => field(record.value, "subject") === other && field(record.value, "kind") === "friend-accepted",
     );
-    if (held.value === null && !accepting) return OK;
-    const current = held.value?.value ?? accepting?.value;
+    if (record === undefined && !accepting) return OK;
+    const current = record ?? accepting?.value;
     const requestId = idOf(current);
     const existing = jobs.value.find(
       (record) =>
@@ -331,19 +339,19 @@ export function createFriendships({
   /**
    * Withdraws a request or ends a friendship the member ended: their own records first, which tells the other account.
    * `other` still has it as accepted until they read that, so it stands (`settling`) until their records say the same
-   * (`settleEnded`). One another app made since is not ended on a retry (`first` is the request itself).
+   * (`settleEnd`). One another app made since is not ended.
    */
-  async function finishEnd(ended: Ended, first: boolean): Promise<Outcome<Finished>> {
-    const { actor: me, other, askedAt } = ended;
+  async function finishEnd(ended: Ended, seen?: Seen): Promise<Outcome<Finished>> {
+    const { actor: me, other } = ended;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
     const state = field(record, "state");
-    if (!first && state !== "ended" && madeSince(field(record, "createdAt"), askedAt)) {
+    if (state !== "ended" && madeElsewhere(record, ended, seen)) {
       await endings.update(ended, { state: "conflict", attempt: null });
       return STANDS;
     }
-    const done = await endFriend(me, other);
+    const done = await endFriend(me, other, record);
     if (!done.ok) return done;
     if (state === "pending") await untell(other, me);
     const attempt = idOf(record);
@@ -356,20 +364,18 @@ export function createFriendships({
   const holdsAttempt = (record: unknown, attempt: string | null) =>
     field(record, "state") === "accepted" && ofAttempt(record, attempt);
 
-  /** Ends the member's side of each friendship someone else ended, for a notice that did not, and forgets it then. */
-  async function settleEnded(me: Did): Promise<Outcome> {
-    for (const ended of await endings.of(me)) {
-      if (ended.other !== me || ended.action !== "end_friendship" || ended.state !== "settling") continue;
-      const { actor, attempt, askedAt } = ended;
-      const held = await own.get(me, FRIEND, actor);
-      if (!held.ok) return fail(held.failure);
-      if (attempt !== null && holdsAttempt(held.value?.value, attempt)) {
-        const applied = await applyFriend(me, actor, "friend-ended", askedAt, attempt);
-        if (!applied.ok) return applied;
-      }
-      await endings.clear(ended);
-    }
-    return OK;
+  const see = async (me: Did, other: Did): Promise<Seen | undefined> => {
+    const held = await own.get(me, FRIEND, other);
+    return held.ok ? seenOf(held.value?.value) : undefined;
+  };
+
+  /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
+  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome> {
+    const held = await own.get(me, FRIEND, actor);
+    if (!held.ok) return fail(held.failure);
+    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return OK;
+    const applied = await applyFriend(me, actor, "friend-ended", askedAt, attempt);
+    return applied.ok ? OK : applied;
   }
 
   /** Answers a friend request the member received. `sync` first brings their records up to date from the inbox. */
@@ -518,7 +524,7 @@ export function createFriendships({
     return added.ok ? { ok: true, value: true } : fail(added.failure);
   }
 
-  return { ask, finishEnd, settleEnded, answer, applyFriend, deliver, sendRequest };
+  return { ask, finishEnd, see, settleEnd, answer, applyFriend, deliver, sendRequest };
 }
 
 export type Friendships = ReturnType<typeof createFriendships>;

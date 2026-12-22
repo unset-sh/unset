@@ -1,10 +1,11 @@
 // What members ended and is not finished (domains/graph/ended.ts), in app.access_ended as `backend`. An ask, the graph
 // job's visit that finishes it and the new version of each page it closes for someone are one transaction: none of them
 // is there without the others. Every later change names the version it read, so one that comes late touches no newer ask.
-import type { AccessEnded, Ended } from "../../domains/graph/ended.ts";
-import { REOPENED } from "../../domains/page/narrowing.ts";
+import { type AccessEnded, closesTheirs, type Ended, type EndedAction } from "../../domains/graph/ended.ts";
+import { ENDED, REOPENED } from "../../domains/page/narrowing.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { askAhead, createGraphDue } from "./graph-due.ts";
+import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = Omit<Ended, "askedAt"> & { readonly askedAt: Date };
@@ -31,31 +32,59 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
          WHERE actor = ${did} OR other = ${did} ORDER BY asked_at`) as Row[];
       return rows.map(endedOf);
     },
-    async begin({ actor, other, actions, askedAt }, pages) {
-      const { rows, asked } = await pool.begin(async (tx) => {
-        const rows: Row[] = [];
+    async begin({ actor, other, actions, askedAt }) {
+      const { rows, kept, asked } = await pool.begin(async (tx) => {
+        await holdAccounts(tx, [actor, other]);
+        const [gone] = (await tx`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${actor}) AS actor,
+            EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${other})
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${other}) AS other`) as {
+          actor: boolean;
+          other: boolean;
+        }[];
+        if (gone === undefined) throw new Error("access end not recorded");
+        if (!gone.actor) await versionChanged(tx, actor);
+        if (gone.actor || gone.other) {
+          const unkept = (action: EndedAction): Ended => ({
+            actor,
+            other,
+            action,
+            version: crypto.randomUUID(),
+            askedAt,
+            state: "pending",
+            attempt: null,
+          });
+          return { rows: actions.map(unkept), kept: false, asked: null };
+        }
+        const rows: Ended[] = [];
         for (const action of actions) {
           const [row] = (await tx`
-          INSERT INTO app.access_ended AS held (actor, other, action, asked_at)
-          SELECT ${actor}, ${other}, ${action}, ${askedAt}::timestamptz
-           WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${actor})
-          ON CONFLICT (actor, other, action) DO UPDATE
-          SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
-            attempt = NULL
-          RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
+            INSERT INTO app.access_ended AS held (actor, other, action, asked_at)
+            VALUES (${actor}, ${other}, ${action}, ${askedAt}::timestamptz)
+            ON CONFLICT (actor, other, action) DO UPDATE
+            SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
+              attempt = NULL
+            RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt`) as Row[];
           if (row === undefined) throw new Error("access end not recorded");
-          rows.push(row);
+          rows.push(endedOf(row));
         }
-        // In one order, so two asks about the same two people never wait for each other.
-        for (const did of [...new Set(pages)].sort()) await pageChanged(tx, did);
-        return { rows, asked: await askAhead(tx, actor) };
+        if (actions.some(closesTheirs)) await pageChanged(tx, other);
+        return { rows, kept: true, asked: await askAhead(tx, actor) };
       });
       return {
-        ended: rows.map(endedOf),
+        ended: rows,
+        kept,
         finished: async () => {
           if (asked !== null) await due.finished(asked);
         },
       };
+    },
+    async versions(one, other) {
+      const rows = (await pool`
+        SELECT version FROM app.page_narrowing
+         WHERE did IN (${one}, ${other}) AND card = ${ENDED} ORDER BY did`) as { version: string }[];
+      return rows.map(({ version }) => version).join(" ");
     },
     async update({ actor, other, action, version }, { state, attempt }) {
       const moved = (await pool`
@@ -82,6 +111,22 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         ON CONFLICT (did) DO NOTHING`;
     },
   };
+}
+
+/**
+ * Until the transaction ends, nothing is recorded about `dids`, or erased of them, elsewhere. In one order, so two that
+ * name the same two people never wait for each other.
+ */
+export async function holdAccounts(sql: Pool, dids: readonly Did[]): Promise<void> {
+  for (const did of [...new Set(dids)].sort())
+    await sql`SELECT pg_advisory_xact_lock(${LockNamespace.accessEnded}::int4, hashtext(${did}))`;
+}
+
+/** Gives the member who ended something a new version (`versions`), which their page's readers see too. */
+async function versionChanged(sql: Pool, did: Did): Promise<void> {
+  await sql`
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES (${did}, ${ENDED}, 'public', 'finished', now())
+    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`;
 }
 
 /**

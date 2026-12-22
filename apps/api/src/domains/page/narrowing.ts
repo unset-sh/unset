@@ -14,6 +14,11 @@ export const WHOLE_PAGE = "";
  * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
  */
 export const REOPENED = "/";
+/**
+ * The `card` of the row that is new each time the member ends something with someone (domains/graph/ended.ts), kept as
+ * REOPENED is: their page may show someone less, and whatever they began before that is older than it.
+ */
+export const ENDED = "/ended";
 
 /**
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:

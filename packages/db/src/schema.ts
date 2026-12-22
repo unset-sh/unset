@@ -238,7 +238,9 @@ export const erasurePending = app.table(
  * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
  * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
- * started from; a `finished` row hides what the index has up to the repo revision `rev`. No card content is kept.
+ * started from; a `finished` row hides what the index has up to the repo revision `rev`. Two rows hold
+ * nobody to anything and only carry a version: `/`, and `/ended` for the last time the member ended something with
+ * someone. No card content is kept.
  */
 export const pageNarrowing = app.table(
   "page_narrowing",

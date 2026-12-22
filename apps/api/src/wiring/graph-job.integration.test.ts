@@ -211,9 +211,7 @@ const CHOSEN = "sh.unset.space.chosen";
 const chosen = () => hosts.world.list(A, CHOSEN).has(B);
 /** Alice takes Bob off the people she chose, and the process dies once that is recorded. */
 const removeThenDie = () =>
-  createAccessEnded(pool).begin({ actor: A, other: B, actions: ["remove_chosen"], askedAt: new Date().toISOString() }, [
-    A,
-  ]);
+  createAccessEnded(pool).begin({ actor: A, other: B, actions: ["remove_chosen"], askedAt: new Date().toISOString() });
 const unfinished = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
 
 test("a removal recorded by a process that died before any write is finished without the member", async () => {
@@ -244,10 +242,12 @@ test("a block recorded by a process that died before any write is finished witho
   await befriend();
   await graph.choose(A, B, true);
   const askedAt = new Date().toISOString();
-  await createAccessEnded(pool).begin(
-    { actor: A, other: B, actions: ["block", "unfollow", "end_friendship"], askedAt },
-    [A, B],
-  );
+  await createAccessEnded(pool).begin({
+    actor: A,
+    other: B,
+    actions: ["block", "unfollow", "end_friendship"],
+    askedAt,
+  });
   start("only");
   await makeDue();
   await until(async () => (await unfinished()) === 0);

@@ -547,7 +547,18 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
 - The request then changes the records under the member's lock. When that fails it answers `waiting`, and the visit goes on.
 - Until then every read of a relationship holds to the row: whose page someone may read, both sides of a follow, who
   counts as a follower and the public copies.
-- An unfollow is finished once the other member's list is right or they are told; their own visit then does it.
+- Each ask gives the member who made it a new version, in `app.page_narrowing` under `/ended`, which stays when the row is
+  gone. A step that lets someone in reads both people's versions before it waits for the lock and compares them inside
+  it, and again after a write to the other member's list. So what was asked for last holds even when it is finished by
+  then. An unrelated end by one of the two in that moment stops the step as well, and the member tries again.
+- The first try too leaves alone what another app made after the member asked. Which record they meant is read before the
+  lock is waited for, so a clock that runs ahead does not matter.
+- An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
+  the row is `settling` until their own visit has.
+- A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
+  decides, and a row never ends because it is old.
+- Neither person's erasure can miss a row: both take a short lock on the account in one order, and nothing is recorded
+  about an account that is erased or being erased. The end is then carried out at once or fails.
 - Whoever was taken off the followers may follow again at once, which ends the removal.
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
   unset it counts for nothing until the member follows, or unfollows, again.

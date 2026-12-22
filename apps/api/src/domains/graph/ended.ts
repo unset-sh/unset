@@ -28,6 +28,14 @@ export type Ended = {
   readonly attempt: string | null;
 };
 
+/** The record a relationship is in, by when it was made and its request id; null for none. */
+export type Seen = string | null;
+export const seenOf = (record: unknown): Seen =>
+  record === undefined ? null : `${String(field(record, "createdAt"))} ${idOf(record) ?? ""}`;
+/** Whether another app made `record` after the member asked for `ended`; `seen` is what there was then, if that is known. */
+export const madeElsewhere = (record: unknown, { askedAt }: Ended, seen: Seen | undefined): boolean =>
+  madeSince(field(record, "createdAt"), askedAt) && seenOf(record) !== seen;
+
 /** What finishing one came to: its records say it too, or the row stands without anything left to try. */
 export type Finished = "done" | "stands";
 export const DONE = { ok: true as const, value: "done" as const };
@@ -41,24 +49,26 @@ export type AccessEnded = {
   readonly of: (did: Did) => Promise<readonly Ended[]>;
   /**
    * Records what `actor` asks for now, all of `actions` or none, over an earlier ask for the same, with a visit by the
-   * graph job in case the caller is cut off, and tells answers already on their way that the page of each in `pages`
-   * has changed. `finished` takes the visit back.
+   * graph job in case the caller is cut off, and tells answers already on their way that the pages it closes have
+   * changed. `finished` takes the visit back. `kept` is false when either account is erased or being erased: no row
+   * names it then, so the caller has to finish `ended` itself.
    */
   readonly begin: (
     ask: Pick<Ended, "actor" | "other" | "askedAt"> & { readonly actions: readonly EndedAction[] },
-    pages: readonly Did[],
-  ) => Promise<{ readonly ended: readonly Ended[]; readonly finished: () => Promise<void> }>;
+  ) => Promise<{ readonly ended: readonly Ended[]; readonly kept: boolean; readonly finished: () => Promise<void> }>;
+  /**
+   * Names the last time either of two people ended anything, with anyone. It stays when what they ended is finished, so
+   * someone who lets the other in compares it with the one from before they began, and what was ended since then wins.
+   */
+  readonly versions: (one: Did, other: Did) => Promise<string>;
   /** Moves `ended` along; false when it is gone or was asked for again. */
   readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
   /** Forgets `ended`; false when it is gone or was asked for again. */
   readonly clear: (ended: Ended) => Promise<boolean>;
 };
 
-/** Whose pages show someone less from the moment this is asked. */
-export function pagesClosed({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">): readonly Did[] {
-  if (action === "end_friendship") return [actor, other];
-  return action === "unfollow" ? [other] : [actor];
-}
+/** Whether the page of the other person shows whoever ended this less from now on too; the asker's own always counts. */
+export const closesTheirs = (action: EndedAction): boolean => action === "unfollow" || action === "end_friendship";
 
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
 export const madeSince = (at: unknown, askedAt: string): boolean =>
@@ -72,7 +82,11 @@ export const madeSince = (at: unknown, askedAt: string): boolean =>
 export const followEndedBy = (ended: readonly Ended[], me: Did, other: string, createdAt: unknown): boolean =>
   ended.some(
     (each) =>
-      (each.action === "unfollow" && each.actor === me && each.other === other) ||
+      (each.action === "unfollow" &&
+        each.actor === me &&
+        each.other === other &&
+        // Settling, the follow that ended is gone, and only the other's list is left.
+        (each.state !== "settling" || !madeSince(createdAt, each.askedAt))) ||
       ((each.action === "remove_follower" || each.action === "block") &&
         each.actor === other &&
         each.other === me &&

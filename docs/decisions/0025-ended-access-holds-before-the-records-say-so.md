@@ -24,9 +24,10 @@ state. The records stay the only place that says who is connected.
   it is read once more.
 - **A credential serves one page.** Unset asks the space host anew for each page someone else shares.
 - **A row ends on evidence, never on age.** It goes once the records are seen to say the same.
-- **The newest ask wins.** Letting someone in again first finishes what was ended before. When it was ended after that
-  was asked, nobody is let in.
-- **Another app may have changed it.** When a retry finds that a record was made anew since, the record stays, the row
+- **The newest ask wins, also when it is finished.** Letting someone in again first finishes what was ended before. The
+  order of two asks does not rest on the row, which goes: each ask gives the member who made it a new version that stays.
+  When it changed after someone was to be let in, nobody is.
+- **Another app may have changed it.** When any try finds that a record was made anew since, the record stays, the row
   is marked as a conflict and keeps the person out, and only the member's next choice ends it.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded
   together. What a block hides, and what an unblock brings back, stay as they were.
@@ -50,6 +51,9 @@ account has nothing at unset to read with; if it joins again, it is on the list 
 
 An older API image does not know the table. A rollback first finishes the rows
 ([staging guide](../../deploy/environments/staging/README.md)).
+
+When either of two people ends anything, with anyone, in the moment one of them lets the other in, that step fails and
+has to be asked again. A version for each pair would avoid it, but would keep for good who once ended something with whom.
 
 ## Alternatives considered
 

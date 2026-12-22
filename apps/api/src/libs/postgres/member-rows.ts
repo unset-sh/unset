@@ -6,6 +6,7 @@
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
 import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
+import { holdAccounts } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
 
 /** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
@@ -24,6 +25,8 @@ export function createMemberRows(pool: Pool): MemberRows {
   return {
     async forget(member: ErasedMember) {
       await pool.begin(async (tx) => {
+        // Whatever is being recorded about them is there to delete, and nothing is recorded after.
+        await holdAccounts(tx, [member.did]);
         await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${member.sessionIds}::uuid[])`;

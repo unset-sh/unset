@@ -35,6 +35,8 @@ export type Context = {
   readonly untell: (to: Did, about: Did) => Promise<boolean>;
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
+  /** From now on: answers whether neither of the two has ended anything since, finished or not. */
+  readonly watch: (one: Did, other: Did) => Promise<() => Promise<boolean>>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
   readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
@@ -66,6 +68,11 @@ export function createContext(ports: GraphPorts): Context {
     return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
   };
 
+  const watch = async (one: Did, other: Did) => {
+    const before = await ended.versions(one, other);
+    return async () => (await ended.versions(one, other)) === before;
+  };
+
   /** Whether `to` blocked or muted `about`; true when that cannot be read. */
   const shutOut = async (to: Did, about: Did): Promise<boolean> => {
     const [shut, muted] = await Promise.all([blocked(to, about), own.get(to, MUTE, about)]);
@@ -90,5 +97,5 @@ export function createContext(ports: GraphPorts): Context {
     if (!listed.ok) return fail(listed.failure);
     return { ok: true, value: listed.value.filter((did) => !lost.has(did)) };
   };
-  return { ports, own, foreign, members, ended, now, reader, tell, untell, blocked, followers };
+  return { ports, own, foreign, members, ended, now, reader, tell, untell, blocked, watch, followers };
 }

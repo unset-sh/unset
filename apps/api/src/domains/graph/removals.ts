@@ -2,15 +2,22 @@
 // request that asked tries at once, and the graph job goes on after a failure. Both hold the member's lock.
 import type { Did } from "../identity/index.ts";
 import type { Context } from "./context.ts";
-import { type Ended, type EndedAction, type Finished, pagesClosed } from "./ended.ts";
+import type { Ended, EndedAction, Finished, Seen } from "./ended.ts";
 import { fail, grantGone, OK, type Outcome } from "./types.ts";
 
 /** `waiting`: nobody gets in any more, and a data server is still to be told. */
 export type Removed = { readonly waiting: boolean };
 
 type Finisher = {
-  /** Brings the records in line with `ended`. Safe to repeat; `first` is the request's own try, right after the ask. */
-  readonly finish: (ended: Ended, first: boolean) => Promise<Outcome<Finished>>;
+  /**
+   * Brings the records in line with `ended`. Safe to repeat. `seen` is what `see` answered in the request that asked:
+   * that one is ended whatever its time says; any other made since is another app's.
+   */
+  readonly finish: (ended: Ended, seen?: Seen) => Promise<Outcome<Finished>>;
+  /** Names the record there was when it was asked for, read before the member's lock is waited for. */
+  readonly see?: (me: Did, other: Did) => Promise<Seen | undefined>;
+  /** Brings the records of `ended.other` in line, in their own visit; the row goes once that is done. */
+  readonly settle?: (ended: Ended) => Promise<Outcome>;
   /** The other person did what they may do again while it was being finished, so what that gave them is put back. */
   readonly overtaken?: (ended: Ended) => Promise<Outcome>;
 };
@@ -20,9 +27,9 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     (await ended.between(actor, other)).find((each) => each.actor === actor && each.action === action);
 
   /** Finishes `each` and forgets it, unless it was asked for again meanwhile, which is not finished then. */
-  async function finish(each: Ended, first = false): Promise<Outcome> {
+  async function finish(each: Ended, seen?: Seen): Promise<Outcome> {
     const { finish: bring, overtaken } = finishers[each.action];
-    const done = await bring(each, first);
+    const done = await bring(each, seen);
     if (!done.ok) return done;
     if (done.value === "stands" || (await ended.clear(each))) return OK;
     if ((await standing(each)) !== undefined) return fail("failed");
@@ -40,18 +47,32 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     return result;
   }
 
+  /** Brings `me`'s own records in line with what others ended with them and have finished on their side. */
+  async function settleAll(me: Did): Promise<Outcome> {
+    let result: Outcome = OK;
+    for (const each of await ended.of(me)) {
+      if (each.other !== me || each.state !== "settling") continue;
+      const done = (await finishers[each.action].settle?.(each)) ?? OK;
+      if (done.ok) await ended.clear(each);
+      else result = done;
+    }
+    return result;
+  }
+
   /**
-   * Before `me` lets `other` in again: finishes what `known`, read when they asked for that, says was ended. Someone
-   * who asked to end it since wins, so nothing is given then. One that only waits for the member to say what they want
-   * is answered by this.
+   * Before `me` lets `other` in again: finishes what they ended before. One that only waits for the member to say what
+   * they want is answered by this.
    */
-  async function finishFirst(me: Did, other: Did, action: EndedAction, known: readonly Ended[]): Promise<Outcome> {
+  async function finishFirst(me: Did, other: Did, action: EndedAction): Promise<Outcome> {
     const held = await standing({ actor: me, other, action });
     if (held === undefined) return OK;
-    if (!known.some(({ version }) => version === held.version)) return fail("failed");
     if (held.state === "settling") return OK;
-    if (held.state === "conflict") return (await ended.clear(held)) ? OK : fail("failed");
-    return finish(held);
+    if (held.state === "pending") {
+      const done = await finish(held);
+      if (!done.ok) return done;
+    }
+    const left = await standing(held);
+    return left?.state !== "conflict" || (await ended.clear(left)) ? OK : fail("failed");
   }
 
   /**
@@ -64,26 +85,31 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     async (me: Did, other: Did): Promise<Outcome<Removed>> => {
       if (me === other) return fail("self");
       const ask = { actor: me, other, actions, askedAt: now() };
-      const pages = actions.flatMap((action) => pagesClosed({ actor: me, other, action }));
-      const begun = await ended.begin(ask, pages).catch(() => null);
+      const begun = await ended.begin(ask).catch(() => null);
       if (begun === null) return fail("failed");
+      // Another app may write while this waits for the lock.
+      const seen = Promise.all(
+        begun.ended.map(async ({ action }) => finishers[action].see?.(me, other).catch(() => undefined)),
+      );
       const done = await locked(async () => {
         let result: Outcome = OK;
-        for (const each of begun.ended) {
-          const held = await standing(each);
+        const were = await seen;
+        for (const [at, each] of begun.ended.entries()) {
+          const held = begun.kept ? await standing(each) : each;
           if (held?.version !== each.version) continue;
-          const done = await finish(held, true);
+          const done = begun.kept ? await finish(held, were[at]) : await finishers[each.action].finish(held, were[at]);
           if (!done.ok) result = done;
           if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
         }
         return result;
       })(me);
-      if (!done.ok) return grantGone(done.failure) ? done : { ok: true, value: { waiting: true } };
+      // With no row nothing finishes it later.
+      if (!done.ok) return grantGone(done.failure) || !begun.kept ? done : { ok: true, value: { waiting: true } };
       // The port logs its own failure; the visit then finds nothing left to do.
       // ast-grep-ignore: no-silent-catch
       await begun.finished().catch(() => undefined);
       return { ok: true, value: { waiting: false } };
     };
 
-  return { finishAll, finishFirst, remove };
+  return { finishAll, settleAll, finishFirst, remove };
 }

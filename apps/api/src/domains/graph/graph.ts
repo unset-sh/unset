@@ -51,8 +51,8 @@ export function createGraph(ports: GraphPorts) {
   const removals = createRemovals(ctx, {
     remove_chosen: { finish: ({ actor, other }) => chosen.takeOff(actor, other) },
     remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
-    unfollow: { finish: follows.finishUnfollow },
-    end_friendship: { finish: friendships.finishEnd },
+    unfollow: { finish: follows.finishUnfollow, see: follows.see, settle: inbox.settleUnfollow },
+    end_friendship: { finish: friendships.finishEnd, see: friendships.see, settle: friendships.settleEnd },
     block: { finish: blocks.finishBlock },
   });
   const { publish, publishing } = createPublisher(ctx);
@@ -65,13 +65,13 @@ export function createGraph(ports: GraphPorts) {
      * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
      * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
      */
-    ask: async (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => {
+    ask: async (me: Did, other: Did, unchanged: () => Promise<boolean>, kind: Kind): Promise<Outcome<State>> => {
       if (me === other) return fail("self");
-      return kind === "follow" ? follows.follow(me, other, inbox.sync) : friendships.ask(me, other);
+      return kind === "follow" ? follows.follow(me, other, inbox.sync, unchanged) : friendships.ask(me, other);
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
-    answer: async (me: Did, other: Did, approved: boolean): Promise<Outcome> => {
+    answer: async (me: Did, other: Did, _unchanged: () => Promise<boolean>, approved: boolean): Promise<Outcome> => {
       const answered = await friendships.answer(me, other, approved, inbox.sync);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
       if (answered.ok) await ctx.untell(me, other);
@@ -115,20 +115,22 @@ export function createGraph(ports: GraphPorts) {
     );
   const ends = { follow: removing("unfollow"), friend: removing("end_friendship") } as const;
   /**
-   * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished: what `me` asked for last
-   * holds, also when that was asked while this waited for the lock.
+   * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished. What was asked for last
+   * holds: nobody is let in when either ended something after this was asked and while it waited for the lock, finished
+   * or not. `operation` asks `unchanged` again after a write to the other person's records, which the lock does not cover.
    */
   const lettingIn =
     <Args extends readonly unknown[], T>(
       action: EndedAction,
-      operation: (me: Did, other: Did, ...args: Args) => Promise<Outcome<T>>,
+      operation: (me: Did, other: Did, unchanged: () => Promise<boolean>, ...args: Args) => Promise<Outcome<T>>,
     ) =>
     async (me: Did, other: Did, ...args: Args): Promise<Outcome<T>> => {
-      const known = await ctx.ended.between(me, other).catch(() => null);
-      if (known === null) return fail("failed");
+      const unchanged = await ctx.watch(me, other).catch(() => null);
+      if (unchanged === null) return fail("failed");
       return locked(async () => {
-        const first = await removals.finishFirst(me, other, action, known);
-        return first.ok ? operation(me, other, ...args) : first;
+        if (!(await unchanged())) return fail("failed");
+        const first = await removals.finishFirst(me, other, action);
+        return first.ok ? operation(me, other, unchanged, ...args) : first;
       })(me);
     };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
@@ -227,7 +229,7 @@ export function createGraph(ports: GraphPorts) {
       };
       const result = await locked(async (): Promise<Outcome<string | null>> => {
         const visited = await settle();
-        const over = await friendships.settleEnded(me);
+        const over = await removals.settleAll(me);
         const settled = visited.ok && !over.ok ? over : visited;
         const published = await publish(me, true);
         return settled.ok && !published.ok ? published : settled;

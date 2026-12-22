@@ -20,6 +20,8 @@ export const LockNamespace = {
   confirmationMethods: 10,
   pluginInstall: 11,
   deletionRequest: 12,
+  /** What a member ended with someone, against the erasure of either (access-ended.ts); in a transaction of its own. */
+  accessEnded: 13,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 

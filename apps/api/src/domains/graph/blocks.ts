@@ -24,7 +24,7 @@ export function createBlocks(
   follows: Follows,
   friendships: Friendships,
 ) {
-  const { notify } = follows;
+  const { notify, admit } = follows;
   const { sendRequest } = friendships;
 
   /** Whom the member blocked, from the moment they asked, and muted. The adapter reads every page or returns a failure. */
@@ -84,15 +84,15 @@ export function createBlocks(
    * Lifts a block: lets `other` write to the inbox again. Nothing the block ended comes back, but a follow or friend
    * request `other` made while blocked goes through now, read with their grant; with it gone they stay as they were.
    */
-  async function unblock(me: Did, other: Did): Promise<Outcome> {
+  async function unblock(me: Did, other: Did, unchanged: () => Promise<boolean>): Promise<Outcome> {
     const opened = await members.remove(me, INBOX, [other]);
     if (!opened.ok) return fail(opened.failure);
     const removed = await own.remove(me, BLOCK, other);
     if (!removed.ok) return fail(removed.failure);
     const [follows, asked] = await Promise.all([own.get(other, FOLLOW, me), own.get(other, FRIEND, me)]);
     if (follows.ok && follows.value !== null && stateOf(follows.value.value) === "accepted") {
-      const added = await members.add(me, "sh.unset.space.followers", [other]);
-      if (!added.ok) return fail(added.failure);
+      const added = await admit(me, other, unchanged);
+      if (!added.ok) return added;
       await tell(me, "new_follower", other);
     }
     const request = asked.ok ? asked.value?.value : undefined;

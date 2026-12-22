@@ -137,6 +137,7 @@ export function world(chatKeeps = true) {
 /** What members ended, for a test that needs no Postgres (libs/postgres/access-ended.ts is the real one). */
 export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
   const rows = new Map<string, Ended>();
+  const versions = new Map<Did, string>();
   const keyOf = ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) => `${actor} ${other} ${action}`;
   const holding = (did: Did) => [...rows.values()].filter((row) => row.actor === did || row.other === did);
   return {
@@ -151,10 +152,18 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
         attempt: null,
       }));
       for (const each of ended) rows.set(keyOf(each), each);
+      versions.set(ask.actor, crypto.randomUUID());
       ahead.add(ask.actor);
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
-      return Promise.resolve({ ended, finished });
+      return Promise.resolve({ ended, kept: true, finished });
     },
+    versions: (one, other) =>
+      Promise.resolve(
+        [one, other]
+          .sort()
+          .map((did) => versions.get(did))
+          .join(" "),
+      ),
     update: (ended, now) => {
       const same = rows.get(keyOf(ended))?.version === ended.version;
       if (same) rows.set(keyOf(ended), { ...ended, ...now });

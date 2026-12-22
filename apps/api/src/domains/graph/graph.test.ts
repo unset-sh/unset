@@ -496,14 +496,28 @@ describe("blocks and mutes", () => {
   });
 
   test("a follow-ended notice from a follower whose grant is gone changes nothing and never stops reconcile", async () => {
-    const { graph, list, gone } = world();
+    const { graph, list, gone, ports } = world();
     await graph.ask(A, B, "follow");
     gone.add(B);
     await graph.end(A, B, "follow");
     gone.delete(B);
     gone.add(A);
+    // The notice alone, as another app leaves it: only what the follower ended through unset is known to be over.
+    for (const each of await ports.ended.of(A)) await ports.ended.clear(each);
     expect((await graph.reconcile(B)).ok).toBe(true);
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
+  test("an unfollow through unset takes the member off the other's list though their own grant is gone by then", async () => {
+    const { graph, list, gone, ports } = world();
+    await graph.ask(A, B, "follow");
+    gone.add(B);
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    gone.delete(B);
+    gone.add(A);
+    expect((await graph.reconcile(B)).ok).toBe(true);
+    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    expect(await ports.ended.of(A)).toEqual([]);
   });
 
   test("a follower who cannot be read for now holds up neither a later writer's notice nor the list repairs", async () => {
