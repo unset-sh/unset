@@ -39,6 +39,28 @@ describe("the AppView index", () => {
     expect(await index.standing(DID)).toBe("unrecorded");
   });
 
+  test("answers for several cards at once, each under the key it was asked for", async () => {
+    const [profile, card] = ["sh.unset.actor.profile", "sh.unset.card"];
+    await indexAda();
+    for (const key of ["b", "a", "self"])
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${DID}', '${card}', '${key}', 'cid-${key}', '3n3pfgfshrz2d', '{"text":"${key}"}')`,
+      );
+    expect(await index.readAll(DID, card, ["a", "gone", "b"])).toEqual([
+      { state: "found", cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
+      { state: "missing" },
+      { state: "found", cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
+    ]);
+    expect(await index.readAll(DID, profile, ["a", "self"])).toMatchObject([{ state: "missing" }, { state: "found" }]);
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
+    );
+    expect(await index.readAll(DID, card, ["a", "gone"])).toEqual([{ state: "hidden" }, { state: "hidden" }]);
+  });
+
   test("hides an account its host stopped serving, whether or not it holds the record asked for", async () => {
     await indexAda();
     await postgres.sql(

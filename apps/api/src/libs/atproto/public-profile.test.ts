@@ -16,14 +16,18 @@ const DOC = {
 };
 
 /** An index holding `records` by collection, for an account at `standing`. */
-const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => ({
-  read: async (_did, collection) =>
+const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewIndex => {
+  const read: AppviewIndex["read"] = async (_did, collection) =>
     collection in records
       ? { state: "found", cid: "bafy", rev: "3n3pfgfshrz2d", value: records[collection] }
-      : { state: "missing" },
-  standing: async () => standing,
-  people: async () => [],
-});
+      : { state: "missing" };
+  return {
+    read,
+    readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    standing: async () => standing,
+    people: async () => [],
+  };
+};
 
 const profiles = (plc: () => Response) => {
   const fetch: Fetch = async () => plc();

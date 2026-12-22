@@ -8,6 +8,7 @@ import { AtprotoIdentityResolver, IdentityResolverError } from "@atproto-labs/id
 import { asDid, DidError, extractPdsUrl } from "@atproto/did";
 import { heldLevels, type Narrowing, outsideRead } from "../../domains/page/narrowing.ts";
 import {
+  CARD_COLLECTION,
   forEveryone,
   type PublicCard,
   publicMember,
@@ -20,7 +21,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
 import { NetGuardError, resolveTxt } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import type { AppviewIndex, Standing } from "../postgres/appview-index.ts";
+import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-index.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import { readHostStatus } from "./pds/host-status.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
@@ -119,9 +120,17 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       }
       return readPublicRecord(fetch, host, did, collection, rkey);
     };
+    const ahead = new Map<string, IndexRead>();
+    /** Asks the index for the page's cards at once; `read` answers each from it, for this visit only. */
+    const cardsAhead = async (rkeys: readonly string[]): Promise<void> => {
+      const found = (await options.index?.readAll(did, CARD_COLLECTION, rkeys)) ?? [];
+      for (const [place, card] of found.entries()) ahead.set(rkeys[place] as string, card);
+    };
     const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
       if (options.index === undefined) return fromPds(collection, rkey);
-      const indexed = await options.index.read(did, collection, rkey);
+      const indexed =
+        (collection === CARD_COLLECTION ? ahead.get(rkey) : undefined) ??
+        (await options.index.read(did, collection, rkey));
       switch (indexed.state) {
         case "found":
           return { ok: true, value: indexed.value, rev: indexed.rev };
@@ -136,7 +145,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           return indexed satisfies never;
       }
     };
-    return { read, fromPds, hidden: () => hidden };
+    return { read, fromPds, cardsAhead, hidden: () => hidden };
   }
   /** Undefined when they cannot be read: nobody but the member is shown the page then. */
   const narrowingsOf = async (did: string): Promise<readonly Narrowing[] | undefined> => {
@@ -204,11 +213,12 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       const records = recordReader(resolved.did, own && standing === "unrecorded" ? "active" : standing, () =>
         Promise.resolve(service),
       );
-      const record = standing === "inactive" ? records.fromPds : records.read;
+      const [record, ahead] =
+        standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
       const [member, style] = await Promise.all([
         own
-          ? publicMember(resolved.did, record)
-          : publicMember(resolved.did, outsideRead(resolved.did, narrowings, record), forEveryone),
+          ? publicMember(resolved.did, record, undefined, ahead)
+          : publicMember(resolved.did, outsideRead(resolved.did, narrowings, record), forEveryone, ahead),
         publicStyle(record),
       ]);
       if (records.hidden() && !own) return { ok: false, reason: "not_found" };

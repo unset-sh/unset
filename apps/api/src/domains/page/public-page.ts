@@ -189,6 +189,8 @@ export async function publicPage(
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
   /** Which of the page's entries to show; every one when left out. Its cards are not read. */
   keep: (ref: CardRef) => boolean = () => true,
+  /** Told every card about to be read, for a `read` that can fetch them together. */
+  ahead?: (rkeys: readonly string[]) => Promise<void>,
 ): Promise<
   | {
       readonly ok: true;
@@ -213,6 +215,7 @@ export async function publicPage(
     }
   }
   const refs = cardRefs(did, stored.value).filter(keep);
+  if (refs.length > 0) await ahead?.(refs.map((ref) => ref.rkey));
   const cards = new Map<string, unknown>();
   // A full page is up to 100 reads: too slow in sequence, too many at once, so they go in groups of READS_AT_ONCE.
   const records: PublicRecordRead[] = [];
@@ -247,6 +250,7 @@ export async function publicMember(
   did: string,
   read: (collection: string, rkey: string) => Promise<PublicRecordRead>,
   keep?: (ref: CardRef) => boolean,
+  ahead?: (rkeys: readonly string[]) => Promise<void>,
 ): Promise<
   | {
       readonly ok: true;
@@ -265,7 +269,7 @@ export async function publicMember(
     const stored = await read(PAGE_COLLECTION, MAIN_PAGE);
     if (!stored.ok) return stored;
   }
-  const page = await publicPage(did, read, keep);
+  const page = await publicPage(did, read, keep, ahead);
   return page.ok
     ? {
         ok: true,

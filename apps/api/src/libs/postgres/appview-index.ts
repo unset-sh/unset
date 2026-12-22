@@ -23,27 +23,33 @@ export type IndexRead =
 export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
 
 export function createAppviewIndex(pool: Pool) {
-  return {
-    async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
-      try {
-        const [row] = (await pool`
-          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-              OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-            r.did IS NOT NULL AS found, r.value, r.cid, r.rev
-          FROM (VALUES (1)) one LEFT JOIN appview.record r
-            ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey}`) as {
-          hidden: boolean;
-          found: boolean;
-          value: unknown;
-          cid: string;
-          rev: string;
-        }[];
+  /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
+  async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
+    try {
+      const rows = (await pool`
+        SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+            OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
+          r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+        FROM unnest(${rkeys}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
+          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
+        ORDER BY asked.place`) as { hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }[];
+      return rkeys.map((_, place) => {
+        const row = rows[place];
         if (row === undefined) return { state: "unavailable" };
         if (row.hidden) return { state: "hidden" };
         return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
-      } catch {
-        return { state: "unavailable" };
-      }
+      });
+    } catch {
+      return rkeys.map(() => ({ state: "unavailable" }));
+    }
+  }
+
+  return {
+    readAll,
+
+    async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
+      const [found] = await readAll(did, collection, [rkey]);
+      return found ?? { state: "unavailable" };
     },
 
     async standing(did: string): Promise<Standing> {
