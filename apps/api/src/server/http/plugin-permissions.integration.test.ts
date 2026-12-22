@@ -435,18 +435,8 @@ describe("installing again with the grants held, while another change of the plu
     );
     return response.status === 204 ? "done" : ((await response.json()) as { code: string }).code;
   };
-  /** Until this many changes wait for their turn, or `early` ends first. */
-  const waiting = async (count: number, early: Promise<unknown>) => {
-    let ended = false;
-    void early.finally(() => (ended = true));
-    const inLine = () =>
-      postgres.sql(
-        database,
-        `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pluginInstall}
-          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-      );
-    while (!ended && Number(await inLine()) < count) await Bun.sleep(5);
-  };
+  /** Long enough for a request to get in line, or to finish were nothing to hold it back. */
+  const inLine = (request: Promise<unknown>) => Promise.race([request, Bun.sleep(200)]);
   /** Both requests sent while a third change holds the turn: `first` gets it next, then the install. */
   async function installBehind(first: () => Promise<string>): Promise<string[]> {
     await install(ME, [kept, revoked]);
@@ -457,9 +447,9 @@ describe("installing again with the grants held, while another change of the plu
     });
     await held.promise;
     const changing = first();
-    await waiting(1, changing);
+    await inLine(changing);
     const installing = change("PUT", [kept, revoked]);
-    await waiting(2, installing);
+    await inLine(installing);
     release.resolve();
     await other;
     return Promise.all([changing, installing]);
