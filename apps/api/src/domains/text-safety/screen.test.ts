@@ -59,6 +59,26 @@ describe("refuses", () => {
     await screen.settled();
   });
 
+  test("finds a listed address as deep as a record may nest, and refuses a deeper one without a report", async () => {
+    const { screens, reports } = setup();
+    const screen = screens({ author: AUTHOR, repo: AUTHOR });
+    // The record is the first level, and each list one more.
+    const nested = (levels: number, text: string): Written => ({
+      ...card(""),
+      record: {
+        $type: "sh.unset.card",
+        deep: JSON.parse("[".repeat(levels - 1) + `"${text}"` + "]".repeat(levels - 1)),
+      },
+    });
+    expect(screen.refuses(nested(100, "blocked.example/known-abuse"))).toBe(true);
+    await screen.settled();
+    expect(reports).toHaveLength(1);
+    expect(screen.refuses(nested(100, "hello"))).toBe(false);
+    expect(screen.refuses(nested(101, "hello"))).toBe(true);
+    await screen.settled();
+    expect(reports).toHaveLength(1);
+  });
+
   test("lets other records through without a report", async () => {
     const { screens, reports } = setup();
     const screen = screens({ author: AUTHOR, repo: AUTHOR });

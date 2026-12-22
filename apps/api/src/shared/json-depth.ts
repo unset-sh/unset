@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 /** The most levels of objects and lists JSON from outside may have. Our lexicons need about ten. */
-const MOST_LEVELS = 100;
+export const MOST_LEVELS = 100;
 
 const [QUOTE, BACKSLASH, OPEN_LIST, CLOSE_LIST, OPEN_OBJECT, CLOSE_OBJECT] = [0x22, 0x5c, 0x5b, 0x5d, 0x7b, 0x7d];
 /** A byte order mark, which a decoder drops, and JSON's white space. */

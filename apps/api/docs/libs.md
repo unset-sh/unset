@@ -58,8 +58,8 @@ not applied.
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds, and 100 levels of objects and
-lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too
-(`shared/json-depth.ts`). Only the erasure's listings that it reads for the record keys alone take any depth, so
+lists, since code that walks a record calls itself for each level. The indexer checks the depth of its messages too,
+before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so
 such a record is deleted like any other. The deliveries and member lists that name the people a member wrote to keep
 the bound: when one of those cannot be read, the erasure deletes none of them and reports that it did not finish.
 
