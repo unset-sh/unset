@@ -1,9 +1,9 @@
-// Plugin calls in workerd isolates: each plugin gets its own workerd process, and every run is a new isolate with no
-// network and no bindings. A run past its deadline, or cancelled, kills its plugin's process. See docs/isolation.md.
-import { writeFileSync } from "node:fs";
-import { chmod, copyFile, mkdtemp, rm } from "node:fs/promises";
+// Plugin runs in workerd: every run gets its own workerd process, in its own private folder, holding one new isolate with
+// no network and no bindings. However the run ends, its process is killed and its folder removed before `run` answers,
+// so nothing of one run is there for the next. See docs/isolation.md.
+import { chmod, copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import workerdBinary from "workerd";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
 import { BodyTooLargeError, readCapped } from "@unset-sh/server-kit";
@@ -13,6 +13,11 @@ const ENTRY = await Bun.file(join(HERE, "entry.js")).text();
 const MAX_ANSWER = 1 << 20;
 /** The largest call a plugin may send Core: twice what Core's own listener takes, so Core is the one that refuses. */
 export const MAX_CALL = 64 * 1024;
+/**
+ * Calls of one run that reach Core: the contract's LIMITS.callsPerRun, which Core enforces too. A copy, since the image
+ * holds no plugin-contract; workerd.test.ts keeps the two equal.
+ */
+export const MAX_CALLS = 50;
 const READY_MS = 5_000;
 
 /** One call a plugin makes to Core: only its operation and input pass on, numbered within its run. */
@@ -33,40 +38,30 @@ export type WorkerdSettings = {
 };
 
 export type WorkerdRunRequest = {
-  /** The plugin's name: its runs share a process, and only theirs. */
+  /** The plugin's name, for a developer's report only. */
   readonly plugin: string;
   /** The plugin's backend, one bundled ES module. */
   readonly backend: string;
   readonly input: unknown;
   readonly timeoutMs: number;
-  /** Each call the plugin makes; the answer goes back to it. */
+  /** Each of the plugin's first MAX_CALLS calls, until the run ends; the answer goes back to it. */
   readonly onCall: (call: Call) => Promise<unknown>;
   readonly signal?: AbortSignal;
 };
 
-type PluginProcess = {
-  readonly child: Bun.Subprocess;
-  readonly socket: string;
-  readonly ready: Promise<void>;
-  /** Settles each run in flight on this process when it exits. */
-  readonly runs: Set<(outcome: RunOutcome) => void>;
-};
-
-/** The config of one plugin's workerd process: the trusted host worker, and the runner's callback socket as its only outbound. */
-export const config = (
-  hostSocket: string,
-  callbackSocket: string,
-  debug: boolean,
-) => `using Workerd = import "/workerd/workerd.capnp";
+/** The config of one run's workerd process: the trusted host worker, and the run's own callback socket as its only outbound. The
+ * sockets are named from the process's working folder, the run's own: a unix socket's whole path is limited, to 104 bytes
+ * on macOS, whose temporary folder is long. */
+export const config = (debug: boolean) => `using Workerd = import "/workerd/workerd.capnp";
 const config :Workerd.Config = (
   services = [
     (name = "host", worker = .host),
-    (name = "runner", external = (address = "unix:${callbackSocket}", http = ())),
+    (name = "runner", external = (address = "unix:r.sock", http = ())),
   ],
-  sockets = [(name = "http", address = "unix:${hostSocket}", http = (), service = "host")],
+  sockets = [(name = "http", address = "unix:h.sock", http = (), service = "host")],
 );
 const host :Workerd.Worker = (
-  modules = [(name = "host.js", esModule = embed "host.js")],
+  modules = [(name = "host.js", esModule = embed "../host.js")],
   compatibilityDate = "2026-11-01",
   compatibilityFlags = ["fetch_redirect_error"],
   bindings = [
@@ -99,6 +94,20 @@ export async function answerCall(
   return Response.json(await handler(call.operation, call.input));
 }
 
+type RunProcess = {
+  readonly child: Bun.Subprocess;
+  /** The last of what it printed, for the report of a process that never started. */
+  readonly output: { readonly tail: string };
+  readonly done: Promise<unknown>;
+};
+
+const refused = <E extends "denied" | "unavailable">(error: E) => ({ ok: false, error }) as const;
+/** How a run that was stopped ended: past its deadline, or cancelled. */
+const stopped = (stop: AbortSignal): RunOutcome => ({
+  ok: false,
+  error: stop.reason === "timeout" ? "timeout" : "cancelled",
+});
+
 export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   const binary = settings.binary ?? workerdBinary;
   const debug = settings.debug ?? false;
@@ -107,153 +116,156 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
   await chmod(dir, 0o700);
   await copyFile(join(HERE, "host.js"), join(dir, "host.js"));
 
-  /** Each run's call handler, by the run id this process gave it. */
-  const pending = new Map<string, (operation: unknown, input: unknown) => Promise<unknown>>();
-  const callbackSocket = join(dir, "r.sock");
-  let started = 0;
-  const callbacks = Bun.serve({
-    unix: callbackSocket,
-    async fetch(request) {
-      const handler = pending.get(request.headers.get("x-run") ?? "");
-      if (handler === undefined || new URL(request.url).pathname !== "/call")
-        return new Response(null, { status: 404 });
-      return answerCall(request, handler, report);
-    },
-  });
+  let runs = 0;
+  let closed = false;
+  /** Every run not yet cleaned up, each with the way to cancel it. */
+  const live = new Map<Promise<RunOutcome>, () => void>();
 
-  const processes = new Map<string, PluginProcess>();
-  /** Processes the runner killed: their runs end `crashed` once the exit settles them. */
-  const killed = new WeakSet<PluginProcess>();
-
-  // Synchronous up to the spawn, so two first runs of one plugin at once start one process.
-  const start = (plugin: string): PluginProcess => {
-    started += 1;
-    const socket = join(dir, `${started}.sock`);
-    const file = join(dir, `${started}.capnp`);
-    writeFileSync(file, config(socket, callbackSocket, debug));
+  /** Starts a run's process with an empty environment. `done` settles once it has exited and its output is read. */
+  const spawn = (plugin: string, file: string): RunProcess => {
     const child = Bun.spawn([binary, "serve", file, "--experimental"], {
+      cwd: dirname(file),
+      env: {},
       stdin: "ignore",
       stdout: "pipe",
       stderr: "pipe",
     });
     const output = { tail: "" };
-    for (const stream of [child.stdout, child.stderr])
-      void (async () => {
-        for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
-          if (debug) for (const line of chunk.split("\n")) if (line !== "") report(`plugin ${plugin}: ${line}`);
-          output.tail = (output.tail + chunk).slice(-2_000);
-        }
-      })();
-    const runs = new Set<(outcome: RunOutcome) => void>();
-    void child.exited.then(() => {
-      if (processes.get(plugin)?.child === child) processes.delete(plugin);
-      for (const settle of runs) settle({ ok: false, error: "crashed" });
-      void rm(file, { force: true });
-    });
-    const ready = (async () => {
-      const until = performance.now() + READY_MS;
-      while (performance.now() < until && child.exitCode === null) {
-        const up = await fetch("http://host/health", { unix: socket, method: "HEAD" } as RequestInit).then(
-          () => true,
-          () => false,
-        );
-        if (up) return;
-        await Bun.sleep(5);
+    const read = async (stream: ReadableStream<Uint8Array<ArrayBuffer>>) => {
+      for await (const chunk of stream.pipeThrough(new TextDecoderStream())) {
+        if (debug) for (const line of chunk.split("\n")) if (line !== "") report(`plugin ${plugin}: ${line}`);
+        output.tail = (output.tail + chunk).slice(-2_000);
       }
-      child.kill("SIGKILL");
-      await child.exited;
-      report(`workerd did not start for plugin ${plugin}: ${output.tail.trim() || `exit ${child.exitCode}`}`);
-      throw new Error("workerd did not start");
-    })();
-    return { child, socket, ready, runs };
-  };
-
-  /** Kills a plugin's process. It may not have exited yet, so it leaves the map now and takes no new run. */
-  const kill = (plugin: string, owner: PluginProcess) => {
-    if (processes.get(plugin) === owner) processes.delete(plugin);
-    killed.add(owner);
-    owner.child.kill("SIGKILL");
-  };
-
-  const processFor = async (plugin: string): Promise<PluginProcess> => {
-    let found = processes.get(plugin);
-    if (found === undefined) {
-      found = start(plugin);
-      processes.set(plugin, found);
-    }
-    await found.ready;
-    return found;
-  };
-
-  const run = async (request: WorkerdRunRequest): Promise<RunOutcome> => {
-    let settle: (outcome: RunOutcome) => void = () => {};
-    const settled = new Promise<RunOutcome>((resolve) => (settle = resolve));
-    const id = crypto.randomUUID();
-    let next = 0;
-    pending.set(id, (operation, input) => {
-      next += 1;
-      // Only the operation and its input pass on.
-      return request.onCall({ id: next, operation, input }).catch(() => ({ ok: false, error: "unavailable" }));
-    });
-    const stop = new AbortController();
-    let owner: PluginProcess | undefined;
-    // Past the deadline or on cancel, the isolate may still be running: only killing its process stops it.
-    const end = (outcome: RunOutcome) => {
-      settle(outcome);
-      if (owner !== undefined) kill(request.plugin, owner);
     };
-    const timer = setTimeout(() => end({ ok: false, error: "timeout" }), request.timeoutMs);
-    const cancel = () => end({ ok: false, error: "cancelled" });
-    if (request.signal?.aborted) cancel();
-    request.signal?.addEventListener("abort", cancel, { once: true });
+    return { child, output, done: Promise.all([child.exited, read(child.stdout), read(child.stderr)]) };
+  };
 
-    const invoke = async (): Promise<RunOutcome> => {
-      owner = await processFor(request.plugin);
-      owner.runs.add(settle);
+  /** Waits until the process answers on its socket; false when it exits or stays silent for READY_MS. */
+  const ready = async (child: Bun.Subprocess, socket: string, signal: AbortSignal): Promise<boolean> => {
+    const until = performance.now() + READY_MS;
+    while (performance.now() < until && child.exitCode === null && child.signalCode === null && !signal.aborted) {
+      const up = await fetch("http://host/health", { unix: socket, method: "HEAD", signal } as RequestInit).then(
+        () => true,
+        () => false,
+      );
+      if (up) return true;
+      await Bun.sleep(5);
+    }
+    return false;
+  };
+
+  /** Sends the run to its process and reads how it ended. A connection lost under a started run is a crash. */
+  const invoke = async (request: WorkerdRunRequest, socket: string, signal: AbortSignal): Promise<RunOutcome> => {
+    let bytes: Uint8Array;
+    try {
       const answer = await fetch("http://host/", {
-        unix: owner.socket,
+        unix: socket,
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ run: id, entry: ENTRY, backend: request.backend, input: request.input }),
-        signal: stop.signal,
+        body: JSON.stringify({ entry: ENTRY, backend: request.backend, input: request.input }),
+        signal,
       } as RequestInit);
-      const bytes = await readCapped(answer, MAX_ANSWER, stop.signal);
-      const message = JSON.parse(new TextDecoder().decode(bytes)) as {
-        type?: unknown;
-        value?: unknown;
-        detail?: unknown;
-      };
-      if (message.type === "done") return { ok: true, value: message.value ?? null };
-      if (message.type === "failed") {
-        if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
-        return { ok: false, error: "failed" };
-      }
-      return { ok: false, error: "protocol" };
-    };
+      bytes = await readCapped(answer, MAX_ANSWER, signal);
+    } catch (error) {
+      if (signal.aborted) return stopped(signal);
+      return { ok: false, error: error instanceof BodyTooLargeError ? "protocol" : "crashed" };
+    }
+    let message: { type?: unknown; value?: unknown; detail?: unknown };
     try {
-      // A run whose process was killed under it ends as that process's exit settles it, `crashed`, not `unavailable`.
-      const failed = (error: unknown): Promise<RunOutcome> | RunOutcome => {
-        if (owner !== undefined && killed.has(owner)) return settled;
-        return { ok: false, error: error instanceof BodyTooLargeError ? "protocol" : "unavailable" };
-      };
-      return await Promise.race([invoke().catch(failed), settled]);
+      message = JSON.parse(new TextDecoder().decode(bytes)) as typeof message;
+    } catch {
+      return { ok: false, error: "protocol" };
+    }
+    if (message.type === "done") return { ok: true, value: message.value ?? null };
+    if (message.type !== "failed") return { ok: false, error: "protocol" };
+    if (debug) report(`plugin ${request.plugin} failed: ${String(message.detail)}`);
+    return { ok: false, error: "failed" };
+  };
+
+  /** The outcome of the one run `own` was started for. */
+  const outcomeOf = async (own: RunProcess, request: WorkerdRunRequest, socket: string, stop: AbortSignal) => {
+    if (await ready(own.child, socket, stop)) return await invoke(request, socket, stop);
+    if (stop.aborted) return stopped(stop);
+    own.child.kill("SIGKILL");
+    await own.done;
+    const said = own.output.tail.trim() || `exit ${own.child.exitCode}`;
+    report(`workerd did not start for plugin ${request.plugin}: ${said}`);
+    return refused("unavailable");
+  };
+
+  /** One run in `own`, a folder that is its alone, until the plugin answers or `stop` ends it. */
+  const runIn = async (own: string, request: WorkerdRunRequest, stop: AbortSignal): Promise<RunOutcome> => {
+    const hostSocket = join(own, "h.sock");
+    const callbackSocket = join(own, "r.sock");
+    const file = join(own, "c.capnp");
+    await mkdir(own, { mode: 0o700 });
+    await Bun.write(file, config(debug));
+    if (stop.aborted) return stopped(stop);
+    let calls = 0;
+    let over = false;
+    const call = async (operation: unknown, input: unknown) => {
+      if (over || stop.aborted) return refused("unavailable");
+      calls += 1;
+      if (calls > MAX_CALLS) return refused("denied");
+      return request.onCall({ id: calls, operation, input }).catch(() => refused("unavailable"));
+    };
+    // Only this run's process is given this socket, so a call on it is this run's: nothing a call says names a run.
+    const callbacks = Bun.serve({ unix: callbackSocket, fetch: (sent) => answerCall(sent, call, report) });
+    let started: RunProcess | undefined;
+    try {
+      started = spawn(request.plugin, file);
+      return await outcomeOf(started, request, hostSocket, stop);
+    } finally {
+      // First, so a call still in the socket when the run ends goes nowhere.
+      over = true;
+      // The isolate may still be running, whatever it answered: only killing its process stops it.
+      started?.child.kill("SIGKILL");
+      await started?.done;
+      await callbacks.stop(true);
+    }
+  };
+
+  const start = async (request: WorkerdRunRequest, stop: AbortController): Promise<RunOutcome> => {
+    const timer = setTimeout(() => stop.abort("timeout"), request.timeoutMs);
+    const cancel = () => stop.abort("cancelled");
+    if (request.signal?.aborted) cancel();
+    request.signal?.addEventListener("abort", cancel, { once: true });
+    runs += 1;
+    const own = join(dir, String(runs));
+    try {
+      return await runIn(own, request, stop.signal);
+    } catch (error) {
+      report(`run not started for plugin ${request.plugin}: ${error instanceof Error ? error.name : "unknown"}`);
+      return refused("unavailable");
     } finally {
       clearTimeout(timer);
       request.signal?.removeEventListener("abort", cancel);
-      stop.abort();
-      owner?.runs.delete(settle);
-      pending.delete(id);
+      await rm(own, { recursive: true, force: true });
     }
   };
 
+  /** Runs a plugin once. Answers after the run's process has exited and its folder is gone. */
+  const run = async (request: WorkerdRunRequest): Promise<RunOutcome> => {
+    if (closed) return { ok: false, error: "unavailable" };
+    const stop = new AbortController();
+    const running = start(request, stop);
+    live.set(running, () => stop.abort("cancelled"));
+    try {
+      return await running;
+    } finally {
+      live.delete(running);
+    }
+  };
+
+  /** Cancels every run, waits for each to be cleaned up, and takes no more. */
   const close = async () => {
-    for (const { child } of processes.values()) child.kill("SIGKILL");
-    await Promise.all([...processes.values()].map(({ child }) => child.exited));
-    await callbacks.stop(true);
+    closed = true;
+    for (const cancel of live.values()) cancel();
+    await Promise.all(live.keys());
     await rm(dir, { recursive: true, force: true });
   };
 
-  return { run, close, processes: () => processes.size };
+  return { run, close };
 }
 
 export type WorkerdRunner = Awaited<ReturnType<typeof createWorkerdRunner>>;

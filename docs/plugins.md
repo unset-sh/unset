@@ -88,6 +88,10 @@ JSON. `core.call(operation, input)` is typed: a wrong operation name or input is
 `denied` (the member did not grant it, or un-ticked it later), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call.
 
+`unavailable` means Core could not say how the call ended, not that nothing happened: a write that took longer than 5
+seconds may have been made. Read the value again before you repeat a write that must not happen twice. Every other
+error means nothing was changed.
+
 ```ts
 import type { Backend } from "@unset-sh/plugin-sdk";
 
@@ -206,14 +210,13 @@ it, nothing is requested from that site.
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
 | `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
-| `apps/plugin-runner`                                                                                              | The process that runs each backend call in a workerd isolate                         |
+| `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
-| `apps/api/src/domains/plugins`                                                                                    | Run tokens, call checks, install and remove ordering, events                         |
+| `apps/api/src/domains/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
 | `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/modules/plugin-calls`                                                                               | The listener for the runner's calls back to Core                                     |
 | `apps/api/src/modules/plugin-worker`                                                                              | Routes the plugin worker uses to raise events and run plugins                        |
 | `apps/api/src/plugin-worker.ts`                                                                                   | The plugin worker process entry                                                      |
-| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner                                                   |
+| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
 | `apps/api/src/libs/plugin-worker`                                                                                 | The worker's signed session with the API                                             |
@@ -240,7 +243,7 @@ review flow, and manifest signing waits for outside authors.
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
-  calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
+  calls per run, 2 concurrent runs per member, 2 of one plugin and 4 in all at once (one more answers `unavailable`), 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.
