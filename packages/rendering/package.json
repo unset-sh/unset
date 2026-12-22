@@ -23,6 +23,7 @@
   },
   "scripts": {
     "build": "bun scripts/clean.ts dist && tsc -p tsconfig.build.json",
+    "generate": "bun run build",
     "typecheck": "tsc -p tsconfig.json",
     "test": "bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov",
     "check": "bun run typecheck && bun run build && bun run test",

@@ -19,6 +19,7 @@
   "scripts": {
     "dev": "vite dev",
     "build": "vite build",
+    "generate": "svelte-kit sync",
     "start": "bun server.ts",
     "typecheck": "bun run --cwd ../api app-types && svelte-kit sync && svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings",
     "test": "bun run --cwd ../api app-types && vitest run --coverage",

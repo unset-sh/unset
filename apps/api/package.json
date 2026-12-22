@@ -22,6 +22,7 @@
     "migrate": "bun src/libs/postgres/migrate-cli.ts",
     "seal:rewrap": "bun src/libs/postgres/rewrap-cli.ts",
     "app-types": "bun scripts/app-types.ts",
+    "generate": "bun run app-types",
     "auth:generate": "bun --bun x auth generate --config src/libs/auth/cli-config.ts --output ../../packages/db/src/auth-schema.ts -y",
     "auth:check": "bun --bun x auth check schema --config src/libs/auth/cli-config.ts",
     "db:generate": "bun run --cwd ../../packages/db db:generate",

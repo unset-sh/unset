@@ -14,6 +14,7 @@
   },
   "scripts": {
     "build": "svelte-package",
+    "generate": "bun run build",
     "check": "svelte-check --tsgo --tsconfig ./tsconfig.json --threshold warning --fail-on-warnings"
   },
   "dependencies": {
