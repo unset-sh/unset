@@ -255,8 +255,8 @@ export function summary(rows: readonly Row[], elsewhere: readonly Elsewhere[]): 
 type Image = { name: string; tag: string | undefined; digest: string | undefined };
 const IMAGE =
   /^\s*(?:FROM\s+|image:\s*(?:&\S+\s+)?)([a-z][\w./-]*)(?::([\w.-]+))?(?:@(sha256:[0-9a-f]{64}))?(?:\s|$)/gm;
-/** Images we build ourselves; Synapse is not among them, since its version is the upstream one. */
-const OURS = /^(?:ghcr\.io\/unset-sh\/|unset-(?!local-synapse$))/;
+/** Images we build ourselves (`unset/` on K3s); Synapse is not among them, since its version is the upstream one. */
+const OURS = /^(?:ghcr\.io\/unset-sh\/|unset\/|unset-(?!local-synapse$))/;
 
 /** Each image that a Compose file or a Dockerfile of ours names and somebody else makes. */
 export function deployedImages(root: string): Image[] {

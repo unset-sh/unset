@@ -132,7 +132,8 @@ plugin's calls to Core come back on it, and the socket alone says which member, 
 for, so no message names them. The runner connects to nothing and holds no session, token or secret.
 The runner itself accepts any caller that reaches it: only the API and the runner join the internal `plugins` network,
 which `scripts/staging-networks.test.ts` pins. That is an accepted risk until k3s or outside plugin authors bring
-mutual TLS to the runner.
+mutual TLS to the runner. On [K3s staging](../deploy/environments/k3s-staging/README.md#what-runs-where) network rules
+take the place of that network; the runner still has no mutual TLS there.
 
 **Plugin frames.** A plugin's UI loads in an iframe with `sandbox="allow-scripts"` and no same-origin access
 (`apps/web/src/routes/(app)/plugins/[name]/+page.svelte`), from content-hashed files.
