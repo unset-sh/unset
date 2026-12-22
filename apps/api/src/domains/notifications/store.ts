@@ -37,9 +37,16 @@ export type NotificationStore = {
   /**
    * Inserts the notification unless the member was already sent `limit` like it in the last `hours`; true when
    * inserted. Alike: the same plugin, else the same reason and the member or community it is about, else the same reason and topic.
-   * Concurrent inserts of like notifications are counted one after another.
+   * Concurrent inserts of like notifications are counted one after another. Nothing is inserted once one of `members`,
+   * those it is for and about, was erased or that has begun.
    */
-  insertUnder(userId: string, notification: Notification, limit: number, hours: number): Promise<boolean>;
+  insertUnder(
+    userId: string,
+    notification: Notification,
+    limit: number,
+    hours: number,
+    members?: readonly Did[],
+  ): Promise<boolean>;
   /**
    * A plugin's notice, inserted as `insert` does, or as `insertUnder` does with `under`, only while `permission` holds:
    * both are read and written in one transaction, so a removal of the plugin comes before the notice or after it.

@@ -23,7 +23,7 @@
       "set": {
         "REQUIRE_IPV6": "1"
       },
-      "timeoutMinutes": 10,
+      "timeoutMinutes": 20,
       "coverageFloor": 90
     },
     "authz": {

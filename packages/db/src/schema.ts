@@ -697,6 +697,11 @@ export const appviewPageChange = appview.table("page_change", {
   attempts: integer().notNull().default(0),
   /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
   unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
+  /**
+   * `due_at` as it was when a try found that only the member's sign-in is missing. Any other time there, or none, means
+   * that something was asked for or tried since.
+   */
+  signInAwaited: timestamp("sign_in_awaited", { withTimezone: true, mode: "date" }),
   /** Since when something is owed to the page, through every try (apps/api page-changes.ts). */
   owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
     .notNull()

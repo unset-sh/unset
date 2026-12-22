@@ -4,7 +4,7 @@
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
 import type { TransactionSQL } from "bun";
-import { parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import {
   type Entry,
   isCommunityReason,
@@ -17,6 +17,7 @@ import {
   RETIRED_REASONS,
 } from "../../domains/notifications/notifications.ts";
 import type { NoticePermission, NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -99,7 +100,17 @@ async function insertUnderIn(
   notification: Notification,
   limit: number,
   hours: number,
+  members: readonly Did[] = [],
 ): Promise<boolean> {
+  // Held until the entry is in, so an erasure (member-rows.ts) either finds it or is seen here. In one order
+  // everywhere, so two notices between the same members never wait for each other.
+  for (const did of members.toSorted())
+    await tx`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
+  const [leaving] = await tx<{ any: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${members}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${members}::text[])) AS any
+  `;
+  if (leaving?.any !== false) return false;
   // A plugin's notices are counted by the plugin; one about a member or a community by its reason and them, any
   // other source's by its reason and topic. A transaction-scoped advisory lock on that makes concurrent sends count one after another.
   const source = notification.plugin ?? aboutOf(notification) ?? notification.topic ?? null;
@@ -268,8 +279,8 @@ export function createNotificationStore(pool: Pool) {
       `;
     },
 
-    async insertUnder(userId, notification, limit, hours): Promise<boolean> {
-      return await pool.begin((tx) => insertUnderIn(tx, userId, notification, limit, hours));
+    async insertUnder(userId, notification, limit, hours, members = []): Promise<boolean> {
+      return await pool.begin((tx) => insertUnderIn(tx, userId, notification, limit, hours, members));
     },
 
     async retract(userId, reason, about, topics): Promise<void> {

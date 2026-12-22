@@ -52,16 +52,23 @@ function clamped(layout: CardLayout, rules: CardRules): CardLayout {
 
 const byPlace = (a: CardLayout, b: CardLayout) => a.y - b.y || a.x - b.x;
 
-/** Every card slides straight up until a card above blocks any of its columns, so a page shows no hole above a card. */
+/** The places' indexes in the order the board shows them. */
+const orderOf = (places: readonly CardLayout[]): number[] =>
+  [...places.keys()].sort((a, b) => byPlace(places[a] as CardLayout, places[b] as CardLayout) || a - b);
+
+/** Every card slides straight up until a card above blocks any of its columns, or until one row more would take it past the card before it, so closing a gap never changes the order. */
 function compacted(places: readonly CardLayout[]): CardLayout[] {
   const cells = new Cells();
   const next = [...places];
-  const order = places.map((place, index) => ({ place, index })).sort((a, b) => byPlace(a.place, b.place));
-  for (const { place, index } of order) {
+  let before: CardLayout | undefined;
+  for (const index of orderOf(places)) {
+    const place = places[index] as CardLayout;
+    const top = before === undefined ? 0 : before.x < place.x ? before.y : before.y + 1;
     let y = place.y;
-    while (y > 0 && cells.free({ ...place, y: y - 1, h: 1 })) y -= 1;
-    next[index] = { ...place, y };
-    cells.take(next[index]);
+    while (y > top && cells.free({ ...place, y: y - 1, h: 1 })) y -= 1;
+    before = { ...place, y };
+    next[index] = before;
+    cells.take(before);
   }
   return next;
 }
@@ -111,9 +118,10 @@ export function placeAfter(places: readonly CardLayout[], size: CardSize): CardL
   }
 }
 
-export type Move = "left" | "right" | "up" | "down" | "wider" | "narrower";
+/** One change to a card: a cell across or down the grid, a step in reading order, or a column of width. */
+export type Move = "left" | "right" | "up" | "down" | "earlier" | "later" | "wider" | "narrower";
 
-function target(place: CardLayout, move: Move, rules: CardRules): CardLayout {
+function target(place: CardLayout, move: Exclude<Move, "earlier" | "later">, rules: CardRules): CardLayout {
   switch (move) {
     case "left":
       return { ...place, x: Math.max(0, place.x - 1) };
@@ -133,14 +141,60 @@ function target(place: CardLayout, move: Move, rules: CardRules): CardLayout {
 }
 
 /**
- * The places after one card moves or changes width within its type's `rules`, or null when nothing changes. A card the
- * moved one lands on is pushed down until it fits; moving down, the cards below claim their places first, so the two
- * swap. Empty rows close up.
+ * The places after one card moves or changes width within its type's `rules`, or null when nothing changes. Earlier
+ * and later change places with the next card in reading order, and a width keeps the order. A move across the grid
+ * pushes a card it lands on down until it fits; moving down, the cards below claim their places first, so the two swap.
  */
 export function moved(places: readonly CardLayout[], at: number, move: Move, rules: CardRules): CardLayout[] | null {
   const from = places[at];
   if (from === undefined) return null;
-  return settled(places, at, target(from, move, rules), move === "down");
+  if (move === "earlier" || move === "later") return stepped(places, at, move);
+  const to = target(from, move, rules);
+  return move === "wider" || move === "narrower" ? reshaped(places, at, to) : settled(places, at, to, move === "down");
+}
+
+/** The places once the card at `at` changes places with the one before or after it in reading order, or null at that end. The later of the two takes the other's first cell, and the other the first free cells after it. */
+function stepped(places: readonly CardLayout[], at: number, step: "earlier" | "later"): CardLayout[] | null {
+  const order = orderOf(places);
+  const first = order.indexOf(at) - (step === "earlier" ? 1 : 0);
+  const [passed, passing] = [order[first], order[first + 1]];
+  if (passed === undefined || passing === undefined) return null;
+  const { x, y } = places[passed] as CardLayout;
+  const { w, h } = places[passing] as CardLayout;
+  order.splice(first, 2, passing, passed);
+  return flowed(places.with(passing, { x: Math.min(x, COLUMNS - w), y, w, h }), order);
+}
+
+/** The places once the card at `at` takes `to`, its size changed, or null when nothing changes. The order stays: a card it now covers, and any that no longer fits after it, takes the next free cells. */
+function reshaped(places: readonly CardLayout[], at: number, to: CardLayout): CardLayout[] | null {
+  const from = places[at] as CardLayout;
+  if (sameLayout(to, from)) return null;
+  const order = orderOf(places);
+  const earlier = order.slice(0, order.indexOf(at)).map((index) => places[index] as CardLayout);
+  const cells = new Cells();
+  for (const place of earlier) cells.take(place);
+  const before = earlier.at(-1);
+  // Growing up or to the left takes only free cells after the card before it; else the card grows from where it starts.
+  const fits = cells.free(to) && (before === undefined || byPlace(before, to) < 0);
+  const next = flowed(places.with(at, fits ? to : { ...to, x: Math.min(from.x, COLUMNS - to.w), y: from.y }), order);
+  return next.every((place, index) => sameLayout(place, places[index] ?? null)) ? null : next;
+}
+
+/** The places with the cards in `order`: each keeps its own place when that is free and after the card before it, and else takes the first free cells after that card. Empty rows close up. */
+function flowed(places: readonly CardLayout[], order: readonly number[]): CardLayout[] {
+  const cells = new Cells();
+  const next = [...places];
+  let before: CardLayout | undefined;
+  for (const index of order) {
+    let place = places[index] as CardLayout;
+    if (before !== undefined && byPlace(before, place) >= 0) place = { ...place, x: before.x, y: before.y };
+    while (place.x + place.w > COLUMNS || !cells.free(place))
+      place = place.x + 1 < COLUMNS ? { ...place, x: place.x + 1 } : { ...place, x: 0, y: place.y + 1 };
+    cells.take(place);
+    next[index] = place;
+    before = place;
+  }
+  return compacted(next);
 }
 
 /** A card's corner, as the resize handle that drags it names it: north or south, then west or east. */
@@ -158,7 +212,7 @@ export function grown(from: CardLayout, corner: Corner, wider: number, taller: n
   return { x: west ? right - w : from.x, y: north ? bottom - h : from.y, w, h };
 }
 
-/** The places after the card at `at` is resized from its `corner` (see `grown`), or null when nothing changes. A card it now covers is pushed down, as `moved` does. */
+/** The places after the card at `at` is resized from its `corner` (see `grown`), or null when nothing changes. The order stays, as `moved` says of a width. */
 export function resized(
   places: readonly CardLayout[],
   at: number,
@@ -169,10 +223,10 @@ export function resized(
 ): CardLayout[] | null {
   const from = places[at];
   if (from === undefined) return null;
-  return settled(places, at, grown(from, corner, wider, taller, rules), false);
+  return reshaped(places, at, grown(from, corner, wider, taller, rules));
 }
 
-/** The places after the card at `at` takes `size`, or null when nothing changes. It moves left if the new width runs past the last column; covered cards are pushed down. */
+/** The places after the card at `at` takes `size`, or null when nothing changes. It moves left if the new width runs past the last column, or to the next row where a card before it is in the way; the order stays. */
 export function sized(
   places: readonly CardLayout[],
   at: number,
@@ -182,7 +236,7 @@ export function sized(
   const from = places[at];
   if (from === undefined) return null;
   const { w, h } = clampedSize(size, rules, COLUMNS);
-  return settled(places, at, { x: Math.min(from.x, COLUMNS - w), y: from.y, w, h }, false);
+  return reshaped(places, at, { x: Math.min(from.x, COLUMNS - w), y: from.y, w, h });
 }
 
 /** The places once the card at `at` takes `to`, or null when nothing changes. A covered card is pushed down; with `under`, the others claim their places first. Empty rows close up. */

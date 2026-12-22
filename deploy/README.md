@@ -6,11 +6,11 @@ each stays until its row lands ([what changes, and when](../docs/current-status.
 How the Unset stack is put up (agent-kit org-0023). This folder started clean on 2026-11-25. Nothing in it comes
 from `unset-sh/deployment`.
 
-| Folder                | What it holds                                                                                                                                            |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `services/<group>/`   | One group of containers and its settings: a folder for each piece of outside software, and `unset/` for our own images. One `compose.yaml` each.         |
-| `environments/<env>/` | Where the stack runs (`chatbrowser` and `staging`, later `production`): which groups, that environment's values and secret file paths. No secret values. |
-| `test/`               | The health checks that read the environments' compose files (`test/health`).                                                                             |
+| Folder                | What it holds                                                                                                                                                                                            |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `services/<group>/`   | One group of containers and its settings: a folder for each piece of outside software, and `unset/` for our own images. One `compose.yaml` each, and a `kubernetes.yaml` for those that also run on K3s. |
+| `environments/<env>/` | Where the stack runs (`chatbrowser`, `staging` and `k3s-staging`, later `production`): which groups, that environment's values and secret file paths. No secret values.                                  |
+| `test/`               | The health checks that read the environments' compose files (`test/health`).                                                                                                                             |
 
 A group is named after its software, never after a runtime: there is no `docker/` and `podman/` copy. A runtime-specific
 file (a Podman systemd unit, if we adopt them) sits beside the group's compose file. The agent services (DeepWiki,
@@ -22,6 +22,9 @@ For the Linux homelab VM behind Pangolin, follow [Run staging](environments/stag
 Traefik with Let's Encrypt/deSEC DNS-01, internal TLS, first-boot database/model setup and the upstream
 certificate-verification prerequisite, and the four simulated testers (`apps/personas`). Staging
 configuration requires Alex's review and owner-supplied secrets.
+
+A second staging for the refactor is being built beside it on Kubernetes: [K3s staging](environments/k3s-staging/README.md)
+says what runs where, how to deploy, check and recover it, and what does not work yet.
 
 ## services/
 
@@ -180,7 +183,9 @@ From the repository root, `bun run check` runs the standard product checks and u
 the disposable services in the root `compose.yaml`. That stack does not include a PDS. The separate
 [`check:pds` scenario](environments/chatbrowser/space-copy.check.ts) verifies key-copy storage, replacement
 and removal in a member's private space against a real PDS, and [`spaces.check.ts`](../apps/api/src/libs/atproto/spaces.check.ts)
-verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)); a passing root check
+verifies the space behaviour Unset relies on ([docs/protocol/spaces.md](../docs/protocol/spaces.md)).
+[`new-card-race.check.ts`](../apps/api/src/libs/atproto/new-card-race.check.ts) sends two creates at one record key
+together, to the repo and to the personal space, and expects one card. A passing root check
 does not verify either.
 
 Run it after owner-authorized setup of the [chat browser environment](environments/chatbrowser/compose.yaml),
@@ -193,7 +198,8 @@ UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun
   -v "$PWD/space-copy.check.ts:/app/deploy/environments/chatbrowser/space-copy.check.ts:ro" \
   -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
 UNSET_COMMIT="$(git rev-parse HEAD)" docker compose run --rm -T --entrypoint bun \
-  -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts
+  -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
+    ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
 ```
 
 This invokes the same test command as the root `check:pds` script directly inside the API image.

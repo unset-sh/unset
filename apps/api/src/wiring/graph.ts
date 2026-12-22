@@ -9,6 +9,8 @@ import {
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
+import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
@@ -28,10 +30,18 @@ import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
-import { warnOf, warnOnFailure } from "../shared/log/index.ts";
+import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { Stores } from "./stores.ts";
+
+/** A member's spaces and public repo, as follows and friendships write them. */
+export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
+  own: createPrivateRecords(pdsCall),
+  published: createPublicRecords(pdsCall),
+  foreign: createForeignSpaceWrites(pdsCall),
+  members: createMemberLists(pdsCall, log),
+});
 
 export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"], jobs: JobsWiring) {
   const {
@@ -47,7 +57,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     memberUser,
     identity,
   } = deps;
-  const memberLists = createMemberLists(pdsCall, log);
+  const spaces = memberSpaces(pdsCall, log);
   const spaceFetch = libraryFetch(guard);
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined
@@ -88,10 +98,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
   const ports: GraphJobPorts = {
-    own: createPrivateRecords(pdsCall),
-    published: createPublicRecords(pdsCall),
-    foreign: createForeignSpaceWrites(pdsCall),
-    members: memberLists,
+    ...spaces,
     reader: spaceReader,
     isMember: (did) => createMembers(pool).has(did),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
@@ -112,7 +119,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       pool,
       graphDue,
       notified: spaceNotify !== undefined,
-      ports,
+      ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
       hold: (did, work, onLost) =>
         withAdvisoryLock({ pool: graphJobLockPool, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
       pdsOf: (did) => identity.pdsOf(did),
@@ -125,7 +132,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     () => new Date().toISOString(),
   );
   return {
-    memberLists,
+    memberLists: spaces.members,
     spaceNotify,
     spaceReader,
     notificationSettings,
@@ -161,7 +168,7 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
             insert: async (notification) => {
               const choice = await settings.choose(to, notification);
               if (!choice.show) return;
-              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
+              await store.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24, [to, about]);
             },
           },
           // A did:web longer than a topic may be is in `about` alone.

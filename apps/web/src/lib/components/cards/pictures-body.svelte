@@ -9,6 +9,7 @@
 <script lang="ts">
   import IconButton from "../icon-button.svelte";
   import type { CardSize } from "@unset-sh/card-grid";
+  import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import type { CardOf, Crop } from "#lib/card-board/cards.ts";
   import {
@@ -69,6 +70,16 @@
   };
   /** Turns the display to the picture at `index`, so it shows: the one a change hands focus to. */
   const turnTo = (index: number) => (chosen = index);
+  // An Undo that brings a picture back focuses it, so the display turns to it first, once.
+  let landed = untrack(() => editor?.restored);
+  $effect.pre(() => {
+    const restored = editor?.restored;
+    if (editor === undefined || !restored || restored === landed) return;
+    landed = restored;
+    const edit = editor;
+    const index = card.images.findIndex((_, each) => itemId(edit, each) === restored.id);
+    if (index >= 0) turnTo(index);
+  });
   /** The picture the last save refused (a description, or a picture listed twice), and the part of it named. */
   const refused = $derived(itemField(editor?.problem?.field));
 
@@ -137,6 +148,14 @@
     edit.onopen(null);
   }
 
+  /** Takes the picture at `index` off the card; it stays in the member's library. */
+  function remove(edit: ItemEditor<PicturesContent>, index: number) {
+    const next = edit.content.images.toSpliced(index, 1);
+    turnTo(Math.min(index, next.length - 1));
+    const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
+    edit.onchange({ ...edit.content, images: next }, { message: "Picture removed", undo: itemId(edit, index), focus });
+  }
+
   function rowsOf(edit: ItemEditor<PicturesContent>, index: number) {
     const list = edit.content.images;
     return {
@@ -154,15 +173,7 @@
             { message: `Picture moved, now ${to + 1} of ${next.length}`, focus: itemId(edit, to) },
           );
         },
-        onremove: () => {
-          const next = list.toSpliced(index, 1);
-          turnTo(Math.min(index, next.length - 1));
-          const focus = next.length === 0 ? edit.cell : itemId(edit, Math.min(index, next.length - 1));
-          edit.onchange(
-            { ...edit.content, images: next },
-            { message: "Picture removed", undo: itemId(edit, index), focus },
-          );
-        },
+        onremove: () => remove(edit, index),
       }),
       closeFocus: edit.closeFocus,
       links: false,
@@ -227,6 +238,7 @@
         onopen={(open) => edit.onopen(open ? index : null)}
         label="Edit picture"
         padding={edit.padding}
+        closeFocus={edit.closeFocus}
       >
         {#snippet trigger(props)}
           {@const src = drawingOf(image, owner)}
@@ -273,6 +285,10 @@
             ? { key: refused.key, reason: edit.problem.reason }
             : undefined}
           onapply={(alt, crop) => describe(edit, index, alt, crop)}
+          onremove={() => {
+            edit.onopen(null);
+            remove(edit, index);
+          }}
         />
       </ItemPopover>
     {/if}

@@ -9,6 +9,7 @@ import {
   Keyset,
   OAuthClient,
   type OAuthClientMetadataInput,
+  type OAuthSession,
   type RuntimeImplementation,
   type RuntimeLock,
   type Session,
@@ -25,6 +26,7 @@ import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts"
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { Identity } from "../identity.ts";
+import { writeCheckedFetch } from "../write-check.ts";
 import { SCOPE } from "./scopes.ts";
 
 /** A private JWK as the library writes one (`Key.privateJwk`); read back with JoseKey.fromJWK. */
@@ -47,6 +49,15 @@ function privateJwkOf(key: Key): PrivateJwk {
   if (jwk === undefined) throw new TypeError("DPoP key has no private part");
   return jwk;
 }
+
+/** Names a key by the public members of its JWK, the ones RFC 7638 (section 3.2) tells keys apart by. */
+const publicPart = (jwk: PrivateJwk | undefined): string =>
+  JSON.stringify(["kty", "crv", "x", "y", "n", "e"].map((member) => jwk?.[member] ?? null));
+/** The key a stored token set is bound to. Never throws: a set without a readable key is refused where it is loaded. */
+export const keyOfSet = (saved: SavedSession): string => publicPart(saved.dpopJwk);
+/** The key a restored session signs with, for as long as it lives. */
+export const keyOfSession = (session: Pick<OAuthSession, "server">): string =>
+  publicPart(session.server.dpopKey.bareJwk);
 
 /** A session the library made outside a sign-in (a member's grant on a community), as the stores keep one. */
 export function savedSession(session: Session): SavedSession {
@@ -276,7 +287,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
-      fetch: Object.assign(boundAtprotoFetch(options.fetch), {
+      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(options.fetch)), {
         preconnect: () => undefined,
       }),
       identityResolver: options.identityResolver,

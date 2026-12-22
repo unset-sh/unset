@@ -10,9 +10,11 @@ import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
+import { askingToWrite } from "../write-check.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
-import type { PdsOperation } from "./repo-record.ts";
+import type { PdsCall, PdsOperation } from "./repo-record.ts";
 
 /** A route passes `timeoutMs` for an upload. */
 export const PDS_CALL_TIMEOUT_MS = 10_000;
@@ -49,15 +51,19 @@ export type PdsContext = {
 type SessionFetch = {
   fetchHandler(url: string, init: RequestInit): Promise<Response>;
 };
-type OauthClient = { restore(sub: string, refresh?: "auto"): Promise<SessionFetch> };
+type OauthClient<S> = { restore(sub: string, refresh?: "auto"): Promise<S> };
 
 export type GrantCheck = "live" | ReturnType<typeof restoreOutcome>;
 
-export type PdsCallDeps = {
+export type PdsCallDeps<S extends SessionFetch> = {
   /** The one OAuth client. `restore` is called only in this file (the guard scans for `client.restore(`). */
-  readonly client: OauthClient;
-  /** Runs one use of the DID's token set, so that a delete in it takes only the set it used (sign-in-lock.ts). */
-  readonly attempt: <T>(use: () => Promise<T>) => Promise<T>;
+  readonly client: OauthClient<S>;
+  /**
+   * Runs one use of the DID's token set, so that a delete in it takes only the set it used (sign-in-lock.ts). For a
+   * request on `session` it fails with `store.superseded`, before anything is sent, once the stored set is a newer
+   * sign-in's and not that session's.
+   */
+  readonly attempt: <T>(use: () => Promise<T>, session?: S) => Promise<T>;
   /**
    * Inside `attempt`: ends every session on the grant that failed, by deleting its token set, which cascades to them
    * (migration 0006). A set a newer sign-in stored stays.
@@ -77,7 +83,24 @@ export type CallOpts = {
    * that goes on. A request already sent cannot be called back, so the PDS may still carry that one out.
    */
   readonly stop?: AbortSignal;
+  /** What the call's writes are made under; a call without it asks nobody. */
+  readonly lease?: WriteLease;
 };
+
+/** What a writer holds while it may write for a member, such as the lock on their page. */
+export type WriteLease = {
+  /**
+   * Asked as each request that writes to `did`'s PDS leaves (write-check.ts), after any renewal of their credentials and
+   * for a retry too: no more is sent once it says no.
+   */
+  readonly stillHeld: (did: Did) => Promise<boolean>;
+};
+
+/** `pdsCall` for work done under `lease`. */
+export const underLease =
+  (pdsCall: PdsCall, lease: WriteLease): PdsCall =>
+  (ctx, did, op, opts) =>
+    pdsCall(ctx, did, op, { ...opts, lease });
 
 const unavailable = { kind: "transient", code: "pds_unavailable" } as const;
 const notSent = { ...unavailable, wroteNothing: "not_sent" } as const;
@@ -127,22 +150,38 @@ function delay(ms: number, deadline: AbortSignal): Promise<void> {
   });
 }
 
-export function createPdsCall(deps: PdsCallDeps) {
+export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   const timeoutDefault = deps.callTimeoutMs ?? PDS_CALL_TIMEOUT_MS;
 
   /**
    * The XRPC client over one restored session. Only this file constructs it (pds-call.guard). Each request is its own
    * use of the token set: the library refreshes it, and deletes one the PDS still refuses. The session stays the
    * library's own object, since callers read its token's facts through `agent.sessionManager`. It sends nothing once
-   * `stop` has aborted.
+   * `stop` has aborted, and nothing that writes once `mayWrite` says no.
+   *
+   * A member who signs in on a second browser replaces the token set, and this session's key does not fit the new one.
+   * The request that finds out was not sent, so it goes out once on a session restored from the new set, and so do those
+   * after it. `mayWrite` is asked again for each.
    */
-  function xrpcFromSession(session: SessionFetch, stop?: AbortSignal): Agent {
-    const send = session.fetchHandler.bind(session);
-    session.fetchHandler = (url, init) =>
-      deps.attempt(async () => {
-        stop?.throwIfAborted();
+  function xrpcFromSession(did: Did, session: S, mayWrite: () => Promise<void>, stop?: AbortSignal): Agent {
+    const requestsOn = (own: S): SessionFetch["fetchHandler"] => {
+      const send = own.fetchHandler.bind(own);
+      return (url, init) =>
+        deps.attempt(async () => {
+          stop?.throwIfAborted();
+          return askingToWrite(mayWrite, () => send(url, init));
+        }, own);
+    };
+    let send = requestsOn(session);
+    session.fetchHandler = async (url, init) => {
+      try {
+        return await send(url, init);
+      } catch (error: unknown) {
+        if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
+        send = requestsOn(await deps.attempt(() => deps.client.restore(did)));
         return send(url, init);
-      });
+      }
+    };
     return new Agent(session);
   }
 
@@ -163,7 +202,7 @@ export function createPdsCall(deps: PdsCallDeps) {
   }
 
   /** The session, or how restoring it failed. */
-  function restore(ctx: PdsContext | null, did: Did): Promise<SessionFetch | PdsResult<never>> {
+  function restore(ctx: PdsContext | null, did: Did): Promise<S | PdsResult<never>> {
     return deps.attempt(async () => {
       try {
         return await deps.client.restore(did);
@@ -187,14 +226,21 @@ export function createPdsCall(deps: PdsCallDeps) {
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return notSent;
     const key = `pds:${did}`;
-    const { stop } = opts;
-    // A client that stops is this call's own, never the request's shared one.
-    let xrpc = stop === undefined ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
+    const { stop, lease } = opts;
+    let leaseLost = false;
+    const mayWrite = async () => {
+      if (lease === undefined || (await lease.stillHeld(did).catch(() => false))) return;
+      leaseLost = true;
+      throw new Error("write lease lost");
+    };
+    // A client that stops or asks is this call's own, never the request's shared one.
+    const shared = stop === undefined && lease === undefined;
+    let xrpc = shared ? (ctx?.memo.get(key) as Agent | undefined) : undefined;
     if (xrpc === undefined) {
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(session, stop);
-      if (stop === undefined) ctx?.memo.set(key, xrpc);
+      xrpc = xrpcFromSession(did, session, mayWrite, stop);
+      if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
     let attempt = 0;
@@ -208,7 +254,8 @@ export function createPdsCall(deps: PdsCallDeps) {
         const client = memberClient(agent.sessionManager, did);
         return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
-        if (spent(ctx)) return unavailable;
+        // Not `notSent`: an earlier write of `op`, such as the space it made first, may have landed.
+        if (spent(ctx) || leaseLost) return unavailable;
         const failure = opFailure(error);
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);

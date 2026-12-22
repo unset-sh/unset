@@ -33,19 +33,23 @@
         <Field.Legend>Text size</Field.Legend>
         <NativeRadioGroup.Root name="textSize" value={current.textSize} class="grid gap-3 sm:grid-cols-3">
           {#each TEXT_SIZES as choice (choice.value)}
-            <Field.Field
-              orientation="horizontal"
-              class="relative rounded-md border p-4 has-checked:border-ring has-checked:bg-accent"
+            <Field.Label
+              for="text-{choice.value}"
+              class="cursor-pointer has-checked:border-ring has-checked:bg-accent *:data-[slot=field]:p-4"
             >
-              <NativeRadioGroup.Item id="text-{choice.value}" value={choice.value} />
-              <Field.Label
-                for="text-{choice.value}"
-                class="flex flex-1 flex-col items-start gap-1 after:absolute after:inset-0 after:content-['']"
-              >
-                <span>{choice.label}</span>
-                <span class="text-xs text-muted-foreground">{choice.hint}</span>
-              </Field.Label>
-            </Field.Field>
+              <Field.Field orientation="horizontal">
+                <NativeRadioGroup.Item
+                  id="text-{choice.value}"
+                  value={choice.value}
+                  aria-labelledby="text-{choice.value}-name"
+                  aria-describedby="text-{choice.value}-hint"
+                />
+                <span class="flex flex-1 flex-col items-start gap-1">
+                  <span id="text-{choice.value}-name">{choice.label}</span>
+                  <span id="text-{choice.value}-hint" class="text-xs text-muted-foreground">{choice.hint}</span>
+                </span>
+              </Field.Field>
+            </Field.Label>
           {/each}
         </NativeRadioGroup.Root>
       </Field.Set>

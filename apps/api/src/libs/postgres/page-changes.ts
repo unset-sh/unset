@@ -56,6 +56,8 @@ export function createPageChanges(pool: Pool) {
       const [row] = (await pool`
         UPDATE appview.page_change
         SET attempts = attempts + 1, version = pg_catalog.gen_random_uuid(),
+          -- One that waited for a sign-in until now was owed nothing. One asked for again since has been owed something.
+          owed_since = CASE WHEN sign_in_awaited = due_at THEN now() ELSE owed_since END, sign_in_awaited = NULL,
           due_at = now() + CASE WHEN attempts + 1 >= ${DAY_TRIES}::int THEN interval '6 hours'
             ELSE interval '30 seconds' * power(2, least(attempts, ${DOUBLINGS}::int)) END
         WHERE did = ${did} AND due_at <= now()
@@ -71,6 +73,15 @@ export function createPageChanges(pool: Pool) {
           WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz)
         UPDATE appview.page_change SET owed_since = clock_timestamp()
         WHERE did = ${did} AND (version <> ${version}::uuid OR due_at <> ${dueAt}::timestamptz)`;
+    },
+    /**
+     * Notes that the try `begin` gave left only what needs the member to sign in. Whoever asks for the page moves
+     * `due_at`, which ends that, the indexer and an older release too.
+     */
+    waits: async ({ did, version, dueAt }: PageChange): Promise<void> => {
+      await pool`
+        UPDATE appview.page_change SET sign_in_awaited = due_at
+        WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
     },
     /** Notes that the queued page could not be read. Answers whether it has not been for a day, whatever changed since. */
     unread: async (did: Did): Promise<boolean> => {
@@ -127,8 +138,8 @@ export function createPageChanges(pool: Pool) {
     },
     /**
      * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
-     * owed the longest has been, tried or not. Neither has a page that was read and waits only for its member to sign
-     * in again, nor one whose member is being erased.
+     * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
+     * again (`waits`), nor one whose member is being erased.
      */
     waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = (await pool`
@@ -136,7 +147,7 @@ export function createPageChanges(pool: Pool) {
                coalesce(greatest(extract(epoch FROM now() - min(owed_since)), 0), 0)::int AS "oldestS"
           FROM appview.page_change c
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
-           AND (attempts = 0 OR unread_since IS NOT NULL
+           AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
              OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`) as {
         stuck: number;
         oldestS: number;

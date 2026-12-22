@@ -1,0 +1,59 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# In: anything but pods on the public listener (the host firewall says which addresses get that far), and the pods that
+# use the PDS by name on the internal one. Out: the three services it routes to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: traefik
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: traefik } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 8443 }]
+      from: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.42.0.0/16] } }]
+    - ports: [{ port: 8444 }]
+      from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } }
+          podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, pds, tap] }] }
+  egress:
+    - ports: [{ port: 3000 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: web } },
+          },
+        ]
+    - ports: [{ port: 2583 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: pds } },
+          },
+        ]
+    - ports: [{ port: 2582 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: plc } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]

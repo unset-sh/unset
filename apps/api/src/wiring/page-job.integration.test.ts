@@ -520,7 +520,8 @@ test("what only a member's grant can finish waits for their sign-in, and calls f
   }
   expect(await level(alice)).toBe("public true");
   expect(away.logged("page.stuck")).toEqual([]);
-  expect(await createPageChanges(pool).waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  // Counted while a try is under way, and not once it found that only the sign-in is missing.
+  await until(async () => Bun.deepEquals(await createPageChanges(pool).waiting(), { stuck: 0, oldestS: 0 }));
   await away.kill();
   members = grant;
   await signedIn.signIn(alice.did);

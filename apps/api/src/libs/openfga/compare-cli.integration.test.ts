@@ -92,6 +92,14 @@ test("two stores that were told the same agree, until only one holds a level, an
   });
 });
 
+test("nothing is compared while an erasure is pending, as Postgres then decides more than its facts say", async () => {
+  const before = await compared();
+  await postgres.sql(database, `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${OPEN}', now())`);
+  expect(await compared()).toEqual({ code: 1, counts: { erasuresPending: 1 } });
+  await postgres.sql(database, "DELETE FROM app.erasure_pending");
+  expect(await compared()).toEqual(before);
+});
+
 test("a store that does not answer is no agreement", async () => {
   expect(await compared({ OPENFGA_URL: "http://127.0.0.1:9" })).toEqual({ code: 1, counts: null });
 });

@@ -701,6 +701,13 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    dc exec postgres psql -U postgres -d unset -c "SELECT count(*) FROM appview.page_change"
    ```
 
+   Also wait until no account deletion is pending, as OpenFGA may still allow what such a member's plugins were granted.
+   The API tries each again by itself, at `next_at`:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c "SELECT attempts, next_at FROM app.erasure_pending"
+   ```
+
 3. Stop the API too, and compare who owns each profile and account, each page's level and each plugin's grants:
 
    ```sh
@@ -709,6 +716,7 @@ To go back, OpenFGA must hold exactly what Postgres does. Only the last of these
    ```
 
    It prints how many tuples OpenFGA lacks (`missing`) and has too many (`extra`), by relation, and changes nothing.
+   With a deletion pending it compares nothing, prints `erasuresPending` and exits 1.
 
 4. Only if it exited 0, set `AUTHZ_MODE=openfga` and deploy. On any other exit start the services again as they were:
    Postgres goes on deciding, and a difference in a level goes away once its page was tried again.
@@ -835,8 +843,8 @@ such job is logged once as `jobs.exhausted` (error) with its name. A number abov
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
-nobody's name. A page that was read and only waits for its member to sign in is not counted, nor is one whose member is
-being deleted.
+nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
+member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each
