@@ -60,6 +60,8 @@ export function createSignInLock<V>(options: {
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>) => Promise<T>;
   ending: (did: string, fn: () => Promise<void>) => Promise<void>;
+  /** Aborts when the scope this runs in loses its lock; undefined outside one. */
+  lost: () => AbortSignal | undefined;
 } {
   const { store, lock } = options;
   const exclusiveLock = options.exclusiveLock ?? lock;
@@ -232,7 +234,7 @@ export function createSignInLock<V>(options: {
     live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn();
 
   /**
-   * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock (a member deleting their account). It
+   * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock. It
    * reads and deletes only what was stored when it began, however late, and does nothing when that was nothing. Throws
    * when a token set is left: one from a newer sign-in or renewal, which this work must not end.
    */
@@ -245,5 +247,5 @@ export function createSignInLock<V>(options: {
       if ((await store.current(did)) !== undefined) throw new Error("sign-in lock: a newer token set is stored");
     });
 
-  return { tokenSets, requestLock, during, exclusive, attempt, ending };
+  return { tokenSets, requestLock, during, exclusive, attempt, ending, lost: () => live()?.lost.signal };
 }

@@ -1,6 +1,6 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../../libs/atproto/oauth/grant.ts";
 import { grantCovers } from "../../libs/atproto/oauth/scopes.ts";
@@ -89,10 +89,10 @@ let grantDown = false;
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
-/** Runs while a deletion retracts the member's facts: their grant is gone by then, their user is not. */
-let whileForgetting: (() => Promise<unknown>) | undefined;
-/** Runs in a sign-in between storing its credentials and looking for its account. */
-let onceGranted: (() => Promise<unknown>) | undefined;
+/** Holds an erasure at its last step, in the authorization engine. */
+let beforeForgetting: () => Promise<void> = async () => undefined;
+/** What ending the grants on a member's communities does, midway through an erasure. */
+let endingGroups: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
 const doorEnded: string[] = [];
 let doorDown = false;
@@ -109,17 +109,23 @@ const facts = {
   async recordAccountOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
     accountOwners.push(did);
+    engineKnows.add(did);
   },
   async forgetMember(did: Did) {
+    await beforeForgetting();
     if (engineDown) throw new Error("openfga down");
-    await whileForgetting?.();
     forgotten.push(did);
+    engineKnows.delete(did);
   },
 };
+/** Whose facts the authorization engine holds now. */
+const engineKnows = new Set<Did>();
 /** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+/** How their PDS clears them. */
+let clearing = async (): Promise<"ok" | "session_ended" | "failed"> => "ok";
 const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
@@ -160,7 +166,6 @@ function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
       if (did === null) return { ok: false, reason: "expired" };
       await lock.tokenSets.del(did);
       await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } });
-      await onceGranted?.();
       // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
       // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
       // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
@@ -214,7 +219,7 @@ beforeAll(async () => {
         rows: createMemberRows(backend),
         erased: erasedMembers,
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: async () => undefined,
+        endGroupGrants: () => endingGroups(),
         facts,
       },
       member,
@@ -245,7 +250,7 @@ beforeAll(async () => {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
     // authorization engine stand in.
-    erase: (userId) => eraseUser(userId),
+    erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     drawChatAccount: async (did) => {
       if (chatConfigured)
@@ -284,7 +289,7 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
-      accounts: createAccounts(auth, grant, log),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
@@ -292,7 +297,7 @@ beforeAll(async () => {
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
-        return "ok";
+        return clearing();
       },
       exportOf: (did, headers) =>
         exportMember(
@@ -347,8 +352,8 @@ beforeEach(async () => {
   for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
   grantDown = false;
   engineDown = false;
-  whileForgetting = undefined;
-  onceGranted = undefined;
+  beforeForgetting = async () => undefined;
+  endingGroups = async () => undefined;
   doorDown = false;
   chatDown = false;
   chatConfigured = true;
@@ -1393,36 +1398,6 @@ describe("deleting the account", () => {
   const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
   const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
 
-  test("a sign-in that lands while the account is being deleted leaves no credentials behind", async () => {
-    const token = await signIn(DID_C);
-    let late = "";
-    whileForgetting = async () => void (late = await signIn(DID_C));
-    expect(await remove(token)).toEqual([204]);
-    // Its session went with the user, so no sign-out would ever end the grant it stored.
-    expect(await whoami(late)).toBe(401);
-    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
-  });
-
-  test("a sign-in that goes on as a new account while the old one is being deleted keeps its credentials", async () => {
-    const token = await signIn(DID_C);
-    const userId = await userIdOf(DID_C);
-    let back: Promise<string> | undefined;
-    whileForgetting = async () => {
-      const stored = Promise.withResolvers<void>();
-      // It has stored its credentials, and looks for its account only once the old user is gone.
-      onceGranted = async () => {
-        stored.resolve();
-        while ((await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)) !== "0") await Bun.sleep(20);
-      };
-      back = signIn(DID_C);
-      await stored.promise;
-    };
-    expect(await remove(token)).toEqual([204]);
-    expect(await whoami((await back) ?? "")).toBe(DID_C);
-    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
-    await signOutEverywhere(DID_C);
-  });
-
   test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
     expect(await remove(await signIn(DID_C))).toEqual([204]);
     expect(await erasedRow()).toBe("1");
@@ -1653,6 +1628,140 @@ describe("deleting the account", () => {
     expect(await retryErasures()).toBe(1);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
+  });
+
+  test("a sign-in while the account route is deleting them waits, and makes a new account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    beforeForgetting = () => {
+      reached.resolve();
+      return released.promise;
+    };
+    const removing = remove(token);
+    await reached.promise;
+    const during = signIn(DID_C);
+    // Long enough for the sign-in to finish, were nothing to hold it back.
+    await Promise.race([during, Bun.sleep(300)]);
+    released.resolve();
+    expect(await removing).toEqual([204]);
+    expect(await whoami(await during)).toBe(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(userId);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(await during)).toBe(DID_C);
+    await signOutEverywhere(DID_C);
+  });
+
+  describe("while the member's records are cleared from their PDS", () => {
+    afterEach(() => {
+      clearing = async () => "ok";
+      recordsCleared.length = 0;
+    });
+
+    test.each([
+      ["failed", 503, "records_failed"],
+      ["session_ended", 401, "no_session"],
+    ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => outcome;
+      expect(await remove(token, "?records=delete")).toEqual([status, code]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("only the member's own records are cleared, whatever the request names, and none unless asked", async () => {
+      const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+      expect(await remove(await signIn(DID_C), `?records=delete&did=${other}&actor=${other}`)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await remove(await signIn(DID_C))).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+    });
+
+    test("a sign-in and a second deletion wait, and only the account there was is cleared and deleted", async () => {
+      const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+      const old = await userIdOf(DID_C);
+      clearing = async () => {
+        reached.resolve();
+        await released.promise;
+        return "ok";
+      };
+      const removing = remove(phone, "?records=delete");
+      await reached.promise;
+      // Each gets long enough to finish, were nothing to hold it back.
+      const second = remove(laptop, "?records=delete");
+      await Promise.race([second, Bun.sleep(300)]);
+      const again = signIn(DID_C);
+      await Promise.race([again, Bun.sleep(300)]);
+      released.resolve();
+      expect(await removing).toEqual([204]);
+      expect(await second).toEqual([401, "no_session"]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await whoami(await again)).toBe(DID_C);
+      expect(await userIdOf(DID_C)).not.toBe(old);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("a deletion that loses its lock goes no further, and can be asked for again", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => {
+        await cutLocks();
+        return "ok";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      clearing = async () => "ok";
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
+  /** Ends the locks held now; only an account's is held by an open transaction here. */
+  const cutLocks = async () => {
+    await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+      WHERE usename = 'backend' AND state = 'idle in transaction'`);
+    await Bun.sleep(100);
+  };
+
+  test("a deletion whose lock went with its connection stops there, and the retry finishes it", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    endingGroups = cutLocks;
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
+    endingGroups = async () => undefined;
+    expect(await retryErasures()).toBe(1);
+    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
+  });
+
+  test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
+    const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+    const old = await userIdOf(DID_C);
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let first = true;
+    beforeForgetting = async () => {
+      if (!first) return;
+      first = false;
+      reached.resolve();
+      await released.promise;
+    };
+    const slow = remove(phone);
+    await reached.promise;
+    // Each gets long enough to finish, were nothing to hold it back.
+    const second = remove(laptop);
+    await Promise.race([second, Bun.sleep(500)]);
+    const again = signIn(DID_C);
+    await Promise.race([again, Bun.sleep(500)]);
+    released.resolve();
+    expect(await slow).toEqual([204]);
+    await second;
+    expect(await whoami(await again)).toBe(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(old);
+    expect(engineKnows.has(DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
   });
 
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {

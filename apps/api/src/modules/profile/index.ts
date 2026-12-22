@@ -9,6 +9,7 @@ import type { Did } from "../../domains/identity/index.ts";
 import { cardVisibility } from "../../domains/page/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
+import type { PublicPages } from "../../domains/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
 import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -46,6 +47,7 @@ export type ProfileDeps = {
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**
@@ -63,6 +65,7 @@ export function plugin({
   privatePages,
   discoverability,
   authorizer,
+  publicPages,
   members,
   audiencePages,
   graph,
@@ -71,6 +74,7 @@ export function plugin({
   const visible = createVisibleCards({
     privatePages,
     authorizer,
+    publicPages,
     audiencePages,
     graph,
   });
@@ -235,8 +239,9 @@ export function plugin({
           // the space hosts follow, so the preview cannot show more than they would.
           if (isOwner && query.as !== undefined && query.as !== "me") {
             const as = query.as;
-            if (!audienceIncludes(as, visibility)) return { ...shown, cards: [], restricted: true as const };
-            if (as === "public")
+            if (result.noPage === true || !audienceIncludes(as, visibility))
+              return { ...shown, cards: [], restricted: true as const };
+            if (as === "public" || result.noLevel === true)
               return {
                 ...shown,
                 cards: presentCards(result.cards, result.cards),
@@ -259,7 +264,9 @@ export function plugin({
           return {
             ...shown,
             cards: presentCards(seen.cards, result.cards),
-            ...(seen.restricted || (result.noPage === true && !isOwner) ? { restricted: true as const } : {}),
+            ...(seen.restricted ? { restricted: true as const } : {}),
+            // A page kept from this reader is never offered to search, whatever its record says.
+            ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
           };
         }

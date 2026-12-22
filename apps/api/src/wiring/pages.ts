@@ -18,7 +18,7 @@ import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
 export function wirePages(
-  { config, log, pool, pdsCall, handles, publicProfiles }: Stores,
+  { config, log, pool, pdsCall, handles, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
   { pages, pageLease, pageCards, pageChanges, moveCards }: PageCards,
@@ -45,10 +45,11 @@ export function wirePages(
     },
   });
   // Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own
-  // repo says so, read as a signed-out visitor reads it (the repo, not the authorizer, decides who may read a page).
+  // repo says so, read as a signed-out visitor reads it, and a visitor may read it.
   const discoverability = createDiscoverability({
     store: createDiscoverabilityStore(pool),
     pageVisibility: (did) => publicProfiles.pageVisibility(did),
+    openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: (did) => handles.verifyHandle(did),
   });
   const audienceStores = {
@@ -58,15 +59,12 @@ export function wirePages(
   };
   /** Caller holds the same owner lock for a source mutation or sign-in backfill. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
-    const level = await pages.get(did);
-    if (!level.ok) return false;
-    const published = await publishAudience(did, level.visibility, {
+    const level = await pages.cardsLevel(did);
+    if (level === null) return false;
+    const published = await publishAudience(did, level, {
       private: createSpaceCardRepo(pdsCall),
       audiences: audienceStores,
-      currentVisibility: async () => {
-        const current = await pages.get(did);
-        return current.ok ? current.visibility : null;
-      },
+      currentVisibility: () => pages.cardsLevel(did),
     });
     if (!published) log.warn("page.audience_unpublished");
     return published && pageLease.held();

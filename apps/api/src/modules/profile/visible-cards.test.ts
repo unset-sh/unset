@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { type Authorizer, type Decision, ownProfile } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { showsImage, type PublicCard } from "../../domains/page/public-page.ts";
 import type { Visibility } from "../../domains/page/visibility.ts";
@@ -28,11 +29,21 @@ function world(
     blocked?: boolean;
     unavailable?: boolean;
     signedIn?: boolean;
+    /** What the authorizer answers about reading the page itself; as `signedIn` unless given. */
+    page?: Decision;
   } = {},
 ) {
   const reads: string[] = [];
+  const authorizer: Pick<Authorizer, "may"> = {
+    may: async (_principal, action) =>
+      (action === "read" ? options.page : undefined) ?? (options.signedIn ? "allow" : "deny"),
+  };
   const deps: VisibleCardsDeps = {
-    authorizer: { ready: async () => true, may: async () => (options.signedIn ? "allow" : "deny") },
+    authorizer,
+    publicPages: {
+      mayOpen: async () => "allow",
+      mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)),
+    },
     privatePages: {
       read: async (_owner, keep) => ({
         ok: true,
@@ -85,7 +96,7 @@ describe("cumulative audience reads", () => {
   });
 
   test("overlapping memberships never duplicate the inherited cards", async () => {
-    expect(await world({ follow: "accepted", friend: "accepted", close: true }).seen()).toMatchObject({
+    expect(await world({ follow: "accepted", friend: "accepted", close: true, page: "allow" }).seen()).toMatchObject({
       ok: true,
       cards: [PUBLIC, FOLLOWER, FRIEND, CLOSE],
     });
@@ -94,7 +105,7 @@ describe("cumulative audience reads", () => {
   test("distinct cards with identical contents remain separate while replicated identities deduplicate", async () => {
     const first: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/first`, kind: "text", text: "Same words" };
     const second: PublicCard = { ...first, sourceUri: `at://${OWNER}/sh.unset.card/second` };
-    const w = world({ follow: "accepted", friend: "accepted", close: true });
+    const w = world({ follow: "accepted", friend: "accepted", close: true, page: "allow" });
     w.deps.audiencePages.read = async () => ({ ok: true, cards: [first, second] });
     expect(await w.seen()).toMatchObject({ ok: true, cards: [PUBLIC, first, second] });
   });
@@ -115,10 +126,13 @@ describe("cumulative audience reads", () => {
   });
 
   test("a blocked viewer and an anonymous visitor receive only public cards", async () => {
-    const w = world({ close: true, friend: "accepted", blocked: true });
+    const w = world({ close: true, friend: "accepted", blocked: true, page: "allow" });
     expect(await w.seen()).toMatchObject({ ok: true, cards: [PUBLIC] });
     expect(await w.seen("friends")).toMatchObject({ ok: true, cards: [], restricted: true });
-    expect(await world({ close: true }).seen("public", null)).toMatchObject({ ok: true, cards: [PUBLIC] });
+    expect(await world({ close: true, page: "allow" }).seen("public", null)).toMatchObject({
+      ok: true,
+      cards: [PUBLIC],
+    });
     expect(w.reads).toEqual([]);
   });
 
@@ -167,6 +181,17 @@ describe("a page whose authorizer tuples lag its record", () => {
   test("a signed-in member sees a page for signed-in members only when the authorizer agrees", async () => {
     expect(await world({ signedIn: true }).seen("signed-in")).toMatchObject({ ok: true });
     expect(await world({ signedIn: false }).seen("signed-in")).toMatchObject({ restricted: true, cards: [] });
+  });
+
+  test("a public page is open to a visitor, a blocked viewer and a member only when the authorizer agrees", async () => {
+    for (const viewer of [null, VIEWER]) {
+      for (const blocked of [false, true]) {
+        const shown = (page: Decision) => world({ page, blocked, close: true }).seen("public", viewer);
+        expect(await shown("allow")).toMatchObject({ ok: true });
+        expect(await shown("deny")).toEqual({ ok: true, cards: [], restricted: true });
+        expect(await shown("unavailable")).toEqual({ ok: false, reason: "authorization_unavailable" });
+      }
+    }
   });
 
   test("the owner sees their own page whatever the authorizer says", async () => {
