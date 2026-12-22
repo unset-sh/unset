@@ -24,7 +24,7 @@ import { PAGE_COLLECTION } from "../../domains/page/visibility.ts";
 import { type Audience, publishPage, withdrawAudience } from "../../domains/profile/audience.ts";
 import { createProfileVisibility } from "../../domains/profile/operations.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { createPublicPages } from "../../domains/authz/public-page.ts";
+import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../../libs/atproto/bounded-fetch.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";
@@ -497,6 +497,33 @@ function memoryLevels(): Levels {
   };
 }
 
+/**
+ * The two questions of the last look, with a change made once the first has its answer. Asked at the same time, the one
+ * about the account is answered first.
+ */
+function lastLook(mayOpen: PublicPages["mayOpen"], changes: Narrowings["of"]) {
+  let change: (() => Promise<unknown>) | undefined;
+  let opening: ReturnType<PublicPages["mayOpen"]> | undefined;
+  const thenChange = async <T>(answer: T): Promise<T> => {
+    const made = change;
+    change = undefined;
+    await made?.();
+    return answer;
+  };
+  return {
+    plan: (made: () => Promise<unknown>) => {
+      [change, opening] = [made, undefined];
+    },
+    mayOpen: (member: Did) => (opening = mayOpen(member).then(thenChange)),
+    of: async (member: Did) => {
+      // Whoever asks both at once has asked the other by the next turn.
+      await null;
+      await opening;
+      return thenChange(await changes(member));
+    },
+  };
+}
+
 /** One member with a public page of `cards`, behind the internal API and the graph worker's pass. */
 async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   members += 1;
@@ -641,6 +668,15 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   const authorizer = {
     may: meanwhile.at("a decision", (...asked: Parameters<Authorizer["may"]>) => levels.authorizer.may(...asked)),
   };
+  const look = lastLook(
+    (member) =>
+      createPublicPages({
+        authorizer,
+        standings: createStandings(pool),
+        recorded: { may: async () => "unavailable" },
+      }).mayOpen(member),
+    stored.of,
+  );
   const api = internalApi(
     testDeps({
       sessions: {
@@ -650,18 +686,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         },
       },
       authorizer,
-      publicPages: {
-        mayOpen: (member) =>
-          createPublicPages({
-            authorizer,
-            standings: createStandings(pool),
-            recorded: { may: async () => "unavailable" },
-          }).mayOpen(member),
-      },
+      publicPages: { mayOpen: look.mayOpen },
       publicProfiles: {
         read: meanwhile.at("the page", (...asked: Parameters<typeof profiles.read>) => profiles.read(...asked)),
       },
-      narrowings,
+      narrowings: { ...narrowings, of: look.of },
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
@@ -733,6 +762,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     ask: (path: string, method?: string, body?: unknown) => ask(owner, path, method, body),
     askAs: (viewer: Viewer, path: string) => ask(VIEWERS[viewer], path),
     seen,
+    /** Makes `change` between the two questions of the next last look. */
+    duringLook: look.plan,
     /** Makes `change` in the middle of the next request that gets this far. */
     during: (after: Moment, change: () => Promise<unknown>) => meanwhile.plan(after, change),
     block: (viewer: "stranger" | "follower" | "friend") => blocked.add(VIEWERS[viewer]),
@@ -1693,6 +1724,10 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     const { cid } = (await w.own()).cards.find((card) => card.rkey === OTHER) ?? {};
     return w.ask(`/me/page/cards/${OTHER}/visibility`, "PUT", { cid, visibility: "only-me" });
   };
+  const forget = async (w: World) => {
+    await createMemberRows(pool).forget({ did: w.owner, userId: crypto.randomUUID(), sessionIds: [] });
+    return { status: 200 };
+  };
   const profileOf = (w: World, viewer: Viewer) => w.askAs(viewer, `/users/${w.owner}/profile`);
   /** `read`, with `change` made and answered in the middle of it. */
   const readDuring = async <T>(
@@ -1793,11 +1828,25 @@ describe("a reader whose answer is not sent yet when the member makes a change",
 
   test("gives nothing of a page whose member deleted their account", async () => {
     const w = await world(PLAIN);
-    const forget = async () => {
-      await createMemberRows(pool).forget({ did: w.owner, userId: crypto.randomUUID(), sessionIds: [] });
-      return { status: 200 };
+    const { status, body } = await readDuring(
+      w,
+      "a decision",
+      () => forget(w),
+      () => profileOf(w, "visitor"),
+    );
+    expect([status, body.cards]).toEqual([404, undefined]);
+  });
+
+  test("gives nothing of a page closed before the last look, when the account is deleted in the middle of it", async () => {
+    const w = await world(PLAIN);
+    const deleted: number[] = [];
+    const close = async () => {
+      const closed = await setPage(w, "only-me");
+      w.duringLook(async () => deleted.push((await forget(w)).status));
+      return closed;
     };
-    const { status, body } = await readDuring(w, "a decision", forget, () => profileOf(w, "visitor"));
+    const { status, body } = await readDuring(w, "a decision", close, () => profileOf(w, "visitor"));
+    expect(deleted).toEqual([200]);
     expect([status, body.cards]).toEqual([404, undefined]);
   });
 

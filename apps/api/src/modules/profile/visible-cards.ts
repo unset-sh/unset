@@ -129,12 +129,16 @@ export function createVisibleCards({
   /**
    * Whether fewer people may see `owner`'s page, or a card on it, than when `page` was read. A change to fewer people is
    * recorded before the member can write anything under it, so words written since then come with a change too. The
-   * member's account may also be gone, which takes the recorded changes with it.
+   * changes are read first: deleting the account removes them and records the deletion in one transaction, so if they
+   * are gone, the account's standing, read after, says why.
    */
   async function narrowedSince(owner: Did, page: OwnerPage): Promise<"no" | "yes" | "unavailable"> {
-    const [open, now] = await Promise.all([publicPages.mayOpen(owner), narrowings.of(owner).catch(() => null)]);
-    if (open === "unavailable" || now === null) return "unavailable";
-    return open === "deny" || now.some((each) => page.changes?.has(each.version) !== true) ? "yes" : "no";
+    const now = await narrowings.of(owner).catch(() => null);
+    if (now === null) return "unavailable";
+    if (now.some((each) => page.changes?.has(each.version) !== true)) return "yes";
+    const open = await publicPages.mayOpen(owner);
+    if (open === "unavailable") return "unavailable";
+    return open === "deny" ? "yes" : "no";
   }
 
   return { seen, narrowedSince };
