@@ -432,7 +432,8 @@ test("7. Moved cards and removed pictures are the same once saved, for the membe
     expect(await coveredControls(visitor), "controls under another control").toEqual([]);
     for (const colorScheme of ["light", "dark"] as const) {
       await visitor.emulateMedia({ colorScheme });
-      expect(await faintArrows(visitor), colorScheme).toEqual([]);
+      // The buttons fade from one theme's colours to the other's.
+      await expect.poll(() => faintArrows(visitor), colorScheme).toEqual([]);
     }
     await visitor.getByRole("button", { name: "Next picture" }).click();
     await expect.poll(() => boardOf(visitor)).toEqual([words, "bowl again 60, alone", "stall 80, 2 / 2"]);
