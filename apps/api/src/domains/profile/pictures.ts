@@ -64,18 +64,39 @@ export function withImages(
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withImages(item, moved)]));
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** The most bytes a markdown document's text may have (sh.unset.md.defs#document `text.maxLength`). */
+const MAX_TEXT_BYTES = 80_000;
+
+/** What follows a picture's description: its destination, then a title or nothing. */
+const DESTINATION = /\]\(\s*<?([^\s<>()]+)>?(?:\s+"[^"]*")?\s*\)/g;
+
+/** `text` without the pictures whose address is in `uris`. Reads the text once, however many brackets it has. */
+function withoutPictures(text: string, uris: ReadonlySet<string>): string {
+  const kept: string[] = [];
+  let from = 0;
+  for (const match of text.matchAll(DESTINATION)) {
+    if (!uris.has(match[1] as string) || match.index < from) continue;
+    // A description holds no `]`, so it starts after the last one.
+    const after = Math.max(from, text.lastIndexOf("]", match.index - 1) + 1);
+    const start = text.slice(after, match.index).indexOf("![");
+    if (start < 0) continue;
+    kept.push(text.slice(from, after + start));
+    from = match.index + match[0].length;
+  }
+  return kept.join("") + text.slice(from);
+}
 
 /**
- * `value` without any use of `uri`: an array loses the item, an object the field, a markdown document the pictures in
- * its text. Undefined when the text still names it in a form not removed here.
+ * `value` without any use of `uris`: an array loses the item, an object the field, a markdown document the pictures in
+ * its text. Undefined when the text still names one in a form not removed here, or is longer than a document may be.
  */
-export function withoutImage(value: unknown, uri: string): unknown {
+export function withoutImages(value: unknown, uris: ReadonlySet<string>): unknown {
+  const named = (item: unknown) => uris.has(refUri(item) ?? "");
   if (Array.isArray(value)) {
     const kept: unknown[] = [];
     for (const item of value) {
-      if (refUri(item) === uri) continue;
-      const next = withoutImage(item, uri);
+      if (named(item)) continue;
+      const next = withoutImages(item, uris);
       if (next === undefined) return undefined;
       kept.push(next);
     }
@@ -84,15 +105,16 @@ export function withoutImage(value: unknown, uri: string): unknown {
   if (!isObject(value) || refUri(value) !== undefined) return value;
   const kept: Json = {};
   for (const [key, item] of Object.entries(value)) {
-    if (refUri(item) === uri) continue;
-    const next = withoutImage(item, uri);
+    if (named(item)) continue;
+    const next = withoutImages(item, uris);
     if (next === undefined) return undefined;
     kept[key] = next;
   }
   if (value.$type === "sh.unset.md.defs#document" && typeof value.text === "string") {
-    const picture = new RegExp(`!\\[[^\\]]*\\]\\(\\s*<?${escaped(uri)}>?(?:\\s+"[^"]*")?\\s*\\)`, "g");
-    kept.text = value.text.replace(picture, "");
-    if (markdownImageDestinations(kept.text as string).includes(uri)) return undefined;
+    if (Buffer.byteLength(value.text) > MAX_TEXT_BYTES) return undefined;
+    const text = withoutPictures(value.text, uris);
+    if (markdownImageDestinations(text).some((destination) => uris.has(destination))) return undefined;
+    kept.text = text;
   }
   return kept;
 }
@@ -147,18 +169,24 @@ export async function listPictures(
     for (const card of cards) {
       const content = isObject(card.value) ? card.value.content : undefined;
       for (const uri of imageUris(content)) {
-        uses.set(uri, [...(uses.get(uri) ?? []), { store, card: card.rkey, kind: kindOf(card.value) }]);
+        const use = { store, card: card.rkey, kind: kindOf(card.value) };
+        const known = uses.get(uri);
+        if (known === undefined) uses.set(uri, [use]);
+        else known.push(use);
       }
     }
   }
-  const pictures = new Map<string, { -readonly [K in keyof Picture]: Picture[K] } & { records: PictureRecord[] }>();
+  const pictures = new Map<
+    string,
+    { -readonly [K in keyof Picture]: Picture[K] } & { records: PictureRecord[]; uses: PictureUse[] }
+  >();
   for (const [store, { images }] of both.reads) {
     for (const image of images) {
       const file = fileOf(image);
       if (file === undefined) continue;
       const picture = pictures.get(file.file) ?? { ...file, records: [], uses: [] };
       picture.records.push({ store, rkey: image.rkey, cid: image.cid });
-      picture.uses = [...picture.uses, ...(uses.get(imageUri(did, image.rkey)) ?? [])];
+      for (const use of uses.get(imageUri(did, image.rkey)) ?? []) picture.uses.push(use);
       if (file.createdAt < picture.createdAt) picture.createdAt = file.createdAt;
       pictures.set(file.file, picture);
     }
@@ -200,13 +228,9 @@ export async function deletePicture(
     const writes: DocumentWrite[] = [];
     for (const card of result.read.cards) {
       if (!isObject(card.value)) continue;
-      let content: unknown = card.value.content;
-      const shown = imageUris(content);
-      if (![...named].some((uri) => shown.has(uri))) continue;
-      for (const uri of named) {
-        content = withoutImage(content, uri);
-        if (content === undefined) return { ok: false, code: "card_kept", card: card.rkey };
-      }
+      if (imageUris(card.value.content).isDisjointFrom(named)) continue;
+      const content = withoutImages(card.value.content, named);
+      if (content === undefined) return { ok: false, code: "card_kept", card: card.rkey };
       writes.push({ op: "update", collection: CARD_COLLECTION, rkey: card.rkey, record: { ...card.value, content } });
     }
     for (const image of result.read.images) {
