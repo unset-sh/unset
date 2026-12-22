@@ -2,7 +2,9 @@
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
+import { connectionOf } from "./libs/postgres/config.ts";
 import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
+import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
 import { authzSeed } from "./libs/openfga/create.ts";
@@ -35,6 +37,7 @@ if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 
+await requireSchema(connectionOf(config), log);
 const stores = await wireStores({ config, log });
 const images = wireImages(stores);
 const chatAccounts = await wireChatAccounts(stores);

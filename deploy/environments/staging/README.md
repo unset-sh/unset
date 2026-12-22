@@ -252,7 +252,7 @@ and the application sealing keyring in restricted backups; do not recreate them 
 The Postgres init scripts run only on an empty data volume. They create separate `openfga` and `unset`
 databases; `migrator` owns the latter. Each script reads its role password from the secret file and sends
 PostgreSQL a SCRAM-SHA-256 verifier in the form `scramVerifier()` builds
-(`apps/api/src/libs/postgres/roles.ts`), so the cleartext is not in the statement. Reusing an old
+(`packages/db/src/roles.ts`), so the cleartext is not in the statement. Reusing an old
 volume does not run newly added init scripts.
 Inspect an existing deployment and use an explicit reviewed migration procedure; never erase its volume
 to make first-boot instructions apply.
@@ -288,7 +288,8 @@ Migration must exit zero before continuing. `up` also enforces the migration dep
 migration service may run again, which the migration CLI supports. Its credentials remain separate from
 both runtime roles, whose passwords it synchronizes after successful migrations. API must become healthy
 before web starts, then web before Traefik. The graph worker has no health check: `dc logs graph-worker`
-should show `graph.sync_done` after each pass. Investigate a failed dependency before opening traffic.
+should show `graph.sync_done` after each pass. API, the graph worker and the indexer read which migrations are
+applied before they start, and exit 1 with `database.schema_refused` if one is missing. Investigate a failed dependency before opening traffic.
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
@@ -474,7 +475,9 @@ compatible; the session-expiry API change must precede its web update. Run migra
 then update web and confirm the same checks. Monitor readiness failures, authentication errors, migration
 errors and certificate renewal failures; stop rollout on any critical-flow failure.
 
-Restore previous app digests only after checking schema compatibility. An image rollback does not undo a
+Restore previous app digests only after checking schema compatibility, and together with the commit they were built
+from: the `migrate` command names a file inside the API image, so an image from before `packages/db` owned that command
+needs its own commit's Compose files. An image rollback does not undo a
 migration: there are no down migrations, and a file marked `-- phase: contract` has already changed what the
 previous release relies on (`grep -l 'phase: contract' packages/db/migrations/*/migration.sql`
 lists them). After a contract migration, the older image may fail or misread data until a new migration or a

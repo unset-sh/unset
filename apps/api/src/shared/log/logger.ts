@@ -27,6 +27,10 @@ const EVENTS = [
   "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
+  // The startup schema check (libs/postgres/require-schema.ts): the database lacks migrations or could not be read, by
+  // reason and count, or holds migrations this release does not have.
+  "database.schema_refused",
+  "database.schema_ahead",
   // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
   // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
   "seal.rewrap_moved",
