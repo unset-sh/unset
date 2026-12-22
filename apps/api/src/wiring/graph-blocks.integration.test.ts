@@ -1,10 +1,9 @@
 // What a block does to the blocker's notification list, over HTTP: real sessions, locks and notifications in Postgres.
-// The members' personal data servers stand in, and so does naming the asker, where a request is held while it is
-// announced. Fails, never skips, without Postgres.
+// The members' personal data servers, their handles and their notification settings stand in, and a request can be held
+// while it is announced. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { notify } from "../domains/notifications/notifications.ts";
+import type { Did, Handle } from "../domains/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -14,6 +13,7 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../server/http/internal-api.ts";
 import { testDeps, WEB_ORIGIN } from "../server/http/test-deps/index.ts";
+import { graphNotices } from "./graph.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const ASKER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -27,6 +27,8 @@ let lockPool: Pool;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let app: ReturnType<typeof internalApi>;
 let tokens: Map<Did, string>;
+/** Each member's handle now. */
+let handles: Map<Did, string>;
 /** Where a request being announced is held; it goes straight on unless a test says otherwise. */
 let hold: { beforeWriting: () => Promise<void>; afterWriting: () => Promise<void> };
 
@@ -87,7 +89,7 @@ const ask = async (who: Did, method: string, path: string) => {
 };
 const requestFrom = async (who: Did) => (await ask(who, "PUT", `/users/${ME}/friend`)).body.state;
 const block = async (whom: Did) => (await ask(ME, "PUT", `/users/${whom}/block`)).status;
-/** Whose friend requests my notification list names. */
+/** The entries of my notification list, each with the handle it was sent under. */
 const announced = async () => {
   const { body } = await ask(ME, "GET", "/me/notifications");
   return (body.data as { reason: string; topic: string }[]).map((entry) => `${entry.reason} ${entry.topic}`).toSorted();
@@ -108,6 +110,11 @@ beforeEach(async () => {
   await postgres.empty(database);
   tokens = new Map();
   for (const did of [ME, ASKER, SOMEONE]) tokens.set(did, await members.signIn(did));
+  handles = new Map([
+    [ME, "me.test"],
+    [ASKER, "asker.test"],
+    [SOMEONE, "someone.test"],
+  ]);
   hold = { beforeWriting: async () => {}, afterWriting: async () => {} };
   const store = createNotificationStore(pool);
   const userOf = async (did: Did) => {
@@ -124,16 +131,27 @@ beforeEach(async () => {
         ...servers(),
         serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work),
         isMember: async () => true,
-        tell: async (to, reason, about) => {
-          await hold.beforeWriting();
-          const userId = await userOf(to);
-          await notify(
-            { insert: async (notification) => void (await store.insertUnder(userId, notification, 1, 24)) },
-            { reason, topic: about },
-          );
-          await hold.afterWriting();
-        },
-        untell: async (to, reason, about) => store.retract(await userOf(to), reason, [about]),
+        ...graphNotices({
+          log,
+          memberUser: (did) => userOf(did as Did),
+          handles: {
+            verifyHandle: async (did) => ({ status: "verified", handle: handles.get(did) as Handle, checkedAt: 0 }),
+          },
+          settings: {
+            choose: async () => {
+              await hold.beforeWriting();
+              return { show: true, badge: true };
+            },
+          },
+          store: {
+            ...store,
+            insertUnder: async (...entry) => {
+              const written = await store.insertUnder(...entry);
+              await hold.afterWriting();
+              return written;
+            },
+          },
+        }),
         newKey: () => `k${(keys += 1)}`,
         now: () => new Date().toISOString(),
       }),
@@ -144,9 +162,9 @@ beforeEach(async () => {
 describe("blocking someone who asked to be friends", () => {
   test("takes their request out of the notifications, and nobody else's", async () => {
     expect([await requestFrom(ASKER), await requestFrom(SOMEONE)]).toEqual(["pending", "pending"]);
-    expect(await announced()).toEqual([`friend_request ${ASKER}`, `friend_request ${SOMEONE}`]);
+    expect(await announced()).toEqual(["friend_request asker.test", "friend_request someone.test"]);
     expect(await block(ASKER)).toBe(200);
-    expect(await announced()).toEqual([`friend_request ${SOMEONE}`]);
+    expect(await announced()).toEqual(["friend_request someone.test"]);
   });
 
   test.each(["beforeWriting", "afterWriting"] as const)(
@@ -175,6 +193,6 @@ describe("blocking someone who asked to be friends", () => {
     await requestFrom(ASKER);
     await block(ASKER);
     expect((await ask(ME, "DELETE", `/users/${ASKER}/block`)).status).toBe(200);
-    expect(await announced()).toEqual([`friend_request ${ASKER}`]);
+    expect(await announced()).toEqual(["friend_request asker.test"]);
   });
 });

@@ -33,7 +33,16 @@ async function listedCards(repo: CardRepo, did: Did, collection: string) {
 
 export const pageDefaults = {
   // No audience space admits a viewer unless a test says so.
-  audiencePages: { read: () => Promise.resolve({ ok: false, reason: "forbidden" }) },
+  audiencePages: {
+    read: () => Promise.resolve({ ok: false, reason: "forbidden" }),
+  },
+  // No change to fewer people is unfinished; a test that makes one uses the store in Postgres.
+  narrowings: {
+    of: () => Promise.resolve([]),
+    begin: unused("narrowings.begin"),
+    update: unused("narrowings.update"),
+    clear: unused("narrowings.clear"),
+  },
   pageChanges: { enqueue: unused("pageChanges.enqueue") },
   // Pages are not for an audience unless a test says so: nothing to publish.
   audiences: {

@@ -4,7 +4,16 @@ import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import type { CardRepo } from "../../domains/page/card-repo.ts";
-import { pictureFiles, rehomeCards, setCardVisibility } from "../../domains/page/card-visibility.ts";
+import {
+  type CardMoves,
+  dropLeftCopy,
+  landed,
+  moveInside,
+  pictureFiles,
+  rehomeCards,
+  setCardVisibility,
+} from "../../domains/page/card-visibility.ts";
+import { heldFor, type Narrowings } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
@@ -43,6 +52,8 @@ import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-saf
 export type PageDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly pages: PagesPort;
+  /** The caller's unfinished changes to fewer people. */
+  readonly narrowings: Narrowings;
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
   readonly privateCards: CardRepo;
@@ -54,8 +65,8 @@ export type PageDeps = {
    * that may remove data. False is reported to the caller; a retry uses current canonical records.
    */
   readonly audiences: {
-    publish(did: Did): Promise<boolean>;
-    withdraw(did: Did): Promise<boolean>;
+    readonly publish: (did: Did) => Promise<boolean>;
+    readonly withdraw: (did: Did) => Promise<boolean>;
     /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
   };
@@ -70,9 +81,13 @@ export type PageDeps = {
   readonly textScreens?: (where: Where) => TextScreen;
 };
 
+/** Refusals only the member can lift; until then nothing can finish their change. */
+const NEEDS_SIGN_IN: ReadonlySet<string> = new Set(["session_ended", "scope_missing"]);
+
 export function plugin({
   sessions,
   pages,
+  narrowings,
   cards,
   privateCards,
   images,
@@ -84,7 +99,13 @@ export function plugin({
   pageChanges,
   textScreens = () => OPEN_SCREEN,
 }: PageDeps) {
-  const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
+  const moves: CardMoves = {
+    stores: { public: cards, private: privateCards },
+    files: pictureFiles({ public: libraryImages.read, private: privateImages.read }),
+    narrowings,
+    withdraw: audiences.withdraw,
+    now: () => new Date().toISOString(),
+  };
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -104,20 +125,48 @@ export function plugin({
           description:
             "Reads the caller's main page and the cards it lists, including a page that is not public. `cards` " +
             "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
-            "the typed body, `layout`), each with its record key and the CID a later save must swap on.",
+            "the typed body, `layout`), each with its record key and the CID a later save must swap on. `unfinished` marks " +
+            "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
+            "(`conflict`). `versions` holds the public copy of a card whose private one differs; " +
+            "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
-        const [read, spaceRead] = await Promise.all([
+        const [read, spaceRead, unfinished] = await Promise.all([
           readOwnedDocuments(cards, session.did),
           readOwnedDocuments(privateCards, session.did),
+          narrowings.of(session.did),
         ]);
         // A grant without the space permission has no private cards to show: it could never have made one.
         const space = read.ok ? spaceRead : read;
         const result = !space.ok && space.reason === "scope_missing" ? read : space;
         if (read.ok && result.ok) {
-          return { cards: inReadingOrder(read.cards, space.ok ? space.cards : []).map((card) => ({ ...card })) };
+          const own = space.ok ? space.cards : [];
+          const moved = new Set(own.map((card) => card.rkey));
+          const marked = (card: (typeof own)[number]) => {
+            const change = heldFor(unfinished, card.rkey);
+            if (change?.state === "conflict") return { ...card, unfinished: change.state };
+            if (change?.state !== "moving") return card;
+            const { visibility: _before, ...rest } = card;
+            // The level the caller chose, though the card may still name the one before.
+            return {
+              ...rest,
+              ...(change.ownLevel === null ? {} : { visibility: change.ownLevel }),
+              unfinished: change.state,
+            };
+          };
+          // The public copy of a card still on its way out says nothing the private one does not.
+          const versions = read.cards.filter(
+            (card) => moved.has(card.rkey) && heldFor(unfinished, card.rkey)?.state !== "moving",
+          );
+          return {
+            cards: inReadingOrder(
+              read.cards.filter((card) => !moved.has(card.rkey)),
+              own,
+            ).map(marked),
+            ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
+          };
         }
         if (result.ok) return status(502, problem(502, "failed"));
         const { reason } = result;
@@ -162,30 +211,46 @@ export function plugin({
             "back into their repo: written in the new place first, then deleted from the old. Its pictures go with it, " +
             "and a picture no other public card shows leaves the repo. `failed`: a picture could not be read. `conflict`: the card " +
             "is no longer at `cid`. `scope_missing`: the sign-in predates the space permission; sign in again. " +
-            "Audience copies are withdrawn before the change. An incomplete republication returns 503; reload " +
-            "the card before retrying because the canonical change may have landed.",
+            "A change to fewer people is recorded first and holds everyone else from then on; when a later step fails " +
+            "the answer is `unfinished` and the server goes on with it. `conflict` too when the card has two versions " +
+            "that differ: neither is shown to anyone else until one is sent with `keep`; and when a card to be made " +
+            "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
+            "before the change. For a change to more people, an incomplete republication returns 503; reload the card " +
+            "before retrying because the canonical change may have landed.",
           tags: ["page"],
         },
       },
       async ({ session, params, body, status }) =>
         audiences.run(session.did, async () => {
-          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
+          const { did } = session;
+          const level = body.visibility === null ? {} : { visibility: body.visibility };
           const result = await setCardVisibility(
-            { public: cards, private: privateCards },
-            session.did,
+            moves,
+            did,
             params.rkey,
             body.cid,
             body.visibility,
-            new Date().toISOString(),
-            files,
+            body.keep === true ? "choice" : "member",
           );
           if (result.ok) {
             // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
-            if (result.visibility === "signed-in") await pages.sync(session.did);
-            if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
-            return { cid: result.cid, ...(result.visibility === undefined ? {} : { visibility: result.visibility }) };
+            if (result.visibility === "signed-in") await pages.sync(did);
+            const published = await audiences.publish(did);
+            if (published) {
+              if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
+              return { cid: result.cid, ...level };
+            }
+            if (result.narrowing === undefined) return status(503, problem(503, "pds_unreachable"));
+            await pageChanges.enqueue(did);
+            return { cid: result.cid, ...level, unfinished: "moving" as const };
           }
           const { reason } = result;
+          // Others are held to it already and the graph worker finishes it; a dead grant needs the member first.
+          const left = heldFor(await narrowings.of(did), params.rkey);
+          if (left?.state === "moving" && left.ownLevel === body.visibility && !NEEDS_SIGN_IN.has(reason)) {
+            await pageChanges.enqueue(did);
+            return { cid: body.cid, ...level, unfinished: "moving" as const };
+          }
           switch (reason) {
             case "session_ended":
               return status(401, problem(401, reason));
@@ -194,7 +259,8 @@ export function plugin({
             case "not_found":
               return status(404, problem(404, reason));
             case "conflict":
-              return status(409, problem(409, reason));
+            case "two_versions":
+              return status(409, problem(409, "conflict"));
             case "failed":
             case "page_invalid":
             case "unconfirmed":
@@ -282,7 +348,16 @@ export function plugin({
           if (changesContent && !(await audiences.withdraw(session.did)))
             return status(503, problem(503, "pds_unreachable"));
           const result = await saveOwnedPages(
-            { public: cards, private: privateCards },
+            {
+              public: cards,
+              private: privateCards,
+              narrowings,
+              moveInside: async (did, rkey, cid) => {
+                // The graph worker ends the change once the audiences have it too.
+                await pageChanges.enqueue(did);
+                return moveInside(moves, did, rkey, cid);
+              },
+            },
             session.did,
             body.documents,
             new Date().toISOString(),
@@ -292,6 +367,8 @@ export function plugin({
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
           );
+          // A card deleted while it was being moved out of the public repo leaves nothing there.
+          for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
           const published = await audiences.publish(session.did);
           return {
             saved: result.saved.map((document) => ({ ...document })),
@@ -321,14 +398,19 @@ export function plugin({
           summary: "Who sees the caller's profile",
           description:
             "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
-            "`visibility` on it, is `public`; a level this version does not know is `owner-only`.",
+            "`visibility` on it, is `public`; a level this version does not know is `owner-only`. While a change to " +
+            "fewer people is `unfinished`, the level it asked for.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
         const result = await pages.get(session.did);
         if (result.ok) {
-          return { visibility: result.visibility, ...(result.chosen === undefined ? {} : { chosen: result.chosen }) };
+          return {
+            visibility: result.visibility,
+            ...(result.chosen === undefined ? {} : { chosen: result.chosen }),
+            ...(result.unfinished === undefined ? {} : { unfinished: result.unfinished }),
+          };
         }
         const { reason } = result;
         switch (reason) {
@@ -367,9 +449,9 @@ export function plugin({
           description:
             "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
-            "with the authorizer. A narrowing is recorded before the page is written and a widening after, so a " +
-            "failure halfway never shows the profile to more people than chosen; `authorization_unavailable` then " +
-            "means trying again. Unset answers the profile's cards only to the callers the level allows " +
+            "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
+            "when a later step fails the answer is `unfinished` and the server goes on with it. One to more people " +
+            "reaches the authorizer last; `authorization_unavailable` then means trying again. Unset answers the profile's cards only to the callers the level allows " +
             "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
             "request to other apps.",
           tags: ["page"],
@@ -377,22 +459,32 @@ export function plugin({
       },
       async ({ session, body, status }) =>
         audiences.run(session.did, async () => {
-          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
-          const result = await pages.set(session.did, body.visibility);
+          const { did } = session;
+          const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
-            const unmoved = await rehomeCards(
-              { public: cards, private: privateCards },
-              session.did,
-              new Date().toISOString(),
-              files,
-              readOwnedDocuments,
-            );
-            if (unmoved > 0) await pageChanges.enqueue(session.did);
-            if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
-            return { visibility: result.visibility, ...(unmoved === 0 ? {} : { unmoved }) };
+            const { unmoved, moved } = await rehomeCards(moves, did);
+            const published = await audiences.publish(did);
+            const { narrowing } = result;
+            if (published)
+              await landed(narrowings, did, [
+                ...moved,
+                ...(narrowing !== undefined && unmoved === 0 ? [narrowing] : []),
+              ]);
+            if (unmoved > 0 || !published) await pageChanges.enqueue(did);
+            const unfinished = narrowing !== undefined && (unmoved > 0 || !published);
+            if (!published && !unfinished) return status(503, problem(503, "pds_unreachable"));
+            return {
+              visibility: result.visibility,
+              ...(unmoved === 0 ? {} : { unmoved }),
+              ...(unfinished ? { unfinished: "moving" as const } : {}),
+            };
           }
           const { reason } = result;
+          if (result.narrowing !== undefined && !NEEDS_SIGN_IN.has(reason)) {
+            await pageChanges.enqueue(did);
+            return { visibility: body.visibility, unfinished: "moving" as const };
+          }
           switch (reason) {
             case "session_ended":
               return status(401, problem(401, reason));

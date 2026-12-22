@@ -1,8 +1,7 @@
 // Who sees what of a member's page, and who may use a member's own routes, through the internal API: real sessions and
 // the AppView index in Postgres, the decisions of OpenFGA and of Postgres, which must be the same, and the pages the real publishing leaves in each space. Only the
 // network stands in: the DID directory, the owner's PDS, and the space hosts, which admit whoever `ADMITTED` names.
-// A test named KNOWN DEFECT records an answer that is wrong today beside the one the rules require: never take the first
-// for the rule, in a reader's head or in another implementation. Fails, never skips, without Postgres and OpenFGA.
+// Fails, never skips, without Postgres and OpenFGA.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { AuthzFacts, Authorizer, ProfileVisibility } from "../../domains/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
@@ -30,6 +29,7 @@ import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
 import { createDiscoverabilityStore } from "../../libs/postgres/discoverability-store.ts";
 import { createMembers } from "../../libs/postgres/members.ts";
 import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
+import { createPageNarrowings } from "../../libs/postgres/page-narrowings.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../../libs/postgres/authorizer.ts";
 import { createPool, type Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -219,7 +219,16 @@ function memoryRepo(owner: Did, records = new Map<string, unknown>()) {
     ...testDeps().cards,
     latestCommit: async () => ({ ok: true, cid: "head" }),
     loadPage: async () => ({ ok: true, value: records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`) ?? null }),
-    loadCard: async (_did, rkey) => ({ ok: true, value: records.get(`${CARD_COLLECTION}/${rkey}`), cid: "cid" }),
+    loadCard: async (_did, rkey) => {
+      const value = records.get(`${CARD_COLLECTION}/${rkey}`);
+      return value === undefined ? { ok: false, failure: "not_found" } : { ok: true, value, cid: "cid" };
+    },
+    listRecords: async (_did, collection) => ({
+      ok: true,
+      records: [...records]
+        .filter(([path]) => path.startsWith(`${collection}/`))
+        .map(([path, value]) => ({ rkey: path.slice(collection.length + 1), cid: "cid", value })),
+    }),
     applyWrites: async (_did, writes) => {
       for (const write of writes) {
         if (write.op === "delete") records.delete(`${write.collection}/${write.rkey}`);
@@ -320,9 +329,12 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
         plcUrl: new URL("https://plc.test"),
         dnsTimeoutMs: 100,
         index,
+        narrowings: createPageNarrowings(pool),
         // The directory knows every DID; the PDS holds only what `served` says.
         fetch: async (input) => {
           const url = new URL(input instanceof Request ? input.url : String(input));
+          if (url.pathname === "/xrpc/com.atproto.sync.getRepoStatus")
+            return Response.json({ did: url.searchParams.get("did"), active: true });
           if (url.host !== "plc.test") {
             const [repo, path] = [
               url.searchParams.get("repo"),
@@ -717,48 +729,7 @@ describe("a relationship and the space behind it disagree", () => {
   });
 });
 
-/** An answer that is wrong today: `today` is what is seen, `must` what the rules require once `fixedIn` lands. */
-type Defect = {
-  readonly what: string;
-  readonly owner: Did;
-  readonly viewers: readonly (Viewer & ("visitor" | "stranger" | "blocked"))[];
-  readonly today: readonly string[];
-  readonly must: string | readonly string[];
-  readonly fixedIn: string;
-};
-
-/**
- * Each breaks a rule already written down: a card is held to its own level as well as the
- * page's (packages/authz/src/visibility.ts); an inactive account is hidden (the refactor plan's ingestion gate).
- */
-const DEFECTS: readonly Defect[] = [
-  {
-    what: "cards marked for fewer people are shown when the public page lists them",
-    owner: MISPLACED,
-    viewers: ["visitor", "stranger", "blocked"],
-    today: [...CARDS, "everyone"],
-    must: ["public"],
-    fixedIn: "N35",
-  },
-  {
-    what: "a card made private stays open when its public copy could not be removed",
-    owner: HALF_MOVED,
-    viewers: ["visitor", "stranger", "blocked"],
-    today: ["public"],
-    must: [],
-    fixedIn: "N37",
-  },
-  ...Object.entries(INACTIVE).map(([status, owner]) => ({
-    what: `a ${status} member's page is open while their PDS still serves it`,
-    owner,
-    viewers: ["visitor", "stranger", "blocked"] as const,
-    today: ["public"],
-    must: "404 not_found",
-    fixedIn: "N34",
-  })),
-];
-
-describe("known defects", () => {
+describe("cards the public repo holds for fewer people", () => {
   beforeAll(async () => {
     const misplaced = memoryRepo(MISPLACED);
     misplaced.fill("public", [...CARDS, "everyone"]);
@@ -767,23 +738,50 @@ describe("known defects", () => {
     // The real move, whose last step, the commit that takes the card out of the public repo, does not land.
     const [open, own] = [memoryRepo(HALF_MOVED), memoryRepo(HALF_MOVED)];
     open.fill("public", ["public"]);
-    const publicRepo: CardRepo = { ...open.repo, applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }) };
+    const publicRepo: CardRepo = {
+      ...open.repo,
+      applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
+    };
     const moved = await setCardVisibility(
-      { public: publicRepo, private: own.repo },
+      {
+        stores: { public: publicRepo, private: own.repo },
+        files: { read: async () => undefined },
+        narrowings: createPageNarrowings(pool),
+        withdraw: async () => true,
+        now: () => "2026-12-02T12:00:00.000Z",
+      },
       HALF_MOVED,
       "public",
       "cid",
       "only-me",
-      "2026-12-02T12:00:00.000Z",
-      { read: async () => undefined },
     );
     expect(moved).toEqual({ ok: false, reason: "pds_unreachable" });
-    // The new copy is private, and the old one still says public, so no reader of the public repo can tell.
-    expect(levelsOf(own.records)).toEqual(["only-me"]);
-    expect(levelsOf(open.records)).toEqual(["public"]);
     personal.set(HALF_MOVED, own);
     await indexRepo(HALF_MOVED, open.records);
+  });
 
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is shown only the public ones, whatever the public page lists",
+    async (viewer) => {
+      expect(await seen(MISPLACED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual(["public"]);
+    },
+  );
+
+  test.each(["visitor", "stranger", "follower", "friend", "blocked"] as const)(
+    "a %s is not shown a card made private whose public copy could not be removed",
+    async (viewer) => {
+      expect(await seen(HALF_MOVED, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual([]);
+    },
+  );
+
+  test("the member sees each of them once", async () => {
+    expect(await seen(MISPLACED, MISPLACED)).toEqual([...CARDS, "everyone"].toSorted());
+    expect(await seen(HALF_MOVED, HALF_MOVED)).toEqual(["public"]);
+  });
+});
+
+describe("an account its host does not serve", () => {
+  beforeAll(async () => {
     for (const [status, owner] of Object.entries(INACTIVE)) {
       const repo = memoryRepo(owner);
       repo.fill("public", ["public"]);
@@ -794,32 +792,32 @@ describe("known defects", () => {
     }
   });
 
-  const levelsOf = (records: ReadonlyMap<string, unknown>) =>
-    (records.get(`${PAGE_COLLECTION}/${MAIN_PAGE}`) as { cards: { visibility?: string }[] }).cards.map(
-      (card) => card.visibility,
-    );
-  const said = (what: readonly string[] | string) => (typeof what === "string" ? what : `[${what.join(", ")}]`);
-
   test.each(
-    DEFECTS.flatMap(({ viewers, ...defect }) => viewers.map((viewer) => ({ ...defect, viewer }))).map(
-      (each) =>
-        [
-          `KNOWN DEFECT until ${each.fixedIn}: ${each.what}: ${each.viewer} must get ${said(each.must)}, gets ${said(each.today)}`,
-          each,
-        ] as const,
+    Object.entries(INACTIVE).flatMap(([status, owner]) =>
+      (["visitor", "stranger", "blocked"] as const).map((viewer) => [status, viewer, owner] as const),
     ),
-  )("%s", async (_title, { owner, viewer, today, must }) => {
-    expect(must).not.toEqual(today);
-    expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer])).toEqual(today.toSorted());
+  )("a %s member has no page for a %s while their PDS still serves it", async (_status, viewer, owner) => {
+    expect(await seen(owner, viewer === "visitor" ? null : VIEWERS[viewer])).toBe("404 not_found");
   });
 
-  test("an inactive member is hidden from people search, and from everyone once their PDS serves nothing", async () => {
+  test("the member still sees their own page once signed in again", async () => {
+    for (const owner of Object.values(INACTIVE)) {
+      await sql.run(
+        `DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${owner}')`,
+      );
+      tokens.set(owner, await members.signIn(owner));
+      expect(await seen(owner, owner)).toEqual(["public"]);
+    }
+  });
+
+  test("they are in no people search, and have no bare page once their records are gone", async () => {
     const { body } = await ask("/search/people", null);
     const listed = (body.data as { did: Did }[]).map((person) => person.did);
     for (const owner of Object.values(INACTIVE)) {
       expect(listed).not.toContain(owner);
       const records = served.get(owner);
       served.delete(owner);
+      await sql.run(`DELETE FROM appview.record WHERE did = '${owner}'`);
       expect(await seen(owner, null)).toBe("404 not_found");
       if (records !== undefined) served.set(owner, records);
     }

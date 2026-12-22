@@ -27,7 +27,7 @@
   {#if error !== null}
     <Alert.Root variant="destructive" role="alert"><Alert.Description>{error}</Alert.Description></Alert.Root>
   {/if}
-  {#if form?.saved && form.unmoved}
+  {#if form?.saved && form.unmoved && !form.finishing}
     <p role="status" class="m-0">
       {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
     </p>

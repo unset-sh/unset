@@ -13,6 +13,9 @@ const EVENTS = [
   // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
   "graph.sync_done",
   "graph.sync_failed",
+  // The graph worker asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  "account.checked",
+  "account.check_failed",
   "page.sync_done",
   "page.sync_failed",
   "page.sync_dropped",
@@ -52,9 +55,17 @@ const EVENTS = [
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
-  // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
+  // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
-  "oauth.state_sweep_failed",
+  // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
+  // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
+  // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
+  "jobs.failed",
+  "jobs.exhausted",
+  "jobs.queue_away",
+  "jobs.queue_back",
+  "jobs.stop_cut",
+  "jobs.off",
   // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
@@ -88,6 +99,9 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  // A batch to a member's private or audience space sent without the fence, their sign-in being older than it (decision
+  // 0024). One line for each batch, no field: none for long enough means the fallback can go.
+  "pds.space_unfenced",
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
@@ -196,6 +210,7 @@ const EVENTS = [
   // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
   // without.
   "sign_in.inbox_failed",
+  "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
   "sign_in.plugin_sync_failed",
   "graph.untell_failed",

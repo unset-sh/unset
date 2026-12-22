@@ -35,19 +35,22 @@ type Json = Record<string, unknown>;
 const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null;
 
 /** An sh.unset.embed.defs#imageRef: an object whose `image` is a strong ref. */
-const refUri = (value: unknown): string | undefined =>
+const imageRef = (value: unknown): { readonly uri: string; readonly cid: string } | undefined =>
   isObject(value) && isObject(value.image) && typeof value.image.uri === "string" && typeof value.image.cid === "string"
-    ? value.image.uri
+    ? { uri: value.image.uri, cid: value.image.cid }
     : undefined;
+const refUri = (value: unknown) => imageRef(value)?.uri;
+
+/** The record and version each image use in `value` names, at any depth. */
+export function namedImages(value: unknown): readonly { readonly uri: string; readonly cid: string }[] {
+  const ref = imageRef(value);
+  if (ref !== undefined) return [ref];
+  if (Array.isArray(value)) return value.flatMap(namedImages);
+  return isObject(value) ? Object.values(value).flatMap(namedImages) : [];
+}
 
 /** Every image URI an image use in `value` names, at any depth. */
-export function imageUris(value: unknown, found = new Set<string>()): Set<string> {
-  const uri = refUri(value);
-  if (uri !== undefined) found.add(uri);
-  else if (Array.isArray(value)) for (const item of value) imageUris(item, found);
-  else if (isObject(value)) for (const item of Object.values(value)) imageUris(item, found);
-  return found;
-}
+export const imageUris = (value: unknown): Set<string> => new Set(namedImages(value).map((image) => image.uri));
 
 /** `value` with every image use whose URI `moved` maps naming that record instead. */
 export function withImages(

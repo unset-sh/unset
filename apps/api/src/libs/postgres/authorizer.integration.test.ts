@@ -10,6 +10,7 @@ import { startTestMembers } from "../auth/test-members.ts";
 import { countProfileLevels, createPostgresAuthorizer, createProfileLevels } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { createMemberRows } from "./member-rows.ts";
+import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -177,13 +178,15 @@ describe("a member being erased", () => {
     const [reading, resume] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
     const pages = createProfileVisibility({
       store: {
-        load: async () => {
+        latestCommit: async () => ({ ok: true, cid: "head" }),
+        loadPage: async () => {
           reading.resolve(undefined);
           await resume.promise;
           return { ok: true, value: { visibility: "public" } };
         },
-        save: async () => ({ ok: false, failure: "pds_unreachable" }),
+        applyWrites: async () => ({ ok: false, failure: "pds_unreachable" }),
       },
+      narrowings: createPageNarrowings(pool),
       facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
       now: () => "2026-12-22T12:00:00.000Z",
       pause: async () => undefined,

@@ -158,10 +158,31 @@ describe("a library image", () => {
   const read = (app: ReturnType<typeof internalApi>, path = `/users/${DID}/images/${RKEY}/${VERSION}`) =>
     app.handle(new Request(`http://backend${path}`));
 
+  /** The owner's public page, with one card that shows the picture. */
+  const shown = {
+    sessions: { current: async () => null },
+    authorizer: { may: async () => "allow" as const },
+    publicProfiles: {
+      read: async () => ({
+        ok: true as const,
+        profile: { did: DID, handle: "owner.test" },
+        cards: [
+          {
+            type: "image",
+            image: { image: { uri: `at://${DID}/sh.unset.embed.image/${RKEY}`, cid: VERSION }, alt: "" },
+          },
+        ] as never,
+        visibility: "public" as const,
+        style: DEFAULT_STYLE,
+      }),
+    },
+  };
+
   test("answers_the_file_bytes_for_its_address_with_no_session", async () => {
     const asked: string[][] = [];
     const app = internalApi(
       testDeps({
+        ...shown,
         libraryImages: {
           read: async (did, rkey, cid) => {
             asked.push([did, rkey, cid]);
@@ -177,6 +198,17 @@ describe("a library image", () => {
     expect(asked).toEqual([[DID, RKEY, VERSION]]);
   });
 
+  test("a_public_page_closed_to_visitors_gives_them_no_picture_either", async () => {
+    for (const [decision, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const) {
+      const authorizer = { may: async () => decision };
+      const libraryImages = { read: () => Promise.reject(new Error("read all the same")) };
+      expect((await read(internalApi(testDeps({ ...shown, authorizer, libraryImages })))).status).toBe(status);
+    }
+  });
+
   test("each_failure_is_its_status_and_code", async () => {
     const cases = [
       ["not_found", 404, "not_found"],
@@ -186,8 +218,8 @@ describe("a library image", () => {
     for (const [reason, status, code] of cases) {
       const app = internalApi(
         testDeps({
+          ...shown,
           libraryImages: { read: async () => ({ ok: false, reason }) },
-          sessions: { current: async () => null },
         }),
       );
       const response = await read(app);
@@ -291,8 +323,11 @@ describe("a library image", () => {
     expect((await read(app({ viewer: null }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, decision: "deny" }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, privateCards: [card("bafyother")] }))).status).toBe(404);
-    for (const page of ["deny", "unavailable"] as const)
-      expect((await read(app({ viewer: OTHER, page, followerCards: [card(VERSION)] }))).status).toBe(404);
+    for (const [page, status] of [
+      ["deny", 404],
+      ["unavailable", 503],
+    ] as const)
+      expect((await read(app({ viewer: OTHER, page, followerCards: [card(VERSION)] }))).status).toBe(status);
     expect((await read(app({ viewer: OTHER, blocked: true }))).status).toBe(404);
     expect((await read(app({ viewer: OTHER, blocked: null }))).status).toBe(404);
     expect(asked).toEqual([]);
@@ -338,10 +373,10 @@ describe("a library image", () => {
 
   test("an_account_unset_does_not_know_is_not_found_and_nothing_is_fetched", async () => {
     const fetched: string[] = [];
-    const app = (known: () => Promise<boolean>) =>
+    const app = (standing: () => Promise<"known" | "hidden" | "unknown">) =>
       internalApi(
         testDeps({
-          members: { has: async () => false, known },
+          members: { has: async () => false, standing },
           sessions: { current: async () => null },
           libraryImages: {
             read: async (did) => {
@@ -357,7 +392,7 @@ describe("a library image", () => {
       );
     for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`]) {
       const unknown = await read(
-        app(async () => false),
+        app(async () => "unknown"),
         path,
       );
       expect(unknown.status).toBe(404);
@@ -372,11 +407,46 @@ describe("a library image", () => {
     expect(fetched).toEqual([]);
   });
 
+  test("a_hidden_member's_pictures_reach_only_the_member_and_are_never_asked_of_a_community", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+    const asked: string[] = [];
+    const community = async () => {
+      asked.push("community");
+      return { ok: true as const, bytes: FILE };
+    };
+    const app = (viewer: Did | null) =>
+      internalApi(
+        testDeps({
+          members: { has: async () => true, standing: async () => "hidden" },
+          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) },
+          communityImages: community,
+          communityAvatars: community,
+          libraryImages: {
+            read: async () => {
+              asked.push("library");
+              return { ok: true, bytes: FILE };
+            },
+            readAvatar: async () => {
+              asked.push("avatar");
+              return { ok: true, bytes: FILE };
+            },
+          },
+        }),
+      );
+    for (const viewer of [null, OTHER])
+      for (const path of [`/users/${DID}/images/${RKEY}/${VERSION}`, `/users/${DID}/avatar`])
+        expect((await read(app(viewer), path)).status).toBe(404);
+    expect(asked).toEqual([]);
+    expect((await read(app(DID as Did))).status).toBe(200);
+    expect((await read(app(DID as Did), `/users/${DID}/avatar`)).status).toBe(200);
+    expect(asked).toEqual(["library", "avatar"]);
+  });
+
   test("a_did_unset_does_not_know_has_its_avatar_asked_of_the_group_host_as_a_community", async () => {
     const asked: unknown[][] = [];
     const app = internalApi(
       testDeps({
-        members: { has: async () => false, known: async () => false },
+        members: { has: async () => false, standing: async () => "unknown" },
         sessions: { current: async () => null },
         communityAvatars: async (...args) => {
           asked.push(args);
@@ -396,7 +466,7 @@ describe("a library image", () => {
     const app = (viewer: string | null) =>
       internalApi(
         testDeps({
-          members: { has: async () => false, known: async () => false },
+          members: { has: async () => false, standing: async () => "unknown" },
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
           communityImages: async (...args) => {
             asked.push(args);

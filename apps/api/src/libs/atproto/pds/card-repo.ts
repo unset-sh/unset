@@ -3,9 +3,9 @@
 import { TID } from "@atproto/common-web";
 import { recordCid } from "@unset-sh/lexicons";
 import { createWebpUpload } from "./blob-upload.ts";
-import { MAIN_PAGE_ADDRESS } from "./page-store.ts";
 import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import type { StoreFailure } from "../../../domains/profile/store.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
@@ -33,10 +33,13 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
     async latestCommit(did) {
       const result = await latestCommit(pdsCall, context(), did);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, cid: result.value };
+      return { ok: true, ...result.value };
     },
     async loadPage(did) {
-      const result = await loadRecord(pdsCall, context(), did, MAIN_PAGE_ADDRESS);
+      const result = await loadRecord(pdsCall, context(), did, {
+        collection: PAGE_COLLECTION,
+        rkey: MAIN_PAGE,
+      });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },

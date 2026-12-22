@@ -39,7 +39,7 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
-  readonly members: Pick<MembersPort, "known">;
+  readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
 
@@ -72,23 +72,37 @@ export function plugin({
   members,
   trust,
 }: ImageDeps) {
-  /** not_found for a DID unset.sh does not know, unavailable when the database cannot tell. */
-  const knownOwner = async (actor: string): Promise<"known" | "not_found" | "unavailable"> => {
+  /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
+  const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
     const did = parseDid(actor);
-    if (did === null) return "not_found";
+    if (did === null) return "unknown";
     try {
-      return (await members.known(did)) ? "known" : "not_found";
+      const standing = await members.standing(did);
+      if (standing !== "hidden") return standing;
+      return (await sessions.current(headers))?.did === did ? "known" : "hidden";
     } catch {
       return "unavailable";
     }
   };
-  /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
-  const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
-    if (viewer === owner) return true;
+  /**
+   * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
+   * are shown that names it. The repo can hold a picture no card shows any more, and is no reason to serve it.
+   */
+  const pictureShown = async (
+    viewer: Did | null,
+    owner: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<"yes" | "no" | "unavailable"> => {
+    if (viewer === owner) return "yes";
     const page = await publicProfiles.read(owner);
-    if (!page.ok) return false;
-    const seen = await visibleCards.seen(viewer, owner, page);
-    return seen.ok && showsImage(seen.cards, owner, rkey, cid);
+    if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
+    // What a visitor is shown everyone is, so most pictures need no question about the viewer.
+    const open = await visibleCards.seen(null, owner, page);
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return "yes";
+    const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
+    if (!seen.ok) return "unavailable";
+    return showsImage(seen.cards, owner, rkey, cid) ? "yes" : "no";
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
   // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
@@ -102,7 +116,7 @@ export function plugin({
     .get(
       "/users/:actor/images/:rkey/:cid",
       {
-        // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
+        // Open to visitors: the handler answers only with a card the caller is shown.
         public: true,
         params: LibraryImageParams,
         response: {
@@ -118,31 +132,33 @@ export function plugin({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
-            "be read, or no picture check is mounted or answered (domains/image/served.ts).",
+            "be read, who may see the owner's cards could not be told, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },
       async ({ params, request, set, status }) => {
-        const owner = await knownOwner(params.actor);
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
           const group = parseDid(params.actor);
           if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
           const viewer = await sessions.current(request.headers);
           result = await communityImages(group, params.rkey, params.cid, viewer?.did);
-        } else result = await libraryImages.read(params.actor, params.rkey, params.cid);
-        // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
-        // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
-        // names this very version, so the card's audience decides (profile/visible-cards.ts).
-        if (owner === "known" && !result.ok && result.reason === "not_found") {
-          const viewer = await sessions.current(request.headers);
-          const owner = parseDid(params.actor);
-          if (viewer !== null && owner !== null && (await embedSeen(viewer.did, owner, params.rkey, params.cid)))
-            result = await privateImages.read(owner, params.rkey, params.cid, viewer.did);
+        } else {
+          const viewer = (await sessions.current(request.headers))?.did ?? null;
+          const member = params.actor as Did;
+          const shown = await pictureShown(viewer, member, params.rkey, params.cid).catch(() => "unavailable" as const);
+          if (shown === "unavailable") return status(503, problem(503, "pds_unreachable"));
+          if (shown === "no") return status(404, problem(404, "not_found"));
+          result = await libraryImages.read(member, params.rkey, params.cid);
+          // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
+          if (viewer !== null && !result.ok && result.reason === "not_found")
+            result = await privateImages.read(member, params.rkey, params.cid, viewer);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
@@ -189,11 +205,12 @@ export function plugin({
           tags: ["images"],
         },
       },
-      async ({ params, query, set, status }) => {
-        const owner = await knownOwner(params.actor);
+      async ({ params, query, request, set, status }) => {
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose about record names its avatar.
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));

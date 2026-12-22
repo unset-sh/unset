@@ -2,7 +2,7 @@
 // it is given is the egress guard's, under an internal policy for SearXNG's one origin, so the time, size, no-redirect
 // and content-type limits are the guard's. SearXNG is trusted to search, not to be right: every result is checked
 // before it leaves this adapter.
-import { classifyAddress, isInternalName, type Fetch } from "../egress/index.ts";
+import { isPublicHost, type Fetch } from "../egress/index.ts";
 import {
   MAX_QUERY,
   MAX_SEARCH_ENGINES,
@@ -64,12 +64,7 @@ export function imageProxy(value: unknown): { path: string; original: URL } | nu
   if (url.pathname !== "/image" || url.hash || [...url.searchParams.keys()].length !== 2) return null;
   if (!/^[a-f0-9]{64}$/.test(url.searchParams.get("h") ?? "")) return null;
   const original = link(url.searchParams.get("url"));
-  if (
-    !original ||
-    isInternalName(original.hostname) ||
-    (/^[\d.]+$/.test(original.hostname) && classifyAddress(original.hostname) !== "public")
-  )
-    return null;
+  if (!original || !isPublicHost(original.hostname)) return null;
   // This is syntax/literal validation. SearXNG's outbound network must separately deny private DNS/redirect targets.
   return { path: url.pathname + url.search, original };
 }

@@ -46,6 +46,27 @@ Every outbound request that a caller can influence names a policy. The guard res
 answer against the policy (public or private addresses, never a reserved range), and connects to the vetted address
 itself. A check followed by a second resolution would lose to DNS rebinding, so the name is never resolved again.
 
+`address-policy.ts` is the one place that decides which host names and addresses may be dialled. `ipaddr.js` reads
+the addresses; the ranges, from the IANA special-purpose registries, are ours. The rules:
+
+- One answer that is not allowed, or cannot be read, refuses the whole lookup.
+- When DNS leaves one address family unanswered, the addresses of the other are used, checked the same way. The missing
+  family has half the lookup's time to answer and is never dialled. When neither family gives an address, the request
+  is refused.
+- A public request reaches public addresses only. An internal one reaches private and loopback addresses only.
+- IPv6 outside `2000::/3` is refused, apart from unique-local and loopback addresses for internal requests and the two
+  forms below. 6to4, Teredo and IPv4-compatible addresses are refused whatever they hold.
+- An IPv4-mapped address counts as the IPv4 address in it. One behind the NAT64 prefix `64:ff9b::/96` is public when
+  the IPv4 address in it is, and otherwise refused, for internal requests too.
+- A host with a zone ID, an empty or overlong label, more than one trailing dot or a stray bracket is malformed, and
+  refused before any DNS question. One trailing dot is the DNS root and is dropped.
+
+`isPublicHost` applies the same rules to a URL that something else will fetch, such as a picture SearXNG proxies. It
+looks nothing up, so whatever fetches the URL has to check the answers itself.
+
+`apps/api/scripts/egress-socket-check.sh` checks on Linux, from the server's socket, that `fetch` connects to exactly
+the address the policy accepted. Run it with Docker after a Bun upgrade or a change to how the guard dials.
+
 On Bun the connection is `fetch` to the vetted address, with the original name kept for `Host`, SNI and the
 certificate check. An undici `Agent` with a pinned lookup is not used: Bun replaces undici with a shim whose connect
 hooks do nothing, so a guard built on them would stop guarding without any error.
@@ -102,6 +123,50 @@ never waits for a connection and limits from process memory meanwhile.
 
 [`outage.test.ts`](../src/libs/valkey/outage.test.ts) holds these rules against a real Valkey that it cuts off, silences and
 restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis).
+
+## Background jobs (`libs/valkey/jobs.ts`)
+
+Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
+retries and shutdown; what a job does stays with its feature. The first job deletes expired sign-in state
+(`wiring/housekeeping.ts`).
+
+Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work.
+
+```mermaid
+flowchart LR
+  A[Commit the change] --> B[enqueue its id]
+  B -- taken --> C[A worker in either API copy runs it]
+  B -- refused --> D[The row waits]
+  D --> E[The job's sweep: at start, soon after a refusal or a lost queue, and on its schedule]
+  E --> B
+  C -- fails --> F[Retry: 1, 2, 4 and 8 s later] --> C
+  C -- fifth start fails --> G[jobs.exhausted, and jobsExhausted in /health]
+```
+
+To add a job, call `jobs.start({ name, run, sweep, timeoutMs })` where the feature is wired, and call the `enqueue` it
+returns after the commit.
+
+- **`run(id, signal)`** rereads the rows and may run twice for the same change, so its effect is safe to repeat. It stops
+  when `signal` aborts. A job carries its id only, never content, an email address or a code.
+- **`enqueue(id)`** rejects when the queue did not take the request; it never reports work as asked for that was not.
+  Asking again before the run starts changes nothing. Asking while it runs gives one more run afterwards.
+- **`sweep`** names the id whose run finds what Postgres still holds. A feature with many rows lists the due ones there,
+  by Postgres's clock, and enqueues each.
+- **One run per id at a time,** across API copies. The exception is a worker that lost Valkey for over 30 seconds: another
+  takes its job over while the first may still be busy, which is why a run is safe to repeat.
+- **Attempts** count starts, so a job that kills its process stops too. A new request starts a new count: a feature that
+  must give up for good keeps its count in its own row.
+- **Failures** reach Valkey and the log as the error's class and phase, such as `run: PostgresError`. Its message, stack
+  and cause stay out, because a database error can hold a member's data.
+- **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
+  lower it. The health answer waits a second for it at most, then leaves it out.
+- **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
+  or after the restart.
+
+BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
+server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and the last 100 failed ones.
+[`jobs.integration.test.ts`](../src/libs/valkey/jobs.integration.test.ts) holds these rules against a real Valkey and
+Postgres.
 
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
@@ -255,6 +320,9 @@ or event bus. Each follows the same rule, and a new queue follows it too:
   it. `unread_since` holds when the first try failed to read it, and only a try that reads it clears that. A day later
   the page is closed to everyone but its owner until it can be read (`page.closed_unread`). The queue holds at most one row per DID; a DID with no account here leaves it at its
   first run, and a member's row goes with their erasure, so members bound it even when a PDS never comes back.
+- `app.page_narrowing` is not a queue of its own: before each pass the graph worker queues `page_change` for every
+  unfinished change that is due (`libs/postgres/page-narrowings.ts` `wake`), backing off from 30 seconds to about an
+  hour and never giving up, so a `page_change` dropped after its last try does not end one.
 - Every drop is logged with an event code and counts, never a member id: `page.sync_dropped`, `plugin.event_dropped`,
   `plugin.event_unreadable` and `plugin.event_gone`. A raise that fails is logged as `plugin.event_raise_failed`; the
   member's own action has already succeeded.
@@ -283,6 +351,12 @@ signatures and structure, backfills a repo when it is added and resends each eve
   public and its `visibility` must apply.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
   indexers may share the channel.
+- An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
+  answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
+  the graph worker first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  reported keeps the read from its PDS, once the PDS says it is active.
+- A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the graph worker. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
@@ -297,7 +371,7 @@ adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider ch
 
 This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
-Expired OAuth state, the notification sweep, the expired-session sweep, evidence retention, the erasure retry, the
-abandoned sign-up sweep and the sweep of agents' expired tokens run at API startup and hourly. They are the accepted narrow housekeeping exceptions to the
-worker boundary, and reads enforce each expiry without them. Other independent background work keeps the worker
-boundary, idempotency and partial-failure recovery.
+The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
+the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
+without them. Expired OAuth state is a [background job](#background-jobs-libsvalkeyjobsts), and so is any new background
+work.

@@ -91,6 +91,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     profile: read.profile,
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
+    versions: own.ok ? (own.versions ?? []) : [],
     publicCards: [],
     asPublic: false,
     previewAs: null,

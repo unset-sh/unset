@@ -2,6 +2,7 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
@@ -269,7 +270,7 @@ describe("notification store", () => {
     await store.insert(alice.userId, { reason: "friend_request", topic: "dave.test" }, at(2));
     await store.insert(alice.userId, { reason: "new_follower", topic: "carol.test" }, at(3));
     await store.insert(bob.userId, { reason: "friend_request", topic: "carol.test" }, at(4));
-    await store.retract(alice.userId, "friend_request", ["carol.test", "did:plc:carol"]);
+    await store.retract(alice.userId, "friend_request", "did:plc:carol" as Did, ["carol.test"]);
     expect((await store.list(alice, 10)).map((e) => [e.reason, e.topic])).toEqual([
       ["new_follower", "carol.test"],
       ["friend_request", "dave.test"],

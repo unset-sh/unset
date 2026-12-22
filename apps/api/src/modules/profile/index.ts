@@ -6,7 +6,7 @@ import { Elysia } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
-import { cardVisibility } from "../../domains/page/visibility.ts";
+import { levelHeld, type Narrowings } from "../../domains/page/narrowing.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
 import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
 import type { PublicPages } from "../../domains/authz/public-page.ts";
@@ -44,6 +44,7 @@ export type ProfileDeps = {
   readonly publicProfiles: PublicProfilesPort;
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
+  readonly narrowings: Pick<Narrowings, "of">;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
@@ -63,6 +64,7 @@ export function plugin({
   profiles,
   publicProfiles,
   privatePages,
+  narrowings,
   discoverability,
   authorizer,
   publicPages,
@@ -77,6 +79,7 @@ export function plugin({
     publicPages,
     audiencePages,
     graph,
+    narrowings,
   });
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
@@ -212,7 +215,10 @@ export function plugin({
         },
       },
       async ({ params, query, request, status }) => {
-        const result = await publicProfiles.read(params.actor);
+        const viewer = await sessions.current(request.headers);
+        // A preview is an outsider's read, so what is hidden from them is hidden in it.
+        const previewing = query.as !== undefined && query.as !== "me";
+        const result = await publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
         if (result.ok) {
           const { profile, visibility } = result;
           const owner = profile.did as Did;
@@ -233,7 +239,6 @@ export function plugin({
             style: result.style,
             ...((await newcomer) ? { newMember: true as const } : {}),
           };
-          const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
           // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
           // the space hosts follow, so the preview cannot show more than they would.
@@ -247,7 +252,7 @@ export function plugin({
                 cards: presentCards(result.cards, result.cards),
               };
             const extra = await privatePages.read(owner, (ref) =>
-              audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
+              audienceIncludes(as, levelHeld(visibility, ref, result.held)),
             );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return {
@@ -273,7 +278,6 @@ export function plugin({
         // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
         if (result.reason === "no_records") {
           if (await members.has(result.did)) {
-            const viewer = await sessions.current(request.headers);
             return {
               did: result.did,
               handle: result.handle,

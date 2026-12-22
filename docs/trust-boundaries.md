@@ -22,7 +22,7 @@ boundary holds until its row lands.
 | PDS and PLC                       | Members' records and identities (outside Unset, except staging's test PDS and group PLC) | The authoritative records                                                    |
 | OpenFGA                           | Authorization facts                                                                      | Tuples projected from records and app data                                   |
 | Postgres                          | Application data, Better Auth, the AppView, the door's schema                            | One role per process, two for the API                                        |
-| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent queue and tokens                                             | ACL users per process on the queue                                           |
+| Valkey (cache) and Valkey (queue) | Forgetful cache; persistent jobs, queue and tokens                                       | ACL users per process on the queue                                           |
 | RustFS                            | S3-compatible object storage                                                             | Chat attachments, plugin packages                                            |
 
 ## Who decides who may read a page
@@ -141,6 +141,15 @@ and database.
 through the egress guard (`apps/api/src/libs/egress/`), which vets the resolved address. Link previews and
 agents' client metadata, whose addresses a member or an agent picks, use a guard without the `INTERNAL_HOSTS`
 exception, so they never reach unset's own PDS.
+
+**Account status.** An inactive event hides an account at once. Only its PDS's own answer shows it again, because a
+replayed or late event could otherwise lift a restriction (`apps/api/docs/libs.md`, AppView indexer).
+
+**Changes to fewer people.** A card or page made less open is recorded in Postgres before any other write, and every
+read by someone else is held to that level until every write has landed. After that, versions the index has from before
+stay hidden. A failure or a retry never opens anything, and only the member asking again lifts it
+([decision 0023](decisions/0023-a-pending-change-only-removes-access.md)). This covers what unset shows: the member's
+PDS answers anyone directly until the public copy is deleted.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS,
