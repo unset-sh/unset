@@ -22,6 +22,7 @@ import {
   authzLevel,
   narrows,
   type PageRecord,
+  cardsLevel,
   readVisibility,
   type Visibility,
   withVisibility,
@@ -195,6 +196,12 @@ export function createProfileVisibility(options: VisibilityOptions) {
       // Whether the member ever chose: a page with no level reads as public, but nobody picked that.
       const chosen = typeof loaded.value === "object" && loaded.value !== null && "visibility" in loaded.value;
       return { ok: true, visibility: readVisibility(loaded.value), chosen };
+    },
+
+    /** The level the page's cards are copied to its audiences at (page/visibility.ts); null when it cannot be read. */
+    async cardsLevel(did: Did): Promise<Visibility | null> {
+      const loaded = await store.load(did);
+      return loaded.ok ? cardsLevel(loaded.value) : null;
     },
 
     async set(

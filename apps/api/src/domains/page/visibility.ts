@@ -38,6 +38,15 @@ export function readVisibility(stored: unknown): Visibility {
 }
 
 /**
+ * The level a page's cards are copied to its audiences at. As `readVisibility`, but where there is no page its cards are
+ * the owner's alone: they can be left from a closed page whose record another app deleted.
+ */
+export const cardsLevel = (stored: unknown): Visibility => (stored === null ? "only-me" : readVisibility(stored));
+
+/** Whether the page names its level, as every page set public here does (`withVisibility`). */
+export const namesLevel = (stored: unknown): boolean => storedObject(stored).visibility !== undefined;
+
+/**
  * The page to write over `existing` with `visibility` set; cards and other fields are kept and not judged. A first page
  * gets `now`; public is written out so the choice reads the same to every app.
  */

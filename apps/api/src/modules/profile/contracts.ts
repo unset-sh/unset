@@ -82,7 +82,12 @@ export type PrivatePagesPort = {
 };
 
 /** The owner's main page as its public records give it: its level, and the cards in the repo. */
-export type OwnerPage = { readonly visibility: Visibility; readonly cards: readonly PublicCard[] };
+export type OwnerPage = {
+  readonly visibility: Visibility;
+  readonly cards: readonly PublicCard[];
+  /** There is no page record: never saved, or deleted. */
+  readonly noPage?: true;
+};
 
 export type SeenCards =
   | { readonly ok: true; readonly cards: readonly PublicCard[]; readonly restricted?: true }

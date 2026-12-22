@@ -187,6 +187,19 @@ describe("after the page's own level changes", () => {
     expect(w.closed.has(`card/${RKEY}`)).toBe(false);
   });
 
+  test.each([
+    ["deleted", null],
+    ["made again with no level chosen", { $type: "sh.unset.actor.page", cards: [], createdAt: NOW }],
+  ])("a closed page whose record was %s elsewhere publishes none of its cards", async (_how, record) => {
+    const w = world("owner-only");
+    await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments);
+    w.open.clear();
+    if (record !== null) w.open.set("page/self", record);
+    expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);
+    expect([...w.open.keys()].filter((key) => key.startsWith("card/"))).toEqual([]);
+    expect(w.closed.get(`card/${RKEY}`)).toEqual(CARD);
+  });
+
   test("a card already where its level puts it stays", async () => {
     const w = world();
     expect(await rehomeCards(w.stores, DID, NOW, NO_FILES, readOwnedDocuments)).toBe(0);

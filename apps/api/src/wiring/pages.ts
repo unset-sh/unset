@@ -59,15 +59,12 @@ export function wirePages(
   };
   /** Caller holds the same owner lock for a source mutation or sign-in backfill. */
   const publishAudiences = async (did: Did): Promise<boolean> => {
-    const level = await pages.get(did);
-    if (!level.ok) return false;
-    const published = await publishAudience(did, level.visibility, {
+    const level = await pages.cardsLevel(did);
+    if (level === null) return false;
+    const published = await publishAudience(did, level, {
       private: createSpaceCardRepo(pdsCall),
       audiences: audienceStores,
-      currentVisibility: async () => {
-        const current = await pages.get(did);
-        return current.ok ? current.visibility : null;
-      },
+      currentVisibility: () => pages.cardsLevel(did),
     });
     if (!published) log.warn("page.audience_unpublished");
     return published && pageLease.held();

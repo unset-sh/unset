@@ -7,7 +7,14 @@ import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
 import { fileOf, imageUri, imageUris, withImages } from "../profile/pictures.ts";
 import { CARD_COLLECTION, cardRef, entriesFit } from "./public-page.ts";
 import type { StoreFailure } from "../profile/store.ts";
-import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+import {
+  cardVisibility,
+  MAIN_PAGE,
+  namesLevel,
+  PAGE_COLLECTION,
+  readVisibility,
+  type Visibility,
+} from "./visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 
@@ -275,7 +282,9 @@ export async function setCardVisibility(
 
 /**
  * After the page's own level changed, moves every card whose place no longer matches its level. Answers how many could
- * not be moved; the page's queued change (appview.page_change) has the graph worker retry them.
+ * not be moved; the page's queued change (appview.page_change) has the graph worker retry them. Private cards are
+ * published only on a page that names its level: one that names none can be a new page over the cards of a closed one
+ * whose record was deleted.
  */
 export async function rehomeCards(
   stores: Stores,
@@ -293,10 +302,13 @@ export async function rehomeCards(
   const page = await stores.public.loadPage(did);
   if (!page.ok) return 1;
   const level = readVisibility(page.value);
+  const publishes = namesLevel(page.value);
   const [open, closed] = await Promise.all([read(stores.public, did), read(stores.private, did)]);
   const misplaced = [
     ...(open.ok ? open.cards.filter((card) => cardVisibility(level, card.visibility) !== "public") : []),
-    ...(closed.ok ? closed.cards.filter((card) => cardVisibility(level, card.visibility) === "public") : []),
+    ...(closed.ok && publishes
+      ? closed.cards.filter((card) => cardVisibility(level, card.visibility) === "public")
+      : []),
   ];
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
   // One at a time: each move swaps on both stores' heads, which the one before it changed.

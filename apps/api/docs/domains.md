@@ -83,6 +83,11 @@ entry. A change across stores writes the card and its entry in the new store fir
 one, so a failure part way leaves the card in both places, never in neither. The next change of its level keeps the
 copy where that level puts it and deletes the other.
 
+When another app deletes the page record, the cards of a page that was closed are still in the personal space and its
+audiences' spaces. Without a page they are the owner's alone: nobody else is shown one, the audiences' copies are taken
+back, and none is moved to the repo. A new page over them publishes a card that follows the page only once it names its
+level, which choosing one in unset.sh always does.
+
 A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
 written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its

@@ -162,6 +162,14 @@ const OWNERS = Object.fromEntries(LEVELS.map((level, i) => [level, did(`owner${"
 >;
 /** Signed in and saved a profile, but no page. */
 const NO_PAGE = did("nopage");
+/** Had a page kept from everyone, or from some, and deleted its record with another app; their cards are still there. */
+const DELETED = {
+  "signed-in": did("gonesigned"),
+  followers: did("gonefollow"),
+  friends: did("gonefriend"),
+  chosen: did("gonechosen"),
+  "only-me": did("goneonly"),
+} as const;
 /** Saved a page that names no level. */
 const NO_LEVEL = did("nolevel");
 /** Has a session and a page for signed-in members, but nothing says who owns either. */
@@ -450,7 +458,7 @@ beforeAll(async () => {
   };
   const signedIn = [
     ...[...Object.values(VIEWERS), ...Object.values(OWNERS), REVOKED, ENDED],
-    ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED)],
+    ...[NO_PAGE, NO_LEVEL, ERASED, ERASED_LATE, ...Object.values(RETURNED), ...Object.values(DELETED)],
     ...[...Object.values(STRICTER), MISPLACED, HALF_MOVED, ...Object.values(INACTIVE)],
   ];
   for (const member of signedIn) {
@@ -462,6 +470,12 @@ beforeAll(async () => {
     const stored = level === "a level unset does not know" ? "everyone" : level;
     await savePage(OWNERS[level], stored);
     await recordLevel(OWNERS[level], authzLevel(readVisibility({ visibility: stored })));
+  }
+  for (const [level, owner] of Object.entries(DELETED)) {
+    await savePage(owner, level);
+    await sql.run(`DELETE FROM appview.record WHERE did = '${owner}' AND collection = '${PAGE_COLLECTION}'`);
+    // What the worker records when it finds no page.
+    await recordLevel(owner, authzLevel(readVisibility(null)));
   }
   await indexed(NO_PAGE, "sh.unset.actor.profile", { $type: "sh.unset.actor.profile", displayName: "New" });
   tokens.set(UNOWNED, await members.signIn(UNOWNED));
@@ -546,6 +560,16 @@ describe("a page with something missing", () => {
     expect(await seen(NO_PAGE, NO_PAGE)).toEqual([]);
     for (const viewer of [null, VIEWERS.stranger, VIEWERS.follower]) expect(await seen(NO_PAGE, viewer)).toBe(NOTHING);
   });
+
+  test.each(Object.entries(DELETED))(
+    "a page for %s whose record was deleted elsewhere shows its cards to its owner alone",
+    async (_level, owner) => {
+      for (const viewer of [null, ...Object.values(VIEWERS)]) expect(await seen(owner, viewer)).toBe(NOTHING);
+      expect(await seen(owner, owner)).toEqual(sorted(CARDS));
+      for (const audience of ["public", "followers", "friends", "chosen"])
+        expect(await seen(owner, owner, {}, `?as=${audience}`)).toBe(NOTHING);
+    },
+  );
 
   test("a page that names no level is a public one, on which only its public cards are open to all", async () => {
     expect(await seen(NO_LEVEL, null)).toEqual(sorted(SEEN.public.visitor));
