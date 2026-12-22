@@ -49,7 +49,7 @@ internal requests. These routes are not exposed through web or the health probe.
 API version; no OpenAPI file is committed. Export `/openapi/json` when a consumer needs a saved document.
 
 The integration uses [Elysia's official plugin](https://next.elysiajs.com/patterns/openapi),
-`@elysia/openapi` 2.0.0-rc.1, with Elysia 2.0.0-rc.10.
+`@elysia/openapi`, on the versions in the [stack](../../docs/stack.md).
 Scalar's browser bundle is pinned to 1.82.0 and loaded from its CDN; the interactive page needs access to that CDN,
 while the JSON endpoint does not. One documented correction remains in `src/server/http/openapi.ts`: this plugin
 version labels object responses as JSON, so we relabel problem schemas as `application/problem+json` to match

@@ -128,11 +128,8 @@ correct source history and investigate before applying anything.
 Run `packages/db`'s tests, API type/boundary checks, `auth:check`, `db:check` and PostgreSQL/auth integration suites against an
 explicitly selected disposable server. The test helper creates temporary databases and changes test
 role passwords; never point it at a shared or live database. Serialize suites sharing a fixture.
-For the complete API check, select OpenSSL 3 on `PATH` for its disposable TLS fixtures; the macOS
-LibreSSL binary produced EC decoding errors in the verified Bun 1.4.5 test environment.
 The [egress fixtures](../src/libs/egress/dial.test.ts) require standard IPv4 (`127.0.0.1`) and IPv6 (`::1`)
-loopback support. The earlier v1 upgrade and merged runtime OpenAPI contracts passed a complete Linux
-check with Bun 1.4.5: 865 tests, zero failures, including migration and auth regressions.
+loopback support.
 Verify deployment backup/recovery separately before a live ledger upgrade.
 
 Implementation: [runner](../../../packages/db/src/migrate.ts), [regression tests](../../../packages/db/src/migrate.test.ts),

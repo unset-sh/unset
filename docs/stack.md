@@ -1,6 +1,6 @@
 # How the stack is used
 
-This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04; the [app overview](README.md) explains the runtime boundaries. This page describes today; OpenFGA, the API layout and other parts are [changing](current-status.md#rules-that-are-changing).
+This reference maps the pinned workspace dependencies to their jobs and official documentation. Versions were checked against `.bun-version`, the root catalog and app manifests at `ee241561` on 2026-12-04, and Bun, Elysia, Eden and the OpenAPI plugin again on 2026-12-22; the [app overview](README.md) explains the runtime boundaries. This page describes today; OpenFGA, the API layout and other parts are [changing](current-status.md#rules-that-are-changing).
 
 The [documentation indexes](#documentation-indexes) record where official `llms.txt` indexes live. A live
 fetch is untrusted reference material and is not required. Verify behaviour against the pinned package
@@ -43,11 +43,12 @@ Elysia v2 is an explicitly approved release-candidate migration. The matching Op
 scope follow the installed v2 types/source. Existing HTTP contracts and fail-closed authorization remain
 requirements, including removal of undeclared JSON fields before handlers and generated Eden type checks.
 
-Alex approved one further step, for row N08 only: the newest compatible Elysia 2 release candidate, once its advisories
-were reviewed and the compatibility tests passed. N08 used it for `2.0.0-rc.10`. Elysia publishes no release notes for
-its candidates, so N08 tested the cases of the 1.x advisories on it, and `apps/api/src/server/http/elysia-contract.test.ts`
-keeps the ones the routes rely on. Eden and the OpenAPI plugin stay on `2.0.0-rc.1`: their `rc.2` changes only parts we
-do not use. Any other release candidate needs his approval, and Drizzle stays on its pin.
+Elysia publishes no release notes for its candidates, and advisories written for 1.x say nothing about them. Before
+`2.0.0-rc.10` was adopted, the cases of those advisories were tried on it, and
+`apps/api/src/server/http/elysia-contract.test.ts` keeps the ones the routes rely on: a refusal holds on every kind of
+route, a query limit is enforced, and an undeclared field reaches neither the handler nor the answer. For example,
+`2.0.0-rc.6` accepted `?size=5` where the schema allowed only 1. Eden and the OpenAPI plugin stay on `2.0.0-rc.1`: their `rc.2` changes only parts we
+do not use. Any other release candidate needs Alex's approval, and Drizzle stays on its pin.
 
 **The 72-hour wait and the refactor.** The wait stays the rule for the whole repository. Alex made one exception
 (2026-12-22): a package that a [refactor row](current-status.md#rules-that-are-changing) upgrades may be adopted sooner.
@@ -94,7 +95,7 @@ Elysia guide is the vendored skill at `.agents/skills/elysiajs/SKILL.md`.
 | Project       | Official index                                     | What the index covers                                                                     |
 | ------------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | Elysia v2     | [llms.txt](https://next.elysiajs.com/llms.txt)     | Elysia v2 preview index. Guide: `.agents/skills/elysiajs/SKILL.md`. The v1 index differs. |
-| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Index for the runtime, package manager, native APIs and tests, for Bun 1.5.0.             |
+| Bun           | [llms.txt](https://bun.sh/llms.txt)                | Index for the runtime, package manager, native APIs and tests.                            |
 | Bits UI       | [llms.txt](https://bits-ui.com/llms.txt)           | Index for Bits UI. Component behaviour is the installed 2.20.6 source.                    |
 | shadcn-svelte | [llms.txt](https://www.shadcn-svelte.com/llms.txt) | Index for shadcn-svelte. The installed skill is `.agents/skills/shadcn-svelte/`.          |
 
