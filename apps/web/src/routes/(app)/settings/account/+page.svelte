@@ -226,7 +226,7 @@
 <Card.Root>
   <Card.Header><Card.Title><h2>Sign out</h2></Card.Title></Card.Header>
   <Card.Content>
-    <form method="POST" action="/logout" class={action}>
+    <form method="POST" action={asOpened("/logout")} class={action}>
       <p class="m-0 text-sm text-muted-foreground">Signs this browser out of unset.</p>
       <Button type="submit" variant="outline" class="shrink-0"><Icon name="signout" size={16} />Sign out</Button>
     </form>
@@ -327,7 +327,7 @@
         <DeletionRequest deletion={data.deletion} {canConfirm} now={data.now} error={requestError} />
       {/if}
       {#if form?.signInAgain}
-        <form method="POST" action="/logout">
+        <form method="POST" action={asOpened("/logout")}>
           <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
         </form>
       {/if}

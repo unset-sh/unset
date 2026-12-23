@@ -4,7 +4,10 @@
     "limit": "default",
     "maxBody": 1024,
     "search": true,
-    "session": "optional"
+    "session": "optional",
+    "takesAnyMember": {
+      "theme": "kept in this browser alone"
+    }
   },
   "/(app)/@[actor=actor]": {
     "group": "app",
@@ -12,8 +15,7 @@
     "search": true,
     "session": "optional",
     "writeLimit": "profile",
-    "maxBody": 20480,
-    "openedFor": true
+    "maxBody": 20480
   },
   "/(app)/communities": {
     "group": "app",
@@ -25,24 +27,21 @@
     "limit": "default",
     "session": "optional",
     "writeLimit": "profile",
-    "maxBody": 65536,
-    "openedFor": true
+    "maxBody": 65536
   },
   "/(app)/communities/[actor=actor]/avatar": {
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 256,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/communities/[actor=actor]/join": {
     "group": "app",
     "limit": "default",
     "writeLimit": "communityJoins",
     "session": "required",
-    "maxBody": 16384,
-    "openedFor": true
+    "maxBody": 16384
   },
   "/(app)/communities/[actor=actor]/pictures": {
     "group": "static",
@@ -54,16 +53,14 @@
     "limit": "default",
     "writeLimit": "communitySettings",
     "session": "required",
-    "maxBody": 65536,
-    "openedFor": true
+    "maxBody": 65536
   },
   "/(app)/communities/new": {
     "group": "app",
     "limit": "default",
     "writeLimit": "communities",
     "session": "required",
-    "maxBody": 8192,
-    "openedFor": true
+    "maxBody": 8192
   },
   "/(app)/explore": {
     "group": "app",
@@ -79,39 +76,41 @@
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "optional"
+    "session": "optional",
+    "takesAnyMember": {
+      "hidePasskey": "kept in this browser alone",
+      "hideStarters": "kept in this browser alone",
+      "takeBreak": "kept in this browser alone",
+      "endBreak": "kept in this browser alone"
+    }
   },
   "/(app)/me/@[actor=actor]": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 24576,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/avatar": {
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 256,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/bookmarks": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/cards/[rkey]/visibility": {
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 512,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/images": {
     "group": "static",
@@ -119,8 +118,7 @@
     "writeLimit": "profile",
     "maxBody": 30065536,
     "deadlineMs": 111000,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/link-previews": {
     "group": "static",
@@ -133,32 +131,28 @@
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/me/pictures/library": {
     "group": "static",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/notifications": {
     "group": "app",
     "limit": "default",
     "writeLimit": "notifications",
     "maxBody": 4096,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/plugins/[name]": {
     "group": "app",
     "limit": "default",
     "writeLimit": "plugins",
     "maxBody": 16384,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/plugins/[name]/frame/[ui]": {
     "group": "static",
@@ -190,7 +184,10 @@
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "required"
+    "session": "required",
+    "takesAnyMember": {
+      "default": "kept in this browser alone"
+    }
   },
   "/(app)/settings/account": {
     "group": "app",
@@ -198,8 +195,7 @@
     "writeLimit": "codes",
     "maxBody": 1024,
     "deadlineMs": 90000,
-    "session": "onboarding",
-    "openedFor": true
+    "session": "onboarding"
   },
   "/(app)/settings/account/export": {
     "group": "static",
@@ -210,55 +206,48 @@
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/blocked": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 4096,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/notifications": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 32768,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/plugins": {
     "group": "app",
     "limit": "default",
     "maxBody": 4096,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/privacy": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 8192,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/profile": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 12288,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/search": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 2097152,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/security": {
     "group": "app",
@@ -275,15 +264,13 @@
       "emailVerify": "codes"
     },
     "maxBody": 8192,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/settings/security/message-history": {
     "group": "app",
     "limit": "default",
     "maxBody": 8192,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/(app)/signed-out": {
     "group": "app",
@@ -317,7 +304,13 @@
     "writeLimit": "codes",
     "maxBody": 8192,
     "session": "optional",
-    "framable": true
+    "framable": true,
+    "takesAnyMember": {
+      "passkeyOptions": "asks the signed-in member to confirm, for chat",
+      "passkeyCheck": "asks the signed-in member to confirm, for chat",
+      "confirmCodeSend": "asks the signed-in member to confirm, for chat",
+      "codeCheck": "asks the signed-in member to confirm, for chat"
+    }
   },
   "/chat/sign-in": {
     "group": "public",
@@ -327,15 +320,17 @@
   "/client-errors": {
     "group": "static",
     "limit": "clientErrors",
-    "maxBody": 512
+    "maxBody": 512,
+    "takesAnyMember": {
+      "default": "names no account"
+    }
   },
   "/connect": {
     "group": "public",
     "limit": "default",
     "writeLimit": "security",
     "maxBody": 12288,
-    "session": "optional",
-    "openedFor": true
+    "session": "optional"
   },
   "/health": {
     "group": "static",
@@ -356,14 +351,20 @@
     "limit": "default",
     "writeLimit": "login",
     "maxBody": 2048,
-    "session": "optional"
+    "session": "optional",
+    "takesAnyMember": {
+      "default": "signs in, as nobody yet"
+    }
   },
   "/login/again": {
     "group": "public",
     "limit": "default",
     "writeLimit": "signInAgain",
     "maxBody": 1024,
-    "session": "required"
+    "session": "required",
+    "takesAnyMember": {
+      "default": "signs the member signed in now in again"
+    }
   },
   "/login/continue": {
     "group": "public",
@@ -374,12 +375,18 @@
     "limit": "default",
     "writeLimit": "login",
     "maxBody": 256,
-    "session": "optional"
+    "session": "optional",
+    "takesAnyMember": {
+      "default": "signs in, as nobody yet"
+    }
   },
   "/logout": {
     "group": "public",
     "limit": "default",
-    "maxBody": 1024
+    "maxBody": 1024,
+    "takesAnyMember": {
+      "default": "ends this browser's session, whoever's it is"
+    }
   },
   "/oauth-client-metadata.json": {
     "group": "static",
@@ -390,8 +397,7 @@
     "limit": "default",
     "writeLimit": "visitorReport",
     "maxBody": 16384,
-    "session": "optional",
-    "openedFor": true
+    "session": "optional"
   },
   "/robots.txt": {
     "group": "static",
@@ -407,8 +413,7 @@
     "limit": "default",
     "writeLimit": "codes",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/setup/confirm": {
     "group": "app",
@@ -437,39 +442,34 @@
     "group": "app",
     "limit": "default",
     "maxBody": 8192,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/setup/privacy": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/setup/profile": {
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
     "maxBody": 12288,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/setup/security-email": {
     "group": "app",
     "limit": "default",
     "writeLimit": "codes",
     "maxBody": 1024,
-    "session": "required",
-    "openedFor": true
+    "session": "required"
   },
   "/setup/terms": {
     "group": "app",
     "limit": "default",
     "maxBody": 1024,
-    "session": "onboarding",
-    "openedFor": true
+    "session": "onboarding"
   },
   "/sitemap.xml": {
     "group": "static",

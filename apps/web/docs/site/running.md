@@ -365,17 +365,20 @@ takes effect at once. `__Host-sid` is sent again only when backend moves the ses
 a day.
 
 One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
-Each form or upload that publishes, deletes, or changes who sees or may do something therefore names the member its page
-was drawn for (`src/lib/shell/opened-for.ts` `asOpened`), and its route's policy says `openedFor`. The gate compares the
-two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a missing name
-with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. A window keeps the member it was
-opened for as long as its document lives (`openFor`, called by the root layout): the page's data may be read again after
-the switch, for the new member, while a form still holds the first one's words. Every sign-in and sign-out loads a new
-document. Signing in to the page's own account again lets the same window save. The terms are agreed to only by the
-member they were shown to. A form drawn for a visitor, such as a report, names nobody and is refused once somebody
-signed in; one drawn for a member and sent after they signed out goes to `/login`, never on as a visitor's. A new route
-that takes a member's post must set `openedFor`, or be listed with its reason in `src/lib/server/http/routes.test.ts`.
-This guards against a mix-up, not an attack: backend still authorises every operation by the session.
+Every post therefore names the member its page was drawn for (`src/lib/shell/opened-for.ts` `asOpened`). The gate
+compares the two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a
+missing name with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. The few posts taken
+for whoever is signed in are listed by form action, each with its reason, in their route's policy (`takesAnyMember`,
+`src/lib/server/http/routes.ts`): what stays in this browser alone, signing in and out, and chat's confirm page.
+`src/posts.test.ts` reads every route file and sends every other post as the wrong member, as nobody and after a
+sign-out, so a new form that names no member, or a route the gate cannot check, fails there.
+
+A window keeps the member it was opened for as long as its document lives (`openFor`, called by the root layout): the
+page's data may be read again after the switch, for the new member, while a form still holds the first one's words.
+Every sign-in and sign-out loads a new document. Signing in to the page's own account again lets the same window save. A
+form drawn for a visitor, such as a report, names nobody and is refused once somebody signed in; one drawn for a member
+and sent after they signed out goes to `/login`, never on as a visitor's. This guards against a mix-up, not an attack:
+backend still authorises every operation by the session.
 
 Opening `/notifications` marks its list seen, unless another site sent the browser there (`Sec-Fetch-Site`): that page
 may never have been shown.

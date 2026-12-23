@@ -1,0 +1,128 @@
+// Every post the site takes, read from the route files themselves: each is refused from any window but the signed-in
+// member's own, unless its route lists it with a reason (lib/server/http/policy.ts `takesAnyMember`). A new route or
+// form action is found here without being added.
+import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
+import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
+import { policyOf } from "#lib/server/http/routes.ts";
+import { naming } from "#lib/shell/opened-for.ts";
+import { type ApiCall, json, ORIGIN, problem, startApi, startWeb } from "./test/built-web.ts";
+
+// The route files are loaded for their names alone; every post goes to the built server, which has its own settings.
+vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
+
+const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const BEN = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+const TOKEN = `${"b".repeat(32)}.${"s".repeat(43)}=`;
+
+/** What a value in a route's address may be; an address with any other one is no route's, and fails below. */
+const VALUES: Record<string, string> = {
+  "[actor=actor]": BEN,
+  "[name]": "notes",
+  "[rkey]": "3jzfcijpj2z2a",
+};
+const addressOf = (route: string) =>
+  route.replace(/\/\([^)]+\)/g, "").replace(/\[[^\]]+\]/g, (value) => VALUES[value] ?? value) || "/";
+
+type Post = { readonly route: string; readonly action: string; readonly address: string };
+const FILES = import.meta.glob<{ readonly actions?: object; readonly POST?: unknown }>([
+  "./routes/**/+page.server.ts",
+  "./routes/**/+server.ts",
+]);
+
+/** Each form action by name, `default` for the unnamed one, and an endpoint's POST as `default`. */
+async function readPosts(): Promise<Post[]> {
+  const found = await Promise.all(
+    Object.entries(FILES).map(async ([file, load]) => {
+      const route = file.slice("./routes".length, file.lastIndexOf("/")) || "/";
+      const { actions = {}, POST } = await load();
+      const names = [...Object.keys(actions), ...(POST === undefined ? [] : ["default"])];
+      return names.map((action) => ({
+        route,
+        action,
+        address: addressOf(route) + (action === "default" ? "" : `?/${action}`),
+      }));
+    }),
+  );
+  return found.flat();
+}
+const posts = await readPosts();
+const listed = ({ route, action }: Post) => Object.hasOwn(policyOf(route)?.takesAnyMember ?? {}, action);
+
+let writes: string[] = [];
+let api: Awaited<ReturnType<typeof startApi>>;
+let web: Awaited<ReturnType<typeof startWeb>>;
+
+beforeAll(async () => {
+  api = await startApi(({ method, path, token }: ApiCall) => {
+    if (method !== "GET") writes.push(`${method} ${path}`);
+    if (path !== "/me/session") return problem(404, "not_found");
+    if (token !== TOKEN) return problem(401, "no_session");
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
+    return json({ did: BEN, expiresAt, email: "confirmed", legal: AGREED_VERSIONS });
+  });
+  web = await startWeb({ BACKEND_URL: api.url });
+});
+afterAll(async () => {
+  await web.stop();
+  api.stop();
+});
+
+/** A script's post by default, whose refusal is its plain code; `text/html` for a form's, whose redirect is one. */
+async function send(address: string, cookie?: string, accept = "*/*") {
+  writes = [];
+  const answer = await web.call(address, {
+    method: "POST",
+    headers: {
+      origin: ORIGIN,
+      accept,
+      "content-type": "application/x-www-form-urlencoded",
+      "content-length": "0",
+      ...(cookie === undefined ? {} : { cookie: `__Host-sid=${cookie}` }),
+    },
+  });
+  return { status: answer.status, body: answer.body.trim(), location: answer.headers.location, writes };
+}
+
+describe("the routes' lists", () => {
+  test("name only posts there are", () => {
+    const named = Object.keys(FILES).flatMap((file) => {
+      const route = file.slice("./routes".length, file.lastIndexOf("/")) || "/";
+      return Object.keys(policyOf(route)?.takesAnyMember ?? {}).map((action) => `${route} ${action}`);
+    });
+    expect([...new Set(named)].sort()).toEqual(
+      posts
+        .filter(listed)
+        .map(({ route, action }) => `${route} ${action}`)
+        .sort(),
+    );
+  });
+
+  test("cover every post of a route that reads no session, which the gate cannot check", () => {
+    const unread = posts.filter((post) => policyOf(post.route)?.session === undefined);
+    expect(unread.filter((post) => !listed(post))).toEqual([]);
+  });
+});
+
+describe("every other post", () => {
+  const own = posts.filter((post) => !listed(post));
+
+  test.each(own)(
+    "$route $action is refused from another member's window, and from one that names nobody",
+    async (post) => {
+      for (const address of [naming(post.address, ADA), post.address]) {
+        expect(await send(address, TOKEN)).toMatchObject({ status: 409, body: "account.changed", writes: [] });
+      }
+    },
+  );
+
+  test.each(own)("$route $action goes to sign in from a member's window once nobody is signed in", async (post) => {
+    const answer = await send(naming(post.address, ADA), undefined, "text/html");
+    expect(answer).toMatchObject({ status: 303, location: "/login", writes: [] });
+  });
+
+  test.each(own)("$route $action passes the gate from the member's own window", async (post) => {
+    const answer = await send(naming(post.address, BEN), TOKEN);
+    expect(answer.body).not.toBe("account.changed");
+    expect(answer.body).not.toContain('"location":"/login');
+  });
+});

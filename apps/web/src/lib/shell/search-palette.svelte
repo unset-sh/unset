@@ -174,7 +174,7 @@
         <input type="hidden" name="theme" value={command.theme} />
       </form>
     {:else}
-      <form method="POST" action={command.action} hidden id="palette-{command.id}"></form>
+      <form method="POST" action={asOpened(command.action)} hidden id="palette-{command.id}"></form>
     {/if}
   {/each}
 {/if}

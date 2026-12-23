@@ -538,7 +538,13 @@
         </a>
       </li>
     </ul>
-    <form method="POST" action="/logout" class="mt-1 border-t pt-1" bind:this={signOutForm} onsubmit={signingOut}>
+    <form
+      method="POST"
+      action={asOpened("/logout")}
+      class="mt-1 border-t pt-1"
+      bind:this={signOutForm}
+      onsubmit={signingOut}
+    >
       <Button
         type="submit"
         variant="ghost"

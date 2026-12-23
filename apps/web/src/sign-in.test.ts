@@ -8,8 +8,9 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
-import { openedForOf } from "#lib/server/http/policy.ts";
-import { ROUTES } from "#lib/server/http/routes.ts";
+import { manifest } from "#kit/manifest";
+import { needsItsMember, openedForOf } from "#lib/server/http/policy.ts";
+import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
 import { naming } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
@@ -1447,7 +1448,7 @@ describe("the app shell", () => {
     for (const path of ["/home", "/settings/profile", "/settings/privacy", "/settings/account"]) {
       const page = await browser.call(path);
       expect(page.status, path).toBe(200);
-      for (const control of ["Account menu", "Messages", "Notifications", 'action="/logout"'])
+      for (const control of ["Account menu", "Messages", "Notifications", `action="${naming("/logout", DID)}"`])
         expect(page.body, `${path} ${control}`).toContain(control);
       expect(page.body, path).not.toMatch(/<a [^>]*href="[./]*login"/);
     }
@@ -1478,7 +1479,7 @@ describe("the app shell", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
-    expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
+    expect(page.body).toContain(`<form method="POST" action="${naming("/logout", DID)}"`);
     expect(page.body).toContain("Delete your unset account");
     expect(page.body).not.toContain("everywhere");
   });
@@ -1501,7 +1502,7 @@ describe("the app shell", () => {
       expect(browser.jar.get("__Host-theme")).toBe(theme);
       expect((await browser.call("/home")).body).toContain(`data-theme="${theme}"`);
     }
-    const logout = forms.find((form) => form[1] === "/logout");
+    const logout = forms.find((form) => form[1] === naming("/logout", DID));
     expect(logout).toBeDefined();
     expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
     expect(browser.jar.has("__Host-sid")).toBe(false);
@@ -1859,7 +1860,7 @@ describe("the confirmed-email gate", () => {
     const page = await browser.call("/setup/email");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm your email");
-    expect(page.body).toContain('action="/logout"');
+    expect(page.body).toContain(`action="${naming("/logout", state.sessionDid)}"`);
     expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
   });
 
@@ -1873,15 +1874,15 @@ describe("the confirmed-email gate", () => {
   test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
-    const still = await browser.call("/setup/email", { form: {} });
+    const still = await browser.send("/setup/email", { form: {} });
     expect(still.status).toBe(200);
     expect(still.body).toContain("still says your email isn't confirmed");
     state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
-    const down = await browser.call("/setup/email", { form: {} });
+    const down = await browser.send("/setup/email", { form: {} });
     expect(down.status).toBe(503);
     expect(down.body).toContain("didn't answer");
     state.emailCheck = { status: 200, body: { email: "confirmed" } };
-    const done = await browser.call("/setup/email", { form: {} });
+    const done = await browser.send("/setup/email", { form: {} });
     expect(done.status).toBe(303);
     expect(done.headers.location).toBe("/setup/continue");
     expect((await browser.call("/settings/profile")).status).toBe(200);
@@ -1894,7 +1895,7 @@ describe("the confirmed-email gate", () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
     state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
-    const answer = await browser.call("/setup/email", { form: {} });
+    const answer = await browser.send("/setup/email", { form: {} });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(browser.jar.has("__Host-sid")).toBe(false);
@@ -2187,61 +2188,7 @@ describe("rejected profile drafts", () => {
 
 describe("a window opened for one member, after another signed in", () => {
   const SECOND = "did:plc:cccccccccccccccccccccccc";
-  const COMMUNITY = `/communities/${OTHER}`;
-  /** Where each route that takes only its own member's window is posted to. */
-  const POSTS: Record<string, string> = {
-    "/(app)/@[actor=actor]": `/@${OTHER}?/follow`,
-    "/(app)/communities/[actor=actor]": `${COMMUNITY}?tab=public&/save`,
-    "/(app)/communities/[actor=actor]/avatar": `${COMMUNITY}/avatar`,
-    "/(app)/communities/[actor=actor]/join": `${COMMUNITY}/join`,
-    "/(app)/communities/[actor=actor]/settings": `${COMMUNITY}/settings?/save`,
-    "/(app)/communities/new": "/communities/new",
-    "/(app)/me/@[actor=actor]": `/me/@${DID}?/save`,
-    "/(app)/me/avatar": "/me/avatar",
-    "/(app)/me/bookmarks": "/me/bookmarks?/remove",
-    "/(app)/me/cards/[rkey]/visibility": "/me/cards/3jzfcijpj2z2a/visibility",
-    "/(app)/me/images": "/me/images",
-    "/(app)/me/pictures": "/me/pictures?/add",
-    "/(app)/me/pictures/library": "/me/pictures/library",
-    "/(app)/notifications": "/notifications?/answer",
-    "/(app)/plugins/[name]": "/plugins/weather?/invoke",
-    "/(app)/settings/account": "/settings/account?/requestDeletion",
-    "/(app)/settings/appearance": "/settings/appearance",
-    "/(app)/settings/blocked": "/settings/blocked?/unblock",
-    "/(app)/settings/notifications": "/settings/notifications?/save",
-    "/(app)/settings/plugins": "/settings/plugins?/save",
-    "/(app)/settings/privacy": "/settings/privacy?/visibility",
-    "/(app)/settings/profile": "/settings/profile",
-    "/(app)/settings/search": "/settings/search?/save",
-    "/(app)/settings/security": "/settings/security?/remove",
-    "/(app)/settings/security/message-history": "/settings/security/message-history?/save",
-    "/connect": "/connect?client_id=x",
-    "/report": `/report?subject=${OTHER}`,
-    "/setup/authenticator": "/setup/authenticator?/start",
-    "/setup/passkey": "/setup/passkey?/register",
-    "/setup/privacy": "/setup/privacy?/visibility",
-    "/setup/profile": "/setup/profile",
-    "/setup/security-email": "/setup/security-email?/send",
-    "/setup/terms": "/setup/terms",
-  };
   const writes = () => state.calls.filter((call) => call.method !== "GET");
-
-  test("every such route is posted to here", () => {
-    const own = Object.entries(ROUTES).filter(([, policy]) => "openedFor" in policy);
-    expect(Object.keys(POSTS).sort()).toEqual(own.map(([route]) => route).sort());
-  });
-
-  test.each(Object.values(POSTS))("%s changes nothing for the member signed in now", async (path) => {
-    const browser = await signedIn();
-    state.sessionDid = SECOND;
-    state.calls = [];
-    // The first member's window, and one that does not say whose it is.
-    for (const address of [naming(path, DID), path]) {
-      const refused = await browser.call(address, { form: { visibility: "only-me" }, headers: { accept: "*/*" } });
-      expect([refused.status, refused.body.trim()]).toEqual([409, "account.changed"]);
-    }
-    expect(writes()).toEqual([]);
-  });
 
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
     const browser = await signedIn();
@@ -2263,7 +2210,7 @@ describe("a window opened for one member, after another signed in", () => {
     const browser = await signedIn();
     state.legal = null;
     const action = parsed(await browser.call("/setup/terms"))
-      .querySelector('form[method="POST" i]:not([action="/logout"])')
+      .querySelector('form[method="POST" i]:not([action^="/logout"])')
       ?.getAttribute("action");
     const agree = new URL(action ?? "", `${ORIGIN}/setup/terms`);
     state.sessionDid = SECOND;
@@ -2301,7 +2248,7 @@ describe("a window opened for one member, after another signed in", () => {
     expect(reports().map((call) => call.path)).toEqual(["/visitor-reports", "/reports"]);
   });
 
-  test("each form on a page that posts to such a route names the member it was drawn for", async () => {
+  test("each form that needs its own member names the one its page was drawn for", async () => {
     const browser = await signedIn();
     state.passkeys = [{ id: "one", synced: true, createdAt: "2026-11-01T00:00:00.000Z" }];
     const pages = [
@@ -2331,8 +2278,10 @@ describe("a window opened for one member, after another signed in", () => {
       ];
       for (const action of senders) {
         const to = new URL(action ?? "", new URL(path, ORIGIN));
-        const route = Object.entries(POSTS).find(([, post]) => new URL(post, ORIGIN).pathname === to.pathname);
-        if (route === undefined) continue;
+        const route = manifest?.routes?.find(({ pattern }) => pattern.test(to.pathname));
+        const policy = policyOf(route?.id ?? null);
+        // Sign out names it too, though its route takes any member's.
+        if (policy === undefined || (!needsItsMember("POST", to, policy) && to.pathname !== "/logout")) continue;
         expect(openedForOf(to), `${path}: ${action}`).toBe(DID);
         named += 1;
       }

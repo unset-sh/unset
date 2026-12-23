@@ -47,7 +47,7 @@
     <form method="POST" action={asOpened("")} class="grid">
       <Button type="submit" class="h-12">Agree and continue</Button>
     </form>
-    <form method="POST" action="/logout" class="grid">
+    <form method="POST" action={asOpened("/logout")} class="grid">
       <Button type="submit" variant="ghost" class="h-12">Sign out</Button>
     </form>
   {/snippet}

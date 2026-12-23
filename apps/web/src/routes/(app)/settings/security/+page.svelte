@@ -291,7 +291,7 @@
         {@attach (prompt ?? form?.error) ? focus : undefined}><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if form?.signInAgain}
-      <form method="POST" action="/logout" class="mt-2">
+      <form method="POST" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
@@ -466,7 +466,7 @@
               </div>
             </div>
             {#if device.current}
-              <form method="POST" action="/logout">
+              <form method="POST" action={asOpened("/logout")}>
                 <IconButton type="submit" variant="outline" size="icon" icon="signout" label="Sign out this browser" />
               </form>
             {:else}
@@ -495,7 +495,7 @@
         ><Alert.Description>{devicesError}</Alert.Description></Alert.Root
       >{/if}
     {#if deviceSignInAgain}
-      <form method="POST" action="/logout" class="mt-2">
+      <form method="POST" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
       </form>
     {/if}
