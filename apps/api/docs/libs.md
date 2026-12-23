@@ -331,20 +331,22 @@ Every unset.sh session rides on its DID's token set and is deleted with it (migr
 - a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
   just stored.
 
-So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
-library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
-for that account reuse what the scope holds, so one scope uses one lock however often the
-library asks. A delete inside a sign-in waits for the
+So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's turn from first use until the
+scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
+whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
+keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
+takes its turn once however often the library asks. A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock is renewed for up to five minutes. An account's
+once; its lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the lock went.
 
-The lock is a lease in Postgres ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Right before a
-refresh token is sent, the renewal asks whether it still has the lock (`renewals.ts`): a server that sees a token twice
+A renewal holds the lease alone, so it uses no connection while the member's server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+Right before a refresh token is sent, it asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
 
-Holding the lock is not enough on its own. It ends when its process sleeps, and the work under it may run on; and
+Holding it is not enough on its own. A lease ends when its process sleeps, a lock when its connection goes, and the work
+under either may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
@@ -407,15 +409,15 @@ stored key that does not load counts as such a failure too.
 
 A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
 library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
-failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lease:
 
 | When                     | What                                             | Limit                                                    |
 | ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
 | before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
 | the token is sent        | wait for the server's answer                     | 10 s                                                     |
-| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lease, but at least 4 s       |
 | storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
-| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| meanwhile                | another replica waits for the lease              | 10 s, then its caller hears "try again"                  |
 | at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
 
 With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
@@ -566,7 +568,8 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lease** is the requests' own. Before each request that writes and each notice the
+- **The member's lock** is the requests' own, held on a connection of the job's pool for as long as the visit takes
+  ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 

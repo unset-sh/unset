@@ -65,7 +65,7 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
 
 [`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
 
-[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. `bun run check:fence` runs these four with a Postgres.
+[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. For a sign-in from before the fence, the second one must wait until the first is done. `bun run check:fence` runs these four with a Postgres.
 
 Each check creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.
 
