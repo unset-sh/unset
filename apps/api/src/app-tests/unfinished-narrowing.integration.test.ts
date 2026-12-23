@@ -4303,14 +4303,28 @@ describe("the member's own list while a card is between its two places", () => {
     expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [SECRET] });
   });
 
-  test("is given when the space changes at every read and no card is missing", async () => {
+  test("is refused as busy while the space changes at every read, and given once it rests", async () => {
     const w = await world(CARDS);
     const change = () => {
       w.closed.put(PAGE, { ...w.closed.records.get(PAGE) });
       w.open.afterNextPage(change);
     };
     w.open.afterNextPage(change);
+    expect(await read(w)).toEqual({ status: 503, code: "busy", cards: undefined });
+    w.open.afterNextPage(() => undefined);
     expect(await read(w)).toEqual({ status: 200, code: undefined, cards: BOTH });
+  });
+
+  test("is refused, not given without them, when the sign-in may not read the member's private cards", async () => {
+    const w = await world(CARDS);
+    w.closed.withoutPermission();
+    expect(await read(w)).toEqual({ status: 403, code: "scope_missing", cards: undefined });
+  });
+
+  test("leaves out a card its page names that is in neither place", async () => {
+    const w = await world(CARDS);
+    w.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [OTHER] });
   });
 
   test("is refused as busy, never given short, when every read misses another card on the move", async () => {
