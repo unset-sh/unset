@@ -32,7 +32,7 @@ describe("schema state", () => {
     [
       "everyone",
       "GRANT EXECUTE ON FUNCTION pg_advisory_lock(bigint) TO PUBLIC",
-      { count: 6, role: "backend", right: "pg_advisory_lock(bigint)" },
+      { count: 7, role: "backend", right: "pg_advisory_lock(bigint)" },
     ],
     [
       "a login that needs none",
@@ -42,7 +42,7 @@ describe("schema state", () => {
     [
       "everyone, or store a large object,",
       "GRANT EXECUTE ON FUNCTION lo_from_bytea(oid, bytea) TO PUBLIC",
-      { count: 6, role: "backend", right: "lo_from_bytea(oid, bytea)" },
+      { count: 7, role: "backend", right: "lo_from_bytea(oid, bytea)" },
     ],
   ])("a database where %s may take a lock is current, and says so", async (_who, grant, openRights) => {
     const database = await postgres.migratedDatabase();

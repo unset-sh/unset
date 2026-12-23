@@ -27,6 +27,7 @@ export const LOCK_RIGHTS: Readonly<Record<string, readonly string[]>> = {
   /** For the turn to read the channel (apps/api/src/wiring/index-reader.ts). */
   indexer: ["pg_advisory_xact_lock(bigint)"],
   plugin_operator: [],
+  deletion_reader: [],
 };
 
 /** Every function that takes an advisory lock. The ones that let go need no right taken away: they reach only one's own. */

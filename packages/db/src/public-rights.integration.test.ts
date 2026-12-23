@@ -94,7 +94,7 @@ test("no login may use a large object, and the superuser's dump still brings one
   const database = await postgres.migratedDatabase();
   const open = `SELECT string_agg(DISTINCT p.proname, ',') FROM pg_proc p, pg_roles r
      WHERE p.pronamespace = 'pg_catalog'::regnamespace AND p.proname ~ '^(lo_|loread$|lowrite$)'
-       AND r.rolname IN ('migrator', 'backend', 'backend_auth', 'door', 'indexer', 'plugin_operator')
+       AND r.rolname IN ('migrator', 'backend', 'backend_auth', 'door', 'indexer', 'plugin_operator', 'deletion_reader')
        AND has_function_privilege(r.oid, p.oid, 'EXECUTE')`;
   expect(await postgres.sql(database, open)).toBe("null");
   // What pg_dump and pg_restore call for one, as the superuser (PostgreSQL 18, src/bin/pg_dump/pg_dump.c dumpLOs).

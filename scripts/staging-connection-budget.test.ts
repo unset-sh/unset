@@ -64,6 +64,8 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
     door: setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
     indexer: setting("indexer", indexerConfig, "PG_POOL_MAX"),
     plugin_operator: 1,
+    // On K3s only: the list of deleted accounts.
+    deletion_reader: 1,
   };
   const limits = await loginLimits();
   expect(Object.keys(limits).sort()).toEqual(Object.keys(most).sort());
