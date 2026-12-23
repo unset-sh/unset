@@ -11,6 +11,7 @@ import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import type { Did } from "../shared/identity/index.ts";
+import { createBookmarks } from "../modules/bookmarks/service.ts";
 import { createGraph, spaceOf } from "../modules/graph/graph.ts";
 import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
 import { WEB_ORIGIN, testDeps } from "../app-tests/test-deps/index.ts";
@@ -223,12 +224,11 @@ async function world() {
   const followersEntry = { uri: uri(forFollowers), visibility: "followers" };
   await inSpace(personal, CARD_COLLECTION, forFollowers, followersCard);
   await inSpace(personal, CARD_COLLECTION, forMembers, cardOf("signed-in"));
-  await inSpace(
-    personal,
-    PAGE_COLLECTION,
-    MAIN_PAGE,
-    pageOf("public", [followersEntry, { uri: uri(forMembers), visibility: "signed-in" }]),
-  );
+  const membersEntry = { uri: uri(forMembers), visibility: "signed-in" };
+  /** The owner's own page in their space, with the card for followers on it or not. */
+  const keepForFollowers = (kept: boolean) =>
+    inSpace(personal, PAGE_COLLECTION, MAIN_PAGE, pageOf("public", [...(kept ? [followersEntry] : []), membersEntry]));
+  await keepForFollowers(true);
   await inSpace(followers, CARD_COLLECTION, forFollowers, followersCard);
   await inSpace(followers, PAGE_COLLECTION, MAIN_PAGE, pageOf("public", [followersEntry]));
 
@@ -296,6 +296,7 @@ async function world() {
         serialize: (did, work) =>
           withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
       }),
+      bookmarks: createBookmarks({ own: ports.own, now: () => NOW }),
       trust: {
         ...testDeps().trust,
         allow: () => Promise.resolve("unlimited"),
@@ -317,7 +318,7 @@ async function world() {
     return { status: response.status, body: await response.arrayBuffer() };
   };
   expect((await ask(follower, `/users/${owner}/follow`, "PUT")).status).toBe(200);
-  return { owner, follower, stranger: stranger.did, open, kept, host, index, ask };
+  return { owner, follower, stranger: stranger.did, open, kept, host, index, keepForFollowers, ask };
 }
 
 type World = Awaited<ReturnType<typeof world>>;
@@ -422,6 +423,13 @@ test("what each page reads", async () => {
   await row("public picture, visitor", () => ok(null, picture(open)));
   await row("public picture, follower", () => ok(follower, picture(open)));
   await row("followers' picture, follower", () => ok(follower, picture(kept)));
+  await row("what web asks beside a member's page, follower", () =>
+    Promise.all([ok(follower, `/users/${owner}/relationship`), ok(follower, `/me/bookmarks?owner=${owner}`)]),
+  );
+  await w.keepForFollowers(false);
+  await row("member page with no card for followers, stranger", () => ok(stranger, page));
+  await row("member page with no card for followers, follower", () => ok(follower, page));
+  await w.keepForFollowers(true);
   await w.index("followers");
   await row("page for followers, follower", () => ok(follower, page));
   await sql(`DELETE FROM appview.record WHERE did = '${owner}'`);
@@ -447,16 +455,19 @@ test("what each page reads", async () => {
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
     ["member page, visitor", 0, 0, 2, 6],
-    ["member page, signed-in stranger", 9, 0, 2, 11],
-    ["member page, follower", 15, 0, 2, 11],
+    ["member page, signed-in stranger", 7, 0, 2, 11],
+    ["member page, follower", 11, 0, 2, 11],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
     ["member page, its owner", 8, 0, 2, 3],
     ["the editor's list of cards, its owner", 8, 0, 0, 4],
     ["public picture, visitor", 2, 0, 3, 5],
     ["public picture, follower", 2, 0, 3, 7],
-    ["followers' picture, follower", 18, 0, 3, 12],
-    ["page for followers, follower", 12, 0, 1, 8],
+    ["followers' picture, follower", 14, 0, 3, 12],
+    ["what web asks beside a member's page, follower", 11, 0, 0, 8],
+    ["member page with no card for followers, stranger", 4, 0, 2, 10],
+    ["member page with no card for followers, follower", 4, 0, 2, 10],
+    ["page for followers, follower", 11, 0, 1, 8],
     ["member page not in the index, visitor", 13, 0, 2, 6],
     ["public picture not in the index, visitor", 15, 0, 3, 5],
     ["community page, visitor", 0, 5, 0, 0],

@@ -36,6 +36,8 @@ export type Access = {
   /** The viewer's own sides; a failure leaves the people chosen, whose list is the owner's alone. */
   readonly sides: Outcome<Readonly<Record<Kind, State>>>;
 };
+/** All one member keeps about another. */
+export type Relationship = Readonly<Record<Kind, State>> & { readonly blocked: boolean; readonly muted: boolean };
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 /** `follow-accepted` is only read, for one an earlier version left: follows need no answer. */

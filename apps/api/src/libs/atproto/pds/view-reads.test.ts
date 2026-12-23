@@ -1,0 +1,111 @@
+// What one view of a page shares between its reads of members' servers, and that it ends with the view. The OAuth client
+// and the servers are fakes; everything between is real.
+import { expect, test } from "bun:test";
+import type { Did } from "../../../shared/identity/index.ts";
+import { asOneView } from "../../../shared/one-view.ts";
+import { createPdsCall } from "./pds-call.ts";
+import { createPrivateRecords } from "./space-repo.ts";
+
+const [ONE, TWO] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"] as [Did, Did];
+const FOLLOW = "sh.unset.graph.follow";
+const space = (did: string) => `at:space/${did}/sh.unset.space.private/self`;
+
+/** Members' servers, each with a space holding a record of any key, and what was asked of them for whom. */
+function servers({ hasSpace = () => true, signedIn = () => true }: Record<string, () => boolean> = {}) {
+  const asked: string[] = [];
+  let status = 200;
+  const never = () => undefined;
+  const { pdsCall } = createPdsCall({
+    client: {
+      restore: async (did) => {
+        asked.push(`${did} session`);
+        await Bun.sleep(0);
+        if (!signedIn()) throw new Error("no answer");
+        return {
+          fetchHandler: async (path) => {
+            const url = new URL(path, "http://pds.test");
+            const method = url.pathname.split(".").at(-1) ?? "";
+            asked.push(`${did} ${method}`);
+            await Bun.sleep(0);
+            if (status !== 200) return Response.json({ error: "InvalidRequest" }, { status });
+            if (method === "listSpaces")
+              return Response.json({
+                spaces: hasSpace() ? [{ space: url.searchParams.get("spaceDid") && space(did) }] : [],
+              });
+            const [collection, rkey] = [url.searchParams.get("collection"), url.searchParams.get("rkey")];
+            return Response.json({
+              uri: `${space(did)}/${did}/${collection}/${rkey}`,
+              cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
+              value: { $type: collection, of: did },
+            });
+          },
+        };
+      },
+    },
+    attempt: (use) => use(),
+    endSessions: () => Promise.resolve(),
+    tokenSetRemains: () => Promise.resolve(true),
+    log: { info: never, warn: never, error: never, logError: never },
+  });
+  const own = createPrivateRecords(pdsCall);
+  return {
+    asked,
+    read: (did: Did, rkey: string) => own.get(did, FOLLOW, rkey),
+    answer: (next: number) => {
+      status = next;
+    },
+  };
+}
+const times = (asked: readonly string[], what: string) => asked.filter((each) => each === what).length;
+
+test("reads of one member in one view, also side by side, restore one session and look for the space once", async () => {
+  const pds = servers();
+  const twice = () => Promise.all([pds.read(ONE, "a"), pds.read(ONE, "b")]);
+  const read = await asOneView(async () => [...(await twice()), await pds.read(ONE, "c"), await pds.read(TWO, "a")]);
+  expect(read.map((each) => each.ok && (each.value?.value as { of: string }).of)).toEqual([ONE, ONE, ONE, TWO]);
+  for (const did of [ONE, TWO]) {
+    expect(times(pds.asked, `${did} session`)).toBe(1);
+    expect(times(pds.asked, `${did} listSpaces`)).toBe(1);
+  }
+  // Every record is read, however often it was before.
+  expect(times(pds.asked, `${ONE} getRecord`)).toBe(3);
+});
+
+test("the next view, and a read in none, share nothing", async () => {
+  const pds = servers();
+  await asOneView(() => pds.read(ONE, "a"));
+  await asOneView(() => pds.read(ONE, "a"));
+  await Promise.all([pds.read(ONE, "a"), pds.read(ONE, "a")]);
+  expect(times(pds.asked, `${ONE} session`)).toBe(4);
+  expect(times(pds.asked, `${ONE} listSpaces`)).toBe(4);
+});
+
+test("a space made during the view is found", async () => {
+  let there = false;
+  const pds = servers({ hasSpace: () => there });
+  await asOneView(async () => {
+    expect(await pds.read(ONE, "a")).toEqual({ ok: true, value: null });
+    there = true;
+    expect(await pds.read(ONE, "a")).toMatchObject({ ok: true, value: { value: { of: ONE } } });
+  });
+});
+
+test("one read that fails leaves the others to ask for themselves", async () => {
+  const pds = servers();
+  await asOneView(async () => {
+    pds.answer(400);
+    expect(await Promise.all([pds.read(ONE, "a"), pds.read(ONE, "b")])).toMatchObject([{ ok: false }, { ok: false }]);
+    pds.answer(200);
+    expect(await pds.read(ONE, "a")).toMatchObject({ ok: true });
+  });
+  let up = false;
+  const away = servers({ signedIn: () => up });
+  await asOneView(async () => {
+    expect(await Promise.all([away.read(ONE, "a"), away.read(ONE, "b")])).toEqual([
+      { ok: false, failure: "pds_unreachable" },
+      { ok: false, failure: "pds_unreachable" },
+    ]);
+    up = true;
+    expect(await away.read(ONE, "a")).toMatchObject({ ok: true });
+  });
+});

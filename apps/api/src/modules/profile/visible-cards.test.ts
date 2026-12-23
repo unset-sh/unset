@@ -80,7 +80,7 @@ function world(
       },
     },
     graph: {
-      safety: async () => ({ ok: true, value: { blocked: options.blocked ?? false, muted: false } }),
+      blocked: async () => ({ ok: true, value: options.blocked ?? false }),
       side: async (_viewer, _owner, kind) =>
         options.unavailable
           ? { ok: false, failure: "pds_unreachable" }
@@ -154,6 +154,65 @@ describe("cumulative audience reads", () => {
     const w = world({ follow: "accepted" });
     for (const visibility of ["friends", "chosen", "only-me"] as const)
       expect(await w.seen(visibility)).toMatchObject({ ok: true, cards: [], restricted: true });
+  });
+
+  test("only an audience whose copy could still add a card the owner's page names is asked", async () => {
+    const asked = async (options: Parameters<typeof world>[0]) => {
+      const w = world({ page: "allow", members: "allow", ...options });
+      const seen = await w.seen();
+      return { asked: w.reads.toSorted(), cards: seen.ok ? seen.cards : seen.reason };
+    };
+    const forFollowers = [
+      ["signed-in", SIGNED],
+      ["followers", FOLLOWER],
+    ] as const;
+    const both = { listed: forFollowers, follow: "accepted", close: true } as const;
+    // Nothing for fewer people than those signed in: nobody's place is asked for.
+    expect(await asked({ listed: [["signed-in", SIGNED]], follow: "accepted" })).toEqual({
+      asked: [],
+      cards: [PUBLIC, SIGNED],
+    });
+    // Someone who follows nobody here may still be chosen, which only that space knows.
+    expect(await asked({ listed: forFollowers })).toEqual({ asked: ["chosen"], cards: [PUBLIC, SIGNED] });
+    expect(await asked(both)).toEqual({ asked: ["followers"], cards: [PUBLIC, FOLLOWER, SIGNED] });
+    // A card for friends is in no follower's copy.
+    expect(await asked({ ...both, listed: [...forFollowers, ["friends", FRIEND]] })).toEqual({
+      asked: ["chosen", "followers"],
+      cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED],
+    });
+  });
+
+  test("a card missing from the copy a viewer is let in to is looked for in the others", async () => {
+    for (const read of [
+      { ok: true, cards: [] },
+      { ok: false, reason: "forbidden" },
+      { ok: false, reason: "unavailable" },
+    ] as const) {
+      const w = world({ page: "allow", follow: "accepted", close: true, listed: [["followers", FOLLOWER]] });
+      const others = w.deps.audiencePages.read;
+      w.deps.audiencePages.read = (viewer, owner, audience, keep) =>
+        audience === "followers" ? Promise.resolve(read) : others(viewer, owner, audience, keep);
+      expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
+    }
+  });
+
+  test("while the owner's page cannot be read, every audience is asked", async () => {
+    const w = world({ page: "allow", follow: "accepted", friend: "accepted", close: true, listed: null });
+    expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER, FRIEND, CLOSE] });
+    expect(w.reads.toSorted()).toEqual(["chosen", "followers", "friends"]);
+  });
+
+  test("a block that cannot be read counts as one", async () => {
+    const w = world({ page: "allow", friend: "accepted" });
+    for (const blocked of [
+      async () => ({ ok: false, failure: "pds_unreachable" }) as const,
+      () => Promise.reject(new Error("away")),
+    ]) {
+      w.deps.graph.blocked = blocked;
+      expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC] });
+      expect(await w.seen("friends")).toMatchObject({ ok: true, cards: [], restricted: true });
+    }
+    expect(w.reads).toEqual([]);
   });
 
   test("pending and ended relationships do not admit a viewer through stale audience membership", async () => {

@@ -33,6 +33,7 @@ import { opFailure } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import { privateSpaceOf, readAs } from "./view-reads.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
   allSpaces,
@@ -277,35 +278,30 @@ export function createPrivatePages(pdsCall: PdsCall) {
     > {
       // Outside the call, which may be made again: what its last read of the page said holds when a later read fails.
       let listed: CardRef[] | null = null;
-      const result = await pdsCall(
-        context(),
-        did,
-        async (_agent, client) => {
-          const space = await findSpace(client, did);
-          if (space === undefined) {
-            listed = [];
-            return { cards: [] };
+      const result = await readAs(pdsCall, did, async (_agent, client) => {
+        const space = await privateSpaceOf(client, did);
+        if (space === undefined) {
+          listed = [];
+          return { cards: [] };
+        }
+        const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+          try {
+            return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
+          } catch (error) {
+            if (isNotFound(error)) return { ok: false, reason: "not_found" };
+            throw error;
           }
-          const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
-            try {
-              return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
-            } catch (error) {
-              if (isNotFound(error)) return { ok: false, reason: "not_found" };
-              throw error;
-            }
-          };
-          const refs: CardRef[] = [];
-          const page = await publicPage(did, withoutPicturesIn(gone, read), (ref) => {
-            refs.push(ref);
-            listed = refs;
-            return keep(ref);
-          });
-          if (!page.ok) throw new Error("private page could not be read");
+        };
+        const refs: CardRef[] = [];
+        const page = await publicPage(did, withoutPicturesIn(gone, read), (ref) => {
+          refs.push(ref);
           listed = refs;
-          return { cards: page.cards, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }) };
-        },
-        { idempotent: true },
-      );
+          return keep(ref);
+        });
+        if (!page.ok) throw new Error("private page could not be read");
+        listed = refs;
+        return { cards: page.cards, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }) };
+      });
       return result.kind === "ok" ? { ok: true, ...result.value, listed: listed ?? [] } : { ok: false, listed };
     },
   };
@@ -612,16 +608,11 @@ export function createPrivateRecords(pdsCall: PdsCall) {
       : { ok: false as const, failure: failureOf(result) };
   /** Each of `keys`, null where there is none, over one session and one look for the space. */
   const getAll = (did: Did, keys: readonly (readonly [collection: string, rkey: string])[]) =>
-    pdsCall(
-      context(),
-      did,
-      async (_agent, client) => {
-        const space = await findSpace(client, did);
-        if (space === undefined) return keys.map(() => null);
-        return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
-      },
-      { idempotent: true },
-    ).then((result) => done(result));
+    readAs(pdsCall, did, async (_agent, client) => {
+      const space = await privateSpaceOf(client, did);
+      if (space === undefined) return keys.map(() => null);
+      return Promise.all(keys.map(([collection, rkey]) => recordIn(client, space, { collection, rkey })));
+    }).then((result) => done(result));
   return {
     getAll,
     get: (did: Did, collection: string, rkey: string) =>

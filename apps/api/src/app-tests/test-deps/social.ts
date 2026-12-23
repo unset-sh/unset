@@ -16,6 +16,12 @@ async function accessOfSides(this: Pick<GraphPort, "side">, viewer: Did, owner: 
   };
 }
 
+/** `blocked` as the graph it is on answers `safety`. */
+async function blockedOfSafety(this: Pick<GraphPort, "safety">, me: Did, other: Did): ReturnType<GraphPort["blocked"]> {
+  const read = await this.safety(me, other);
+  return read.ok ? { ok: true, value: read.value.blocked } : read;
+}
+
 export const socialDefaults = {
   // Every caller is an established member unless a test says otherwise.
   trust: {
@@ -32,6 +38,8 @@ export const socialDefaults = {
     // No follow or friendship unless a test says so.
     side: () => Promise.resolve({ ok: true, value: "none" }),
     access: accessOfSides,
+    blocked: blockedOfSafety,
+    relationship: unused("graph.relationship"),
     sync: unused("graph.sync"),
     ask: unused("graph.ask"),
     end: unused("graph.end"),

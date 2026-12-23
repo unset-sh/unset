@@ -5,7 +5,7 @@ import type { PublicPages } from "../../shared/authz/public-page.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { type Audience, isAudience } from "../../shared/records/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
+import { PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import { readOwnedStores, type StoreRead } from "../../shared/documents/owned-stores.ts";
 import { type GonePictures, withoutPicturesIn } from "../../shared/documents/card-pictures.ts";
@@ -17,6 +17,7 @@ import {
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
 import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { asOneView } from "../../shared/one-view.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 
@@ -28,11 +29,22 @@ export type VisibleCardsDeps = {
   readonly authorizer: Pick<Authorizer, "may">;
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly audiencePages: AudiencePagesPort;
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
+  readonly graph: Pick<GraphPort, "blocked" | "side" | "sync" | "access">;
   readonly narrowings: Pick<Narrowings, "of">;
 };
 
 type Access = Awaited<ReturnType<GraphPort["access"]>>;
+
+/** A friend's copy holds what followers get too, and that of the people chosen holds both. */
+const STRONGEST_FIRST = ["chosen", "friends", "followers"] as const satisfies readonly Audience[];
+
+/** The audience `access` says the viewer is in by their own side; its space still decides. */
+const ownAudience = (access: Access): Audience | undefined => {
+  if (!access.ok || !access.value.sides.ok) return undefined;
+  const { closed, sides } = access.value;
+  if (sides.value.friend === "accepted" && !closed.has("friends")) return "friends";
+  return sides.value.follow === "accepted" && !closed.has("followers") ? "followers" : undefined;
+};
 
 const restricted = { ok: true as const, cards: [], restricted: true as const };
 
@@ -133,79 +145,130 @@ export function createVisibleCards({
     };
   };
 
-  /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
-  async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
-    if (viewer === owner) return ownCards(owner, page.gonePictures);
-    const { visibility } = page;
-    const principal = principalOf(viewer === null ? null : { did: viewer });
-    // The owner's private cards and their copies can be left from a closed page whose record another app deleted.
-    if (page.noPage === true) return restricted;
-    // Or wrote anew with no level: until it names one, everyone else sees what a visitor does.
-    if (page.noLevel === true) return publicCards(owner, page);
-    // Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block.
-    if (viewer !== null) {
-      const read = await graph.safety(owner, viewer).catch(() => null);
-      if (read?.ok !== true || read.value.blocked)
-        return visibility === "public" ? publicCards(owner, page) : restricted;
-    }
+  type Copies = { readonly audience: Audience; readonly read: Awaited<ReturnType<AudiencePagesPort["read"]>> };
+
+  /**
+   * What the audiences' copies add for `viewer` to the cards in `shown`. `listed` is what the owner's own page names, and
+   * a copy counts only for a card it names for that audience: one left behind by another app is not shown. So only an
+   * audience whose copy could still add a named card is asked, first the one the viewer's own side says they are in and
+   * then, for what that did not give, the others. When the owner's page could not be read (null), all are.
+   */
+  async function copiesFor(
+    viewer: Did,
+    owner: Did,
+    page: OwnerPage,
+    listed: ReadonlyMap<string, Visibility> | null,
+    shown: readonly PublicCard[],
+  ): Promise<readonly PublicCard[]> {
+    const held = new Set(shown.map((card) => card.sourceUri));
+    const lacks = (audience: Audience, but?: Audience) =>
+      listed === null ||
+      [...listed].some(
+        ([uri, level]) =>
+          !held.has(uri) && audienceIncludes(audience, level) && (but === undefined || !audienceIncludes(but, level)),
+      );
+    if (!STRONGEST_FIRST.some((audience) => lacks(audience))) return [];
+    const access = await graph.access(viewer, owner);
+    const ask = (audiences: readonly Audience[]): Promise<Copies[]> =>
+      Promise.all(
+        audiences.map(async (audience) => ({
+          audience,
+          read: await audienceRead(viewer, owner, audience, page, access),
+        })),
+      );
+    const own = listed === null ? undefined : ownAudience(access);
+    const first = STRONGEST_FIRST.filter((audience) => lacks(audience, audience === own ? undefined : own));
+    const copies = await ask(first);
+    for (const { read } of copies) if (read.ok) for (const card of read.cards) held.add(card.sourceUri);
+    copies.push(...(await ask(STRONGEST_FIRST.filter((audience) => !first.includes(audience) && lacks(audience)))));
+    return STRONGEST_FIRST.flatMap((audience) =>
+      copies.flatMap(({ audience: from, read }) => {
+        if (from !== audience || !read.ok) return [];
+        return read.cards.filter((card) => {
+          const level = listed?.get(card.sourceUri ?? "");
+          return listed === null || (level !== undefined && audienceIncludes(audience, level));
+        });
+      }),
+    );
+  }
+
+  /** A page for followers, friends or the people chosen, as `viewer`, who is not its owner, reads it. */
+  async function audienceCards(viewer: Did, owner: Did, page: OwnerPage): Promise<SeenCards> {
+    // Read side by side and judged in this order. A space can hold copies and members from before an erasure, so it is
+    // not asked while the page is closed.
+    const [barred, opened, access] = await Promise.all([
+      isBarred(owner, viewer),
+      publicPages.mayOpen(owner),
+      graph.access(viewer, owner),
+    ]);
+    if (barred) return restricted;
+    const refused = refusal(opened);
+    if (refused !== null) return refused;
     // Each stronger audience contains the lower audience's cards; membership is still decided by that
     // space, using the viewer's grant. Being a friend never requires creating a separate follow.
-    if (isAudience(visibility)) {
-      if (viewer === null) return restricted;
-      // A space can hold copies and members from before an erasure, so it is not asked while the page is closed.
-      const refused = refusal(await publicPages.mayOpen(owner));
-      if (refused !== null) return refused;
-      const access = await graph.access(viewer, owner);
-      const reads = await Promise.all(
-        (["chosen", "friends", "followers"] as const)
-          .filter((audience) => audienceIncludes(audience, visibility))
-          .map((audience) => audienceRead(viewer, owner, audience, page, access)),
-      );
-      const admitted = reads.filter((read) => read.ok);
-      if (admitted.length > 0) return { ok: true, cards: uniqueCards(admitted.flatMap((read) => read.cards)) };
-      return reads.some((read) => !read.ok && read.reason === "unavailable")
-        ? { ok: false, reason: "pds_unreachable" }
-        : restricted;
-    }
-    // A visitor sees a public page's public cards and never a private one.
-    if (viewer === null) return visibility === "public" ? publicCards(owner, page) : restricted;
+    const reads = await Promise.all(
+      STRONGEST_FIRST.filter((audience) => audienceIncludes(audience, page.visibility)).map((audience) =>
+        audienceRead(viewer, owner, audience, page, access),
+      ),
+    );
+    const admitted = reads.filter((read) => read.ok);
+    if (admitted.length > 0) return { ok: true, cards: uniqueCards(admitted.flatMap((read) => read.cards)) };
+    return reads.some((read) => !read.ok && read.reason === "unavailable")
+      ? { ok: false, reason: "pds_unreachable" }
+      : restricted;
+  }
+
+  /** A page for everyone or for signed-in members, as `viewer`, who is not its owner, reads it. */
+  async function openCards(
+    viewer: Did,
+    owner: Did,
+    page: OwnerPage,
+    visibility: "public" | "signed-in",
+  ): Promise<SeenCards> {
+    if (await isBarred(owner, viewer)) return visibility === "public" ? publicCards(owner, page) : restricted;
+    const principal = principalOf({ did: viewer });
+    const [mayRead, mayReadMembers] = await Promise.all([
+      publicPages.mayRead(principal, owner, visibility),
+      authorizer.may(principal, "read_signed_in", ownProfile(owner)),
+    ]);
     // Any other page shows only where both its record and the authorizer let the viewer in, so whichever is behind
     // the other while a level changes never opens it; an unavailable decision shows nothing.
-    if (visibility !== "public" && visibility !== "signed-in") return restricted;
-    const refused = refusal(await publicPages.mayRead(principal, owner, visibility));
+    const refused = refusal(mayRead);
     if (refused !== null) return refused;
-    const members = (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
-    // A public page's cards for followers, friends or the people chosen, read from those spaces as the viewer;
-    // a space that does not admit them adds nothing. shortcut: three reads, side by side, on every signed-in visit; skip the
-    // ones the owner holds no cards for once the page record says which audiences it uses.
-    const access = await graph.access(viewer, owner);
-    const pages = await Promise.all(
-      (["chosen", "friends", "followers"] as const).map(async (audience) => ({
-        audience,
-        read: await audienceRead(viewer, owner, audience, page, access),
-      })),
-    );
-    const copies: { readonly audience: Audience; readonly card: PublicCard }[] = pages.flatMap(({ audience, read }) =>
-      read.ok ? read.cards.map((card) => ({ audience, card })) : [],
-    );
-    if (!members && copies.length === 0) return { ok: true, cards: page.cards };
     // A member sees the private cards marked for signed-in members within the page's level. Anyone else gets none of its
     // cards, but the copies they were given are held to it.
+    const members = mayReadMembers === "allow";
     const extra = await privatePages.read(
       owner,
       (ref) => members && levelOf(page, ref) === "signed-in",
       page.gonePictures,
     );
-    // The copies are made from that page, so one it no longer lists for their readers was left behind by another app.
-    // Only a page that could not be read at all says nothing about them.
+    const own = members && extra.ok ? extra.cards : [];
+    // Only a page that could not be read at all says nothing about the copies made from it.
     const listed = extra.listed && new Map(extra.listed.map((ref) => [ref.uri, levelOf(page, ref)]));
-    const audienceCards = copies
-      .filter(({ audience, card }) => {
-        const level = listed?.get(card.sourceUri ?? "");
-        return listed === null || (level !== undefined && audienceIncludes(audience, level));
-      })
-      .map(({ card }) => card);
-    return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
+    const copies = await copiesFor(viewer, owner, page, listed, [...page.cards, ...own]);
+    return { ok: true, cards: uniqueCards([...page.cards, ...copies, ...own]) };
+  }
+
+  /** Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block. */
+  const isBarred = async (owner: Did, viewer: Did): Promise<boolean> => {
+    const read = await graph.blocked(owner, viewer).catch(() => null);
+    return read?.ok !== true || read.value;
+  };
+
+  /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
+  async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
+    if (viewer === owner) return ownCards(owner, page.gonePictures);
+    const { visibility } = page;
+    // The owner's private cards and their copies can be left from a closed page whose record another app deleted.
+    if (page.noPage === true) return restricted;
+    // Or wrote anew with no level: until it names one, everyone else sees what a visitor does.
+    if (page.noLevel === true) return publicCards(owner, page);
+    // A visitor sees a public page's public cards and never a private one.
+    if (viewer === null) return visibility === "public" ? publicCards(owner, page) : restricted;
+    if (isAudience(visibility)) return asOneView(() => audienceCards(viewer, owner, page));
+    if (visibility !== "public" && visibility !== "signed-in") return restricted;
+    return asOneView(() => openCards(viewer, owner, page, visibility));
   }
 
   /**

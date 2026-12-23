@@ -29,6 +29,7 @@ import { isRefusal } from "./pds/pds-errors.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
 import { context, isNotFound, isRecordVersion } from "./pds/space-client.ts";
+import { readAs } from "./pds/view-reads.ts";
 
 type Failure = "forbidden" | "not_found" | "unavailable";
 
@@ -138,8 +139,8 @@ export function createSpaceReader(options: SpaceReaderOptions) {
 
   /** The viewer's PDS asked over their session for a token to `space`, for as long as `asking` has left. */
   async function delegation(asking: ReturnType<typeof context>, viewer: Did, space: SpaceRef) {
-    const answer = options.pdsCall(
-      asking,
+    const answer = readAs(
+      options.pdsCall,
       viewer,
       async (_agent, client) => {
         try {
@@ -151,7 +152,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
           throw error;
         }
       },
-      { idempotent: true },
+      asking,
     );
     // Restoring the session has limits of its own.
     const token = await untilAbort(answer, asking.deadline);

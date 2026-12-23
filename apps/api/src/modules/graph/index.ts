@@ -113,16 +113,8 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         const did = params.actor as Did;
         // The notices this account left the caller first, so an approval or an ending shows at once; a failed read
         // leaves the caller's side as it was.
-        await graph.sync(session.did, did);
-        const [follow, friend, safety] = await Promise.all([
-          graph.side(session.did, did, "follow"),
-          graph.side(session.did, did, "friend"),
-          graph.safety(session.did, did),
-        ]);
-        if (!follow.ok) return refusal(status, follow.failure);
-        if (!friend.ok) return refusal(status, friend.failure);
-        if (!safety.ok) return refusal(status, safety.failure);
-        return { follow: follow.value, friend: friend.value, ...safety.value };
+        const held = await graph.relationship(session.did, did);
+        return held.ok ? held.value : refusal(status, held.failure);
       },
     )
     .put(

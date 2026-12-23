@@ -172,7 +172,7 @@ and expects one card and one save told that it did not make it. It has no commun
 `bun run check:pds-away` stops and starts the PDS container that `PDS_CONTAINER` names, to check that a choice of fewer
 people, or a deletion, holds while the PDS is away. Give it a container nobody else uses.
 
-`bun run check:page-reads` counts what one visit to a member's page, a community's page and a picture reads: the calls to
+`bun run check:page-reads` counts what one visit to a member's page (and what web asks beside it), a community's page and a picture reads: the calls to
 two real PDS, which it starts and removes, and to a stand-in group host, and the queries Postgres ran. It also says how many of those calls wait
 for one another. It needs a Postgres started with `-c shared_preload_libraries=pg_stat_statements`, as the one in the root `compose.yaml` is, and fails when a
 count changes.

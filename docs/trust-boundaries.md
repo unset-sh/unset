@@ -65,6 +65,13 @@ not have, is read from its PDS instead. Until then unset goes by what it last re
 30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
+**What one view asks members' servers.** For a public or signed-in page: whether the owner blocked the viewer, then the
+owner's private page, and then only the audience spaces whose copy could still add a card that page names, the viewer's
+own side deciding which comes first. When the private page cannot be read, all of them are asked. A view restores each
+member's session once and looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps no record, no
+decision and no credential of a space for the next view. So a page with cards for fewer people takes a few calls more,
+and a signed-in viewer who measures answers closely could tell that there are some, never which or for whom.
+
 **When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
 seconds and, holding the page's lock, reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record opens the page to its
