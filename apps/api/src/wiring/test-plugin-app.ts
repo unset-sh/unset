@@ -1,6 +1,7 @@
 // The API's plugin events (plugin-events.ts) as a process of its own, for plugin-events.integration.test.ts: its queue,
 // installations, permission decision and runner client are the real ones. The runner is the test's, so every process's
-// runs meet there. A line on its stdin, `<member>/<time>`, raises that member's event.
+// runs meet there. A line on its stdin, `<member>/<time>`, raises that member's event, and it writes RAISED once that is
+// in the queue or given up.
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Connection } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -33,6 +34,7 @@ export type PluginAppOptions = {
 
 export const CHANGED = "sh.unset.plugin.event.profileChanged";
 export const READ = "sh.unset.plugin.storage.read";
+export const RAISED = "test.raised";
 export const AUTHOR = "did:web:unset.sh";
 export const NOTIFY = "sh.unset.plugin.notify";
 /** The plugins Core offers here; each run is sent under its package's id. */
@@ -117,5 +119,6 @@ if (import.meta.main) {
   for await (const line of console) {
     const [member = "", at = ""] = line.split("/");
     events.raise(parseDid(member) as Did, CHANGED, new Date(at));
+    void events.raised().then(() => write(`${JSON.stringify({ event: RAISED })}\n`));
   }
 }
