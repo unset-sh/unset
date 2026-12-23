@@ -1,11 +1,12 @@
 // What the index holds after Tap sent the writes of a repo in another order than they were made: several of one
-// revision, and an old reading of the whole repo before, amid or after the live ones. Tap stands in, the members' PDS is a
+// revision, an old reading of the whole repo before, amid or after the live ones, and a PDS that is behind. Tap stands in, the members' PDS is a
 // server on this machine, and Postgres and the queue are real. Each case runs with the separate indexer reading and the
 // API confirming, and with the API doing both. Fails, never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
 import { createNetGuard } from "../libs/egress/index.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
 import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
@@ -40,6 +41,8 @@ let tap: FakeTap;
 let jobs: Jobs;
 /** What every member's repo has now, and the requests made for each. */
 let has: Readonly<Record<string, string>>;
+/** Whether it answers from before all that: the first writes, with the main page public or not there yet. */
+let behind: false | "public" | "missing" = false;
 let asked: Map<string, string[]>;
 const ends: (() => Promise<unknown>)[] = [];
 
@@ -55,20 +58,23 @@ beforeAll(async () => {
       const { pathname, searchParams } = new URL(request.url);
       const did = searchParams.get("did") ?? searchParams.get("repo") ?? "";
       asked.set(did, [...(asked.get(did) ?? []), pathname.slice(pathname.lastIndexOf(".") + 1)]);
-      if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: LAST });
+      if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: behind ? FIRST : LAST });
+      const there: typeof has = behind
+        ? { [EDITED]: CID, [GONE]: CID, ...(behind === "public" ? { self: CID } : {}) }
+        : has;
       const collection = searchParams.get("collection") ?? "";
       const at = (rkey: string) => ({
         uri: `at://${did}/${collection}/${rkey}`,
-        cid: has[rkey],
-        value: rkey === "self" ? pageFor("owner-only") : CARD,
+        cid: there[rkey],
+        value: rkey === "self" ? pageFor(behind ? "public" : "owner-only") : CARD,
       });
       if (pathname.endsWith("getRecord")) {
         const rkey = searchParams.get("rkey") ?? "";
-        return has[rkey] === undefined
+        return there[rkey] === undefined
           ? Response.json({ error: "RecordNotFound" }, { status: 400 })
           : Response.json(at(rkey));
       }
-      const keys = Object.keys(has).filter((rkey) => (rkey === "self") === (collection === PAGE_COLLECTION));
+      const keys = Object.keys(there).filter((rkey) => (rkey === "self") === (collection === PAGE_COLLECTION));
       return Response.json({ records: keys.map(at) });
     },
   });
@@ -81,6 +87,7 @@ beforeEach(async () => {
   );
   tap = fakeTap();
   asked = new Map();
+  behind = false;
 });
 afterEach(async () => {
   await jobs.stop();
@@ -191,8 +198,15 @@ describe.each(READERS)("with $reader reading", ({ reader }) => {
     await stored();
     // Until its PDS was asked nobody is shown the deleted card.
     for (const did of dids) expect([undefined, "first unseen"]).toContain((await held(did))[GONE]);
+    const doubted: string[] = [];
+    for (const did of dids) if ((await held(did))[GONE] !== undefined) doubted.push(did);
+    expect(doubted.length).toBeGreaterThan(0);
     await looked();
     for (const did of dids) expect(await held(did)).toEqual({ [EDITED]: "second", [NEW]: "first" });
+    // Its PDS said at LAST that the card is gone, so one written there after the delete and up to then is gone as well.
+    for (const did of doubted) write(GONE, LAST)(did);
+    await stored();
+    for (const did of doubted) expect((await held(did))[GONE]).toBe("first unseen");
   }, 90_000);
 
   test("an old reading of the whole repo changes nothing in the end, whether it comes before, amid or after", async () => {
@@ -219,6 +233,62 @@ describe.each(READERS)("with $reader reading", ({ reader }) => {
     for (const at of sent.keys())
       expect(await held(didOf(at))).toEqual({ [EDITED]: "second", [NEW]: "first", self: "owner-only" });
   }, 60_000);
+
+  test("of a member who came back, all up to where Tap has read their repo waits, in every order", async () => {
+    has = { [EDITED]: OTHER, [NEW]: CID };
+    await start(reader);
+    const sent = orders([write(EDITED, FIRST), write(GONE, FIRST), write(NEW, DELETED), write(EDITED, DELETED, OTHER)]);
+    const left = createLeftRepos(indexer);
+    for (const at of sent.keys()) {
+      const did = didOf(at);
+      const leftAt = await postgres.sql(
+        database,
+        `INSERT INTO appview.left_repo (did, added_at) VALUES ('${did}', now()) RETURNING left_at::text`,
+      );
+      await left.followed({ did, leftAt }, DELETED);
+    }
+    expect(await postgres.sql(database, "SELECT count(*) FROM appview.deletion")).toBe(String(sent.length));
+    for (const [at, sends] of sent.entries()) for (const send of sends) send(didOf(at));
+    await stored();
+    for (const at of sent.keys())
+      expect(await held(didOf(at))).toEqual({
+        [EDITED]: "second unseen",
+        [GONE]: "first unseen",
+        [NEW]: "first unseen",
+      });
+    await looked();
+    for (const at of sent.keys()) expect(await held(didOf(at))).toEqual({ [EDITED]: "second", [NEW]: "first" });
+  }, 90_000);
+
+  test.each(["public", "missing"] as const)(
+    "an older state of a repo shows no deleted card and gives no page to more people: page %s",
+    async (earlier) => {
+      has = { [EDITED]: OTHER, [NEW]: CID, self: OTHER };
+      behind = earlier;
+      await start(reader);
+      const did = didOf(0);
+      const live = [write(EDITED, FIRST), write(GONE, FIRST), page("public", FIRST), deletes(GONE, DELETED)];
+      for (const send of [...live, write(EDITED, LAST, OTHER), page("owner-only", LAST), write(GONE, FIRST)]) send(did);
+      await stored();
+      // What came within the last hour is never held against a PDS that is behind it.
+      await postgres.sql(database, "UPDATE appview.record SET indexed_at = now() - interval '2 hours'");
+      await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+      // Once it was asked and the answer was used, the account is due again later, or no more.
+      await until(async () => {
+        const due = "SELECT count(*) FROM appview.comparison_due WHERE due_at <= now()";
+        return asked.has(did) && (await postgres.sql(database, due)) === "0";
+      });
+      const now = await held(did);
+      expect(now).toMatchObject({ [EDITED]: "second", self: "owner-only" });
+      expect([undefined, "first unseen"]).toContain(now[GONE]);
+      behind = false;
+      write(NEW, LAST)(did);
+      await stored();
+      await looked();
+      expect(await held(did)).toEqual({ [EDITED]: "second", [NEW]: "first", self: "owner-only" });
+    },
+    90_000,
+  );
 
   test("a PDS is asked nothing for ordinary writes, and once for a card in doubt, however often it is sent", async () => {
     has = { [EDITED]: OTHER, [NEW]: CID };
