@@ -47,5 +47,9 @@
 !packages/seal/src/
 !packages/server-kit/src/
 !packages/ui/src/
+# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
 **/*.test.ts
-packages/server-kit/src/test-pki.ts
+**/*.check.ts
+**/*.fake.ts
+**/test-*.ts
+**/fake-*.ts

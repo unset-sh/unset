@@ -21,6 +21,7 @@ import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const COMPOSE = new URL("../../../../deploy/services/atproto/compose.yaml", import.meta.url);
 /** The image, by digest, that every environment runs `service` from. */
@@ -346,6 +347,10 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
 /** Lets someone in as if nothing could have ended meanwhile: what a control runs with. */
 export const unguarded = (ended: AccessEnded): AccessEnded => ({
   ...ended,
+  begin: async ({ since: _since, ...ask }) => {
+    const begun = await ended.begin(ask);
+    return begun === null ? null : { ...begun, since: "" };
+  },
   versions: () => Promise.resolve(""),
   admitting: () => Promise.resolve({ stands: () => Promise.resolve(true), takenOff: () => Promise.resolve() }),
 });
@@ -361,7 +366,8 @@ export type LettingIn = {
 
 if (import.meta.main) {
   const { postgres, members, directory, me, other, guarded } = (await Bun.stdin.json()) as LettingIn;
-  const connect = (service: string) => createPool({ connection: postgres, service, max: 2, connectTimeoutS: 5 });
+  const connect = (service: string) =>
+    createPool({ connection: postgres, service, max: 2, connectTimeoutS: 5, log: silent });
   const [pool, locks] = [connect("dies"), connect("dies-lock")];
   const { ports } = realPorts(members, directory, pool);
   const graph = createGraph({

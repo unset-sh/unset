@@ -77,6 +77,8 @@ export type ErasedMembers = {
     work: (did: Did, still: () => Promise<boolean>, plugins: readonly string[]) => Promise<void>,
     signal: AbortSignal,
   ): Promise<number>;
+  /** How many erased members `again` has not finished with a week after their erasure: someone has to look. */
+  overdue(): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };

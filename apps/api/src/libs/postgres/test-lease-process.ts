@@ -6,6 +6,7 @@ import type { Connection } from "./config.ts";
 import { LockNamespace, lockOn } from "./lock.ts";
 import { createPool } from "./pool.ts";
 import { LeaseError, withLease } from "./work-lease.ts";
+import { silent } from "./test-log.ts";
 
 type Plan = {
   readonly key: string;
@@ -63,7 +64,7 @@ export function startReplica(connection: Connection, plan: Plan) {
 
 if (import.meta.main) {
   const { connection, plan } = (await Bun.stdin.json()) as { connection: Connection; plan: Plan };
-  const pool = createPool({ connection, service: "test", max: 2, connectTimeoutS: 5 });
+  const pool = createPool({ connection, service: "test", max: 2, connectTimeoutS: 5, log: silent });
   const lock = { pool, log: { info() {}, warn() {}, error() {}, logError() {} } };
   const say = (what: Said["what"], more: Partial<Said> = {}) =>
     writeSync(1, `${JSON.stringify({ what, at: Date.now(), ...more })}\n`);

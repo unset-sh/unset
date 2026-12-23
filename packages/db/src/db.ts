@@ -18,17 +18,24 @@ export type Db = ReturnType<typeof createDb>;
  */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
+/** Why the server refused a statement: its SQLSTATE, the constraint if one was broken, and the driver's own error. */
+export type Refusal = { readonly sqlstate: string; readonly constraint?: string; readonly error: object };
+
 /**
- * The Postgres SQLSTATE of a failed statement, never its message (which can quote row values). Bun.sql puts the server's
+ * What the server refused, never its message or detail (which can quote row values). Bun.sql puts the server's
  * code in `errno` and its own `ERR_POSTGRES_*` name in `code` (docs/runtime/sql.mdx, "Error Handling"). Drizzle wraps
  * that error as the `cause` of its own, except for a COMMIT the server refuses.
  */
-export function sqlstateOf(error: unknown): string | undefined {
-  if (error instanceof Error && !(error instanceof SQL.PostgresError) && error.cause !== undefined)
-    return sqlstateOf(error.cause);
-  const errno = error instanceof SQL.PostgresError ? (error as { errno?: unknown }).errno : undefined;
-  return typeof errno === "string" && /^[0-9A-Z]{5}$/.test(errno) ? errno : undefined;
+export function refusalOf(error: unknown): Refusal | undefined {
+  if (!(error instanceof SQL.PostgresError))
+    return error instanceof Error && error.cause !== undefined ? refusalOf(error.cause) : undefined;
+  const { errno, constraint } = error as { errno?: unknown; constraint?: unknown };
+  if (typeof errno !== "string" || !/^[0-9A-Z]{5}$/.test(errno)) return undefined;
+  return { sqlstate: errno, ...(typeof constraint === "string" && constraint !== "" ? { constraint } : {}), error };
 }
+
+/** The Postgres SQLSTATE of a failed statement. */
+export const sqlstateOf = (error: unknown): string | undefined => refusalOf(error)?.sqlstate;
 
 type Built = { sql: string; params: unknown[] };
 /** One made with the builder, or `db.execute` of a raw one that was not awaited. */

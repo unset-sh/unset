@@ -190,7 +190,7 @@ test("the two that handle what strangers wrote are nobody on the node", () => {
   }
 });
 
-test("no database logs a statement's text or its values", async () => {
+test("no database logs a statement's text, its values or a refusal that quotes them", async () => {
   type Database = {
     kind: string;
     spec: { postgresql?: { parameters?: object } };
@@ -202,6 +202,7 @@ test("no database logs a statement's text or its values", async () => {
   for (const { spec } of databases) {
     expect(spec.postgresql?.parameters).toMatchObject({
       log_min_duration_statement: "-1",
+      log_min_messages: "log",
       log_min_error_statement: "panic",
       log_parameter_max_length: "0",
       log_parameter_max_length_on_error: "0",

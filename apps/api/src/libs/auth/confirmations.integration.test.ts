@@ -11,6 +11,7 @@ import { startTestPostgres, type TestPostgres } from "../postgres/test-database.
 import { confirmedBy, stepUpKey } from "./better-auth.ts";
 import { takeConfirmation } from "./confirmations.ts";
 import { createAuth, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const WEB = "http://127.0.0.1:5173";
@@ -33,6 +34,7 @@ async function replica(): Promise<ReturnType<typeof createAuth>> {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   closers.push(authDatabase.close);
   return createAuth({

@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { createDatabase } from "./create.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { silent } from "./test-log.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -23,17 +24,20 @@ async function loginOfItsOwn(limit: number) {
 }
 
 function api({ hostname, port, username, password }: Awaited<ReturnType<typeof loginOfItsOwn>>) {
-  return createDatabase({
-    PG_HOST: hostname,
-    PG_PORT: port,
-    PG_DATABASE: database,
-    PG_USER: username,
-    PG_PASSWORD: { reveal: () => password },
-    PG_SSLMODE: "disable",
-    PG_POOL_MAX: 7,
-    LOCK_POOL_MAX: 3,
-    PG_CONNECT_TIMEOUT_S: 5,
-  } as Parameters<typeof createDatabase>[0]);
+  return createDatabase(
+    {
+      PG_HOST: hostname,
+      PG_PORT: port,
+      PG_DATABASE: database,
+      PG_USER: username,
+      PG_PASSWORD: { reveal: () => password },
+      PG_SSLMODE: "disable",
+      PG_POOL_MAX: 7,
+      LOCK_POOL_MAX: 3,
+      PG_CONNECT_TIMEOUT_S: 5,
+    } as Parameters<typeof createDatabase>[0],
+    silent,
+  );
 }
 
 test("a new copy is not ready while others leave it too few connections, and is once they are gone", async () => {
@@ -41,7 +45,13 @@ test("a new copy is not ready while others leave it too few connections, and is 
   const login = await loginOfItsOwn(limit);
   const { ready, ...pools } = api(login);
   const own = Object.values(pools).reduce((sum, pool) => sum + (pool.options.max ?? 0), 0);
-  const others = createPool({ connection: login, service: "test", max: limit - own + 1, connectTimeoutS: 5 });
+  const others = createPool({
+    connection: login,
+    service: "test",
+    max: limit - own + 1,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const held = await Promise.all(Array.from({ length: limit - own + 1 }, () => others.reserve()));
   // One query would be answered: all but one of its connections are there.
   await pools.pool`SELECT 1`;

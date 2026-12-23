@@ -50,6 +50,7 @@ import { createServer } from "../serve.ts";
 import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const DID_B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -188,6 +189,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;

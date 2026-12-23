@@ -51,8 +51,8 @@ export const reportPageTry =
 /**
  * One page's sync, all of it under the page's own lock: the page's unfinished changes are carried on, it is held to the
  * level its record has, its cards moved to match and what its audiences are owed published
- * (modules/page/finish-narrowings.ts). A page that stays unread for a day is closed: its level is a day old, and the
- * index the page is shown from is no better, since both missed the same change.
+ * (modules/page/finish-narrowings.ts). A page that cannot be read is held to what the index has of it when that is for
+ * fewer people, and is closed once it stays unread for a day.
  */
 export const syncPage =
   ({
@@ -65,7 +65,7 @@ export const syncPage =
   }: {
     readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
     readonly finish: (did: Did) => Promise<PageFinished | "waits">;
-    /** Closes the page once it has gone unread for a day; whether it did. */
+    /** Holds the unread page to the index if that is for fewer people, and closes it after a day; whether it closed. */
     readonly close: (did: Did) => Promise<boolean>;
     /** Drops what is still owed to the audiences of someone who has no page here. */
     readonly forget: (did: Did) => Promise<void>;

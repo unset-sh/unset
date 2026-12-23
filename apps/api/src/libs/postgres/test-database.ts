@@ -5,6 +5,7 @@ import {
   type TestPostgres as Postgres,
 } from "@unset-sh/db/test-database";
 import { createPool, type Pool } from "./pool.ts";
+import { silent } from "./test-log.ts";
 
 export type TestPostgres = Postgres & {
   /** A pool on `database` as a runtime role, as its process connects; `stop` closes it. */
@@ -18,7 +19,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     ...postgres,
     connectAs: async (database, role, max = 4) => {
       const connection = await postgres.connectionAs(database, role);
-      const pool = createPool({ connection, service: "test", max, connectTimeoutS: 5 });
+      const pool = createPool({ connection, service: "test", max, connectTimeoutS: 5, log: silent });
       pools.push(pool);
       return pool;
     },

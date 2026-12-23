@@ -14,6 +14,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
 import { wirePageJob } from "./page-job.ts";
 import { shiftClock } from "./test-process.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 export type PageAppOptions = {
   readonly postgres: Connection;
@@ -25,6 +26,8 @@ export type PageAppOptions = {
   readonly copy: string;
   /** How far this process's clock is wrong. */
   readonly clockMs?: number;
+  /** The index is compared with every PDS each day, by some copy. */
+  readonly indexCompared?: boolean;
 };
 
 if (import.meta.main) {
@@ -36,12 +39,19 @@ if (import.meta.main) {
     env: "test",
     write: (line) => process.stdout.write(line),
   });
-  const pool = createPool({ connection: options.postgres, service: options.copy, max: 4, connectTimeoutS: 5 });
+  const pool = createPool({
+    connection: options.postgres,
+    service: options.copy,
+    max: 4,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const lockPool = createPool({
     connection: options.postgres,
     service: `${options.copy}-lock`,
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   const levels = createProfileLevels(pool);
   const jobs = createJobs({
@@ -69,6 +79,7 @@ if (import.meta.main) {
     },
     { libraryImages: notFound, privateImages: notFound },
     jobs,
+    options.indexCompared,
   );
   process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
   for await (const line of console) await prompt(line as Did);

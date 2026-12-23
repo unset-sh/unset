@@ -13,7 +13,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, READ } from "./test-plugin-app.ts";
+import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, RAISED, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
 import { putInstallation } from "../modules/plugins/test-ports.ts";
 
@@ -153,24 +153,49 @@ function start(more: Partial<PluginAppOptions> = {}) {
     ...more,
   } satisfies PluginAppOptions);
   ends.push(app.kill);
-  return { ...app, raise: (did: Did, at: string) => app.prompt(`${did}/${at}` as Did) };
+  let asked = 0;
+  return {
+    ...app,
+    raise: (did: Did, at: string) => {
+      asked += 1;
+      return app.prompt(`${did}/${at}` as Did);
+    },
+    /** Whether every event raised here is in the queue or given up. */
+    raised: () => app.logged(RAISED).length === asked,
+  };
 }
 
 let minute = 0;
 /** Another moment for each change. */
 const moment = () => new Date(Date.parse("2026-12-08T01:00:00.000Z") + 60_000 * minute++).toISOString();
 const runsAt = (at: string) => runner.runs.filter((run) => run.input.at === at);
+/** Jobs that wait, for another try too, and those a worker has taken whose plugin the runner does not have now. */
+const unbegun = async () => {
+  const [waiting, active] = (await valkey.send("EVAL", [
+    `local function ids(name) return redis.call("LRANGE", KEYS[1] .. name, 0, -1) end
+     local waiting = ids("wait")
+     for _, id in ipairs(redis.call("ZRANGE", KEYS[1] .. "delayed", 0, -1)) do table.insert(waiting, id) end
+     return {waiting, ids("active")}`,
+    "1",
+    `${prefix}:plugin-event:`,
+  ])) as [string[], string[]];
+  const withRunner = (id: string) => {
+    const [, at = "", plugin] = decodeURIComponent(id).split("/");
+    return runsAt(at).some((run) => run.plugin === plugin && !run.closed());
+  };
+  return [...waiting, ...active.filter((id) => !withRunner(id))];
+};
 /**
- * Raises an event after all the others and waits for its run, and then until the queue works on nothing but the runs
- * the runner holds: whatever the others were to do has begun or never will.
+ * Waits until whatever the events raised at `app` and `others` were to do has begun or never will. Events are queued and
+ * run side by side, so the run of one raised last shows only that `app` works; the queue shows the rest.
  */
-const settled = async (app: ReturnType<typeof start>) => {
+const settled = async (app: ReturnType<typeof start>, ...others: ReturnType<typeof start>[]) => {
   const at = moment();
   await putInstallation(store, asUser(CAROL), "feed", HELD);
   await app.raise(CAROL, at);
   await until(() => runsAt(at).length === 1);
-  const inState = async (state: string) => Number(await valkey.send("LLEN", [`${prefix}:plugin-event:${state}`]));
-  await until(async () => (await inState("wait")) === 0 && (await inState("active")) === runner.held());
+  await until(() => [app, ...others].every((each) => each.raised()));
+  await until(async () => (await unbegun()).length === 0);
 };
 /** Every value the queue holds, as text. */
 const queued = async () => {
@@ -217,12 +242,12 @@ test("an event raised again while it waits, runs or is done, in any process, run
   await until(() => runsAt(at).length === 1);
   await two.raise(ALICE, at);
   await one.raise(ALICE, at);
-  await settled(two);
+  await settled(two, one);
   runsAt(at)[0]?.end();
   runner.answerWith(DONE);
-  await settled(one);
+  await settled(one, two);
   await two.raise(ALICE, at);
-  await settled(two);
+  await settled(two, one);
   expect(runsAt(at)).toHaveLength(1);
 }, 60_000);
 

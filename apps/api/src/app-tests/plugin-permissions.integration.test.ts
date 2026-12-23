@@ -37,6 +37,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -171,6 +172,7 @@ beforeAll(async () => {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   authorizer = {
     up: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),

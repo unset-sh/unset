@@ -90,6 +90,8 @@ type Data = { readonly id: string };
 class NoCopyCould extends Error {
   override readonly name = "NoCopyCould";
 }
+/** What ended a run early: this process stops, its time was up, or another worker took it over. `error`: none of them. */
+type Reason = "stopping" | "timeout" | "lost" | "error";
 
 const kindOf = (error: unknown) => (error instanceof Error ? error.name : typeof error);
 
@@ -99,12 +101,14 @@ const kindOf = (error: unknown) => (error instanceof Error ? error.name : typeof
  */
 class JobFailure extends Error {
   readonly kind: string;
-  constructor(phase: "run" | "schedule", error: unknown) {
+  readonly reason: Reason;
+  constructor(phase: "run" | "schedule", error: unknown, reason: Reason) {
     const kind = kindOf(error);
     super(`${phase}: ${kind}`);
     this.name = "JobFailure";
     this.stack = "";
     this.kind = kind;
+    this.reason = reason;
   }
 }
 
@@ -242,17 +246,25 @@ export function createJobs(options: Options): Jobs {
       name,
       async (job, token, lost) => {
         const scheduled = job.name === TICK;
-        const signals = [stopping.signal, AbortSignal.timeout(timeoutMs), ...(lost === undefined ? [] : [lost])];
+        const late = AbortSignal.timeout(timeoutMs);
+        const signals = [stopping.signal, late, ...(lost === undefined ? [] : [lost])];
         let done: void | "elsewhere";
         try {
           // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
           done = await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
         } catch (error) {
-          throw new JobFailure(scheduled ? "schedule" : "run", error);
+          const reason = stopping.signal.aborted
+            ? "stopping"
+            : late.aborted
+              ? "timeout"
+              : lost?.aborted === true
+                ? "lost"
+                : "error";
+          throw new JobFailure(scheduled ? "schedule" : "run", error, reason);
         }
         if (done !== "elsewhere") return;
         const attempt = job.attemptsStarted;
-        if (attempt >= attempts) throw new JobFailure("run", new NoCopyCould());
+        if (attempt >= attempts) throw new JobFailure("run", new NoCopyCould(), "error");
         // A job put back this way keeps its place under its id (docs.bullmq.io/patterns/process-step-jobs, BullMQ 6.9.0).
         await job.moveToDelayed(Date.now() + elsewhereMs * 2 ** (attempt - 1), token);
         log.warn("jobs.failed", { job: name, phase: "elsewhere", attempt });
@@ -277,10 +289,10 @@ export function createJobs(options: Options): Jobs {
       if (job === undefined) return;
       const attempt = job.attemptsStarted;
       // BullMQ itself ends a job that stalled or started too often.
-      const kind = error instanceof JobFailure ? error.kind : error.name;
+      const { kind, reason } = error instanceof JobFailure ? error : { kind: error.name, reason: "queue" };
       // Only a job with no attempt left has an end time.
-      if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind });
-      else log.error("jobs.exhausted", { job: name, attempt, kind });
+      if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind, reason });
+      else log.error("jobs.exhausted", { job: name, attempt, kind, reason });
     });
 
     queues.push(queue);
