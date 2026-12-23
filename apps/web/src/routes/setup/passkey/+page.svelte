@@ -88,14 +88,14 @@
     </Alert.Root>
   {/if}
   {#if form?.signInAgain}<SignInAgain />{/if}
-  <form method="POST" action={asOpened("?/add")} bind:this={addForm} use:enhance={finished} hidden>
+  <form method="POST" autocomplete="off" action={asOpened("?/add")} bind:this={addForm} use:enhance={finished} hidden>
     <input type="hidden" name="response" bind:this={answer} />
   </form>
   {#snippet actions()}
     {#if data.added}
       <Button href={data.next} class="h-12">Continue</Button>
     {:else}
-      <form method="POST" action={asOpened("?/start")} use:enhance={starting} class="grid">
+      <form method="POST" autocomplete="off" action={asOpened("?/start")} use:enhance={starting} class="grid">
         <Button type="submit" class="h-12" disabled={!supported || busy}>Add an unset passkey</Button>
       </form>
     {/if}

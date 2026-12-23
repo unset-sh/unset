@@ -2,12 +2,11 @@
 // Drizzle adapter writes through, for Better Auth's own tables only. Backend's own tables use the other pools. It logs
 // in as `backend_auth`, whose search_path is empty (migration 0002), so it sets `auth` for its own sessions; the schema
 // (@unset-sh/db/auth-schema) qualifies the tables with `auth` as well.
-import { drizzle } from "drizzle-orm/bun-sql";
 import type { Connection } from "../postgres/config.ts";
-import { createPool } from "../postgres/pool.ts";
+import { createDb, createPool, type Db, ping } from "../postgres/pool.ts";
 
 export type AuthDatabase = {
-  readonly db: ReturnType<typeof drizzle>;
+  readonly db: Db;
   /** Whether a connection can be had and answers now; never throws. */
   readonly ready: () => Promise<boolean>;
   readonly close: () => Promise<void>;
@@ -29,10 +28,10 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     settings: { search_path: "auth", TimeZone: "UTC" },
   });
   return {
-    db: drizzle({ client: pool }),
+    db: createDb(pool),
     ready: async () => {
       try {
-        await pool`SELECT 1`;
+        await ping(pool);
         return true;
       } catch {
         return false;
