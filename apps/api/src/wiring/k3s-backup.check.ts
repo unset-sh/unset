@@ -467,34 +467,40 @@ test("what is restored from the store alone is what was saved, and who left sinc
   const night = () => pod(firstAt, RESTIC, [], sh("prune.sh"));
   await expect(night()).rejects.toThrow("No whole set for over 26 hours");
   const choose = (...env: string[]) => pod(firstAt, RESTIC, [], sh("choose.sh"), env);
-  await expect(choose("RESTORE_WITHOUT_LAST_LIST=yes")).rejects.toThrow("No whole set");
+  await expect(choose()).rejects.toThrow("No whole set");
   await fill(`${name}-small`, { file: "one" });
   await expect(pod(firstAt, RESTIC, [], save("rustfs", "/data/nothing-here"))).rejects.toThrow("was not saved whole");
   for (const each of ["group-host", "rustfs"])
     await pod(firstAt, RESTIC, [`small:/data/${each}:ro`], save(each, `/data/${each}`));
   await night();
-  // It says that there is no list of who left since, and goes on only when a person asked for that.
-  await expect(choose()).rejects.toThrow("No list of deleted accounts");
-  expect(chosen(await choose("RESTORE_WITHOUT_LAST_LIST=yes")).deletions).toBe("RESTORE_DELETIONS=none");
-  // The store cannot be read: that is no answer, whatever was asked for.
-  await expect(
-    choose("RESTORE_WITHOUT_LAST_LIST=yes", "RESTIC_REPOSITORY=s3:http://rustfs-backup:9000/no-such"),
-  ).rejects.toThrow();
-  // A list of nobody is a list.
-  await pod(firstAt, POSTGRES, ["list:/data/deletions"], bash("deletions.sh"));
+  // Of a lost database: no list of who left since. One of nobody, as a new cluster's, is none either.
+  expect(chosen(await choose()).deletions).toBe("RESTORE_DELETIONS=none");
+  await fill(`${name}-list`, { dids: "", count: "0\n" });
+  const saveList = async () =>
+    /^saved deletions ([0-9a-f]{64})$/m.exec(
+      await pod(firstAt, RESTIC, ["list:/data/deletions:ro"], save("deletions", "/data/deletions")),
+    )?.[1] ?? "";
+  const empty = await saveList();
+  expect(chosen(await choose()).deletions).toBe("RESTORE_DELETIONS=none");
+  // The one just saved is taken by its ID all the same, and one that is not there by none.
+  expect(chosen(await choose(`RESTORE_DELETIONS=${empty}`)).deletions).toBe(`RESTORE_DELETIONS=${empty}`);
+  await expect(choose(`RESTORE_DELETIONS=${"a".repeat(64)}`)).rejects.toThrow("not in the store");
+  // The store cannot be read: that is no answer.
+  await expect(choose("RESTIC_REPOSITORY=s3:http://rustfs-backup:9000/no-such")).rejects.toThrow();
 
   // Alice leaves after the backup, and an operator takes the list, as the hourly job does when it is on.
   const rightsBefore = await first.rights();
   await eraseRows(before, { did: ALICE as never });
   await first.su("unset", `DELETE FROM auth."user" WHERE name = 'Alice'`);
   await pod(firstAt, POSTGRES, ["list:/data/deletions"], bash("deletions.sh"));
-  await pod(firstAt, RESTIC, ["list:/data/deletions:ro"], save("deletions", "/data/deletions"));
+  const list = await saveList();
   await before.close();
   await night();
   await expect(pod(firstAt, RESTIC, [], sh("prune.sh"), ["BACKUP_STORE_BYTES=1000"])).rejects.toThrow(
     "give it more room",
   );
-  const take = chosen(await choose());
+  const take = chosen(await choose(`RESTORE_DELETIONS=${list}`));
+  expect(take).toEqual(chosen(await choose()));
   expect(take.set).toMatch(/=[0-9a-f]{64}$/);
   expect(take.deletions).toMatch(/=[0-9a-f]{64}$/);
   // Each database is in the snapshot once, as its copy.

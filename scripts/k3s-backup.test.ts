@@ -121,3 +121,13 @@ test("a volume that cannot be looked into is not an empty one", async () => {
   expect((await run("empty.sh", [])).code).toBe(0);
   expect((await run("empty.sh", [], {}, ["find", "volume"])).code).not.toBe(0);
 });
+
+test("the tables end-sessions.ts empties are those of the versions the manifest pins", async () => {
+  // Another version: read its tables, correct both lists there, run `bun run check:k3s-backup`, and only then this.
+  const manifest = await Bun.file(new URL("../deploy/services/atproto/kubernetes.yaml", import.meta.url)).text();
+  const pinned = (image: string) => [
+    ...new Set([...manifest.matchAll(new RegExp(`/${image}@sha256:(\\w+)`, "g"))].map((each) => each[1])),
+  ];
+  expect(pinned("pds")).toEqual(["56a265473c54e76aa69902f73a6ec6eb44d90b49a40526a725bcf69ec3e22f93"]);
+  expect(pinned("group-host")).toEqual(["9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b"]);
+});

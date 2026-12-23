@@ -3,7 +3,8 @@
 // owner has ended since, and nothing says which, so none is kept. Passwords and accounts stay (README says what else).
 // The lists are the tables of the pinned versions (../../../services/atproto/kubernetes.yaml): PDS 0.6.0
 // `account-manager/db/schema`, and group host 0.13.0 `crates/group-host/src/store.rs`. One that is missing stops the
-// restore: the version is another. `bun run check:k3s-backup` runs this on both.
+// restore: the version is another. scripts/k3s-backup.test.ts fails when the manifest pins another version, and
+// `bun run check:k3s-backup` runs this on both.
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
@@ -18,6 +19,41 @@ const ENDED: Readonly<Record<string, readonly string[]>> = {
   ],
 };
 
+/** Where the group host 0.13.0 names a person: each column with a DID, or with a record's path or key that has one. */
+const PEOPLE: Readonly<Record<string, string>> = {
+  account_import: "founder",
+  account_move: "mover",
+  app_password: "member",
+  console_logout: "did",
+  deactivation: "by",
+  founder: "did admitted_by",
+  group_activity: "member",
+  index_record: "did path",
+  index_repo: "did",
+  invite: "invitee by",
+  invite_code: "created_by",
+  invite_code_use: "used_by",
+  issued_credential: "did",
+  join_request: "did",
+  mcp_grant: "member",
+  mcp_request: "member",
+  mod_event: "subject actor",
+  mod_subject: "subject",
+  mod_tag: "subject",
+  move_session: "did",
+  oauth_request: "member",
+  oauth_token: "member",
+  preference: "did",
+  record: "did rkey",
+  recovery_key: "added_by",
+  space_grant: "did",
+  space_op: "did path",
+  space_record: "did path",
+  space_record_blob: "did path",
+  space_repo: "did",
+  space_writer: "did",
+};
+
 /**
  * What the group host cannot forget by a missing row. Its console's cookie is signed and lasts 30 days: only a sign-out
  * noted for its owner, in milliseconds, ends the ones before it (console_login.rs, `session_of`). A credential for a
@@ -28,19 +64,14 @@ function endSigned(database: Database): void {
   database.run(`INSERT OR IGNORE INTO revoked_credential (space, jti, expires_at)
     SELECT space, jti, expires_at FROM issued_credential`);
   const people = new Set<string>();
-  const columns = database
-    .query(
-      `SELECT t.name AS "table", c.name AS "column" FROM sqlite_schema t JOIN pragma_table_info(t.name) c
-      WHERE t.type = 'table' AND c.type = 'TEXT'`,
-    )
-    .all() as { table: string; column: string }[];
-  for (const { table, column } of columns)
-    for (const { text } of database
-      .query(`SELECT DISTINCT "${column}" AS text FROM "${table}" WHERE "${column}" LIKE '%did:%'`)
-      .iterate() as Iterable<{ text: string }>)
-      for (const [did] of text.matchAll(/did:[a-z]+:[A-Za-z0-9._:%-]+/g))
-        // A record's key has the port of a did:web as it is; the DID itself has it encoded.
-        people.add(did.replace(/^(did:web:[^:]+):(\d+)$/, "$1%3A$2"));
+  for (const [table, columns] of Object.entries(PEOPLE))
+    for (const column of columns.split(" "))
+      for (const { text } of database
+        .query(`SELECT DISTINCT "${column}" AS text FROM "${table}" WHERE "${column}" LIKE '%did:%'`)
+        .iterate() as Iterable<{ text: string }>)
+        for (const [did] of text.matchAll(/did:[a-z]+:[A-Za-z0-9._:%-]+/g))
+          // A record's key has the port of a did:web as it is; the DID itself has it encoded.
+          people.add(did.replace(/^(did:web:[^:]+):(\d+)$/, "$1%3A$2"));
   const signOut = database.query(
     "INSERT INTO console_logout (did, at) VALUES (?1, ?2) ON CONFLICT (did) DO UPDATE SET at = ?2",
   );

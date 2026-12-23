@@ -72,7 +72,10 @@ export function signsIn(answer: ProbeAnswer | undefined, kind?: Kind): ReadonlyM
 
 const LOOKS = 4;
 
-/** The signs that every look shows, as the last one words them: one that passes by itself needs nobody. */
+/**
+ * The signs that every look shows, as the last one words them: one that passes by itself needs nobody. When none shows at
+ * every look and yet no look was without one, those of the last look.
+ */
 export const lasting = (
   look: () => Promise<ProbeAnswer | undefined>,
   pause: () => Promise<void>,
@@ -83,13 +86,16 @@ async function lastingOf(
   signs: () => Promise<ReadonlyMap<string, string>>,
   pause: () => Promise<void>,
 ): Promise<string[]> {
-  let found = await signs();
-  for (let n = 1; n < LOOKS && found.size > 0; n += 1) {
+  let last = await signs();
+  let lasts = last;
+  for (let n = 1; n < LOOKS && last.size > 0; n += 1) {
     await pause();
-    const before = found;
-    found = new Map([...(await signs())].filter(([name]) => before.has(name)));
+    const before = lasts;
+    last = await signs();
+    lasts = new Map([...last].filter(([name]) => before.has(name)));
   }
-  return [...found.values()];
+  // Something else wrong at each look is not well either.
+  return [...(lasts.size > 0 ? lasts : last).values()];
 }
 
 /** The address of each copy of `service` that runs now; none when it has none. */

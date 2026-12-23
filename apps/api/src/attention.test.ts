@@ -73,6 +73,20 @@ describe("lasting", () => {
     expect(await told).toEqual(["pagesOldestS: 4180, a change to a page has waited for over an hour"]);
   });
 
+  test("something_else_wrong_at_every_look_is_not_well", async () => {
+    const { told, looks } = looking([
+      { ...WELL, queueAway: 1 },
+      { ...WELL, pagesOldestS: 4_000 },
+      { ...WELL, queueAway: 1 },
+      { ...WELL, pagesOldestS: 4_060 },
+    ]);
+    expect(await told).toEqual(["pagesOldestS: 4060, a change to a page has waited for over an hour"]);
+    expect(looks()).toBe(4);
+    // One look without any sign is enough.
+    const passed = looking([{ ...WELL, queueAway: 1 }, { ...WELL, pagesOldestS: 4_000 }, WELL]);
+    expect(await passed.told).toEqual([]);
+  });
+
   test("it_stops_looking_once_nothing_is_wrong", async () => {
     const { told, looks } = looking([{ ...WELL, queueAway: 1 }, WELL]);
     expect(await told).toEqual([]);
