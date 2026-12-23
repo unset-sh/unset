@@ -29,7 +29,7 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
     .get(
       "/me/style",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: responses,
         detail: {
           summary: "The caller's look",

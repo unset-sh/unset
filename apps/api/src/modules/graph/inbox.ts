@@ -80,7 +80,7 @@ type Left = {
 /** Writers named together after the cursor `from`, all of them in `names`; the blocked ones were not read. */
 type Batch = { readonly from: string | undefined; readonly names: readonly Did[]; readonly writers: readonly Left[] };
 /** What one read of the inbox in `space` took; `cursor` asks for the rest. */
-type Fetched = {
+export type Fetched = {
   readonly space: string;
   readonly batches: readonly Batch[];
   readonly cursor: string | undefined;
@@ -123,6 +123,22 @@ function readPlace(text: string | undefined): Place {
   }
 }
 
+/** The notices that only take away. */
+const ENDINGS: ReadonlySet<unknown> = new Set(["friend-ended", "follow-ended", "follower-removed", DECLINED]);
+
+/** Of `fetched` only what takes away: no request either. The rest stays in the inbox for a later visit. */
+export const endingsIn = (fetched: Fetched): Fetched => ({
+  ...fetched,
+  batches: fetched.batches.map((batch) => ({
+    ...batch,
+    writers: batch.writers.map((left) => ({
+      ...left,
+      request: { ok: false, reason: "not_found" },
+      notices: left.notices.filter(({ value }) => ENDINGS.has(field(value, "kind"))),
+    })),
+  })),
+});
+
 /**
  * The notices of one writer worth applying, in the order they were left but endings first: the newest few of each kind,
  * and the newest of each that names one of `attempts`, so that no number of others keeps it from being read.
@@ -153,6 +169,8 @@ export type Visit = Outcome<string | null> & { readonly place?: string; readonly
 
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
+  /** Whether the host of the member's account serves it; the visit only takes away while it does not. */
+  readonly active: boolean;
   readonly space: string;
   /** Whom the member still waits on, and with which request. */
   readonly waiting: readonly { readonly other: Did; readonly request: string }[];
@@ -164,6 +182,7 @@ type Sent = {
 
 export function createInbox(
   {
+    ports,
     own,
     members,
     now,
@@ -557,27 +576,41 @@ export function createInbox(
     return bar.ok ? { ok: true, value: true } : fail(bar.failure);
   }
 
-  /** The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. */
+  /**
+   * The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. Whether
+   * their account is active is asked before each step: from when it is not, only endings are sent and no inbox is made.
+   */
   async function sendPending(me: Did): Promise<Outcome<Sent>> {
+    let active = true;
+    const stillActive = async () => (active &&= await ports.active(me));
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
-    const unfinished = deliveries.value.filter(({ value }) => isUnfinished(value));
     let pending = false;
+    let delivered = false;
     // What waits for a new sign-in, or for someone else's, holds up nothing else and is not tried every few seconds.
-    let held = 0;
-    let unasked = false;
-    for (const record of endingsFirst(unfinished)) {
+    let waits = false;
+    const onlyEndings = (): Outcome<Sent> => ({
+      ok: true,
+      value: { active: false, space: spaceOf(me, INBOX), waiting: [], delivered, pending, waits },
+    });
+    for (const record of endingsFirst(deliveries.value.filter(({ value }) => isUnfinished(value)))) {
+      const ends = ENDINGS.has(field(record.value, "kind"));
+      if (!ends && !(await stillActive())) continue;
       const kept = await own.get(me, DELIVERY, record.rkey);
       if (!kept.ok) return fail(kept.failure);
       if (kept.value === null) continue;
       const sent = await deliver(me, record.rkey, kept.value.value);
       if (sent.waits === true) {
-        held += 1;
+        waits = true;
         continue;
       }
+      // Theirs to send on their return, and no reason to leave the endings.
+      if (!sent.delivered && !ends && !(await stillActive())) continue;
+      delivered = true;
       if (!sent.delivered) pending = true;
       if (!sent.local.ok) return sent.local;
     }
+    if (!(await stillActive())) return onlyEndings();
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
     const waiting: { other: Did; request: string }[] = [];
@@ -586,20 +619,21 @@ export function createInbox(
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
+        if (!(await stillActive())) return onlyEndings();
         waiting.push({ other: record.rkey as Did, request: id });
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && sent.failure === "scope_missing" && handshake.portable) {
-          unasked = true;
+          waits = true;
           continue;
         }
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
       }
     }
+    if (!(await stillActive())) return onlyEndings();
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    const delivered = unfinished.length > held;
-    return { ok: true, value: { space: space.value, waiting, delivered, pending, waits: held > 0 || unasked } };
+    return { ok: true, value: { active, space: space.value, waiting, delivered, pending, waits } };
   }
 
   /**
@@ -670,7 +704,7 @@ export function createInbox(
     if (!accepted.ok) return accepted;
     const mended = await friendships.mendFriends(me);
     if (!mended.ok) return mended;
-    const carried = await friendships.carryOver(me);
+    const carried = sent.active ? await friendships.carryOver(me) : { ok: true as const, value: false };
     if (!carried.ok) return carried;
     if (sent.pending || later) return fail("pds_unreachable");
     if (sent.delivered || repaired.value || accepted.value.moved || mended.value || carried.value)

@@ -26,6 +26,7 @@ function api(linkPreview: LinkPreviewPort, signedIn = true) {
       sessions: {
         current: async () => (signedIn ? { did: DID, expiresAt: new Date() } : null),
       },
+      authorizer: { may: async () => "allow" },
       linkPreview: (uri) => {
         asked.push(uri);
         return linkPreview(uri);

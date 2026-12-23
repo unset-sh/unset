@@ -328,6 +328,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     reader: onePerCall(reading),
     ended: createAccessEnded(pool),
     isMember: (did: Did) => Promise.resolve(calls.has(did)),
+    active: () => Promise.resolve(true),
     tell: () => Promise.resolve(),
     newKey: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),

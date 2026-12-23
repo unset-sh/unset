@@ -7,6 +7,7 @@ import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createPageNarrowings, recordLevel } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import { createPageTurns } from "../libs/postgres/page-turns.ts";
@@ -124,9 +125,11 @@ export function wirePageCards(
     chosen: guardedSpace(AUDIENCE_SPACES.chosen),
   };
   const unpublished = createPageUnpublished(pool);
+  const { active } = createInactiveAccounts(pool);
   /** The caller holds the page's lease, as for every function here. */
   const copies = recordedCopies({
     unpublished,
+    active,
     withdraw: async (did) => (await withdrawAudience(did, audienceStores)) && pageLease.held(),
     // As the private page has them, each held to the member's unfinished changes.
     publish: async (did) => {
@@ -136,6 +139,7 @@ export function wirePageCards(
         narrowings,
         private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, undefined, pageLease.spaces),
         audiences: audienceStores,
+        active,
       });
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
@@ -163,7 +167,7 @@ export function wirePageCards(
     pageChanges: createPageChanges(pool),
     dropAvatar,
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
-    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies, dropAvatar }, did),
+    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies, active, dropAvatar }, did),
     /** Its part that needs no grant, for a member who is signed in nowhere. */
     confirmPage: (did: Did) => confirmPage({ moves, pages, ...copies }, did),
   };

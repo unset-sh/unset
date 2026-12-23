@@ -41,6 +41,8 @@ function world(
     members?: Decision;
     /** No space lets the viewer in, whatever their own side says. */
     refused?: boolean;
+    /** How the viewer reads; "visitor" while their account is inactive. */
+    reads?: "member" | "visitor" | "unknown";
   } = {},
 ) {
   const reads: string[] = [];
@@ -67,6 +69,7 @@ function world(
     authorizer,
     publicPages: {
       mayOpen: async () => "allow",
+      readsAs: async () => options.reads ?? "member",
       mayRead: (principal, owner) => authorizer.may(principal, "read", ownProfile(owner)),
     },
     privatePages: {
@@ -308,6 +311,29 @@ describe("cumulative audience reads", () => {
         audience === "friends" ? Promise.resolve(read) : others.read(viewer, owner, audience, keep);
       expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
     }
+  });
+
+  describe("a viewer whose account is inactive", () => {
+    const everything = { follow: "accepted", friend: "accepted", close: true, signedIn: true, page: "allow" } as const;
+
+    test.each(["public", "signed-in", "followers", "friends", "chosen", "only-me"] as const)(
+      "reads a page for %s exactly as a visitor, and no member's server is asked",
+      async (visibility) => {
+        const [away, visitor] = [world({ ...everything, reads: "visitor" }), world(everything)];
+        expect(await away.seen(visibility)).toEqual(await visitor.seen(visibility, null));
+        expect([away.asked, visitor.asked]).toEqual([[], []]);
+      },
+    );
+
+    test.each(["public", "signed-in", "followers"] as const)(
+      "is shown nothing of a page for %s while nobody can say whether they are, and the same is asked as of a member",
+      async (visibility) => {
+        const [unsure, member] = [world({ ...everything, reads: "unknown" }), world(everything)];
+        expect(await unsure.seen(visibility)).toEqual({ ok: false, reason: "authorization_unavailable" });
+        await member.seen(visibility);
+        expect(unsure.asked).toEqual(member.asked);
+      },
+    );
   });
 
   test("while the owner's page cannot be read, every audience is asked", async () => {

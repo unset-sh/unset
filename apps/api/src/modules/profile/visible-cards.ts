@@ -27,7 +27,7 @@ export type VisibleCardsDeps = {
   readonly privateCards: SpaceCardRepo;
   readonly privatePages: PrivatePagesPort;
   readonly authorizer: Pick<Authorizer, "may">;
-  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "blocked" | "side" | "sync" | "access">;
   readonly narrowings: Pick<Narrowings, "of">;
@@ -245,9 +245,21 @@ export function createVisibleCards({
     return read?.ok !== true || read.value;
   };
 
-  /** The cards `viewer` (null for a visitor) sees on `owner`'s main page. */
+  /**
+   * The cards `viewer` (null for a visitor) sees on `owner`'s main page. A member whose account is inactive sees what a
+   * visitor does, also where the space's host would still let them in.
+   */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
     if (viewer === owner) return ownCards(owner, page);
+    if (viewer === null) return seenBy(null, owner, page);
+    const reads = await publicPages.readsAs(viewer);
+    if (reads !== "unknown") return seenBy(reads === "member" ? viewer : null, owner, page);
+    const shown = await seenBy(viewer, owner, page);
+    return shown.ok && !shown.restricted ? { ok: false, reason: "authorization_unavailable" } : shown;
+  }
+
+  /** The same for anyone but the owner, once it is settled whether they read as a member. */
+  async function seenBy(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
     const { visibility } = page;
     // The owner's private cards and their copies can be left from a closed page whose record another app deleted.
     if (page.noPage === true) return restricted;

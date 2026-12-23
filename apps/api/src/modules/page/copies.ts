@@ -17,10 +17,13 @@ export type Unpublished = {
 /** `withdraw` and `publish` with the publication recorded as owed around them. The caller holds the page's lock. */
 export function recordedCopies({
   unpublished,
+  active,
   withdraw,
   publish,
 }: {
   readonly unpublished: Unpublished;
+  /** Whether the member's account is active. While it is not, a publication stays owed. */
+  readonly active: (did: Did) => Promise<boolean>;
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
 }) {
@@ -34,7 +37,7 @@ export function recordedCopies({
     publish: async (did: Did): Promise<boolean> => {
       // What an earlier step or save recorded is what this carries out. A later change writes a version of its own.
       const version = (await unpublished.owed(did).catch(() => null)) ?? (await expected(did));
-      if (version === undefined || !(await publish(did))) return false;
+      if (version === undefined || !(await active(did)) || !(await publish(did))) return false;
       // Left behind, it costs one more publication.
       // ast-grep-ignore: no-silent-catch
       await unpublished.clear(did, version).catch(() => undefined);

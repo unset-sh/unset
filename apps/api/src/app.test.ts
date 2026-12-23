@@ -3,7 +3,7 @@ import { type Did, parseDid } from "./shared/identity/index.ts";
 import { LockError } from "./libs/postgres/lock.ts";
 import { LeaseError } from "./libs/postgres/work-lease.ts";
 import { createLogger } from "./shared/log/index.ts";
-import { routeAuthz } from "./shared/http/route-guards.ts";
+import { routeAuthz, routeWhileInactive } from "./shared/http/route-guards.ts";
 import { internalApi } from "./app.ts";
 import { createServer } from "./serve.ts";
 import { testDeps, WEB_ORIGIN } from "./app-tests/test-deps/index.ts";
@@ -245,6 +245,14 @@ describe("route access", () => {
 
   // What each route declared through the authz macros (shared/http/route-guards.ts).
   const ROUTE_AUTHZ = routeAuthz(internalApi(testDeps()));
+  const WHILE_INACTIVE = routeWhileInactive(internalApi(testDeps()));
+  /** What a route asks of the authorizer: what it declares, and an active member unless it is open to an inactive one. */
+  const needsOf = (route: string) => {
+    const access = ROUTE_AUTHZ[route];
+    if (access === undefined || access === "public") return [];
+    const own = access === "caller" ? [] : [`${access.resource} ${access.action}`];
+    return [...new Set([...own, ...(WHILE_INACTIVE[route] === undefined ? ["profile update"] : [])])];
+  };
 
   test("every route says what it needs", () => {
     const undeclared = Object.entries(ROUTE_AUTHZ).filter(([, need]) => need === undefined);
@@ -265,8 +273,8 @@ describe("route access", () => {
         },
       }),
     );
-    for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
-      if (access === "public" || access === "caller") continue;
+    for (const route of Object.keys(ROUTE_AUTHZ)) {
+      if (needsOf(route).length === 0) continue;
       const response = await call(app, route);
       expect(response.headers.get("content-type")).toBe("application/problem+json");
       const text = await response.text();
@@ -288,39 +296,26 @@ describe("route access", () => {
     }
   });
 
-  test("each handler asks for what its entry declares, and a public, caller or worker route never asks", async () => {
-    const asked: { action: string; resource: { kind: string; id: string } }[] = [];
+  test("each handler asks for what its entry declares and for an active member, and a public or worker route never asks", async () => {
+    const asked: string[] = [];
     const app = internalApi(
       testDeps({
         sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) },
         authorizer: {
           may: async (_principal, action, resource) => {
-            asked.push({
-              action,
-              resource: { kind: resource.kind, id: resource.id },
-            });
+            expect(resource.id).toBe(ME);
+            asked.push(`${resource.kind} ${action}`);
             return "deny";
           },
         },
       }),
     );
-    for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
+    for (const route of Object.keys(ROUTE_AUTHZ)) {
       asked.length = 0;
       const response = await call(app, route);
-      if (access === undefined || access === "public" || access === "caller") {
-        expect({ route, asked }).toEqual({ route, asked: [] });
-        continue;
-      }
-      expect(response.status).toBe(403);
-      expect({ route, asked }).toEqual({
-        route,
-        asked: [
-          {
-            action: access.action,
-            resource: { kind: access.resource, id: ME },
-          },
-        ],
-      });
+      const needs = needsOf(route);
+      expect({ route, asked }).toEqual({ route, asked: needs });
+      if (needs.length > 0) expect({ route, status: response.status }).toEqual({ route, status: 403 });
     }
   });
 

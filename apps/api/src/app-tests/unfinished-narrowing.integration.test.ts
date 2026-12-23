@@ -737,12 +737,14 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   });
   const unpublished = createPageUnpublished(pool);
   const copies = recordedCopies({
+    active: () => Promise.resolve(true),
     unpublished: {
       ...unpublished,
       expect: (member) => ours(() => unpublished.expect(member)),
       clear: (...args) => ours(() => unpublished.clear(...args)),
     },
-    publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
+    publish: (member) =>
+      publishPage(member, { pages, narrowings, private: closed.repo, audiences, active: async () => true }),
     withdraw: (member) => withdrawAudience(member, audiences),
   });
   const { publish, withdraw } = copies;
@@ -915,6 +917,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           },
           pages,
           ...copies,
+          active: () => Promise.resolve(true),
           dropAvatar: dropAvatarIn(avatarStore),
         },
         owner,
