@@ -15,6 +15,11 @@ export const WHOLE_PAGE = "";
  */
 export const REOPENED = "/";
 /**
+ * The `card` of the row that is new each time the member ends something with someone (modules/graph/ended.ts), kept as
+ * REOPENED is: their page may show someone less, and whatever they began before that is older than it.
+ */
+export const ENDED = "/ended";
+/**
  * The `card` of the row an earlier release left when the audiences' copies were still to be published. What is owed to
  * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
  */

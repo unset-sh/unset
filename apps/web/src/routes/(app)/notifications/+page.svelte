@@ -266,9 +266,6 @@
                     >{#if request.handle && hasName(request)}@{request.handle} ·
                     {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
-                  {#if request.description}
-                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{request.description}</span>
-                  {/if}
                 </span>
               </a>
             </li>
@@ -431,7 +428,7 @@
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">
-    <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
+    <MemberAvatar did={request.did} size={40} avatar={null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
       <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
         show={request.newMember === true}
@@ -443,7 +440,6 @@
     {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
-  {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a
     data-role="text-link"
     class="mt-3 inline-block text-sm"

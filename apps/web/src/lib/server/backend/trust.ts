@@ -1,8 +1,7 @@
 // The member's new-member limits (API GET /me/trust) for Settings › Account.
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 const TRUST = {
   no_session: "login.session_ended",
@@ -13,14 +12,15 @@ const TRUST = {
   failed: "service.unavailable",
 } as const satisfies Record<CodesOf<Api["me"]["trust"]["get"]>, ErrorCode>;
 
-export function createTrust(client: BackendClient): Pick<Accounts, "trust"> {
+export function createTrust(client: BackendClient) {
   const { api, as } = client;
   return {
-    trust: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.trust.get(as(token, deadline));
-        if (result.error) return mapped(result.error, TRUST);
-        return { ok: true, trust: result.data };
-      }),
+    /** The member's limits as a new member, looked at again now. */
+    trust: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.trust.get(as(token, deadline)),
+        TRUST,
+        (data) => ({ trust: data }),
+      ),
   };
 }

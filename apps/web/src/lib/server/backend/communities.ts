@@ -1,9 +1,11 @@
+import type { RoleTab } from "../../community-tabs.ts";
+import type { CommunityTab } from "../../community-tabs.ts";
 import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { DocumentDraft, JoinForm, JoinPolicy } from "../accounts/index.ts";
 import { documentBody } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, codeOf, type CodesOf, mapped } from "./responses.ts";
+import { answer, call, codeOf, type CodesOf, mapped } from "./responses.ts";
 
 const COMMUNITY = {
   no_session: "login.session_ended",
@@ -128,175 +130,103 @@ const JOIN_FORM_EDIT = {
   invalid_request: "community.join_form_invalid",
 } as const satisfies Record<CodesOf<Api["communities"][":actor"]["join-form"]["put"]>, ErrorCode>;
 
-type CommunityPort = Pick<
-  Accounts,
-  | "foundCommunity"
-  | "setCommunityJoinPolicy"
-  | "communityAvatar"
-  | "setCommunityAvatar"
-  | "communityJoinForm"
-  | "saveCommunityJoinForm"
-  | "askToJoinCommunity"
-  | "community"
-  | "listedCommunities"
-  | "myCommunities"
-  | "communityStanding"
-  | "leaveCommunity"
-  | "communityHandleDomain"
-  | "answerJoinRequest"
-  | "communityMembers"
-  | "communityActivity"
-  | "communityTab"
-  | "communityTabCards"
-  | "communityTabPictures"
-  | "saveCommunityTab"
->;
-
-export function createCommunities(client: BackendClient): CommunityPort {
+export function createCommunities(client: BackendClient) {
   const { api, as } = client;
   return {
-    community: (actor, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor }).get({ fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, READ);
-        return { ok: true, community: result.data };
-      }),
-    listedCommunities: (deadline) =>
+    /** A community by its handle or DID, as anyone sees it; without `about`, only its members may read who it is. */
+    community: (actor: string, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor }).get({ fetch: { signal: deadline } }),
+        READ,
+        (data) => ({ community: data }),
+      ),
+
+    /** The newest communities anyone can find, those whose about is public; none while communities are not set up. */
+    listedCommunities: (deadline: AbortSignal) =>
       call(async () => {
         const result = await api.communities.get({ fetch: { signal: deadline } });
         if (result.error) {
-          if (codeOf(result.error) === "communities_unavailable") return { ok: true, communities: [] };
+          if (codeOf(result.error) === "communities_unavailable") return { ok: true as const, communities: [] };
           return mapped(result.error, LISTED);
         }
-        return { ok: true, communities: result.data.data };
+        return { ok: true as const, communities: result.data.data };
       }),
-    foundCommunity: (token, community, deadline) =>
-      call(async () => {
-        const result = await api.communities.post(community, as(token, deadline));
-        if (result.error) return mapped(result.error, COMMUNITY);
-        return { ok: true, did: result.data.did, handle: result.data.handle };
-      }),
-    setCommunityJoinPolicy: (token, actor, joinPolicy, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor }).patch({ joinPolicy }, as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true };
-      }),
-    communityAvatar: (token, actor, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor }).avatar.get(as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true, avatar: result.data.avatar ?? null, cid: result.data.cid };
-      }),
-    setCommunityAvatar: (token, actor, { draft, cid }, deadline) =>
-      call(async () => {
-        const avatar = api.communities({ actor }).avatar;
-        const result =
-          draft === null
-            ? await avatar.delete({}, { ...as(token, deadline), query: { cid } })
-            : await avatar.put({ draft, cid }, as(token, deadline));
-        if (result.error) return mapped(result.error, AVATAR);
-        return { ok: true };
-      }),
-    communityJoinForm: (actor, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor })["join-form"].get({ fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, PUBLIC_TAB);
-        return { ok: true, form: result.data };
-      }),
-    saveCommunityJoinForm: (token, actor, form, deadline) =>
-      call(async () => {
-        const body = { rules: form.rules.map((rule) => ({ ...rule })), questions: [...form.questions] };
-        const result = await api.communities({ actor })["join-form"].put(body, as(token, deadline));
-        if (result.error) return mapped(result.error, JOIN_FORM_EDIT);
-        return { ok: true };
-      }),
-    askToJoinCommunity: (token, actor, answers, deadline) =>
-      call(async () => {
-        const result = await api.me.communities({ actor }).put({ answers: [...answers] }, as(token, deadline));
-        if (result.error) return mapped(result.error, MEMBER);
-        const { did: _did, ...standing } = result.data;
-        return { ok: true, standing };
-      }),
-    myCommunities: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.communities.get(as(token, deadline));
-        if (result.error) return mapped(result.error, MEMBER);
-        return { ok: true, communities: result.data.data };
-      }),
-    communityStanding: (token, actor, change, deadline) =>
-      call(async () => {
-        const route = api.me.communities({ actor });
-        const result =
-          change === "join" ? await route.put(undefined, as(token, deadline)) : await route.get(as(token, deadline));
-        if (result.error) return mapped(result.error, MEMBER);
-        const { did: _did, ...standing } = result.data;
-        return { ok: true, standing };
-      }),
-    leaveCommunity: (token, actor, deadline) =>
-      call(async () => {
-        const result = await api.me.communities({ actor }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, MEMBER);
-        return { ok: true };
-      }),
-    communityHandleDomain: (deadline) =>
-      call(async () => {
-        const result = await api.communities["handle-domain"].get({ fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, PUBLIC_TAB);
-        return { ok: true, domain: result.data.domain };
-      }),
-    answerJoinRequest: (token, actor, requester, admit, deadline) =>
-      call(async () => {
-        const community = api.communities({ actor });
-        const result = admit
-          ? await community.members({ did: requester }).put(undefined, as(token, deadline))
-          : await community.requests({ did: requester }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, ANSWER);
-        return { ok: true };
-      }),
-    communityMembers: (token, actor, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor }).members.get(as(token, deadline));
-        if (result.error) return mapped(result.error, MEMBER);
-        return { ok: true, members: result.data.data };
-      }),
-    communityActivity: (token, actor, cursor, deadline) =>
-      call(async () => {
-        const result = await api
-          .communities({ actor })
-          .activity.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } });
-        if (result.error) return mapped(result.error, MEMBER);
-        return {
-          ok: true,
-          entries: result.data.data,
-          ...(result.data.cursor === undefined ? {} : { cursor: result.data.cursor }),
-        };
-      }),
-    communityTabCards: (token, actor, tab, deadline) =>
+
+    /** A community's rules and the questions people asking to join it answer; anyone may read them. */
+    communityJoinForm: (actor: string, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor })["join-form"].get({ fetch: { signal: deadline } }),
+        PUBLIC_TAB,
+        (data) => ({
+          form: data,
+        }),
+      ),
+
+    /** The communities the member is in, as the group host lists them for them. */
+    myCommunities: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.communities.get(as(token, deadline)),
+        MEMBER,
+        (data) => ({ communities: data.data }),
+      ),
+
+    /** What follows a new community's name in its handle, such as `.c.unset.name`. */
+    communityHandleDomain: (deadline: AbortSignal) =>
+      answer(
+        () => api.communities["handle-domain"].get({ fetch: { signal: deadline } }),
+        PUBLIC_TAB,
+        (data) => ({
+          domain: data.domain,
+        }),
+      ),
+
+    /** A community's members, for a member the group host lets read them. */
+    communityMembers: (token: string, actor: string, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor }).members.get(as(token, deadline)),
+        MEMBER,
+        (data) => ({ members: data.data }),
+      ),
+
+    /** A community's activity, newest first, fifty at a time, for a member the group host lets read its members. */
+    communityActivity: (token: string, actor: string, cursor: string | undefined, deadline: AbortSignal) =>
+      answer(
+        () =>
+          api
+            .communities({ actor })
+            .activity.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } }),
+        MEMBER,
+        ({ data, cursor: next }) => ({ entries: data, ...(next === undefined ? {} : { cursor: next }) }),
+      ),
+
+    /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */
+    communityTabCards: (token: string, actor: string, tab: CommunityTab, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.communities({ actor }).tabs({ tab }).documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, TAB_EDIT);
         const { cards } = result.data;
         if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
           throw new AppError("service.unavailable");
-        return { ok: true, cards };
+        return { ok: true as const, cards };
       }),
-    communityTabPictures: (token, actor, tab, deadline) =>
-      call(async () => {
-        const result = await api.communities({ actor }).tabs({ tab }).pictures.get(as(token, deadline));
-        if (result.error) return mapped(result.error, TAB_EDIT);
-        return { ok: true, did: result.data.did, pictures: result.data.data };
-      }),
-    saveCommunityTab: (token, actor, tab, documents, deadline) =>
-      call(async () => {
-        const result = await api
-          .communities({ actor })
-          .tabs({ tab })
-          .documents.patch({ documents: documents.map(documentBody) }, as(token, deadline));
-        if (result.error) return mapped(result.error, TAB_EDIT);
-        return { ok: true, save: result.data };
-      }),
-    communityTab: (actor, tab, deadline) =>
+
+    /** A community tab's pictures, newest first, and the community's DID, for a member who may edit the tab as the group. */
+    communityTabPictures: (token: string, actor: string, tab: CommunityTab, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor }).tabs({ tab }).pictures.get(as(token, deadline)),
+        TAB_EDIT,
+        (data) => ({
+          did: data.did,
+          pictures: data.data,
+        }),
+      ),
+
+    /** The cards on a community's Public tab, for anyone; or on a role tab, read as the member `token` names. */
+    communityTab: (
+      actor: string,
+      tab: { readonly tab: "public" } | { readonly tab: RoleTab; readonly token: string },
+      deadline: AbortSignal,
+    ) =>
       call(async () => {
         const tabs = api.communities({ actor }).tabs;
         const result =
@@ -306,7 +236,98 @@ export function createCommunities(client: BackendClient): CommunityPort {
         if (result.error) return mapped(result.error, tab.tab === "public" ? PUBLIC_TAB : ROLE_TAB);
         if (!result.data.cards.every((card) => card.kind !== "text" || card.text.trim() !== ""))
           throw new AppError("service.unavailable");
-        return { ok: true, cards: result.data.cards };
+        return { ok: true as const, cards: result.data.cards };
       }),
+
+    /** Founds a community with the member as its founder; `name` is its address's first label. */
+    foundCommunity: (token: string, community: Api["communities"]["post"]["body"], deadline: AbortSignal) =>
+      answer(
+        () => api.communities.post(community, as(token, deadline)),
+        COMMUNITY,
+        (data) => ({ did: data.did, handle: data.handle }),
+      ),
+
+    /** Changes how people join a community, for a member whose roles let them change its settings. */
+    setCommunityJoinPolicy: (token: string, actor: string, joinPolicy: JoinPolicy, deadline: AbortSignal) =>
+      answer(() => api.communities({ actor }).patch({ joinPolicy }, as(token, deadline)), SETTINGS),
+
+    /** A community's avatar, null for none, with the version (`cid`) a change to it names. */
+    communityAvatar: (token: string, actor: string, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor }).avatar.get(as(token, deadline)),
+        SETTINGS,
+        (data) => ({ avatar: data.avatar ?? null, cid: data.cid }),
+      ),
+
+    /**
+     * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
+     * member whose roles let them change its settings. `cid` is the version it was chosen over: a community changed since
+     * is `profile.conflict`.
+     */
+    setCommunityAvatar: (
+      token: string,
+      actor: string,
+      { draft, cid }: { readonly draft: string | null; readonly cid: string },
+      deadline: AbortSignal,
+    ) =>
+      answer(() => {
+        const avatar = api.communities({ actor }).avatar;
+        return draft === null
+          ? avatar.delete({}, { ...as(token, deadline), query: { cid } })
+          : avatar.put({ draft, cid }, as(token, deadline));
+      }, AVATAR),
+
+    /** Replaces a community's join form, for a member whose roles let them write its Public space. */
+    saveCommunityJoinForm: (token: string, actor: string, form: JoinForm, deadline: AbortSignal) =>
+      answer(() => api.communities({ actor })["join-form"].put(form, as(token, deadline)), JOIN_FORM_EDIT),
+
+    /** Asks to join a community that approves members, with an answer to each of its join form's questions. */
+    askToJoinCommunity: (token: string, actor: string, answers: readonly string[], deadline: AbortSignal) =>
+      answer(
+        () => api.me.communities({ actor }).put({ answers: [...answers] }, as(token, deadline)),
+        MEMBER,
+        ({ did: _did, ...standing }) => ({ standing }),
+      ),
+
+    /** Where the member stands with a community; `join` asks to join it first, `leave` leaves it or withdraws the ask. */
+    communityStanding: (token: string, actor: string, change: "read" | "join", deadline: AbortSignal) =>
+      answer(
+        () => {
+          const route = api.me.communities({ actor });
+          return change === "join" ? route.put(undefined, as(token, deadline)) : route.get(as(token, deadline));
+        },
+        MEMBER,
+        ({ did: _did, ...standing }) => ({ standing }),
+      ),
+
+    leaveCommunity: (token: string, actor: string, deadline: AbortSignal) =>
+      answer(() => api.me.communities({ actor }).delete(undefined, as(token, deadline)), MEMBER),
+
+    /** Lets someone who asked to join a community in, or turns them down, for a member whose roles admit people. */
+    answerJoinRequest: (token: string, actor: string, requester: string, admit: boolean, deadline: AbortSignal) =>
+      answer(() => {
+        const community = api.communities({ actor });
+        return admit
+          ? community.members({ did: requester }).put(undefined, as(token, deadline))
+          : community.requests({ did: requester }).delete(undefined, as(token, deadline));
+      }, ANSWER),
+
+    /** Saves a community tab as `saveDocuments` saves the member's own page, written as the group. */
+    saveCommunityTab: (
+      token: string,
+      actor: string,
+      tab: CommunityTab,
+      documents: readonly DocumentDraft[],
+      deadline: AbortSignal,
+    ) =>
+      answer(
+        () =>
+          api
+            .communities({ actor })
+            .tabs({ tab })
+            .documents.patch({ documents: documents.map(documentBody) }, as(token, deadline)),
+        TAB_EDIT,
+        (data) => ({ save: data }),
+      ),
   };
 }

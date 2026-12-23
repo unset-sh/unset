@@ -32,6 +32,10 @@
     if (!form) return "";
     if ("error" in form) return failed ? form.error : "";
     if ("reported" in form) return "Thanks. Your report was sent to unset's moderators.";
+    if (form.kind === "block" && "waiting" in form && form.waiting)
+      return `${data.name} is blocked on unset. We're still updating your data server.`;
+    if ("waiting" in form && form.waiting)
+      return `${form.kind === "follow" ? `You no longer follow ${data.name}` : "This has ended on unset"}. We're still telling your data server.`;
     if (!("on" in form)) return "";
     if (form.kind === "mute") return form.on ? `${data.name} is muted.` : `${data.name} is unmuted.`;
     if (form.kind === "block") return form.on ? `${data.name} is blocked.` : `${data.name} is unblocked.`;

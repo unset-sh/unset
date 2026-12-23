@@ -240,7 +240,7 @@
                   onSelect={close}
                 >
                   <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
-                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
+                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
                   </span>
                   <span class="flex min-w-0 flex-col">
                     <span class="flex min-w-0 items-center gap-1"

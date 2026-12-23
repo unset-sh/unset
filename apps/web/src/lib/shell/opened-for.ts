@@ -3,12 +3,21 @@
 // was drawn for, and the request gate refuses it when the session is another's (lib/server/http/policy.ts `openedFor`).
 import { page } from "$app/state";
 
+/** The member (null for a visitor) this document was opened for; undefined on the server, which draws for many. */
+let opened: string | null | undefined;
+
 /**
- * `address`, a form action or an endpoint a script posts to, naming the member this window was opened for. It reads the
- * root layout's data, which is read again only with the whole page, never alone as the shell's is. A page editor keeps
- * its words through such a read, so it names the member it opened with instead (page-editor/target.ts `member`).
+ * Keeps whose window this is for as long as its document lives. The root layout calls it with the data the page
+ * arrived with, and only the first call counts: a later read of the whole page may be another member's, while the forms still hold the first one's
+ * words. Signing in or out always loads a new document.
  */
-export const asOpened = (address: string): string => naming(address, page.data?.openedFor);
+export function openFor(member: string | null): void {
+  if (typeof document !== "undefined" && opened === undefined) opened = member;
+}
+
+/** `address`, a form action or an endpoint a script posts to, naming the member this window was opened for. */
+export const asOpened = (address: string): string =>
+  naming(address, opened === undefined ? page.data?.openedFor : opened);
 
 /** `address` naming `did`: as the value of the action's own key (`?/save=<did>`), which SvelteKit drops from the address the answer lands on, else as `member`. */
 export function naming(address: string, did: string | null | undefined): string {

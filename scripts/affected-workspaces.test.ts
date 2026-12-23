@@ -113,7 +113,6 @@ describe("this repository", () => {
         "api",
         [
           "@unset-sh/authz",
-          "@unset-sh/avatar",
           "@unset-sh/card-grid",
           "@unset-sh/chat-envelope",
           "@unset-sh/db",
@@ -121,7 +120,6 @@ describe("this repository", () => {
           "@unset-sh/picture-metadata",
           "@unset-sh/plugin-contract",
           "@unset-sh/plugin-sdk",
-          "@unset-sh/rendering",
           "@unset-sh/seal",
           "@unset-sh/server-kit",
         ],
@@ -186,7 +184,6 @@ describe("this repository", () => {
 
   test("a folder rechecks itself and the workspaces that depend on it", () => {
     expect(sorted(affectedIds(["packages/brand/src/contract.json"], workspaces))).toEqual([
-      "api",
       "brand",
       "chat",
       "rendering",
@@ -229,8 +226,8 @@ describe("this repository", () => {
       "plugin-sdk",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
-    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
+    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
       "api",
       "chat",
@@ -330,7 +327,7 @@ describe("script output", () => {
   test("a brand change runs brand and its readers", async () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
-    expect(ids(result.stdout)).toEqual(["api", "brand", "chat", "chat-synapse", "rendering", "ui", "web"]);
+    expect(ids(result.stdout)).toEqual(["brand", "chat", "chat-synapse", "rendering", "ui", "web"]);
     expect(result.stdout).toContain("\nany=true\n");
   });
 

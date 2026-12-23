@@ -369,7 +369,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
           return page.ok ? page : { ok: false };
         },
       },
-      audiencePages: createAudiencePages({
+      audiencePages: createAudiencePages(() => ({
         read: async (viewer, space, owner, collection, rkey) => {
           if (outage.viewerGrant) return { ok: false, reason: "unavailable" };
           const audience = space.split("/")[2]?.replace("sh.unset.space.", "") as Audience;
@@ -377,7 +377,7 @@ function api(outage: Outage = {}, ports: Parameters<typeof testDeps>[0] = {}) {
           const found = await (audiences.get(owner)?.[audience] ?? memoryRepo(owner)).read(collection, rkey);
           return found.ok ? { ok: true, value: found.value, cid: null } : { ok: false, reason: "not_found" };
         },
-      }),
+      })),
       graph: {
         ...testDeps().graph,
         safety: async (_owner, viewer) =>

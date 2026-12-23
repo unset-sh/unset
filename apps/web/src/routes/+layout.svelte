@@ -5,10 +5,14 @@
   import Seo from "#lib/components/seo.svelte";
   import { page } from "$app/state";
   import { setPageActions } from "#lib/shell/commands.ts";
+  import { openFor } from "#lib/shell/opened-for.ts";
   import { mirrorPopoverState } from "#lib/shell/popover-expanded.ts";
+  import { untrack } from "svelte";
   import type { LayoutProps } from "./$types";
 
-  let { children }: LayoutProps = $props();
+  let { data, children }: LayoutProps = $props();
+
+  openFor(untrack(() => data.openedFor));
 
   setPageActions();
 

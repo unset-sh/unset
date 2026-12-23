@@ -1,15 +1,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts, NotificationPage } from "../accounts/index.ts";
+import type { NotificationSourceChange } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type NotificationMethods =
-  | "notifications"
-  | "markNotificationsSeen"
-  | "dismissNotifications"
-  | "dismissNotificationsUpTo"
-  | "notificationSettings"
-  | "setNotificationSettings";
+import { answer, type CodesOf } from "./responses.ts";
 
 type NotificationCodes = CodesOf<
   | Api["me"]["notifications"]["get"]
@@ -39,60 +31,43 @@ const SETTINGS = {
   conflict: "notifications.settings_conflict",
 } as const satisfies Record<SettingsCodes, ErrorCode>;
 
-export function createNotifications(client: BackendClient): Pick<Accounts, NotificationMethods> {
+export function createNotifications(client: BackendClient) {
   const { api, as } = client;
-
   return {
-    notifications: (token, deadline, limit) =>
-      call(async () => {
-        const result = await api.me.notifications.get({
-          query: { limit },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return {
-          ok: true,
-          list: {
-            entries: result.data.data,
-            count: result.data.count,
-            more: result.data.cursor !== undefined,
-          } satisfies NotificationPage,
-        };
-      }),
+    /** The caller's notifications, newest first, at most `limit`. `count`: how many are unseen, capped at 10. `more`: older ones exist. */
+    notifications: (token: string, deadline: AbortSignal, limit: number) =>
+      answer(
+        () => api.me.notifications.get({ query: { limit }, ...as(token, deadline) }),
+        NOTIFICATIONS,
+        ({ data, count, cursor }) => ({ list: { entries: data, count, more: cursor !== undefined } }),
+      ),
 
-    markNotificationsSeen: (token, deadline, upTo) =>
-      call(async () => {
-        const result = await api.me.notifications.seen.post({ upTo }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
+    /** The senders that may notify the caller, and whether each is shown and counted on the badge. */
+    notificationSettings: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["notification-settings"].get(as(token, deadline)),
+        SETTINGS,
+        (data) => ({ sources: data.data }),
+      ),
 
-    dismissNotifications: (token, deadline, ids) =>
-      call(async () => {
-        const result = await api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
+    /** Marks the inbox seen up to `upTo`. An id this browser may not see marks nothing. */
+    markNotificationsSeen: (token: string, deadline: AbortSignal, upTo: string) =>
+      answer(() => api.me.notifications.seen.post({ upTo }, as(token, deadline)), NOTIFICATIONS),
 
-    notificationSettings: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["notification-settings"].get(as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true, sources: result.data.data };
-      }),
+    /** Deletes the named entries this browser may see. */
+    dismissNotifications: (token: string, deadline: AbortSignal, ids: readonly string[]) =>
+      answer(() => api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline)), NOTIFICATIONS),
 
-    setNotificationSettings: (token, deadline, changes) =>
-      call(async () => {
-        const result = await api.me["notification-settings"].patch({ changes: [...changes] }, as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true, sources: result.data.data };
-      }),
+    /** Sets the given senders' choices and keeps the rest. */
+    setNotificationSettings: (token: string, deadline: AbortSignal, changes: readonly NotificationSourceChange[]) =>
+      answer(
+        () => api.me["notification-settings"].patch({ changes: [...changes] }, as(token, deadline)),
+        SETTINGS,
+        (data) => ({ sources: data.data }),
+      ),
 
-    dismissNotificationsUpTo: (token, deadline, upTo) =>
-      call(async () => {
-        const result = await api.me.notifications.dismissals.post({ upTo }, as(token, deadline));
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return { ok: true };
-      }),
+    /** Deletes every visible entry sent no later than `upTo`. */
+    dismissNotificationsUpTo: (token: string, deadline: AbortSignal, upTo: string) =>
+      answer(() => api.me.notifications.dismissals.post({ upTo }, as(token, deadline)), NOTIFICATIONS),
   };
 }

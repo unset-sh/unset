@@ -5,7 +5,9 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
@@ -13,6 +15,15 @@ import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
 import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
+
+type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
+/** Where the viewer stands, and for one who admits people, who waits. */
+const standingOf = ({ requests, ...standing }: Standing) => ({
+  ...only(standing, "status", "tabs", "joinPolicy", "memberCount", "admits"),
+  ...(requests === undefined
+    ? {}
+    : { requests: requests.map((each) => only(each, "did", "handle", "lastHandle", "message")) }),
+});
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
   const read = await services().accounts.community(params.actor, locals.deadline);
@@ -49,17 +60,22 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
       : null,
   ]);
   return {
-    community: read.community,
+    community: only(read.community, "did", "handle", "about"),
     self: member?.did ?? null,
     tab,
     /** Null on a role tab for anyone not in the community, who is told so, or when the tab failed to load. */
     cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
-    standing: standing?.ok ? standing.standing : null,
+    standing: standing?.ok ? standingOf(standing.standing) : null,
     /** The Activity tab's page for a member; null elsewhere, for anyone not in, or when it failed to load. */
-    activity: activity?.ok ? { entries: activity.entries, cursor: activity.cursor ?? null } : null,
+    activity: activity?.ok
+      ? {
+          entries: activity.entries.map((entry) => only(entry, "kind", "did", "handle", "lastHandle", "at", "message")),
+          cursor: activity.cursor ?? null,
+        }
+      : null,
     activityProblem: activity !== null && !activity.ok,
-    members: members?.ok ? members.members : null,
+    members: members?.ok ? members.members.map((each) => only(each, "did", "handle", "lastHandle", "roles")) : null,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,

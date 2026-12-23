@@ -2,7 +2,7 @@
 // request, and an answer returns the browser to the agent only at an address it may go to.
 import { isActionFailure, isHttpError, isRedirect } from "@sveltejs/kit";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { Accounts } from "#lib/server/accounts/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 
 const TOKEN = "s".repeat(32);
 const QUERY = "client_id=https%3A%2F%2Fagent.example%2Fc.json&scope=profile.read&exp=1&sig=abc";

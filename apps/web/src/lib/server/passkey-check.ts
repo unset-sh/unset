@@ -5,6 +5,7 @@ import { type Action, type Cookies, fail } from "@sveltejs/kit";
 import { messageOf } from "../errors/index.ts";
 import type { CodeMethod, ConfirmMethods, Refusal } from "./accounts/index.ts";
 import { services } from "./compose.ts";
+import { only } from "./only.ts";
 import { CHAT_STATE, cookieValue, dropCookie, putCookie } from "./sign-in/cookies.ts";
 import { single } from "./sign-in/sign-in.ts";
 
@@ -60,7 +61,7 @@ export const passkeyCheck = (event: Parameters<Action>[0]) => checkPasskey(event
 export async function confirmMethods(locals: App.Locals): Promise<ConfirmMethods | null> {
   if (locals.member === undefined) return null;
   const read = await services().accounts.confirmMethods(locals.member.token, locals.deadline);
-  return read.ok ? read.methods : null;
+  return read.ok ? only(read.methods, "passkeys", "authenticator", "backupCodes", "email") : null;
 }
 
 /** Emails a confirmation code to the member's proven address. */

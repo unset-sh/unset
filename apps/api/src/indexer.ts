@@ -1,7 +1,7 @@
 // Separate process: one reader of Tap's channel writing members' public sh.unset records into the AppView index, as
 // Postgres role `indexer`. Run as many as load needs; Tap shares its channel among them and keeps each repo's events
 // in order. Its configuration (indexerConfig) holds only Tap, its own database login and the probe port.
-import { bootOrExit, heartbeat, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
+import { bootOrExit, heartbeat, NO_BODY_BYTES, onProcessEvents, probeAnswer } from "@unset-sh/server-kit";
 import { indexerConfig } from "./config.ts";
 import { createIndexWriter } from "./libs/postgres/appview-ingest.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
@@ -32,6 +32,7 @@ const pulse = heartbeat(3 * 60_000);
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
+  maxRequestBodySize: NO_BODY_BYTES,
   fetch: probeAnswer(
     async () =>
       pulse.fresh() &&

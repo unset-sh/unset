@@ -31,10 +31,8 @@ describe("route policy table", () => {
       "/login": "signs in",
       "/login/again": "signs in",
       "/login/create": "signs in",
-      "/report": "a report about somebody else's page, which publishes and changes nothing",
       "/setup/confirm": "links to the ways to confirm; it posts nothing itself",
       "/setup/email": "asks again whether the signed-in member's address is confirmed",
-      "/setup/terms": "a member who has not agreed is sent to agree again",
     };
     const unnamed = Object.entries(ROUTES).filter(
       ([, policy]) => "session" in policy && "maxBody" in policy && !("openedFor" in policy),
