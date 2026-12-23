@@ -9,6 +9,8 @@ export const WAYS_TO_LIFT = 2;
 export const REVIEW_EVERY_MS = 10 * 60_000;
 /** Friends looked at for the friend way, newest first as the list gives them. */
 export const FRIENDS_LOOKED_AT = 20;
+/** Of those, how many are asked for their side, each a read at that person's own server. */
+export const FRIENDS_ASKED = 5;
 
 /** Public history elsewhere that counts: an account this old, with this many posts and followers. */
 export const HISTORY = {
@@ -66,7 +68,11 @@ export type TrustPorts = {
     get(did: Did): Promise<TrustRow | null>;
     /** Keeps `row` unless the member already has one, and answers the one kept. */
     start(did: Did, row: TrustRow): Promise<TrustRow>;
-    put(did: Did, row: TrustRow): Promise<void>;
+    /**
+     * Sets the state of a member who is in one of the `from` states at that moment, and when they were reviewed if
+     * given. Answers their row then; null, and nothing changed, when they are in another state or have no row.
+     */
+    move(did: Did, from: readonly TrustState[], to: TrustState, checkedAt?: Date): Promise<TrustRow | null>;
   };
   /** When the member first signed in to unset; null for an account that never did. */
   readonly joinedAt: (did: Did) => Promise<Date | null>;
@@ -83,8 +89,10 @@ export type TrustPorts = {
     networkHistory(did: Did): Promise<NetworkHistory | null>;
     /** A published page with a name, a description and a card. */
     filledPage(did: Did): Promise<boolean>;
-    /** The member's accepted friends. */
+    /** Those the member's own friends list names. It is theirs to write, so a name on it proves nothing yet. */
     friends(did: Did): Promise<readonly Did[]>;
+    /** Whether both of them accepted the friendship, each by their own record. */
+    confirmed(did: Did, other: Did): Promise<boolean>;
   };
   readonly now: () => Date;
 };
@@ -124,11 +132,14 @@ export function createTrust(ports: TrustPorts) {
     const row = kept ?? (await first(did));
     if (row === null) return null;
     if (row.state === "limited" && now() >= row.liftsAt) {
-      const lifted = { ...row, state: "lifted" as const };
-      await store.put(did, lifted);
-      return lifted;
+      return moved(did, row, "lifted");
     }
     return row;
+  }
+
+  /** `row` moved to `to`, unless something else changed its state since it was read: then the row as that left it. */
+  async function moved(did: Did, row: TrustRow, to: TrustState, checkedAt?: Date): Promise<TrustRow> {
+    return (await store.move(did, [row.state], to, checkedAt)) ?? (await store.get(did)) ?? row;
   }
 
   async function first(did: Did): Promise<TrustRow | null> {
@@ -147,14 +158,23 @@ export function createTrust(ports: TrustPorts) {
     return row === null ? NOT_LIMITED : standingOf(row);
   }
 
+  /** Whether `did` joined unset at least as long ago as new accounts are limited for, and is not limited now. */
   async function established(did: Did): Promise<boolean> {
-    return !(await standing(did).catch(() => ({ limited: true }))).limited;
+    const joined = await ports.joinedAt(did);
+    if (joined === null || now().getTime() - joined.getTime() < PROBATION_MS) return false;
+    return !(await standing(did)).limited;
   }
 
   async function waysOf(did: Did, held: boolean): Promise<Ways> {
     const friend = async () => {
       const friends = (await ports.signals.friends(did)).filter((each) => each !== did).slice(0, FRIENDS_LOOKED_AT);
-      for (const each of friends) if (await established(each)) return true;
+      let asked = 0;
+      for (const each of friends) {
+        if (!(await met(established(each)))) continue;
+        if (await met(ports.signals.confirmed(did, each))) return true;
+        asked += 1;
+        if (asked === FRIENDS_ASKED) break;
+      }
       return false;
     };
     const [strongSignIn, networkHistory, hasFriend, filledPage] = await Promise.all([
@@ -171,12 +191,8 @@ export function createTrust(ports: TrustPorts) {
     if (row.state === "restricted") return { standing: standingOf(row), ways: NO_WAYS };
     const ways = await waysOf(did, row.state === "held");
     const count = Object.values(ways).filter(Boolean).length;
-    const next: TrustRow = {
-      ...row,
-      state: count >= WAYS_TO_LIFT ? "lifted" : row.state,
-      checkedAt: now(),
-    };
-    await store.put(did, next);
+    // A report or a moderator may have come while the ways were looked at, and then their word stands.
+    const next = await moved(did, row, count >= WAYS_TO_LIFT ? "lifted" : row.state, now());
     return { standing: standingOf(next), ways };
   }
 
@@ -246,25 +262,26 @@ export function createTrust(ports: TrustPorts) {
       >;
     },
 
-    /** A report about the member: a limited account is held, an established one is left as it is. */
+    /**
+     * A report about the member: a limited account is held, an established one is left as it is. One that was limited
+     * when the report came is held even when its limits lift at that very moment.
+     */
     async hold(did: Did): Promise<void> {
       const row = await rowOf(did);
       if (row === null || row.state !== "limited") return;
-      await store.put(did, { ...row, state: "held" });
+      await store.move(did, ["limited", "lifted"], "held");
     },
 
     /** A moderator puts the member back under the limits, until a moderator lifts them. */
     async restrict(did: Did): Promise<void> {
-      const row = await rowOf(did);
-      if (row === null) return;
-      await store.put(did, { ...row, state: "restricted" });
+      if ((await rowOf(did)) === null) return;
+      await store.move(did, ["limited", "held", "lifted"], "restricted");
     },
 
     /** A moderator lifts the member's limits, whatever held them. */
     async release(did: Did): Promise<void> {
-      const row = await rowOf(did);
-      if (row === null || row.state === "lifted") return;
-      await store.put(did, { ...row, state: "lifted" });
+      if ((await rowOf(did)) === null) return;
+      await store.move(did, ["limited", "held", "restricted"], "lifted");
     },
   };
 }

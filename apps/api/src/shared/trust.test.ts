@@ -17,10 +17,18 @@ type Signals = {
   strong?: boolean;
   history?: boolean | NetworkHistory;
   page?: boolean;
-  friends?: readonly Did[];
+  friends?: readonly Did[] | (() => Promise<readonly Did[]>);
+  /** Those who confirmed the friendship from their side; everyone listed when not given. */
+  confirmed?: readonly Did[];
 };
 
-function setup(options: { joined?: Record<string, Date | null>; rows?: Record<string, TrustRow>; signals?: Signals }) {
+function setup(options: {
+  joined?: Record<string, Date | null>;
+  rows?: Record<string, TrustRow>;
+  signals?: Signals;
+  /** Runs after a caller read the row and before it moves it `to` another state. */
+  beforeMove?: (to: TrustRow["state"], rows: Map<string, TrustRow>) => void;
+}) {
   const rows = new Map(Object.entries(options.rows ?? {}));
   const used = new Map<string, number>();
   let clock = NOW;
@@ -32,8 +40,13 @@ function setup(options: { joined?: Record<string, Date | null>; rows?: Record<st
         if (!rows.has(did)) rows.set(did, row);
         return rows.get(did) as TrustRow;
       },
-      put: async (did, row) => {
-        rows.set(did, row);
+      move: async (did, from, to, checkedAt) => {
+        options.beforeMove?.(to, rows);
+        const row = rows.get(did);
+        if (row === undefined || !from.includes(row.state)) return null;
+        const next = { ...row, state: to, checkedAt: checkedAt ?? row.checkedAt };
+        rows.set(did, next);
+        return next;
       },
     },
     joinedAt: async (did) => (options.joined ?? {})[did] ?? null,
@@ -60,7 +73,8 @@ function setup(options: { joined?: Record<string, Date | null>; rows?: Record<st
             ? null
             : signals.history,
       filledPage: async () => signals.page ?? false,
-      friends: async () => signals.friends ?? [],
+      friends: async () => (typeof signals.friends === "function" ? signals.friends() : (signals.friends ?? [])),
+      confirmed: async (_did, other) => signals.confirmed?.includes(other) ?? true,
     },
     now: () => clock,
   };
@@ -123,6 +137,71 @@ describe("new accounts earn trust", () => {
       signals: { page: true, friends: [OTHER, FRIEND] },
     });
     expect((await settled.trust.review(NEW)).standing.limited).toBe(false);
+  });
+
+  test("a friend who never joined unset does not count", async () => {
+    const { trust } = setup({ joined: joinedToday, signals: { page: true, friends: [OTHER] } });
+    const { standing, ways } = await trust.review(NEW);
+    expect([ways.friend, standing.limited]).toEqual([false, true]);
+  });
+
+  test("a friend who only this member's list names does not count", async () => {
+    const joined = { ...joinedToday, [FRIEND]: new Date(NOW.getTime() - 60 * DAY) };
+    const { trust } = setup({ joined, signals: { page: true, friends: [FRIEND], confirmed: [] } });
+    const { standing, ways } = await trust.review(NEW);
+    expect([ways.friend, standing.limited]).toEqual([false, true]);
+  });
+
+  test("a friend counts from seven days after they joined, however early their own limits lifted", async () => {
+    const early = { state: "lifted" as const, liftsAt: new Date(JOINED.getTime() + 7 * DAY), checkedAt: NOW };
+    const { trust } = setup({
+      joined: { ...joinedToday, [FRIEND]: JOINED },
+      rows: { [FRIEND]: early },
+      signals: { page: true, friends: [FRIEND] },
+    });
+    expect((await trust.review(NEW)).ways.friend).toBe(false);
+  });
+
+  test("a friend who is limited again does not count, however long they have been here", async () => {
+    const joined = { ...joinedToday, [FRIEND]: new Date(NOW.getTime() - 60 * DAY) };
+    const { trust } = setup({ joined, signals: { page: true, friends: [FRIEND] } });
+    await trust.restrict(FRIEND);
+    expect((await trust.review(NEW)).ways.friend).toBe(false);
+  });
+
+  test("a report that lands during a review holds, whether or not the review would lift the limits", async () => {
+    for (const strong of [false, true]) {
+      const listed = Promise.withResolvers<readonly Did[]>();
+      const { trust, rows } = setup({
+        joined: joinedToday,
+        signals: { page: true, strong, friends: () => listed.promise },
+      });
+      const review = trust.review(NEW);
+      await Bun.sleep(1);
+      await trust.hold(NEW);
+      listed.resolve([]);
+      expect((await review).standing.limited).toBe(true);
+      expect(rows.get(NEW)?.state).toBe("held");
+    }
+  });
+
+  test("a report holds a member whose limits lift while it is being noted", async () => {
+    const { trust, rows } = setup({
+      joined: joinedToday,
+      beforeMove: (_to, kept) => kept.set(NEW, { ...(kept.get(NEW) as TrustRow), state: "lifted" }),
+    });
+    await trust.hold(NEW);
+    expect(rows.get(NEW)?.state).toBe("held");
+  });
+
+  test("at most five friends are asked for their side of the friendship", async () => {
+    const friends = [..."defghij"].map((letter) => `did:plc:${letter.repeat(24)}` as Did);
+    const joined = Object.fromEntries(friends.map((each) => [each, new Date(NOW.getTime() - 60 * DAY)]));
+    const way = async (confirmed: Did | undefined) => {
+      const signals = { friends, confirmed: confirmed === undefined ? [] : [confirmed] };
+      return (await setup({ joined: { ...joined, ...joinedToday }, signals }).trust.review(NEW)).ways.friend;
+    };
+    expect([await way(friends[4]), await way(friends[5])]).toEqual([true, false]);
   });
 
   test("history elsewhere counts only when the account is old enough and has posts and followers", async () => {
@@ -250,7 +329,7 @@ describe("new accounts earn trust", () => {
         start: async () => {
           throw new Error("down");
         },
-        put: async () => undefined,
+        move: async () => null,
       },
       joinedAt: async () => NOW,
       counter: {
@@ -263,6 +342,7 @@ describe("new accounts earn trust", () => {
         networkHistory: async () => null,
         filledPage: async () => false,
         friends: async () => [],
+        confirmed: async () => false,
       },
       now: () => NOW,
     });
@@ -277,7 +357,7 @@ describe("new accounts earn trust", () => {
       store: {
         get: async () => null,
         start: async (_did, row) => row,
-        put: async () => undefined,
+        move: async () => null,
       },
       joinedAt: async () => JOINED,
       counter: {
@@ -292,6 +372,7 @@ describe("new accounts earn trust", () => {
         networkHistory: async () => null,
         filledPage: async () => false,
         friends: async () => [],
+        confirmed: async () => false,
       },
       now: () => NOW,
     });
@@ -321,7 +402,7 @@ describe("new accounts earn trust", () => {
       store: {
         get: async () => null,
         start: async (_did, row) => row,
-        put: async () => undefined,
+        move: async () => null,
       },
       joinedAt: async () => JOINED,
       counter: {
@@ -336,6 +417,7 @@ describe("new accounts earn trust", () => {
         },
         filledPage: async () => false,
         friends: async () => [],
+        confirmed: async () => false,
       },
       now: () => NOW,
     });
