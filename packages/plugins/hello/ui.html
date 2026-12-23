@@ -61,7 +61,6 @@
         const parts = [value.greeting];
         if (value.times) parts.push(`Greetings so far: ${value.times}.`);
         else if (value.refused) parts.push(`Storage refused: ${value.refused}.`);
-        if (value.lastHourly) parts.push(`Last hourly run: ${new Date(value.lastHourly).toLocaleString()}.`);
         return parts.join(" ");
       };
       // A bookmark of this page opens it at #greeting, on the greeting button.

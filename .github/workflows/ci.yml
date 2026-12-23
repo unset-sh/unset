@@ -149,8 +149,8 @@ jobs:
       openfga-image: ${{ matrix['openfga-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
-  # A staging push only: runs the indexer and plugin worker from the API image image-staging-api.yml pushed for this
-  # commit until their health checks turn unhealthy (deploy/test/health), then staging's PDS and Tap closed off
+  # A staging push only: runs the indexer from the API image image-staging-api.yml pushed for this
+  # commit until its health check turns unhealthy (deploy/test/health), then staging's PDS and Tap closed off
   # (deploy/test/atproto) and Traefik in front of the PDS (deploy/test/edge); about 20 minutes. Not in `ci`'s needs, so it
   # never gates a merge. Deploy to Staging needs this whole run to pass.
   health-stack:

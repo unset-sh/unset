@@ -5,6 +5,7 @@ import type { Decision } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
+import { heldAs, memoryData } from "../../domains/plugins/test-ports.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
 import { testDeps } from "../../server/http/test-deps/index.ts";
 
@@ -47,7 +48,7 @@ function app(
     manifest?: Manifest;
   } = {},
 ) {
-  const stored = new Map<string, Record<string, object>>();
+  const stored = new Map<string, Readonly<Record<string, object>>>();
   const records = new Map<string, InstallationState>();
   let gated = 0;
   const plugins = createPlugins({
@@ -61,10 +62,9 @@ function app(
     },
     store: {
       list: async () => new Map(records),
-      get: async (_did, plugin) => records.get(plugin) ?? null,
+      get: async (_did, plugin) => heldAs(records.get(plugin)),
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
-      granting: async () => [],
     },
     projection: {
       project: async () => {
@@ -76,10 +76,7 @@ function app(
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-    data: {
-      read: async (_did, plugin) => stored.get(plugin) ?? {},
-      write: async (_did, plugin, values) => void stored.set(plugin, { ...values }),
-    },
+    data: memoryData(stored, (_did, plugin) => plugin),
   });
   const api = internalApi(
     testDeps({

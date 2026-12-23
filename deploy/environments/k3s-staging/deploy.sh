@@ -15,11 +15,8 @@ k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database, or make a second OpenFGA store.
 ids=""
-worker_key=""
 read_kept() {
   ids=$(k get configmap ids --ignore-not-found -o json) || { echo "Could not read ids; stopped" >&2; exit 1; }
-  worker_key=$(k get configmap public-keys --ignore-not-found -o jsonpath='{.data.plugin_worker_public_key}') ||
-    { echo "Could not read public-keys; stopped" >&2; exit 1; }
 }
 id() { jq -r --arg key "$1" '.data[$key] // empty' <<< "$ids"; }
 keep() {
@@ -58,7 +55,6 @@ render() {
     echo "      - OPENFGA_STORE_ID=$(id OPENFGA_STORE_ID)"
     echo "      - OPENFGA_MODEL_ID=$(id OPENFGA_MODEL_ID)"
     echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
-    echo "      - PLUGIN_WORKER_PUBLIC_KEY=$worker_key"
     # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
     if [[ -n $(id PG_DATABASE) ]]; then
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
@@ -100,6 +96,10 @@ rolled_out() {
 
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
 render
+if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
+  echo "Nothing was changed: $commit runs a plugin worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
+  exit 1
+fi
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
   echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
@@ -114,6 +114,9 @@ if ! grep -q "name: graph-worker$" "$tree/app.yaml"; then
   k delete deployment/graph-worker --ignore-not-found --cascade=foreground --wait
   k delete networkpolicy/graph-worker --ignore-not-found
 fi
+# Nor may the plugin worker, which no release that this script deploys has. Events still in its stream are dropped.
+k delete deployment/plugin-worker --ignore-not-found --cascade=foreground --wait
+k delete networkpolicy/plugin-worker secret/plugin-worker --ignore-not-found
 phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
@@ -156,7 +159,7 @@ job migrate
 render
 phase config
 phase app
-rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-worker \
-  deployment/plugin-runner statefulset/tap deployment/indexer
+rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
+  statefulset/tap deployment/indexer
 cp "$tree/app.yaml" "$tree/edge.yaml" local/ # to read afterwards
 echo "Deployed $commit"

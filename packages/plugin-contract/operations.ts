@@ -36,8 +36,6 @@ const CONSENT: Readonly<Record<keyof typeof OPERATIONS, string>> = {
   [lex.bookmark.add.$nsid]: "Save things to your bookmarks",
   [lex.bookmark.list.$nsid]: "See the bookmarks it saved",
   [lex.bookmark.remove.$nsid]: "Remove the bookmarks it saved",
-  [lex.event.hourly.$nsid]: "Run on its own about once an hour, while you're away",
-  [lex.event.daily.$nsid]: "Run on its own about once a day, while you're away",
   [lex.event.profileChanged.$nsid]: "Run when you change your profile",
 };
 

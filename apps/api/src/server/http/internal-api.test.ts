@@ -230,7 +230,7 @@ describe("route access", () => {
     "PATCH /me/page/documents": { documents: [] },
     "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
     "PATCH /communities/:actor": { joinPolicy: "open" },
-    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f" },
+    "PUT /communities/:actor/avatar": { draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", cid: "" },
     "PUT /communities/:actor/join-form": { rules: [], questions: [] },
     "PUT /me/page/cards/:rkey/visibility": {
       cid: "bafyreicid",
@@ -286,8 +286,6 @@ describe("route access", () => {
     "POST /chat-door/space-copies/read": { envelope: "a.b" },
     "POST /chat-door/media/delete": { envelope: "a.b" },
     "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
-    "POST /internal/plugin-worker/session": { envelope: "a.b" },
-    "POST /internal/plugin-worker/run": { id: "1-0" },
   };
   const call = (app: ReturnType<typeof internalApi>, route: string) => {
     const [method, path] = route.split(" ") as [string, string];
@@ -333,7 +331,7 @@ describe("route access", () => {
       }),
     );
     for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
-      if (access === "public" || access === "caller" || access === "worker") continue;
+      if (access === "public" || access === "caller") continue;
       const response = await call(app, route);
       expect(response.headers.get("content-type")).toBe("application/problem+json");
       const text = await response.text();
@@ -374,7 +372,7 @@ describe("route access", () => {
     for (const [route, access] of Object.entries(ROUTE_AUTHZ)) {
       asked.length = 0;
       const response = await call(app, route);
-      if (access === undefined || access === "public" || access === "caller" || access === "worker") {
+      if (access === undefined || access === "public" || access === "caller") {
         expect({ route, asked }).toEqual({ route, asked: [] });
         continue;
       }

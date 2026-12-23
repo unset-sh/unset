@@ -1,4 +1,4 @@
-// What a follow puts in another member's notification list, through erasure, against real Postgres as `backend`.
+// What a follow or a community puts in a member's notification list, through erasure, against real Postgres as `backend`.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Did, Handle, HandleVerdict } from "../domains/identity/index.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
@@ -7,6 +7,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { communityTell } from "./communities.ts";
 import { graphNotices } from "./graph.ts";
 
 let postgres: TestPostgres;
@@ -184,6 +185,49 @@ describe("a notice held up while the member's settings are read", () => {
     expect(await after(() => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${did}, now())`)).toEqual(
       [],
     );
+  });
+});
+
+describe("a community's notice held up while the member's settings are read", () => {
+  const [group, member] = [`did:plc:${"n".repeat(24)}` as Did, `did:plc:${"o".repeat(24)}` as Did];
+  const userId = crypto.randomUUID();
+  /** What the member has once `meanwhile` happened between the read and the entry. */
+  const after = async (reason: "community_join_request" | "community_accepted", meanwhile: () => Promise<unknown>) => {
+    await backend`DELETE FROM app.notification WHERE user_id = ${userId}`;
+    const tell = communityTell({
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      memberUser: async () => userId,
+      settings: {
+        choose: async () => {
+          await meanwhile();
+          return { show: true, badge: true };
+        },
+      },
+      store: createNotificationStore(backend),
+    });
+    await tell(member, reason, group, "bikers.test");
+    return (await backend`SELECT reason FROM app.notification WHERE user_id = ${userId}`) as unknown[];
+  };
+  afterEach(async () => {
+    await backend`DELETE FROM app.erased_member`;
+    await backend`DELETE FROM app.erasure_pending`;
+  });
+
+  describe.each(["community_join_request", "community_accepted"] as const)("%s", (reason) => {
+    test("arrives when the member stays", async () => {
+      expect(await after(reason, async () => undefined)).toEqual([{ reason }]);
+    });
+
+    test("is not kept once the member's erasure has begun", async () => {
+      expect(
+        await after(reason, () => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${member}, now())`),
+      ).toEqual([]);
+    });
+
+    test("is not kept once the member was erased", async () => {
+      const erase = () => createMemberRows(backend).forget({ did: member, userId, sessionIds: [] });
+      expect(await after(reason, erase)).toEqual([]);
+    });
   });
 });
 

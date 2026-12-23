@@ -118,6 +118,7 @@ const AVATAR = {
   image_draft_missing: "picture.unavailable",
   drafts_unavailable: "picture.unavailable",
   image_limit: "community.picture_limit",
+  conflict: "profile.conflict",
 } as const satisfies Record<
   CodesOf<Api["communities"][":actor"]["avatar"]["put"] | Api["communities"][":actor"]["avatar"]["delete"]>,
   ErrorCode
@@ -250,16 +251,30 @@ export function createCommunities(client: BackendClient) {
     setCommunityJoinPolicy: (token: string, actor: string, joinPolicy: JoinPolicy, deadline: AbortSignal) =>
       answer(() => api.communities({ actor }).patch({ joinPolicy }, as(token, deadline)), SETTINGS),
 
+    /** A community's avatar, null for none, with the version (`cid`) a change to it names. */
+    communityAvatar: (token: string, actor: string, deadline: AbortSignal) =>
+      answer(
+        () => api.communities({ actor }).avatar.get(as(token, deadline)),
+        SETTINGS,
+        (data) => ({ avatar: data.avatar ?? null, cid: data.cid }),
+      ),
+
     /**
      * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
-     * member whose roles let them change its settings.
+     * member whose roles let them change its settings. `cid` is the version it was chosen over: a community changed since
+     * is `profile.conflict`.
      */
-    setCommunityAvatar: (token: string, actor: string, draft: string | null, deadline: AbortSignal) =>
+    setCommunityAvatar: (
+      token: string,
+      actor: string,
+      { draft, cid }: { readonly draft: string | null; readonly cid: string },
+      deadline: AbortSignal,
+    ) =>
       answer(() => {
         const avatar = api.communities({ actor }).avatar;
         return draft === null
-          ? avatar.delete(undefined, as(token, deadline))
-          : avatar.put({ draft }, as(token, deadline));
+          ? avatar.delete({}, { ...as(token, deadline), query: { cid } })
+          : avatar.put({ draft, cid }, as(token, deadline));
       }, AVATAR),
 
     /** Replaces a community's join form, for a member whose roles let them write its Public space. */

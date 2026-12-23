@@ -14,8 +14,9 @@ lands ([what changes, and when](../../docs/current-status.md#rules-that-are-chan
 
 The server is the product's operations, shared by web and future clients. Private implementations stay behind
 ports. `src/main.ts` is the composition root: it calls each area's wiring in `src/wiring/` in dependency order, and
-hands what they built to the server. The indexer (`src/indexer.ts`, [libs](docs/libs.md#appview-indexer-libstap)) and
-the plugin worker (`src/plugin-worker.ts`) are other processes of this image. The indexer writes Tap's events into the AppView index and builds nothing else.
+hands what they built to the server. The indexer (`src/indexer.ts`,
+[libs](docs/libs.md#appview-indexer-libstap)) is another process of this image: it writes Tap's events into the AppView
+index and builds nothing else.
 
 | Layer              | Folders | Holds                                                                        |
 | ------------------ | ------- | ---------------------------------------------------------------------------- |
@@ -23,7 +24,7 @@ the plugin worker (`src/plugin-worker.ts`) are other processes of this image. Th
 | `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts           |
 | `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems             |
 | `src/server/http/` |         | The HTTP shell: the Elysia app, its listeners, schemas and problem documents |
-| `src/server/jobs/` |         | What the background jobs do: pages, graph, plugin worker and cleanup         |
+| `src/server/jobs/` |         | What the background jobs do: pages, graph, plugin events and cleanup         |
 | `src/wiring/`      |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...  |
 
 | Belongs here                                                    | Boundary                                                 |
@@ -69,8 +70,7 @@ Module layout and boundaries:
   there. Pure built-ins (`Bun.sleep`, `CryptoHasher`, `markdown`) stay allowed.
 - Each group `.use()`s the `authz` plugin (`src/server/http/route-guards.ts`), and every route declares one of its macros:
   `public: true`, `caller: true` (a session) or `authz: { resource, action }` (a session the authorizer allows). The
-  handler then receives `session`. The plugin worker's routes use `workerAuthz`'s `worker: true` (its session token, no
-  member).
+  handler then receives `session`.
 - Which skills and tools fit each kind of API change: [docs/skills-and-tools.md](docs/skills-and-tools.md).
 
 ## Working here

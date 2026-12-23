@@ -23,8 +23,8 @@
 
   let { data, form }: PageProps = $props();
 
-  /** The look and the version of it, which its save names. */
-  type OwnStyle = PageStyle & { readonly cid: string };
+  /** The look and the version of it, which its save names; null when the last save named none. */
+  type OwnStyle = PageStyle & { readonly cid: string | null };
   /** The answers' fields, whichever of them the last save gave. */
   type Answer = {
     saved?: Theme;
@@ -232,7 +232,7 @@
       >
         <input type="hidden" name="was-accent" value={look.accent} />
         <input type="hidden" name="was-typography" value={look.typography} />
-        <input type="hidden" name="was-cid" value={look.cid} />
+        {#if look.cid !== null}<input type="hidden" name="was-cid" value={look.cid} />{/if}
         <Field.Set>
           <Field.Legend>Colour</Field.Legend>
           <NativeRadioGroup.Root

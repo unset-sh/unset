@@ -1,6 +1,7 @@
 // POST /communities/<actor>/avatar: the picture draft (`draft`, from POST /me/images) to show as the community's avatar,
-// or no `draft` to take it away (lib/components/avatar/avatar-picker.svelte on its settings page). Answers 204, or a
-// catalog code as plain text, as POST /me/avatar does.
+// or no `draft` to take it away (lib/components/avatar/avatar-picker.svelte on its settings page), over the version the
+// page showed (`cid`, empty for no record yet; none, or two, is a conflict). Answers 204, or a catalog code as plain text,
+// as POST /me/avatar does.
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
@@ -11,10 +12,13 @@ const DRAFT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const POST: RequestHandler = async ({ params, request, locals }) => {
   const member = locals.member;
   if (member === undefined) return refused("login.session_ended");
-  const draft = (await request.formData().catch(() => null))?.get("draft") ?? null;
+  const form = await request.formData().catch(() => null);
+  const draft = form?.get("draft") ?? null;
   if (draft !== null && (typeof draft !== "string" || !DRAFT.test(draft))) return refused("picture.unavailable");
+  const [cid, another] = form?.getAll("cid") ?? [];
+  if (typeof cid !== "string" || another !== undefined) return refused("profile.conflict");
   const saved = await services()
-    .accounts.setCommunityAvatar(member.token, params.actor, draft, locals.deadline)
+    .accounts.setCommunityAvatar(member.token, params.actor, { draft, cid }, locals.deadline)
     .catch((cause: unknown) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;

@@ -134,7 +134,11 @@ function app({ signedIn, viewer, admits }: Case) {
     testDeps({
       sessions: { current: async () => (signedIn ? { did: ME, expiresAt: new Date() } : null) },
       communities: async () => ({ ok: true, community: { did: GROUP, handle: "riders.c.unset.test" } }),
-      membership: createGroupMembership({ ...options, asGroup: async () => ({ ok: false, failure: "forbidden" }) }),
+      membership: createGroupMembership({
+        ...options,
+        asGroup: async () => ({ ok: false, failure: "forbidden" }),
+        stillHeld: async () => true,
+      }),
       tabs: createCommunityTabs({
         ...options,
         identity: { signServiceJwt: async () => "as-unset" } as unknown as ServiceIdentity,

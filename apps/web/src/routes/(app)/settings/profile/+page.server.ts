@@ -59,11 +59,15 @@ export const actions = {
         : fail(400, { error: messageOf("profile.invalid"), field: null, values, opened });
     }
     try {
-      const saved = await services().accounts.editProfile(
-        member.token,
-        { ...(edit satisfies ProfileEdit), cid: opened.cid },
-        locals.deadline,
-      );
+      // A form that names no version, as one from an older page, is refused as one over an older version is.
+      const saved =
+        opened.cid === null
+          ? { ok: false as const, code: "profile.conflict" as const }
+          : await services().accounts.editProfile(
+              member.token,
+              { ...(edit satisfies ProfileEdit), cid: opened.cid },
+              locals.deadline,
+            );
       if (!saved.ok && saved.code === "profile.conflict") {
         const now = await services()
           .accounts.profile(member.token, locals.deadline)

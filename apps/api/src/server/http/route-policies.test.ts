@@ -6,7 +6,7 @@ import { internalApi } from "./internal-api.ts";
 import { type RouteAuthz, routeAuthz } from "./route-guards.ts";
 import { testDeps } from "./test-deps/index.ts";
 
-/** `caller` needs a session and answers only for it; `worker` needs the plugin worker's own token. */
+/** `caller` needs a session and answers only for it. */
 const POLICIES: Readonly<Record<string, readonly string[]>> = {
   "profile read": [
     "GET /me/bookmarks",
@@ -100,6 +100,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "DELETE /me/chat/passkeys/:id",
     "DELETE /me/communities/:actor",
     "GET /communities/:actor/activity",
+    "GET /communities/:actor/avatar",
     "GET /communities/:actor/members",
     "GET /communities/:actor/tabs/:tab",
     "GET /communities/:actor/tabs/:tab/documents",
@@ -131,7 +132,6 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "PUT /me/legal",
     "PUT /me/plugins/:name/settings",
   ],
-  worker: ["POST /internal/plugin-worker/run", "POST /internal/plugin-worker/schedule"],
 };
 
 const named = (policy: RouteAuthz | undefined) =>

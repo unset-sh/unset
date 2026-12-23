@@ -3,7 +3,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { currentRequestId, withRequestId } from "@unset-sh/server-kit";
 import { RUN_GRACE_MS, type RunCall } from "../../domains/plugins/index.ts";
-import { createPluginRunner, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
+import { createPluginRunner, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
 
 const PLUGIN = "p".repeat(64);
 type Socket = Bun.ServerWebSocket<undefined>;
@@ -178,6 +178,17 @@ describe("a plugin's call to Core", () => {
     });
   });
 
+  test("is answered unavailable when the answer is over MAX_ANSWER_BYTES, and in full at the cap", async () => {
+    const answer = (size: number) => ({ ok: true, value: "é".repeat(size) }) as const;
+    const most = Math.floor((MAX_ANSWER_BYTES - JSON.stringify(answer(0)).length) / 2);
+    const asked = [most, most + 1];
+    calling(...asked);
+    expect(await runWith(async (_operation, size) => answer(size as number))).toEqual({
+      ok: true,
+      value: [answer(most), { ok: false, error: "unavailable" }],
+    });
+  });
+
   test("after the outcome is never made", async () => {
     let calls = 0;
     onMessage = (ws) => say(ws, DONE, callOf(1), callOf(2));
@@ -214,5 +225,22 @@ describe("a run ends", () => {
     onClose = () => closed.resolve(undefined);
     expect(await runWith(nobody, { timeoutMs: 50 - RUN_GRACE_MS })).toEqual({ ok: false, error: "timeout" });
     await closed.promise;
+  });
+
+  test("unavailable once its signal aborts, before or during it, and closes its socket so the runner stops it", async () => {
+    const runner = createPluginRunner({ url: `http://127.0.0.1:${fake.port}`, timeoutMs: 5_000 });
+    const down = { ok: false, error: "unavailable" } as const;
+    let runs = 0;
+    const [reached, closed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    onMessage = () => ((runs += 1), reached.resolve());
+    expect(await runner.run(PLUGIN, "m", null, nobody, AbortSignal.abort())).toEqual(down);
+    const stopping = new AbortController();
+    const run = runner.run(PLUGIN, "m", null, nobody, stopping.signal);
+    await reached.promise;
+    onClose = () => closed.resolve();
+    stopping.abort();
+    expect(await run).toEqual(down);
+    await closed.promise;
+    expect(runs).toBe(1);
   });
 });

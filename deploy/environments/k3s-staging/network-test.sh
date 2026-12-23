@@ -80,7 +80,6 @@ closed api tap indexer tcp "$(address tap)" 2480
 closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 closed api internet control tcp "$internet" 443
 closed indexer openfga api tcp "$(address openfga)" 8080
-closed plugin-worker postgres api tcp "$postgres" 5432
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
 opens api "image worker" tcp "$(address image-worker)" 8090
 exit "$failed"
