@@ -9,6 +9,7 @@ import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgr
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks } from "./modules/bookmarks/service.ts";
+import { uploadsAllowed } from "./modules/image/upload.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
@@ -44,7 +45,9 @@ if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 
-await requireSchema(connectionOf(config), log);
+// As for the known-abuse list, which only a place where every account is a test account may start without (config.ts).
+const membersAreReal = !uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip");
+await requireSchema(connectionOf(config), log, { membersAreReal });
 const stores = await wireStores({ config, log });
 const heldPictures = await wireHeldPictures(stores);
 const images = wireImages(stores, heldPictures);

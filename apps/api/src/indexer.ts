@@ -13,7 +13,8 @@ import { createIndexReader } from "./wiring/index-reader.ts";
 const config = bootOrExit(indexerConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const connection = connectionOf(config);
-await requireSchema(connection, log);
+// It has no setting that says whether members are real. The API has, and does not start there on what is only reported here.
+await requireSchema(connection, log, { membersAreReal: false });
 const poolOf = (max: number) =>
   createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
 const [pool, lockPool] = [poolOf(config.PG_POOL_MAX), poolOf(1)];

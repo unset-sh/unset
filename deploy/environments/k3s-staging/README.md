@@ -490,13 +490,27 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
 
-The template takes advisory locks from every login that needs none. A cluster made before its manifest had
-`postInitTemplateSQL` logs `database.rights_open` when the API starts. Run this once on its database, after the migrations,
-on each older database the cluster kept, and once with `-d template1` for those made later:
+The template takes advisory locks from every login that needs none, and large objects from all.
 
-```sh
-./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- psql -X -v ON_ERROR_STOP=1 -d unset < ../../services/postgres/close-public-rights.sql
-```
+**Once, for a cluster made before 2026-12-24, right before the first deployment with this in it.** Its manifest had no
+`postInitTemplateSQL`, and the operator runs that only for a new cluster. This cluster has a known-abuse list, so the API
+takes its members for real ones and does not start on a database left open: the deployment would stop at its new copies
+with `database.schema_refused` and `rights_open`, while the earlier ones go on serving. The earlier release keeps every
+lock it uses.
+
+1. Find the primary: `./cluster.sh kubectl -n unset get cluster postgres -o jsonpath='{.status.currentPrimary}'`.
+2. From a checkout of the commit to deploy, run the script on the database in use (`PG_DATABASE` in the ConfigMap `ids`,
+   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to. Each
+   answers `COMMIT`, and running it again changes nothing:
+
+   ```sh
+   for database in <the database in use> template1; do
+     ./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- \
+       psql -X -v ON_ERROR_STOP=1 -d "$database" < ../../services/postgres/close-public-rights.sql
+   done
+   ```
+
+3. Run `deploy.sh`. Neither the API nor the indexer logs `database.rights_open`.
 
 These keep what they had, and nothing brings them in line with the empty database:
 
