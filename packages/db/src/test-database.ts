@@ -152,7 +152,13 @@ export async function startTestPostgres(): Promise<TestPostgres> {
       const result = await changingRoles(async () => {
         const migrated = await migrate({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
         // The limits are one deployment's. Here every test file beside this one signs in with the same roles.
-        if (migrated.ok) for (const role of RUNTIME_ROLES) await admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
+        // Migrations in `dir` can stop before the one that makes a role.
+        if (migrated.ok) {
+          const made = (await admin`SELECT rolname FROM pg_roles WHERE rolname IN ${admin(RUNTIME_ROLES)}`) as {
+            rolname: string;
+          }[];
+          for (const { rolname } of made) await admin.unsafe(`ALTER ROLE ${rolname} CONNECTION LIMIT -1`);
+        }
         return migrated;
       });
       if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
