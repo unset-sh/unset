@@ -2326,6 +2326,18 @@ describe("a window opened for one member, after another signed in", () => {
     }
   });
 
+  test("asks whether its member is still signed in: yes, somebody else is, or nobody", async () => {
+    const browser = await signedIn();
+    const ask = async (as: typeof browser, openedFor: string) => {
+      const { status, headers, body } = await as.call("/session", { headers: { [OPENED_FOR_HEADER]: openedFor } });
+      return [status, headers["cache-control"]?.includes("no-store"), body.includes(DID)];
+    };
+    expect(await ask(browser, DID)).toEqual([204, true, false]);
+    expect((await ask(browser, SECOND))[0]).toBe(409);
+    await browser.call("/logout", { form: {} });
+    expect(await ask(browser, DID)).toEqual([401, true, false]);
+  });
+
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
     const browser = await signedIn();
     const save = {
