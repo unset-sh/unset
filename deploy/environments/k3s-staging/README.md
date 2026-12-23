@@ -67,12 +67,12 @@ included. No pod of the app can open a connection to the internet. The rules lea
 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
-- **Ping.** K3s lets ICMP echo requests through before it looks at any rule. A pod that may open a ping socket can
-  therefore reach any address that way. The plugin runner and the image worker may not, because each has a user namespace
-  of its own.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
   a pod's connections to its node; the test shows it for the three pods below.
 - **The two databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
+
+K3s also lets pings (ICMP echo requests) through before it looks at any rule. No rule can close that, so every pod's
+`net.ipv4.ping_group_range` names a group range that is empty: a process there gets no ping socket.
 
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
 Three pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
@@ -207,7 +207,8 @@ To make room on a system disk, remove images on that node, never in the registry
 
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
-again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
+again. It also names each network rule that is in the cluster and not in these files, or the other way round: `deploy.sh`
+applies rules and removes none. Delete a rule that is left over by its name. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
 fails if one reaches a log, or if a statement was not refused with the expected SQLSTATE. Statements are not logged, so no
 log names a slow query either.
 
@@ -345,6 +346,14 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 | `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                        |
 | `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                           |
 | A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                        |
+
+### Narrow web's rights on an existing queue
+
+`secrets.sh` never replaces a value, so a cluster made before web's user had a short list of commands keeps the wide
+rights. Once, for such a cluster: copy `material`, delete `valkey-queue.conf` from it, run `./secrets.sh`, which writes the
+file again with the same passwords, and restart the queue with
+`./cluster.sh kubectl -n unset rollout restart statefulset/valkey-queue`. For a few seconds each copy of web counts alone,
+and uploads and background jobs wait.
 
 ### Start a new database
 

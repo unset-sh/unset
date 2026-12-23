@@ -46,6 +46,9 @@ const workloads = (await Promise.all(files.map(read)))
   .filter(({ kind }) => ["Deployment", "StatefulSet", "DaemonSet", "Job"].includes(kind));
 const policies = await read("deploy/environments/k3s-staging/app/network.yaml");
 
+/** A group range that holds nobody: no ping socket, since K3s lets pings past every network rule. */
+const noPing = [{ name: "net.ipv4.ping_group_range", value: "1 0" }];
+
 const locked = {
   allowPrivilegeEscalation: false,
   readOnlyRootFilesystem: true,
@@ -67,6 +70,7 @@ test("every workload is hardened and limited, and outside images are pinned by d
       securityContext: {
         runAsNonRoot: true,
         seccompProfile: { type: "RuntimeDefault" },
+        sysctls: noPing,
       },
     });
     // Below that an id can belong to an account of the node.
@@ -78,6 +82,16 @@ test("every workload is hardened and limited, and outside images are pinned by d
       expect(image, metadata.name).toMatch(/^unset\/[a-z-]+:release$|@sha256:[0-9a-f]{64}$/);
     }
   }
+});
+
+test("the databases' pods can send no ping, and keep what the operator would set without that", async () => {
+  const clusters = [
+    ...(await read("deploy/services/postgres/kubernetes.yaml")),
+    ...(await read("deploy/services/atproto/kubernetes.yaml")),
+  ].filter(({ kind }) => kind === "Cluster");
+  expect(clusters).toHaveLength(2);
+  for (const { spec } of clusters)
+    expect(spec).toMatchObject({ podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: noPing } });
 });
 
 test("the image builder is root only in its own user namespace, and not privileged", async () => {

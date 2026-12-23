@@ -10,7 +10,7 @@ failed=0
 program=$(cat probe.ts)
 running() { kubectl -n "$1" get pods -l "app=$2" --field-selector=status.phase=Running -o json | jq -r "[.items[] | select(.metadata.deletionTimestamp == null)$3][0] | \"\(.metadata.name) \(.status.hostIP)\""; }
 address() { kubectl -n "${2:-unset}" get service "$1" -o jsonpath='{.spec.clusterIP}'; }
-# from <app | control | here> <node, for control> <tcp|dns> <address> <port>
+# from <app | control | here> <node, for control> <tcp|dns|ping> <address> <port>
 from() {
   local app=$1 node=$2 pod namespace=unset
   local run=(bun --no-env-file -e)
@@ -26,13 +26,13 @@ from() {
   kubectl -n "$namespace" exec "${pod% *}" -- "${run[@]}" "$program" "$@" 2>/dev/null || echo "the probe failed"
 }
 report() { echo "$1"; [[ $1 == ok* ]] || failed=1; }
-# opens <app> <what> <tcp|dns> <address> <port>
+# opens <app> <what> <tcp|dns|ping> <address> <port>
 opens() {
   local seen
   seen=$(from "$1" "" "${@:3}")
   if [[ $seen == open ]]; then report "ok      $1 -> $2: open"; else report "WRONG   $1 -> $2: $seen, not open"; fi
 }
-# closed <app> <what> <control> <tcp|dns> <address, or `node` for the pod's own> <port>
+# closed <app> <what> <control> <tcp|dns|ping> <address, or `node` for the pod's own> <port>
 closed() {
   local app=$1 what=$2 control=$3 kind=$4 to=$5 port=$6 node seen through
   node=$(running unset "$app" "")
@@ -80,4 +80,37 @@ closed api "pds, past the edge" handle-dns tcp "$(address pds)" 2583
 closed api internet control tcp "$internet" 443
 opens api "plugin runner" tcp "$(address plugin-runner)" 8080
 opens api "image worker" tcp "$(address image-worker)" 8090
+# K3s lets echo requests through whatever the rules say, so the pods themselves must not be able to send any.
+for app in api web indexer handle-dns plugin-runner image-worker; do
+  closed "$app" "internet by ping" control ping "$internet" 0
+done
+for namespace in unset unset-edge; do
+  able=$(kubectl -n "$namespace" get pods --field-selector=status.phase=Running -o json |
+    jq -r '.items[] | select(any(.spec.securityContext.sysctls[]?; .name == "net.ipv4.ping_group_range" and .value == "1 0") | not) | .metadata.name')
+  if [[ -z $able ]]; then report "ok      every pod of $namespace is set up without ping"; fi
+  for pod in $able; do report "WRONG   $pod in $namespace can send pings"; done
+done
+
+# deploy.sh applies rules and removes none, so a rule that this commit no longer has would go on opening its path.
+rules() {
+  bun --no-env-file -e '
+    for (const file of process.argv.slice(1))
+      for (const each of [Bun.YAML.parse(await Bun.file(file).text())].flat())
+        if (each?.kind === "NetworkPolicy") console.log(each.metadata.name);' "$@" | sort
+}
+# known <namespace> <file>...
+known() {
+  local namespace=$1 written running difference
+  shift
+  written=$(rules "$@")
+  running=$(kubectl -n "$namespace" get networkpolicies -o json | jq -r '.items[].metadata.name' | sort)
+  difference=$(comm -3 <(echo "$written") <(echo "$running") | tr -d '\t' | tr '\n' ' ')
+  if [[ -z $written ]]; then report "UNCLEAR $namespace: no rule found in the files"
+  elif [[ -z $difference ]]; then report "ok      $namespace has the rules of the files and no other"
+  else report "WRONG   $namespace: only in the files or only in the cluster: $difference"; fi
+}
+app_rules=(app/network.yaml)
+if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then app_rules+=(openfga-leaving.yaml); fi
+known unset "${app_rules[@]}"
+known unset-edge edge/network.yaml
 exit "$failed"

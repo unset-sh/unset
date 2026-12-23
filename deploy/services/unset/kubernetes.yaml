@@ -23,6 +23,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: migrate
@@ -97,6 +98,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       topologySpreadConstraints:
         - {
@@ -169,6 +171,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: indexer
@@ -257,6 +260,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
@@ -314,6 +318,7 @@ spec:
           runAsGroup: 65534,
           fsGroup: 65534,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: publish
@@ -373,6 +378,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
@@ -483,6 +489,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       topologySpreadConstraints:
         - {
@@ -532,6 +539,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         - name: image-worker
