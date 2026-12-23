@@ -23,7 +23,8 @@ const LOOPBACK_LITERALS = new Set(["127.0.0.1", "::1"]);
  */
 export function postgresFields(options: { readonly user?: string; readonly isLoopback?: IsLoopback } = {}) {
   const loopback = options.isLoopback ?? ((address: string) => LOOPBACK_LITERALS.has(address));
-  const plainTcpAllowed = (host: string) => SERVICE_NAME.test(host) || (isIP(host) !== 0 && loopback(host));
+  const plainTcpAllowed = (host: string) =>
+    isIP(host) === 0 ? SERVICE_NAME.test(host) && host !== "localhost" : loopback(host);
   return {
     PG_HOST: str({ pattern: HOSTNAME }),
     PG_PORT: int({ min: 1, max: 65535, default: 5432 }),
@@ -69,7 +70,7 @@ export type PostgresConfig = Config<ReturnType<typeof postgresFields>>;
 
 /**
  * libpq's sslmode in Bun.sql terms. A `tls` object with `rejectUnauthorized: true` (and `ca` for a private CA) is
- * verify-full: chain and host name checked, even when NODE_TLS_REJECT_UNAUTHORIZED=0 is set. A missing CA file
+ * verify-full: chain and host name checked (apps/api libs/postgres/connection-tls.integration.test.ts), even when NODE_TLS_REJECT_UNAUTHORIZED=0 is set. A missing CA file
  * throws here, at boot.
  */
 export function connectionOf(cfg: PostgresConfig): Connection {
