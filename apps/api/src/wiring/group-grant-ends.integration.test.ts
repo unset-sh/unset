@@ -396,6 +396,34 @@ test("a grant whose host never says whether its member left is ended seven days 
   expect(asked).toEqual(["rt-one"]);
 });
 
+test("asking to leave again and again puts off neither the end after seven days nor who ends it", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await leavesUnmoved({ ok: false, failure: "host_unreachable" });
+  await admin("UPDATE app.group_grant SET leaving_since = leaving_since - interval '7 days'");
+  await leavesUnmoved({ ok: false, failure: "host_unreachable" });
+  // Two processes at once: one of them ends it, and says so once.
+  const { asked, pass } = await servers();
+  await Promise.all([pass(0, endsUnder(), silent), pass(0, endsUnder(), silent)]);
+  expect(await admin("SELECT count(*) FROM app.group_grant")).toBe("0");
+  expect(asked).toEqual(["rt-one"]);
+  expect(logged.filter((line) => JSON.stringify(line).includes("leave_unconfirmed"))).toHaveLength(1);
+});
+
+test.each(["last_admin", "session_ended", "scope_missing"] as const)(
+  "a later try that fails (%s) leaves an earlier one of unknown outcome to be cleared up",
+  async (failure) => {
+    await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+    await leavesUnmoved({ ok: false, failure: "host_unreachable" });
+    const since = () => admin("SELECT leaving_since FROM app.group_grant");
+    const first = await since();
+    await leavesUnmoved({ ok: false, failure });
+    expect(await since()).toBe(first);
+    const { asked, pass } = await servers();
+    await pass(3, endsUnder(), stands("none"));
+    expect(asked).toEqual(["rt-one"]);
+  },
+);
+
 test("that end comes also where no group host is set any more", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
   await leavesUnmoved();
