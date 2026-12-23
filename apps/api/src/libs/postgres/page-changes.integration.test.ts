@@ -254,15 +254,37 @@ test("with one, sweep leaves out only the members whose page the index has and w
   expect(await queued()).toBe([unindexed, unconfirmed, hidden].map((did) => `${did}:0`).join("\n"));
 });
 
-test("a page in doubt is queued once, for a member who is signed in and not being erased", async () => {
-  for (const did of [DID, OTHER])
-    await sql(
-      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
-    );
-  await sql(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${OTHER}', now())`);
-  await queue.doubt(DID);
+test("a page in doubt is queued once, its member signed in or not, and nobody else's is", async () => {
+  const { didOf, make } = accounts;
+  const [away, erasing, erased] = ["m", "n", "o"].map(didOf) as [Did, Did, Did];
+  for (const letter of ["m", "n", "o"]) await make(letter);
+  await sql(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${erasing}', now());
+    INSERT INTO app.erased_member (did) VALUES ('${erased}')`);
+  await queue.doubt(away);
   await sql(`UPDATE appview.page_change SET attempts = 3`);
-  for (const did of [DID, OTHER, `did:plc:${"l".repeat(24)}`]) await queue.doubt(did as Did);
-  expect(await queued()).toBe(`${DID}:3`);
+  for (const did of [away, erasing, erased, didOf("p") as Did]) await queue.doubt(did);
+  expect(await queued()).toBe(`${away}:3`);
   await sql(`DELETE FROM app.erasure_pending`);
+});
+
+test("a page closed because its PDS is gone calls for nobody once its member is signed out", async () => {
+  const { didOf, make } = accounts;
+  const did = didOf("q") as Did;
+  await make("q");
+  const level = (verified: boolean) =>
+    sql(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${did}', 'owner-only', ${verified})
+      ON CONFLICT (did) DO UPDATE SET verified = excluded.verified`);
+  await level(true);
+  await queue.doubt(did);
+  await queue.unread(did);
+  await sql(`UPDATE appview.page_change SET attempts = ${STUCK_TRIES}, owed_since = now() - interval '2 hours'`);
+  // Not closed yet, so others may still be shown what they should not.
+  expect(await queue.waiting()).toEqual({ stuck: 1, oldestS: 7_200 });
+  await level(false);
+  expect(await queue.waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  // It is still looked at.
+  await makeDue();
+  expect(await queue.due(10)).toEqual([did]);
+  await signIn(did);
+  expect((await queue.waiting()).stuck).toBe(1);
 });

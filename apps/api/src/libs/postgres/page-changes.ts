@@ -102,12 +102,16 @@ export function createPageChanges(pool: Pool) {
           set: { dueAt: sql`now()`, version: sql`pg_catalog.gen_random_uuid()` },
         });
     },
-    /** Queues the page of a member who is signed in, unless it is queued: nobody can say what it is now. */
+    /**
+     * Queues a member's page, unless it is queued: nobody can say what it is now. Signed in or not, since the page is
+     * public and is read without them.
+     */
     doubt: async (did: Did): Promise<void> => {
       await db.execute(sql`
         INSERT INTO appview.page_change (did)
-        SELECT DISTINCT did FROM app.oauth_session o
-         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
+        SELECT did FROM app.member m
+         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = m.did)
         ON CONFLICT (did) DO NOTHING`);
     },
     /**
@@ -133,7 +137,8 @@ export function createPageChanges(pool: Pool) {
     /**
      * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
      * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
-     * again (`waits`), nor one whose member is being erased.
+     * again (`waits`), nor one whose member is being erased, nor one that was closed because nobody could read it while
+     * its member is signed in nowhere: nobody is shown it, and a PDS that is gone for good stays so.
      */
     waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = await db.execute<{
@@ -145,7 +150,10 @@ export function createPageChanges(pool: Pool) {
           FROM appview.page_change c
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
            AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
-             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`);
+             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))
+           AND NOT (unread_since IS NOT NULL
+             AND EXISTS (SELECT 1 FROM app.profile_level l WHERE l.did = c.did AND NOT l.verified)
+             AND NOT EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`);
       return row ?? { stuck: 0, oldestS: 0 };
     },
   };

@@ -823,26 +823,31 @@ test("a page closed in a repo that was put back is not opened by a later revisio
   expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
 }, 60_000);
 
-test("a page closed in a repo that was put back is closed here, though the index has a later public one", async () => {
-  const alice = await publicPage();
-  await tapReports(alice, "public", LATER);
-  await alice.nowSays("owner-only");
-  // Tap reports it, of a revision before the one the index has.
-  await tapReports(alice, "owner-only");
-  const app = start("only", { indexCompared: true });
-  await until(() => app.logged("authz.levels").length > 0);
-  await until(async () => !(await queued(alice)));
-  expect(await level(alice)).toBe("public true");
-  const compare = createIndexComparison({
-    log,
-    writer: createIndexWriter(indexerPool),
-    publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
-    doubt: createPageChanges(pool).doubt,
-  });
-  await compare(alice.did, new AbortController().signal);
-  await until(async () => (await level(alice)) === "owner-only true");
-  expect(await visitorSees(alice)).toBe("deny");
-}, 60_000);
+test.each(["in", "out"])(
+  "a page closed in a repo that was put back is closed here, though the index has a later public one, its member signed %s",
+  async (signed) => {
+    const alice = await publicPage();
+    if (signed === "out") await signedOut(alice);
+    await tapReports(alice, "public", LATER);
+    await alice.nowSays("owner-only");
+    // Tap reports it, of a revision before the one the index has.
+    await tapReports(alice, "owner-only");
+    const app = start("only", { indexCompared: true });
+    await until(() => app.logged("authz.levels").length > 0);
+    await until(async () => !(await queued(alice)));
+    expect(await level(alice)).toBe("public true");
+    const compare = createIndexComparison({
+      log,
+      writer: createIndexWriter(indexerPool),
+      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+      doubt: createPageChanges(pool).doubt,
+    });
+    await compare(alice.did, new AbortController().signal);
+    await until(async () => (await level(alice)) === "owner-only true");
+    expect(await visitorSees(alice)).toBe("deny");
+  },
+  60_000,
+);
 
 test("a page the index never had, closed while Tap was away, is closed by the daily look", async () => {
   const alice = await member();

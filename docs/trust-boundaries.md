@@ -68,7 +68,7 @@ readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-
 **When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
 seconds and, holding the page's lock, reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record opens the page to its
-owner alone. A member's page leaves the queue only once its record was read and its level is recorded; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in. While a
+owner alone. A member's page leaves the queue only once its record was read and its level is recorded; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in, and one that was closed as below while its member is signed in nowhere. While a
 decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, the recorded level may be one the member has

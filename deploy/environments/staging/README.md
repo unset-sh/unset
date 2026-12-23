@@ -903,14 +903,15 @@ such job is logged once as `jobs.exhausted` (error) with its name. A number abov
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
 nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
-member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
+member is being deleted. The page of a member who is signed in nowhere is left out too once it was closed because
+nobody could read it for a day; its tries go on and still log `page.stuck`. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each
 try fails and also when nobody tries, because the looks at the table fail or the queue is stuck. Act when either passes
 3600, an hour. `page.look_failed` and `graph.look_failed` in the log say that the looks fail. Otherwise the member's PDS,
 or that of someone they wrote to, does not answer: one that is gone for good keeps the number up until its account is
-deleted or moves. To find the pages, on the VM:
+deleted or moves, or its member is signed in nowhere and the page was closed. To find the pages, on the VM:
 
 ```sh
 dc exec postgres psql -U postgres -d unset -c \
