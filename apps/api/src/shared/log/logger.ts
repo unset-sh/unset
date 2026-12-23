@@ -114,6 +114,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A report that failed and whose claim could not be released (libs/valkey/report-once.ts): the same report, sent again
+  // within its window, is answered as sent and not forwarded. The error's class name as kind. No reporter or subject.
+  "report.claim_kept",
   // A community the member asked for that was not founded, or founded without unset's grant on it
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",

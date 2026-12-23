@@ -307,7 +307,7 @@
         "@atproto/lex-cbor": "0.1.13",
         "@atproto/lex-data": "0.1.13",
         "@atproto/lex-json": "0.2.1",
-        "@atproto/lex-schema": "0.4.2",
+        "@atproto/lex-schema": "catalog:",
       },
       "devDependencies": {
         "@atproto/lex": "0.8.4",
@@ -326,6 +326,7 @@
       "name": "@unset-sh/plugin-contract",
       "version": "0.1.0",
       "dependencies": {
+        "@atproto/lex-schema": "catalog:",
         "@unset-sh/lexicons": "workspace:*",
       },
       "devDependencies": {
@@ -423,6 +424,7 @@
     "qs": "6.16.3",
   },
   "catalog": {
+    "@atproto/lex-schema": "0.4.2",
     "@axe-core/playwright": "4.14.1",
     "@elysia/eden": "2.0.0-rc.1",
     "@modelcontextprotocol/server": "2.4.0",

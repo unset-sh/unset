@@ -21,24 +21,18 @@ export function activityPage(entries: readonly ActivityEntry[], cursor?: string,
   return rest.length > limit && last !== undefined ? { entries: page, cursor: keyOf(last) } : { entries: page };
 }
 
-/** The entries from who joined and the requests waiting; a request whose time cannot be read is left out. */
+/** The entries from who joined and the requests waiting. */
 export function activityEntries(
   joined: readonly { readonly did: Did; readonly createdAt: string }[],
   requests: readonly { readonly did: Did; readonly createdAt: string; readonly message?: string }[],
 ): ActivityEntry[] {
   return [
     ...joined.map(({ did, createdAt }) => ({ kind: "joined" as const, did, at: createdAt })),
-    ...requests.flatMap(({ did, createdAt, message }) => {
-      const at = Date.parse(createdAt);
-      if (Number.isNaN(at)) return [];
-      return [
-        {
-          kind: "asked" as const,
-          did,
-          at: new Date(at).toISOString(),
-          ...(message === undefined ? {} : { message }),
-        },
-      ];
-    }),
+    ...requests.map(({ did, createdAt, message }) => ({
+      kind: "asked" as const,
+      did,
+      at: new Date(createdAt).toISOString(),
+      ...(message === undefined ? {} : { message }),
+    })),
   ];
 }

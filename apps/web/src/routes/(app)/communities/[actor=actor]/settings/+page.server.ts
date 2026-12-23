@@ -17,16 +17,12 @@ export const load: PageServerLoad = async ({ params, locals, cookies }) => {
   const read = await accounts.community(params.actor, locals.deadline);
   if (!read.ok) error(read.code === "http.not_found" ? 404 : 503, read.code);
   const did = read.community.did;
-  const [standing, members, form] = await Promise.all([
+  const [standing, form] = await Promise.all([
     accounts.communityStanding(member.token, did, "read", locals.deadline),
-    accounts.communityMembers(member.token, did, locals.deadline),
     accounts.communityJoinForm(did, locals.deadline),
   ]);
   if (!standing.ok) error(ERROR_CODES[refusalCode(standing, cookies)].status, messageOf(standing.code));
-  if (!members.ok && members.code !== "community.members_hidden")
-    error(ERROR_CODES[refusalCode(members, cookies)].status, messageOf(members.code));
-  const admin = members.ok && members.members.some((each) => each.did === member.did && each.roles.includes("admin"));
-  if (!admin) error(403, messageOf("community.settings_forbidden"));
+  if (!standing.standing.tabs.includes("admins")) error(403, messageOf("community.settings_forbidden"));
   if (!form.ok) error(ERROR_CODES[refusalCode(form, cookies)].status, messageOf(form.code));
   const avatar = await accounts.communityAvatar(member.token, did, locals.deadline);
   if (!avatar.ok) error(ERROR_CODES[refusalCode(avatar, cookies)].status, messageOf(avatar.code));
