@@ -633,3 +633,60 @@ test("what is restored from the store alone is what was saved, and who left sinc
   expect(notes).toBeGreaterThan(0);
   took.push(`${notes} notes restored of ${written} written before, during and after the copy`);
 }, 600_000);
+
+test("a restored group host of the pinned version has nobody signed in, at its console either", async () => {
+  await volume("groups");
+  const [member, gone] = ["did:plc:" + "m".repeat(24), "did:web:gone.example%3A8080"];
+  const startHost = async () => {
+    await start("groups", [
+      ...["--platform", "linux/amd64", "-p", "127.0.0.1:0:2600", "-v", `${name}-groups:/data`, "--user", "0"],
+      ...["-e", "PORT=2600", "-e", "PUBLIC_URL=https://groups.unset.test", "-e", "HANDLE_DOMAIN=.c.unset.test"],
+      ...["-e", "DATA_DIR=/data", "-e", "PLC_URL=http://127.0.0.1:1", "-e", "PDS_CRAWLERS=", "-e", "RATE_LIMITS=off"],
+      ...[await imageOf("group-host"), "group-host"],
+    ]);
+    const at = `http://127.0.0.1:${await portOf("groups", 2600)}/xrpc/_health`;
+    await until("the group host", async () => (await fetch(at)).ok);
+  };
+  const stopHost = async () => {
+    await docker(["stop", `${name}-groups`]);
+    await docker(["rm", `${name}-groups`]);
+  };
+  const inside = (script: string) =>
+    pod(
+      "127.0.0.1",
+      BUN,
+      ["groups:/volume"],
+      [
+        ...["bun", "--no-env-file", "-e"],
+        `const { Database } = require("bun:sqlite"); const db = new Database("/volume/host.sqlite"); ${script}`,
+      ],
+    );
+  await startHost();
+  await stopHost();
+  await inside(`
+    db.run("INSERT INTO founder (did, admitted_at) VALUES ('${member}', 1)");
+    db.run("INSERT INTO space_op (did, space, rev, idx, path) VALUES ('did:web:g', 's', '1', 0, 'org.atgrp.membership/${gone.replace("%3A", ":")}')");
+    db.run("INSERT INTO console_logout (did, at) VALUES ('${member}', 5)");
+    db.run("INSERT INTO issued_credential (space, did, jti, expires_at) VALUES ('s', '${member}', 'j', 9)");
+    db.run("INSERT INTO mcp_grant VALUES ('i', 'did:web:g', '${member}', 'c', 'n', 'a', 1, 'r', 1, 1, 1)");
+    db.run("INSERT INTO oauth_token (id, grp, member, client_id, client_auth, scope, dpop_jkt, access_hash, access_expires, refresh_hash, expires_at, created_at) VALUES ('i', 'did:web:g', '${member}', 'c', 'n', 's', 'j', 'a', 1, 'r', 1, 1)");`);
+  const from = Date.now();
+  const end = ["bun", "--no-env-file", "/backup/end-sessions.ts", "/volume", "group-host"];
+  took.push(await pod("127.0.0.1", BUN, ["groups:/volume"], end));
+  const left = JSON.parse(
+    await inside(`
+      const count = (table) => db.query("SELECT count(*) AS n FROM " + table).get().n;
+      console.log(JSON.stringify({ grants: count("mcp_grant"), tokens: count("oauth_token"), issued: count("issued_credential"),
+        revoked: db.query("SELECT space, jti, expires_at FROM revoked_credential").all(), out: db.query("SELECT did, at FROM console_logout").all() }));`),
+  ) as { out: { did: string; at: number }[] };
+  // The host believes a console's cookie that was signed after `at`, in milliseconds (console_login.rs, session_of).
+  expect(left).toMatchObject({ grants: 0, tokens: 0, issued: 0, revoked: [{ space: "s", jti: "j", expires_at: 9 }] });
+  for (const did of [member, gone]) {
+    const at = left.out.find((each) => each.did === did)?.at ?? 0;
+    expect(at).toBeGreaterThanOrEqual(from - 60_000);
+    expect(at).toBeLessThan(from + 600_000);
+  }
+  // And it starts with what is left.
+  await startHost();
+  await stopHost();
+}, 300_000);

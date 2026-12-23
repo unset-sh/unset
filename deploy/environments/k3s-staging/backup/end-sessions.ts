@@ -2,7 +2,8 @@
 // `bun end-sessions.ts <volume> <pds|group-host>`. The backup may hold a session, an app's grant or an app password its
 // owner has ended since, and nothing says which, so none is kept. Passwords and accounts stay (README says what else).
 // The lists are the tables of the pinned versions (../../../services/atproto/kubernetes.yaml): PDS 0.6.0
-// `account-manager/db/schema`, and the group host's own. One that is missing stops the restore: the version is another.
+// `account-manager/db/schema`, and group host 0.13.0 `crates/group-host/src/store.rs`. One that is missing stops the
+// restore: the version is another. `bun run check:k3s-backup` runs this on both.
 import { Database } from "bun:sqlite";
 import { join } from "node:path";
 
@@ -12,10 +13,39 @@ const ENDED: Readonly<Record<string, readonly string[]>> = {
     ...["account_device", "device", "email_token", "app_password"],
   ],
   "group-host": [
-    ...["oauth_request", "oauth_token", "app_password", "console_login", "console_request"],
-    ...["assistant_request", "assistant_grant", "grant_delegation", "issued_credential", "move_session"],
+    ...["oauth_request", "oauth_token", "app_password", "console_request", "mcp_request", "mcp_grant"],
+    ...["grant_delegation", "issued_credential", "move_session", "migration_export"],
   ],
 };
+
+/**
+ * What the group host cannot forget by a missing row. Its console's cookie is signed and lasts 30 days: only a sign-out
+ * noted for its owner, in milliseconds, ends the ones before it (console_login.rs, `session_of`). A credential for a
+ * space is good until it expires unless it is revoked. So everyone the database names is signed out now, and every
+ * credential it knows is revoked.
+ */
+function endSigned(database: Database): void {
+  database.run(`INSERT OR IGNORE INTO revoked_credential (space, jti, expires_at)
+    SELECT space, jti, expires_at FROM issued_credential`);
+  const people = new Set<string>();
+  const columns = database
+    .query(
+      `SELECT t.name AS "table", c.name AS "column" FROM sqlite_schema t JOIN pragma_table_info(t.name) c
+      WHERE t.type = 'table' AND c.type = 'TEXT'`,
+    )
+    .all() as { table: string; column: string }[];
+  for (const { table, column } of columns)
+    for (const { text } of database
+      .query(`SELECT DISTINCT "${column}" AS text FROM "${table}" WHERE "${column}" LIKE '%did:%'`)
+      .iterate() as Iterable<{ text: string }>)
+      for (const [did] of text.matchAll(/did:[a-z]+:[A-Za-z0-9._:%-]+/g))
+        // A record's key has the port of a did:web as it is; the DID itself has it encoded.
+        people.add(did.replace(/^(did:web:[^:]+):(\d+)$/, "$1%3A$2"));
+  const signOut = database.query(
+    "INSERT INTO console_logout (did, at) VALUES (?1, ?2) ON CONFLICT (did) DO UPDATE SET at = ?2",
+  );
+  for (const did of people) signOut.run(did, Date.now());
+}
 
 const [volume = "", service = ""] = process.argv.slice(2);
 const tables = ENDED[service];
@@ -35,6 +65,7 @@ for await (const path of new Bun.Glob("*.{sqlite,db}").scan({ cwd: volume, onlyF
     if (here.length < tables.length)
       throw new Error(`${service} has other tables than this knows; nothing was changed`);
     database.transaction(() => {
+      if (service === "group-host") endSigned(database);
       for (const table of tables) ended += database.run(`DELETE FROM "${table}"`).changes;
     })();
     found += 1;
