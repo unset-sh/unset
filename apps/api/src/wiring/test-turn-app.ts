@@ -54,7 +54,7 @@ function unguarded(body: string): string {
 }
 
 if (import.meta.main) {
-  const options = JSON.parse(process.env.APP ?? "") as TurnOptions;
+  const options = (await Bun.stdin.json()) as TurnOptions;
   const { pds, member, place, rkey, text } = options;
   const { did } = member;
   const pool = createPool({ connection: options.postgres, service: "turn", max: 2, connectTimeoutS: 5 });

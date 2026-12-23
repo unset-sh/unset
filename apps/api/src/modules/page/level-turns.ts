@@ -82,7 +82,10 @@ export function createLevelTurns(deps: LevelTurnDeps) {
   const turns = new AsyncLocalStorage<Turn>();
   const versionNow = async (did: Did) => (await wholeOf(deps.narrowings, did))?.version ?? null;
   const newest = (did: Did, turn: Turn) => async () =>
-    !turn.ended && (turn.known === undefined || (await versionNow(did).catch(() => undefined)) === turn.known);
+    !turn.ended &&
+    // Without an answer the turn may not go on, and whoever asked hears that it stopped.
+    // ast-grep-ignore: no-silent-catch
+    (turn.known === undefined || (await versionNow(did).catch(() => undefined)) === turn.known);
 
   /** Within such a turn a write to the page's row is over the version it knows, and only while it may go on. */
   const narrowings: Narrowings = {
@@ -229,6 +232,8 @@ export function createLevelTurns(deps: LevelTurnDeps) {
     if (ran === "late") {
       // What it still waits for may land, so nothing else of it may count from here on.
       turn.ended = true;
+      // The member is answered without it, and the page job looks at what it left.
+      // ast-grep-ignore: no-silent-catch
       void work.catch(() => undefined);
     }
     const now = await wholeOf(deps.narrowings, did);
