@@ -1,7 +1,7 @@
 // The new-member standing (trust-store.ts, migration 20261210004955_member_trust) against real Postgres, as `backend`:
 // a first sight keeps one row however many arrive at once, a put replaces it, and the table refuses an unknown state.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { createTrustStore } from "./trust-store.ts";

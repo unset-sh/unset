@@ -1,6 +1,6 @@
 // The tools Unset's MCP server offers. A tool reads for the member who allowed the agent and never for anyone else.
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards } from "../../domains/page/public-page.ts";
+import { presentCards } from "../../shared/documents/public-page.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { AgentTool } from "./contracts.ts";
 

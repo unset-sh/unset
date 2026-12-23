@@ -1,7 +1,7 @@
 // Whether unset.sh knows an account (members.ts), against real Postgres as `backend`: a member, an account with
 // indexed records, never one it has not seen or one that deleted its unset.sh account; an inactive one is known and hidden.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createMembers } from "./members.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 

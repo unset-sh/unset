@@ -7,9 +7,9 @@ import {
   type EmailAnswer,
   type EmailCheck,
   type EmailMember,
-} from "../../domains/identity/email.ts";
-import { deviceLabel, storedDevice } from "../../domains/identity/device-label.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+} from "../../shared/identity/email.ts";
+import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
@@ -60,7 +60,7 @@ export type Sessions = {
   viewer(headers: Headers): Promise<SessionViewer | null>;
   /**
    * Whether the caller's email is confirmed: the cached answer, or their PDS's when it is stale or `fresh` is set
-   * (domains/identity/email.ts). Null when there is no session.
+   * (shared/identity/email.ts). Null when there is no session.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
   /** The versions of the terms and privacy notice the caller last agreed to, or null; undefined when no session. */

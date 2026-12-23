@@ -5,7 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import { createChatServer, createTicketSigner } from "../../api/src/libs/chat-server/index.ts";
 import { createChatBlocks, type Localpart } from "../../api/src/domains/chat/account.ts";
-import { type Did, parseDid } from "../../api/src/domains/identity/index.ts";
+import { type Did, parseDid } from "../../api/src/shared/identity/index.ts";
 import { API_KEY, matrix, signIn } from "../../chat-server-policy/test/ticket.ts";
 
 const SYNAPSE = process.env.SYNAPSE_URL ?? "";

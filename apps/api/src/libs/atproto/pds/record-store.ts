@@ -1,10 +1,10 @@
-// The profile domain's RecordStore (domains/profile/store.ts) for one record in the member's own repo: the PDS call
+// The profile domain's RecordStore (shared/documents/record-store.ts) for one record in the member's own repo: the PDS call
 // (pds-call.ts) for the transport, the record helpers (repo-record.ts) for the read and the compare-and-swap write.
 // Each operation gets its own deadline, so a slow PDS answers `pds_unreachable` instead of holding the request; the
 // session restored for it is reused for the write.
 import type { StoreFailure } from "../../../shared/store-failure.ts";
-import type { Did } from "../../../domains/identity/index.ts";
-import type { Built, RecordStore } from "../../../domains/profile/store.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import type { Built, RecordStore } from "../../../shared/documents/record-store.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import { loadRecord, type PdsCall, type RecordAddress, saveRecord } from "./repo-record.ts";
 

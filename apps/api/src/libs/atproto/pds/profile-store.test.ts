@@ -4,7 +4,7 @@
 // CID moved), and answers com.atproto.repo.uploadBlob with a blob reference to the bytes it was sent.
 import { describe, expect, test } from "bun:test";
 import { TokenRefreshError } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { AvatarSkip } from "../../../domains/profile/generated-avatar.ts";
 import { createProfiles } from "../../../domains/profile/operations.ts";
 import type { Logger } from "../../../shared/log/index.ts";

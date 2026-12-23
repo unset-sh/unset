@@ -10,7 +10,7 @@ import { createDraftStore } from "../libs/valkey/image-drafts.ts";
 import { createEvidenceKeeper } from "../domains/image/evidence.ts";
 import { createPictureScreen, parseHeldList } from "../domains/image/safety.ts";
 import { createImageUploads, uploadsAllowed } from "../domains/image/upload.ts";
-import { REASON_TYPES } from "../domains/moderation/report.ts";
+import { REASON_TYPES } from "../shared/reports/report.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";

@@ -1,9 +1,9 @@
 // The count of cards left in both of a member's stores (duplicates.ts), over the PDS's listings.
 import { expect, test } from "bun:test";
-import type { Did } from "../identity/index.ts";
-import type { CardRepo, ListedRecord } from "./card-repo.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import { countDuplicates } from "./duplicates.ts";
-import { CARD_COLLECTION } from "./public-page.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 
 const did = (letter: string) => `did:plc:${letter.repeat(24)}` as Did;
 const IMAGE_COLLECTION = "sh.unset.embed.image";

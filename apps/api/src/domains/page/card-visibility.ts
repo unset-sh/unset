@@ -3,13 +3,13 @@
 // fewer people is recorded before anything else (narrowing.ts), so a copy left behind is shown to nobody. Picture
 // handling is described in docs/domains.md.
 import { isDeepStrictEqual } from "node:util";
-import type { Did } from "../identity/index.ts";
-import type { CardRepo, ListedRecord } from "./card-repo.ts";
-import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { imageUri, imageUris, namedImages, withImages } from "./card-pictures.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
+import { imageUri, imageUris, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
 import { fileOf } from "./pictures.ts";
-import { mayPass, type OwnedStores, readOwnedDocuments } from "./own-documents.ts";
-import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "./public-page.ts";
+import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
+import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -25,7 +25,7 @@ import {
   type ShownLevel,
   stricter,
   withPictureKeys,
-} from "./narrowing.ts";
+} from "../../shared/documents/narrowing.ts";
 import {
   cardVisibility,
   MAIN_PAGE,
@@ -35,7 +35,7 @@ import {
   readVisibility,
   type Visibility,
   withVisibility,
-} from "./visibility.ts";
+} from "../../shared/documents/visibility.ts";
 
 export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 

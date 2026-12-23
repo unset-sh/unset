@@ -1,7 +1,7 @@
 // Two members asking, answering and ending, over an in-memory stand-in for their private spaces, inboxes and lists.
 import { describe, expect, jest, setSystemTime, test } from "bun:test";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "./graph.ts";
 import friendshipFixtures from "./fixtures/friendship-v1.json";
 import { A, B, C, inboxOf, inPages, world } from "./test-world.ts";

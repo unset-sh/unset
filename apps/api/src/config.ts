@@ -189,7 +189,7 @@ const classifierHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 const LABEL = str({ pattern: /[A-Za-z0-9_/ -]{1,64}/ });
 const textSafetyFields = {
   /**
-   * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
+   * The known-abuse address and term list file the operator places (shared/text-safety/lists.ts). Unset, no address
    * is refused and no term flagged; a file that does not load refuses the start.
    */
   TEXT_SAFETY_LISTS: optionalStr({ pattern: /\/[^\0]{1,4095}/ }),
@@ -344,7 +344,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * Unset's own accounts, by DID: they carry the official badge and may use the reserved names
-   * (domains/identity/reserved-names.ts). Empty, no account is official.
+   * (shared/identity/reserved-names.ts). Empty, no account is official.
    */
   OFFICIAL_ACCOUNTS: list(str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }), { default: [] }),
   /**

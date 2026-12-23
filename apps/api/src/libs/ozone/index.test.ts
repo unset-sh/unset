@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { activeLabels, createOzoneCheck } from "./index.ts";
 
 const MOD = "did:plc:moderation00000000000000";

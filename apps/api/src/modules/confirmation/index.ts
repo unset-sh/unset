@@ -2,10 +2,10 @@
 // an email address for codes, and confirming with one of them. A confirmation counts five minutes for this session,
 // as a passkey assertion does.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { ProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {

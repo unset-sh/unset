@@ -3,9 +3,9 @@
 import { TID } from "@atproto/common-web";
 import { recordCid } from "@unset-sh/lexicons";
 import { createWebpUpload } from "./blob-upload.ts";
-import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
-import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import { type CardLoad, type CardRepo, type ListedRecord } from "../../../shared/documents/card-repo.ts";
+import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsContext } from "./pds-call.ts";
 import { failureOf } from "./record-store.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";

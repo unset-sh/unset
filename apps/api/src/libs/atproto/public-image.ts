@@ -3,12 +3,12 @@
 // (shared/records/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
+import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../shared/records/image.ts";
 import type { ImageConverter } from "../../domains/image/upload.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
-import { MAIN_PAGE } from "../../domains/page/visibility.ts";
-import { parseDid } from "../../domains/identity/index.ts";
+import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
+import { parseDid } from "../../shared/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { boundAtprotoFetch, boundFileFetch } from "./bounded-fetch.ts";
 import type { Identity } from "./identity.ts";

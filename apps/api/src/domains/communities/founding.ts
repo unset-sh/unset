@@ -1,6 +1,6 @@
 // What a new community's names may be: counted in graphemes as the group host counts them, and names kept for Unset's
 // own accounts refused to anyone else.
-import { isReservedName } from "../identity/index.ts";
+import { isReservedName } from "../../shared/identity/index.ts";
 import { graphemes } from "./join-form.ts";
 
 /** org.atgrp.internal.provisionGroup takes at most this many graphemes for the display name. */

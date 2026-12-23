@@ -1,7 +1,7 @@
 // Deleting a picture from the library, held as a card's deletion is (narrowing.ts, docs/decisions/0023): recorded
 // before the member's PDS is asked, so nobody else is shown the picture from then on, then tried until it is done. The
 // page job tries again where that can help; after a refusal the member deletes it again or shows it again.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import {
   holds,
   type Narrowing,
@@ -10,8 +10,8 @@ import {
   pictureKeys,
   pictureRow,
   withPictureKeys,
-} from "./narrowing.ts";
-import { mayPass } from "./own-documents.ts";
+} from "../../shared/documents/narrowing.ts";
+import { mayPass } from "../../shared/documents/own-documents.ts";
 import { deletePicture, type PictureGone, pictureGone, type Stores } from "./pictures.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 

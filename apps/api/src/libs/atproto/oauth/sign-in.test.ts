@@ -7,7 +7,7 @@ import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../../shared/log/index.ts";
 import { NetGuardError } from "../../egress/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";

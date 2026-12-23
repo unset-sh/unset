@@ -4,7 +4,7 @@
 // This app's sessions live in `auth`, which the backend role cannot read, so the session id
 // and its start time arrive as parameters from the auth adapter.
 import type { TransactionSQL } from "bun";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   type Entry,
   isCommunityReason,
@@ -15,7 +15,7 @@ import {
   type Reason,
   REASONS,
   RETIRED_REASONS,
-} from "../../domains/notifications/notifications.ts";
+} from "../../shared/notifications.ts";
 import type { NoticePermission, NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
 import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
@@ -199,7 +199,7 @@ export function createNotificationStore(pool: Pool) {
              AND (NOT n.older_sessions_only OR n.created_at > ${viewer.sessionCreatedAt.toISOString()}::timestamptz)
              AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                   OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
-             -- The keep window holds even while the sweep is paused (server/jobs/cleanup.ts).
+             -- The keep window holds even while the sweep is paused (wiring/cleanup.ts).
              AND n.created_at > now() - make_interval(days => ${KEEP_DAYS}::int)
         ),
         -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.

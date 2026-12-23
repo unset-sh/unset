@@ -1,10 +1,10 @@
 // What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
-import type { GonePictures } from "../../domains/page/card-pictures.ts";
-import type { Visibility } from "../../domains/page/visibility.ts";
-import type { Did, HandleNames } from "../../domains/identity/index.ts";
-import type { CardRef, PublicCard } from "../../domains/page/public-page.ts";
-import type { MemberStyle } from "../../domains/profile/style.ts";
+import type { GonePictures } from "../../shared/documents/card-pictures.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
+import type { Did, HandleNames } from "../../shared/identity/index.ts";
+import type { CardRef, PublicCard } from "../../shared/documents/public-page.ts";
+import type { MemberStyle } from "../../shared/documents/style.ts";
 
 export type ProfileView = {
   readonly did: string;
@@ -49,7 +49,7 @@ export type PublicProfileView = ProfileView & HandleNames;
 export type PublicProfilesPort = {
   /**
    * `viewer`: who is reading. An account its host does not serve is not_found to everyone but its own member, and
-   * everyone but the member is held to their unfinished changes to fewer people (domains/page/narrowing.ts).
+   * everyone but the member is held to their unfinished changes to fewer people (shared/documents/narrowing.ts).
    */
   read(
     actor: string,

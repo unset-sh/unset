@@ -1,6 +1,6 @@
 // Delivery's settings copies against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { clientOf } from "./client.ts";
 import {
   createLocalSettingsCache,

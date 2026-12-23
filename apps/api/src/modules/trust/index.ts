@@ -1,10 +1,10 @@
 // The caller's standing as a new member: whether they are limited, why, when the limits lift by themselves, which of
-// the ways to lift them early they already meet, and today's use of each allowance (src/domains/trust).
+// the ways to lift them early they already meet, and today's use of each allowance (src/shared/trust.ts).
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { DAILY_LIMITS, WAYS_TO_LIFT } from "../../domains/trust/trust.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { DAILY_LIMITS, WAYS_TO_LIFT } from "../../shared/trust.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustStatusPort } from "./contracts.ts";
 import { TrustBody } from "./model.ts";

@@ -2,7 +2,7 @@
 // beside another: its wiring, stores, queue and locks are the real ones. OpenFGA takes every level. The members' PDS is
 // reached with the tokens in APP. A line on stdin prompts for the member it names, as a request does.
 import type { Connection } from "@unset-sh/server-kit";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { callsTo, type PdsMember } from "../libs/atproto/test-pds.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";

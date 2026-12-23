@@ -2,22 +2,22 @@
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
-import type { createPageLease } from "../../domains/page/page-lease.ts";
-import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
-import { presentCards } from "../../domains/page/public-page.ts";
-import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
+import type { createPageLease } from "../../shared/documents/page-lease.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
+import { presentCards } from "../../shared/documents/public-page.ts";
+import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { parseImageRecord } from "../../shared/records/image.ts";
 import {
   DocumentEditBody,
   namesEachCardOnce,
   OwnedDocumentsBody,
   SavedDocumentsBody,
-} from "../../server/http/document-schema.ts";
-import { type Did, type HandleVerdict, namesOf, parseDid } from "../../domains/identity/index.ts";
-import { within } from "../../shared/within.ts";
-import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
-import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
+} from "../../shared/http/document-schema.ts";
+import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
+import { within } from "../../utils/within.ts";
+import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
 import { checkFounding } from "../../domains/communities/founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
@@ -80,7 +80,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
-  /** One save of a tab, or of the avatar, at a time (domains/page/page-lease.ts): each is built from what the last left. */
+  /** One save of a tab, or of the avatar, at a time (shared/documents/page-lease.ts): each is built from what the last left. */
   readonly tabLease: Pick<ReturnType<typeof createPageLease>, "run" | "guard">;
   /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
   readonly images?: DraftPictures;
@@ -88,7 +88,7 @@ export type CommunityDeps = AuthzDeps & {
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
-  /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
+  /** The automatic text checks on what a tab save writes (shared/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
   readonly notices?: CommunityNotices;
 };

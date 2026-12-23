@@ -1,12 +1,12 @@
 // Reporting to unset's moderators (Ozone). A member reports an account or a record as themselves: their PDS forwards the report, so
 // the moderators see who reported. A signed-out visitor reports an account or a public record, and unset files it in
 // its own name; web limits those per address. Ozone refuses space records, so a record with no public version goes
-// as its account (domains/moderation/subject.ts).
+// as its account (shared/reports/subject.ts).
 import { Elysia } from "elysia";
-import { REASON_TYPE } from "../../domains/moderation/report.ts";
-import { ownerOf, reportTarget } from "../../domains/moderation/subject.ts";
-import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
+import { REASON_TYPE } from "../../shared/reports/report.ts";
+import { ownerOf, reportTarget } from "../../shared/reports/subject.ts";
+import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import { ReportBody, ReportedBody, ReportRefused, VisitorReportBody, VisitorReportRefused } from "./model.ts";
 import type { RecordVersion, ReportPort, ServiceReportPort } from "./contracts.ts";
 

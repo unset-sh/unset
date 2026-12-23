@@ -1,0 +1,10 @@
+id: api-net-is-ip-only
+valid:
+  - 'import { isIP } from "node:net";'
+  - 'import { join } from "node:path";'
+invalid:
+  - 'import { connect } from "node:net";'
+  - 'import { connect, isIP } from "node:net";'
+  - 'import * as net from "node:net";'
+  - 'import { isIP } from "net";'
+  - 'const net = await import("node:net");'

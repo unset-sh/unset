@@ -1,8 +1,8 @@
 // The report route's request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
-import { REASONS } from "../../domains/moderation/report.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed } from "../../shared/http/schema.ts";
+import { REASONS } from "../../shared/reports/report.ts";
 
 /** A member's report: an account's DID or one record's at:// URI. */
 export const ReportBody = closed({

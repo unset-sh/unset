@@ -227,7 +227,7 @@ it.
   without mail.
 - Mail goes through the provider-neutral `SendMail` seam (`apps/api/src/adapters/mail/index.ts:39`). This record
   names no provider.
-- The head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and `apps/api/src/domains/identity/email.ts`
+- The head comments of `apps/api/src/adapters/atproto/pds/email-check.ts` and `apps/api/src/shared/identity/email.ts`
   link here.
 - A new deploy secret: the pepper, with its own file and versions, beside Better Auth's.
 - Rolling back: reverting this record changes no data. Reverting the build removes the pages, the recovery-key rows

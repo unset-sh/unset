@@ -3,7 +3,7 @@
 // (server/jobs/page-job.ts). A try is counted before it starts and leaves the row due again, so a process that dies has
 // failed like any other. Every ask and every try gives the row a new version; the indexer and the API of the release
 // before this one move only `due_at`, so that is compared too. Times are Postgres's.
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 /** One try at a page. `tries` counts it. */

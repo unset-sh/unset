@@ -9,7 +9,7 @@ import {
   createSessionSweep,
   createSignUpSweep,
 } from "../libs/auth/index.ts";
-import { startCleanup } from "../server/jobs/cleanup.ts";
+import { startCleanup } from "./cleanup.ts";
 import type { AuthWiring } from "./auth.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { JobsWiring } from "./jobs.ts";

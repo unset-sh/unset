@@ -30,8 +30,8 @@ import { eraseMember } from "../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../domains/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { INBOX } from "../domains/graph/graph.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { notify } from "../domains/notifications/notifications.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { notify } from "../shared/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
 import { agentTools } from "../modules/agents/tools.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
@@ -114,7 +114,7 @@ export function wireAuth(
     log,
   });
   // The session read also answers whether the member's email is confirmed, asking their PDS when the cached answer is
-  // stale (domains/identity/email.ts).
+  // stale (shared/identity/email.ts).
   const sessions = createSessions(auth, {
     askEmail: createEmailCheck(pdsCall),
     disconnectAgents: (userId) => disconnectAllAgents(authDatabase, userId),

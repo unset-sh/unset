@@ -2,13 +2,13 @@
 // Membership stays independent, and each PDS space still authorizes reads with the viewer's own grant.
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { type Audience, AUDIENCE_SPACES, isAudience } from "../../shared/records/audience.ts";
-import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "../page/card-repo.ts";
-import { heldPage, type Narrowings } from "../page/narrowing.ts";
-import type { DocumentWrite } from "../page/page-commit.ts";
-import { CARD_COLLECTION, cardRef, parsedPage } from "../page/public-page.ts";
-import { gonePictures, withoutGone } from "../page/card-pictures.ts";
-import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../page/visibility.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { heldPage, type Narrowings } from "../../shared/documents/narrowing.ts";
+import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
+import { CARD_COLLECTION, cardRef, parsedPage } from "../../shared/documents/public-page.ts";
+import { gonePictures, withoutGone } from "../../shared/documents/card-pictures.ts";
+import { cardVisibility, MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 
 export type AudienceStores = Readonly<Record<Audience, CardRepo>>;
 const AUDIENCES = Object.keys(AUDIENCE_SPACES) as Audience[];

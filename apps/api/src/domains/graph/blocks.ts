@@ -1,5 +1,5 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
 import type { Follows } from "./follows.ts";
 import type { Friendships } from "./friendships.ts";

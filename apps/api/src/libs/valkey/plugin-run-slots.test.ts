@@ -1,6 +1,6 @@
 // Members' running places against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { MAX_RUNS_PER_MEMBER } from "../../domains/plugins/index.ts";
 import { clientOf } from "./client.ts";
 import { createRunSlots } from "./plugin-run-slots.ts";

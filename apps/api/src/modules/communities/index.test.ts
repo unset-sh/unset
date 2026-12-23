@@ -1,10 +1,10 @@
-import type { CardRepo } from "../../domains/page/card-repo.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { describe, expect, test } from "bun:test";
-import { type Did, type Handle, type HandleVerdict, parseDid } from "../../domains/identity/index.ts";
+import { type Did, type Handle, type HandleVerdict, parseDid } from "../../shared/identity/index.ts";
 import { createCommunityNotices } from "../../domains/communities/notices.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 const unusedWrite = async (): Promise<never> => {
   throw new Error("the join form was written");

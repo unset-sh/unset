@@ -3,7 +3,7 @@
 // their PDS. Metadata stripping and the fail-closed picture checks are in docs/domains.md.
 import type { ConvertedImage } from "../../shared/records/image.ts";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import type { Did } from "../identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pdq, PictureScreen, UploadContext } from "./safety.ts";
 
 /** sh.unset.embed.image `image.maxSize`: no draft is ever larger. */

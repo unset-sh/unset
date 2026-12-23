@@ -1,8 +1,8 @@
 // OpenFGA answering with an error. packages/authz (src/openfga/index.ts `openFgaAuthorizer`) maps any failed check
 // to `unavailable`, never an allow; this adapter then logs "openfga: no decision" and nothing from the request.
 import { describe, expect, test } from "bun:test";
-import { ownProfile, principalOf } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { ownProfile, principalOf } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import { createOpenFgaAuthz } from "./index.ts";

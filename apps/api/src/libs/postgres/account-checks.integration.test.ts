@@ -1,7 +1,7 @@
 // Lifting an inactive account's restriction (account-checks.ts) against real Postgres, as `backend` beside the
 // indexer: only the PDS's answer to a question asked of the status still stored lifts it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { checkAccounts } from "../../server/jobs/account-checks.ts";
 import { createAccountChecks } from "./account-checks.ts";
 import { createAppviewIndex } from "./appview-index.ts";

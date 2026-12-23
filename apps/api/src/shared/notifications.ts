@@ -1,0 +1,178 @@
+// The notification inbox: sources send with `notify`, and the list, badge and dismissal know nothing about any source.
+// Rows are private server state with no PDS record; the shape follows Bluesky's app.bsky.notification.
+import type { Did } from "./identity/index.ts";
+
+/** Every reason a notification may have. Closed: the table's CHECK holds the same list. */
+export const REASONS = [
+  "sign_in",
+  // Follows and friendships (domains/graph): a pointer to the inbox, which holds the request itself.
+  "follow_request",
+  "friend_request",
+  "follow_accepted",
+  "friend_accepted",
+  // Retired (RETIRED_REASONS): older rows live out KEEP_DAYS unlisted.
+  "follow_ended",
+  "friend_ended",
+  "follower_removed",
+  // Follows need no answer.
+  "new_follower",
+  // Chat (modules/chat): the time is the topic.
+  "chat_key_reset",
+  "chat_history_deleted",
+  // A plugin's notice (sh.unset.plugin.notify): the topic is the plugin's title.
+  "plugin",
+  "community_join_request",
+  "community_accepted",
+  // Someone asked to delete the account without a confirmation (libs/auth/deletion-requests.ts).
+  "account_deletion_requested",
+] as const;
+export type Reason = (typeof REASONS)[number];
+
+const COMMUNITY_REASONS: ReadonlySet<string> = new Set<Reason>(["community_join_request", "community_accepted"]);
+/** Whether an entry for `reason` is about a community rather than a member. */
+export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.has(reason);
+
+/** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */
+export const RETIRED_REASONS: readonly Reason[] = ["follow_ended", "friend_ended", "follower_removed"];
+
+declare const notificationIdBrand: unique symbol;
+/** A notification's id, as the store made it: a UUID. */
+export type NotificationId = string & { readonly [notificationIdBrand]: true };
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** A form's id, if it has a UUID's shape; anything else is null. */
+export function parseNotificationId(raw: string | null): NotificationId | null {
+  return raw !== null && UUID.test(raw) ? (raw as NotificationId) : null;
+}
+
+/** The ids a "Dismiss selected" form sends: UUID-shaped, each once, at most PAGE_LIMIT; anything else is dropped. */
+export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
+  const ids = new Set<NotificationId>();
+  for (const value of raw) {
+    const id = parseNotificationId(value);
+    if (id !== null) ids.add(id);
+    if (ids.size === PAGE_LIMIT) break;
+  }
+  return [...ids];
+}
+
+/** What a source sends. The screens draw the words from the reason; only a plugin's notice carries its own text. */
+export type Notification = {
+  readonly reason: Reason;
+  /** What the reason is about in its own terms, such as a sign-in's browser. 1 to 64 printable ASCII. */
+  readonly topic?: string;
+  /** The other member a follow or friend entry is about: their erasure deletes it, whatever handle they had then. */
+  readonly about?: Did;
+  /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
+  readonly dedupeKey?: string;
+  /**
+   * Only a browser signed in before the entry was sent may see or open it, so the new sign-in cannot clear the alert
+   * elsewhere.
+   */
+  readonly olderSessionsOnly?: boolean;
+  /** The session whose action this reports; for REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry. */
+  readonly requesterSessionId?: string;
+  /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
+  readonly text?: string;
+  /**
+   * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
+   */
+  readonly plugin?: string;
+  /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
+  readonly place?: string;
+  /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
+  readonly counted?: boolean;
+  /** The community a community's entry is about, which its page is opened by: a name can become another's. */
+  readonly community?: Did;
+};
+
+export const REQUESTER_HIDDEN_HOURS = 24;
+
+/** One entry as the store lists it: only those this browser may see. */
+export type Entry = {
+  readonly id: NotificationId;
+  readonly reason: Reason;
+  readonly topic: string | null;
+  /** The member a follow or friend entry is about, whose handle now is its topic; null for every other entry. */
+  readonly about: Did | null;
+  /** The community an entry is about, whose handle when it was sent is its topic; absent for any other, and for one sent before entries kept it. */
+  readonly community?: Did;
+  /** A plugin's notice's text; null for every other reason. */
+  readonly text: string | null;
+  /** The plugin whose page a plugin's notice opens, and the place in it; null for every other entry. */
+  readonly plugin: string | null;
+  readonly place: string | null;
+  readonly sentAt: Date;
+  /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
+  readonly seen: boolean;
+};
+
+/** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
+export const PAGE_LIMIT = 50;
+/** One "Dismiss selected" names at most this many: everything the page lists. */
+/** The badge counts this far, then reads "9+". */
+export const COUNT_CAP = 10;
+/** No entry outlives this, dismissed or not. The API's sweep deletes older rows. */
+export const KEEP_DAYS = 30;
+
+const KEY = /^[\x21-\x7e]+$/;
+const PLUGIN_NAME = /^[a-z][a-z0-9-]{1,39}$/;
+const PLACE = /^[A-Za-z0-9._~/?=&%-]+$/;
+const TOPIC = /^[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?$/;
+// eslint-disable-next-line no-control-regex -- the refused characters are the control characters
+const PLAIN = /^[^\u0000-\u001f\u007f]+$/u;
+const fits = (value: string | undefined, max: number, shape = KEY): boolean =>
+  value === undefined || (value.length >= 1 && value.length <= max && shape.test(value));
+
+export type NotifyResult = { readonly ok: true } | { readonly ok: false; readonly error: "notification_invalid" };
+
+/** Where a sent notification is stored. */
+export type Outbox = { readonly insert: (notification: Notification) => Promise<void> };
+
+/** The one way to send a notification. A reason outside the list or an over-long key is refused, never stored. */
+export async function notify(outbox: Outbox, notification: Notification): Promise<NotifyResult> {
+  if (!(REASONS as readonly string[]).includes(notification.reason)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  const plugin = notification.reason === "plugin";
+  if (plugin !== (notification.text !== undefined) || !fits(notification.text, 1400, PLAIN)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (
+    (notification.plugin !== undefined && (!plugin || !PLUGIN_NAME.test(notification.plugin))) ||
+    (notification.place !== undefined && (notification.plugin === undefined || !fits(notification.place, 200, PLACE)))
+  ) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (notification.requesterSessionId !== undefined && !UUID.test(notification.requesterSessionId)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  await outbox.insert(notification);
+  return { ok: true };
+}
+
+export type NotificationList = {
+  /** Newest first. */
+  readonly entries: readonly Entry[];
+  /** How many counted entries this browser has not seen, up to COUNT_CAP. */
+  readonly count: number;
+  /** More exist than `entries` holds. */
+  readonly more: boolean;
+};
+
+/** How many entries a read for a list of `limit` takes: one more, to know of more. */
+export const readSize = (limit: number): number => limit + 1;
+
+/** Up to `limit` entries from a newest-first read of `readSize(limit)`, and the store's unseen count, capped. */
+export function listOf(
+  read: { readonly entries: readonly Entry[]; readonly unseen: number },
+  limit: number,
+): NotificationList {
+  const { entries, unseen } = read;
+  return { entries: entries.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: entries.length > limit };
+}

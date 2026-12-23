@@ -5,8 +5,8 @@
 // Fails, never skips, without Postgres.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
-import { createPageLease } from "../domains/page/page-lease.ts";
-import { type Did, parseDid } from "../domains/identity/index.ts";
+import { createPageLease } from "../shared/documents/page-lease.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
@@ -14,8 +14,8 @@ import { LockNamespace } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wirePageLease } from "./page-cards.ts";
-import { internalApi } from "../server/http/internal-api.ts";
-import { testDeps } from "../server/http/test-deps/index.ts";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 const ADA = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

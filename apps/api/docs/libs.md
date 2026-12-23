@@ -11,8 +11,8 @@ the rest. Ports and adapters calls them adapters; Elysia's project layout calls 
 short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
 
-Only libs import outside libraries. Routes (`src/modules/`), product rules (`src/domains/`) and the HTTP shell
-(`src/server/`) reach a library through a port a lib implements, so the library can be swapped in one place. The
+Only libs import outside libraries. Routes (`src/modules/`), their rules and the HTTP shell (`src/app.ts`,
+`src/shared/http/`) reach a library through a port a lib implements, so the library can be swapped in one place. The
 HTTP framework is the one exception: Elysia and its plugins stay in the controllers, schemas and server files the
 `sdk-home:elysia` rule names. Test tools such as fast-check stay in tests. `bun run boundaries` enforces both with the
 `outside-libraries-in-libs` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
@@ -32,10 +32,10 @@ Elysia's own advice is to decorate only request-dependent properties
 ([best practice](https://elysiajs.com/essential/best-practice)); here that is the session, through the route guards.
 A feature module never imports a lib, its config or the wiring (`modules-through-ports`).
 
-`modules/health` shows the shape: `index.ts` takes `probes` (the shared clients' `ready` answers) as a parameter, and
+`shared/http/health` shows the shape: `index.ts` takes `probes` (the shared clients' `ready` answers) as a parameter, and
 `service.ts` decides readiness from them. `main.ts` passes the real clients.
 
-Tests build the app the same way. `testApp(fakes, deps)` in `server/http/test-deps/app.ts` passes fakes from
+Tests build the app the same way. `testApp(fakes, deps)` in `app-tests/test-deps/app.ts` passes fakes from
 `libs/testing` (`testClients`) and the test calls `app.handle(new Request(...))`, as Elysia's
 [unit test guide](https://elysiajs.com/patterns/unit-test) shows. A client the test does not give is a stand-in that
 throws when called, naming the member, so a test lists only what it reaches.
@@ -139,7 +139,7 @@ the account, so it is asked again too.
 
 Anyone can run a PDS, so every answer is bounded before it is parsed: 1 MiB, 10 seconds (the guard's), and 100 levels of
 objects and lists, since code that walks a record calls itself for each level. The indexer checks the depth of its
-messages too, before it parses them (`shared/json-depth.ts`), and the text checks read as deep and refuse to save what
+messages too, before it parses them (`utils/json-depth.ts`), and the text checks read as deep and refuse to save what
 is deeper. Only the erasure's listings that it reads for the record keys alone take any depth, so such a record is deleted like
 any other. The deliveries and member lists that name the people a member wrote to keep the bound: when one of those
 cannot be read, the erasure deletes none of them and reports that it did not finish.
@@ -506,7 +506,7 @@ flowchart TD
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
-- **The page's lock is held throughout** (`domains/page/page-lease.ts`), with two connections of its own per API copy,
+- **The page's lock is held throughout** (`shared/documents/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
 - **What one try does** (`server/jobs/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
@@ -655,7 +655,7 @@ The API stores no files. It deletes chat's attachments from Synapse's bucket wit
 (`libs/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
 adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
 
-## Startup and hourly housekeeping (`server/jobs/cleanup.ts`)
+## Startup and hourly housekeeping (`wiring/cleanup.ts`)
 
 This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 

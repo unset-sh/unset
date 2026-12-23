@@ -2,7 +2,7 @@
 // (dist/api/com/atproto/space/createSpace.js and listSpaces.js). ../spaces.check.ts asks a real one.
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "./repo-record.ts";
 import { createMemberLists, createPrivateRecords } from "./space-repo.ts";
 

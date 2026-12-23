@@ -1,10 +1,10 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../domains/profile/style.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { DEFAULT_STYLE } from "../shared/documents/style.ts";
 import { didDocument, identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import type { NetGuard } from "../libs/egress/index.ts";
-import { internalApi } from "../server/http/internal-api.ts";
-import { testDeps } from "../server/http/test-deps/index.ts";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { wireImages } from "./images.ts";
 

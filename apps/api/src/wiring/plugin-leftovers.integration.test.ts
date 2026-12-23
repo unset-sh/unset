@@ -1,7 +1,7 @@
 // What plugins left of members erased lately goes again within the hour, by the API's own job over real Postgres and
 // Valkey; the stored values are in memory. Fails, never skips, without PGHOST, PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { Did } from "../domains/identity/index.ts";
+import type { Did } from "../shared/identity/index.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";

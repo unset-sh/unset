@@ -7,19 +7,19 @@ import type { Agent } from "@atproto/api";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
-import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
-import { type GonePictures, withoutPicturesIn } from "../../../domains/page/card-pictures.ts";
-import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
-import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
+import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
+import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
+import { type CardLoad, type CardRepo, type ListedRecord } from "../../../shared/documents/card-repo.ts";
+import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
 import {
   CARD_COLLECTION,
   type CardRef,
   type PublicCard,
   publicPage,
   type PublicRecordRead,
-} from "../../../domains/page/public-page.ts";
+} from "../../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
-import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import {
   ANSWER,
   BLOCK,
@@ -32,8 +32,8 @@ import {
   NOTICE,
   spaceOf,
 } from "../../../domains/graph/graph.ts";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { readingAnyDepth } from "../../../shared/json-depth.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import { readingAnyDepth } from "../../../utils/json-depth.ts";
 import type { Allowance } from "../listing.ts";
 import { createWebpUpload } from "./blob-upload.ts";
 import type { PdsResult } from "./pds-call.ts";

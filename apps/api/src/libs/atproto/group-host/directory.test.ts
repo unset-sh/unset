@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { Secret } from "@unset-sh/server-kit";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
 import { createGroupDirectory } from "./directory.ts";
 

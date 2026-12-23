@@ -3,12 +3,12 @@
 // docs/domains.md.
 import { blobCid } from "@unset-sh/lexicons";
 import { newImageRecord, parseImageRecord } from "../../shared/records/image.ts";
-import type { Did } from "../identity/index.ts";
-import type { CardRepo, ListedRecord } from "./card-repo.ts";
-import type { DraftPictures } from "./own-documents.ts";
-import { type DocumentWrite, IMAGE_COLLECTION } from "./page-commit.ts";
-import { imageUri, imageUris, withoutImages } from "./card-pictures.ts";
-import { CARD_COLLECTION } from "./public-page.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
+import type { DraftPictures } from "../../shared/documents/own-documents.ts";
+import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
+import { imageUri, imageUris, withoutImages } from "../../shared/documents/card-pictures.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 
 export type Store = "public" | "private";

@@ -1,6 +1,6 @@
 // A member's main page as the page job reads it when their grant does not.
 import { describe, expect, test } from "bun:test";
-import { type Did, IdentityError } from "../../../domains/identity/index.ts";
+import { type Did, IdentityError } from "../../../shared/identity/index.ts";
 import type { PdsResult } from "./pds-call.ts";
 import { createCardRepo } from "./card-repo.ts";
 import { readWithoutGrant } from "./page-store.ts";

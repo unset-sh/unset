@@ -1,7 +1,7 @@
 // What a PDS's getSession answer means for the email gate. pdsCall is the real one over a fake OAuth session, so the
 // The @atproto/api Agent parses the PDS's JSON as it would in production.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { answerOf, createEmailCheck } from "./email-check.ts";
 import { createPdsCall } from "./pds-call.ts";
