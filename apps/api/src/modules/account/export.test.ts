@@ -155,6 +155,7 @@ test("every record type is in the export, or is left out for a named reason", as
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
     if (lexicon.defs.main?.type === "record") types.push(lexicon.id);
   }
-  const exported = Object.values(SPACE_COLLECTIONS).flat();
+  // What plugins stored is read by its own spaces (pluginSpacesOf), not by a collection of the member's.
+  const exported = [...Object.values(SPACE_COLLECTIONS).flat(), "sh.unset.plugin.value"];
   expect(types.toSorted()).toEqual([...new Set([...exported, ...Object.keys(elsewhere)])].toSorted());
 });

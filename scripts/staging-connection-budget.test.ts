@@ -35,6 +35,8 @@ const POOLS: Record<string, () => number> = {
   indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,
+  // packages/db src/plugin-switch-cli.ts, which an operator runs beside the services.
+  "plugin-switch": () => 1,
 };
 
 test("every pool, plus a second API mid-restart and superuser slots, fits under max_connections", () => {
@@ -68,6 +70,7 @@ test("each login admits every pool that uses it, of the API and of a second API 
     backend_auth: 2 * setting("api", backendConfig, "PG_AUTH_POOL_MAX"),
     door: setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
     indexer: setting("indexer", indexerConfig, "PG_POOL_MAX"),
+    plugin_operator: 1,
   };
   const limits = await loginLimits();
   expect(Object.keys(limits).sort()).toEqual(Object.keys(most).sort());
