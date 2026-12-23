@@ -44,6 +44,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 import { sampleOf } from "./test-deps/route-samples.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const did = (name: string) => parseDid(`did:plc:${name.padEnd(24, "a")}`) as Did;
 
@@ -452,6 +453,7 @@ beforeAll(async () => {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   /** As wiring/authz.ts puts them together. */
   const together = (authorizer: Authorizer, database: Pool): Deciding => ({

@@ -33,6 +33,7 @@ import { memberSpaces } from "./graph.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePageJob } from "./page-job.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const HOME = "https://pds.test";
@@ -50,6 +51,7 @@ export async function startSetupApp(
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   /** Its sign-in may write the fence (page-cards.ts `wirePageLease`). */
   const sessionStore = { get: () => Promise.resolve(undefined) };

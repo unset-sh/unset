@@ -24,6 +24,7 @@ import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres } from "./test-database.ts";
 import { eraseRows } from "./test-erasure.ts";
+import { silent } from "./test-log.ts";
 
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */
@@ -52,6 +53,7 @@ async function onPostgres(): Promise<Implementation> {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   return {
     async record(did, happened) {
@@ -255,6 +257,7 @@ describe("reading a page whose own record says public", () => {
       service: "test",
       max: 1,
       connectTimeoutS: 1,
+      log: silent,
     });
     const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
     const standings = createStandings(pool, 2_000);
