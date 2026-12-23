@@ -233,9 +233,10 @@ it, nothing is requested from that site.
 Two commands, run with the migrator's credentials as the migrations are:
 
 - `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
-  that one package. The id is the `hash` in `packages/plugins/approved.json`.
+  that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not
+  together in that file of the image it runs in, so run it from the image whose plugin you approve.
 - `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
-  off everywhere, whatever its package.
+  off everywhere, whatever its package. It needs no list.
 
 Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
 login can only read them. The last row counts. Every API process compares the package in its own image with the approved id

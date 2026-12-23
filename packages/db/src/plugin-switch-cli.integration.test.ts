@@ -1,7 +1,7 @@
 // Approving a plugin's package and switching it off for everyone (plugin-switch-cli.ts) against real Postgres: each change is a row
 // that names who and why, two at once never lose one, and the API's role can read them and nothing more.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
@@ -106,37 +106,58 @@ test("the API's role reads the switches and can neither add, change nor delete o
   }
 });
 
+/** The approved packages in the image, and Hello's among them. */
+const LIST = join(import.meta.dir, "../../plugins/approved.json");
+const HELLO = (JSON.parse(readFileSync(LIST, "utf8")) as { author: string; name: string; hash: string }[]).find(
+  ({ name }) => name === "hello",
+) ?? { author: "", name: "", hash: "" };
+
 test("the command switches with the migrator's credentials, and says how it ended", async () => {
   const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
   writeFileSync(join(folder, "password"), postgres.migratorPassword);
-  const run = async (...args: string[]) => {
-    const child = Bun.spawn(
-      [process.execPath, "--no-env-file", join(import.meta.dir, "plugin-switch-cli.ts"), ...args],
-      {
-        env: {
-          UNSET_ENV: "test",
-          UNSET_COMMIT: "0".repeat(40),
-          PG_HOST: postgres.host,
-          PG_PORT: String(postgres.port),
-          PG_DATABASE: database,
-          PG_USER: "migrator",
-          PG_PASSWORD_FILE: join(folder, "password"),
-          PG_SSLMODE: "disable",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
+  const runIn = async (source: string, ...args: string[]) => {
+    const child = Bun.spawn([process.execPath, "--no-env-file", join(source, "plugin-switch-cli.ts"), ...args], {
+      env: {
+        UNSET_ENV: "test",
+        UNSET_COMMIT: "0".repeat(40),
+        PG_HOST: postgres.host,
+        PG_PORT: String(postgres.port),
+        PG_DATABASE: database,
+        PG_USER: "migrator",
+        PG_PASSWORD_FILE: join(folder, "password"),
+        PG_SSLMODE: "disable",
       },
-    );
+      stdout: "pipe",
+      stderr: "pipe",
+    });
     const said = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
     return `${await child.exited} ${said.trim()}`;
   };
+  const run = (...args: string[]) => runIn(import.meta.dir, ...args);
   const why = ["--by", "an operator", "--reason", "it answers wrongly"];
   try {
     expect(await run("off", AUTHOR, "command")).toStartWith("2 usage:");
     expect(await run("off", AUTHOR, "command", ...why)).toBe("0 off, change 1");
     expect(await run("off", AUTHOR, "command", ...why)).toBe("0 already off");
     expect(await run("on", AUTHOR, "command", ...why)).toStartWith("2 usage:");
-    expect(await run("on", AUTHOR, "command", PACKAGE, ...why)).toBe("0 on, change 2");
+    expect(await run("on", HELLO.author, "hello", HELLO.hash, ...why)).toBe("0 on, change 1");
+    // A package the image does not hold, under another author or name too, changes nothing.
+    for (const [author, plugin, approved] of [
+      [HELLO.author, "hello", PACKAGE],
+      ["did:web:other.example", "hello", HELLO.hash],
+      [HELLO.author, "command", HELLO.hash],
+    ] as const)
+      expect(await run("on", author, plugin, approved, ...why)).toStartWith("1 plugin-switch: not approved");
+    expect(await rows("hello")).toMatchObject([{ change: 1, package: HELLO.hash }]);
+    expect(await rows("command")).toHaveLength(1);
+    // Without a list nothing can be approved, and a plugin can still be switched off.
+    const source = join(folder, "packages/db/src");
+    cpSync(import.meta.dir, source, { recursive: true });
+    symlinkSync(join(import.meta.dir, "../node_modules"), join(folder, "packages/db/node_modules"));
+    expect(await runIn(source, "on", HELLO.author, "hello", HELLO.hash, ...why)).toStartWith(
+      "1 plugin-switch: not approved",
+    );
+    expect(await runIn(source, "off", HELLO.author, "hello", ...why)).toBe("0 off, change 2");
     expect(await run("off", "not a did", "command", ...why)).toStartWith("1 plugin-switch: not switched");
     expect(
       await postgres.sql(database, "SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = 'command'"),

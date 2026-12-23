@@ -1,9 +1,12 @@
 // `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches a plugin
 // off for everyone; `on <author DID> <plugin> <package id> …` approves that one package, and no other then runs, whatever
-// image an API process has. Each writes down who did it and why (app.plugin_switch, ADR 0014). It runs once
+// image an API process has. It takes only a package in this image's own list, so a mistyped id approves nothing; `off`
+// needs no list. Each writes down who did it and why (app.plugin_switch, ADR 0014). It runs once
 // with the `migrator` credentials, as the migrations do, since no runtime role may write the table; every API process
 // reads the new row at its next check, so nothing is restarted. Exit 0 done, 1 not done, 2 wrong usage; a configuration
 // problem exits 78 (bootOrExit).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { SQL } from "bun";
 import { bootOrExit, connectionOf } from "@unset-sh/server-kit";
@@ -61,11 +64,37 @@ export function readChange(args: readonly string[]): PluginSwitchChange | null {
   }
 }
 
+/** The approved packages in the repository and in the image alike. */
+const APPROVED_LIST = join(import.meta.dir, "../../plugins/approved.json");
+
+/** Whether the list names exactly this author's plugin with this package; false when there is no list to read. */
+function isListed(author: string, plugin: string, approved: string): boolean {
+  try {
+    const list: unknown = JSON.parse(readFileSync(APPROVED_LIST, "utf8"));
+    return (
+      Array.isArray(list) &&
+      list.some(
+        (entry: Record<string, unknown> | null) =>
+          entry?.author === author && entry?.name === plugin && entry?.hash === approved,
+      )
+    );
+  } catch {
+    // Nothing can be approved without the list, and the caller says so.
+    return false;
+  }
+}
+
 if (import.meta.main) {
   const change = readChange(process.argv.slice(2));
   if (change === null) {
     process.stderr.write(USAGE);
     process.exit(2);
+  }
+  if (change.package !== null && !isListed(change.author, change.plugin, change.package)) {
+    process.stderr.write(
+      "plugin-switch: not approved, nothing was changed; this image's packages/plugins/approved.json has no such author, plugin and package id\n",
+    );
+    process.exit(1);
   }
   const client = await connect(connectionOf(bootOrExit(migrateConfig)), "plugin-switch");
   if (client === null) {
