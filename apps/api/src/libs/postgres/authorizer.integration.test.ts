@@ -300,15 +300,14 @@ describe("a page held to the index", () => {
     expect((await levels.held(did))?.visibility).toBe(held);
   });
 
-  test("a level read before it was closed does not open it again, and one read later does", async () => {
+  test("the page counts as unread since it was last read, not since it was held to the index", async () => {
     const did = await member("public");
-    const early = await levels.readingNow();
-    await index(did, { visibility: "only-me" });
+    const from = (await levels.held(did))?.from;
+    await index(did, { visibility: "signed-in" });
     await levels.closeAsIndexed(did);
-    await levels.record(did, "public", early);
-    expect(await read(did)).toBe("deny");
-    await record(did, "public");
-    expect(await read(did)).toBe("allow");
+    expect(await levels.held(did)).toEqual({ visibility: "signed-in", from: from ?? "" });
+    await admin(`UPDATE app.profile_level SET read_at = read_at - interval '25 hours' WHERE did = '${did}'`);
+    expect(await levels.closeUnread(did)).toBe(true);
   });
 });
 

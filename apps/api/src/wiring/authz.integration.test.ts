@@ -598,9 +598,11 @@ describe("a page nobody can read", () => {
         await triesFor(hours);
         await arrive(did, rev, level);
       }
-      expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
+      // Held to what arrived for fewer people, and not opened again by what arrived for more.
+      expect([(await levels.held(did))?.visibility, await standing(did)]).toEqual(["signed-in", "member"]);
+      expect(await open(did)).toEqual(CLOSED);
       await triesFor(26);
-      expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
+      expect([(await levels.held(did))?.visibility, await standing(did)]).toEqual(["owner-only", "closed"]);
     },
     HOUR_BY_HOUR_MS,
   );

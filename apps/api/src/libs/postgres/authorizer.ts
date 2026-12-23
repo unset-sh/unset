@@ -184,7 +184,9 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
   held(did: Did): Promise<HeldLevel | null>;
   /**
    * Holds the page to the level the index has of it, when that is for fewer people than the recorded one. For a page its
-   * PDS does not give: what the index has can be of another time, or of another history of the repo, so it opens nothing.
+   * PDS does not give. What the index has can be of another time, or of another history of the repo, so it opens
+   * nothing. The level keeps the time it was read at, since the page was not: its day unread goes on. The caller holds
+   * the page's lock.
    */
   closeAsIndexed(did: Did): Promise<void>;
   /**
@@ -231,7 +233,7 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       const indexed = readVisibility(row.page);
       if (!narrows(row.recorded, indexed)) return;
       await db.execute(sql`
-        UPDATE app.profile_level SET visibility = ${authzLevel(indexed)}, read_at = clock_timestamp()
+        UPDATE app.profile_level SET visibility = ${authzLevel(indexed)}
          WHERE did = ${did} AND verified AND visibility = ${row.recorded}`);
     },
     async closeUnread(did) {
