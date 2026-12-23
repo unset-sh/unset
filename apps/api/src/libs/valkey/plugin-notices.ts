@@ -18,7 +18,9 @@ export function createNoticeLimit(
   counter: "plugin-notices" | "plugin-bookmarks" = "plugin-notices",
 ): NoticeLimit {
   return async (member, title) => {
-    const key = `${counter}:${member}:${new Bun.CryptoHasher("sha256").update(title).digest("hex")}`;
+    const of = `${member}:${new Bun.CryptoHasher("sha256").update(title).digest("hex")}`;
+    // Each written out, as data-list.integration.test.ts finds the keys by reading the code.
+    const key = counter === "plugin-notices" ? `plugin-notices:${of}` : `plugin-bookmarks:${of}`;
     return (await countOne(client, key, limit, HOUR_MS)).ok;
   };
 }
