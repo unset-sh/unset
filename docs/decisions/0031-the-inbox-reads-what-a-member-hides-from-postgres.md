@@ -19,15 +19,21 @@ will read them in the same statement that lists, counts, marks or dismisses its 
 - **Hiding holds first.** The sender is put in the row before the data server is asked. While that server is away the
   member is told that it is hidden here and not saved there, and it is saved once the server answers.
 - **Everything else waits for the data server.** Showing a sender again, or counting it again, holds once it is saved.
-- **A failed read changes nothing.** The choices last read stand, however old. After a failure the server is left alone
-  for a minute.
-- **Never read means not known.** Until the first read succeeds, notices are stored and wait: they are not listed, not
-  counted and not marked seen, and the inbox says that some are waiting. Security is always listed.
+- **A failed read changes nothing.** While nothing says that the record changed, the choices last read stand, however
+  old. After a failure the server is left alone for a minute.
+- **Never read, or not since a change, means not known.** Then notices are stored and wait: they are not listed, not
+  counted and not marked seen, and the inbox says that some are waiting. That goes for the ones already there too, since
+  their sender may be hidden by now, and for one from a sender that the old choices hide, who may be shown by now. All of
+  it is decided once the record is read. Senders hidden here stay hidden, and security is always listed.
 - **A choice is what the member chose.** It stays in the record when it equals the default, and a reset takes it away.
 
 The row is personal data. It goes with the account, and the export names each choice.
 
 ## Consequences
+
+The space host says that something in the member's private space changed, not what. So any change there, one that unset
+wrote included, leaves the choices unknown until the next read, which the next list or notice asks for. If the member's
+server goes away just then, their inbox shows only security until it answers.
 
 The choices are read on every list and bell, in one statement with the entries. On one machine with 200 entries and 101
 choices each, a list took 1.3 ms at the median, as before, and the row alone 0.5 ms where the cache took 0.3 ms. After
@@ -46,6 +52,8 @@ the sender is shown again.
 - **Keep the copy in the cache and ask it on every list.** Hiding would hold at once, but a restart of the cache loses what
   was hidden and not saved yet. Rejected.
 - **Read the data server on every list.** The bell is on every page, and the server can be slow or away. Rejected.
+- **Let the last choices stand after a change too.** The inbox would stay full while the server is away, but list a sender
+  the member hid in another app for as long as that lasts. Rejected.
 - **Count unreadable settings as nothing hidden.** A member who hid a sender would hear from it when their server is away.
   Rejected.
 

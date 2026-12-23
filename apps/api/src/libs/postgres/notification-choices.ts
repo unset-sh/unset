@@ -32,7 +32,15 @@ const leaving = (kept: SQL) => sql`
                               coalesce(array_agg(each.by ORDER BY each.place), '{}')
                          FROM ${HIDDEN} WHERE ${kept})`;
 
-const NOTHING_HELD: HeldChoices = { settings: null, muted: [], holds: [], hides: 0, due: true, version: 0 };
+const NOTHING_HELD: HeldChoices = {
+  settings: null,
+  muted: [],
+  holds: [],
+  hides: 0,
+  known: false,
+  due: true,
+  version: 0,
+};
 
 export function createNotificationChoices(pool: Pool): ChoicesStore {
   const db = createDb(pool);
@@ -45,6 +53,7 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
           mutedBy: notificationChoices.mutedBy,
           hides: notificationChoices.hides,
           version: notificationChoices.version,
+          readAt: notificationChoices.readAt,
           due: sql<boolean>`
             (${notificationChoices.readAt} IS NULL
               OR ${notificationChoices.readAt} <= now() - make_interval(mins => ${READ_MINUTES}::int)
@@ -60,6 +69,7 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
         muted: [...new Set(row.muted)] as Source[],
         holds: row.muted.map((source, n) => ({ source: source as Source, by: row.mutedBy[n] ?? "" })),
         hides: row.hides,
+        known: row.readAt !== null,
         due: row.due,
         version: row.version,
       };

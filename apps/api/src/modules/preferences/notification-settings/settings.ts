@@ -1,7 +1,8 @@
 // Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
 // space (packages/lexicons/lexicons/sh/unset/notification/settings.json). The inbox lists and counts by the choices as last
 // read (ChoicesStore), never by asking the member's server for each notice. A read that fails changes nothing: what was
-// last read stands, and with nothing read yet a notice waits unlisted, since what the member hides is not known.
+// last read stands. With nothing read yet, or not since the record may have changed, what the member hides is not known,
+// and their notices wait unlisted.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
@@ -327,8 +328,8 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     forget: (member: Member, source: Source): Promise<SettingsSaved> => write(member, [{ source, reset: true }]),
 
     /**
-     * Whether to store a notification for the member: not one from a sender they hide. One stored while nothing is known
-     * of their choices waits unlisted, as the inbox reads the same choices.
+     * Whether to store a notification for the member: not one from a sender they hide. One stored while their choices are
+     * not known waits unlisted, as the inbox reads the same choices; the store still keeps out who is hidden here.
      */
     wants: async (
       member: Member,
@@ -336,14 +337,14 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     ): Promise<boolean> => {
       const source = sourceOf(notification);
       if (source === LOCKED) return true;
-      const { settings, muted } = await refresh(member);
-      return choiceFor(applied(settings, muted), source).show;
+      const { known, settings, muted } = await refresh(member);
+      return !known || choiceFor(applied(settings, muted), source).show;
     },
 
     /** Whether the member's choices are known, read now if they are due. Until they are, their notices wait. */
-    known: async (member: Member): Promise<boolean> => (await refresh(member)).settings !== null,
+    known: async (member: Member): Promise<boolean> => (await refresh(member)).known,
 
-    /** The record changed elsewhere, so it is read again before the next notice. */
+    /** The record may have changed elsewhere, so it is read again before anything is listed by it. */
     changedElsewhere: (userId: string): Promise<void> => choices.changed(userId),
   };
 }

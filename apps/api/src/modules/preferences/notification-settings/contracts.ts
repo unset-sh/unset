@@ -33,6 +33,8 @@ export type Hold = { readonly source: Source; readonly by: string };
 export type HeldChoices = {
   /** Null until the record was read once. */
   readonly settings: Settings | null;
+  /** They were read, and nothing said since that they may have changed. Until then the inbox lists nothing by them. */
+  readonly known: boolean;
   /** Hidden here; the record does not say so yet. */
   readonly muted: readonly Source[];
   readonly holds: readonly Hold[];
@@ -64,7 +66,7 @@ export type ChoicesStore = {
   /** What a read found, kept only while `version` is still the one held as it began. */
   readonly read: (userId: string, settings: Settings, version: number) => Promise<void>;
   readonly failed: (userId: string) => Promise<void>;
-  /** The record changed elsewhere: what is held stands until it is read again. */
+  /** The record may have changed: what is held is not known to be right until it is read again. */
   readonly changed: (userId: string) => Promise<void>;
 };
 
