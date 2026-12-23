@@ -3,9 +3,10 @@
 // first and then runs this; it is no `.test.ts`, since the build rewrites generated files other suites read. Installing
 // fetches the AT Protocol packages from npm unless Bun's cache has them. Nothing is published.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { cp, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import ts from "typescript";
+import { join, normalize, relative } from "node:path";
 
 const PACKAGES = join(import.meta.dir, "..");
 const HELLO = join(PACKAGES, "plugins/hello");
@@ -72,24 +73,69 @@ afterAll(() => rm(project, { recursive: true, force: true }));
 
 const installed = (name: string) => join(project, "node_modules/@unset-sh", name);
 
-test("each package names its siblings by the version they are packed at, and ships no source", async () => {
+/** What an author downloads: the files inside the archive, unpacked by themselves, away from dist/ and the install. */
+const unpacked = async (name: string) => {
+  const into = join(project, "unpacked", name);
+  await mkdir(into, { recursive: true });
+  const tarball = tarballs.get(`@unset-sh/${name}`)?.replace("file:", "") ?? "";
+  await ran(project, "tar", "-xzf", tarball, "-C", into);
+  const root = join(into, "package");
+  const files = (await readdir(root, { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+  return { root, files, manifest: (await json(join(root, "package.json"))) as Packed };
+};
+type Packed = {
+  readonly version: string;
+  readonly dependencies?: Readonly<Record<string, string>>;
+  readonly exports: Readonly<Record<string, string | { readonly types: string; readonly default: string }>>;
+  readonly bin?: Readonly<Record<string, string>>;
+};
+
+test("each archive names its siblings by the version they are packed at, and holds its licence and no source", async () => {
   const versions = new Map<string, unknown>();
   for (const name of NAMES)
     versions.set(`@unset-sh/${name}`, (await json(join(PACKAGES, name, "package.json"))).version);
   for (const name of NAMES) {
-    const dist = join(PACKAGES, name, "dist");
-    const manifest = await json(join(dist, "package.json"));
-    const siblings = Object.entries((manifest.dependencies ?? {}) as Record<string, string>);
-    expect(manifest.version).toBe(versions.get(`@unset-sh/${name}`));
-    for (const [dependency, version] of siblings) {
+    const { manifest, files } = await unpacked(name);
+    expect(manifest.version).toBe(versions.get(`@unset-sh/${name}`) as string);
+    for (const [dependency, version] of Object.entries(manifest.dependencies ?? {})) {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
       if (versions.has(dependency)) expect(version).toBe(versions.get(dependency) as string);
     }
-    const files = await readdir(dist, { recursive: true });
     expect(files.filter((file) => file.endsWith(".ts") && !file.endsWith(".d.ts"))).toEqual([]);
     expect(files).toContain("LICENSE");
   }
 });
+
+test("each archive holds every file its manifest points at, and declares every package its files import", async () => {
+  // The install above overrides the siblings and puts plugin-contract beside plugin-sdk, so it would find either one
+  // undeclared.
+  for (const name of NAMES) {
+    const { root, manifest, files } = await unpacked(name);
+    const targets = [
+      ...Object.values(manifest.exports).flatMap((target) =>
+        typeof target === "string" ? [target] : Object.values(target),
+      ),
+      ...Object.values(manifest.bin ?? {}),
+    ].filter((target) => !target.includes("*"));
+    expect(targets.map((target) => normalize(target)).filter((target) => !files.includes(target))).toEqual([]);
+    const undeclared = new Set<string>();
+    for (const file of files.filter((each) => /\.(js|d\.ts)$/.test(each))) {
+      for (const imported of await importsOf(join(root, file))) {
+        const owner = imported.split("/", imported.startsWith("@") ? 2 : 1).join("/");
+        if (manifest.dependencies?.[owner] === undefined) undeclared.add(`${file}: ${owner}`);
+      }
+    }
+    expect([...undeclared]).toEqual([]);
+  }
+});
+
+/** The packages a built module or declaration imports, without Node's and Bun's own modules. */
+const importsOf = async (path: string) => {
+  const { importedFiles } = ts.preProcessFile(await readFile(path, "utf8"), true, true);
+  return importedFiles.map((file) => file.fileName).filter((name) => !/^(\.|#|node:|bun$|bun:)/.test(name));
+};
 
 test("every export loads, with its declaration beside it", async () => {
   for (const name of ["plugin-sdk", "plugin-contract"]) {

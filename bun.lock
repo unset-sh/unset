@@ -327,6 +327,7 @@
       "name": "@unset-sh/plugin-contract",
       "version": "0.1.0",
       "dependencies": {
+        "@atproto/lex-schema": "0.4.2",
         "@unset-sh/lexicons": "workspace:*",
       },
       "devDependencies": {
