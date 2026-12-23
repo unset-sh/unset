@@ -189,6 +189,12 @@ of already or that was taken back (`notice-events`,
 [One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
+Some migrations take away what a running API relies on. The manifest names the last one like that (`unset.sh/schema`), and
+when the running copies have another name, or none, `deploy.sh` stops both before it migrates. The site is then away until
+the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
+`20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
+renames it in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
 database, because the earlier copies may still read what goes. The site is then away until the new copies are ready,
@@ -529,7 +535,7 @@ Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests a
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
 version can use the newer database. There is no way back to a commit from before migration `20261223175205`
 without steps of its own: it takes the foreign key from `auth.session` that such an API relies on to sign browsers out. Its
-old copies are stopped before the new ones start (`unset.sh/member-locks`). The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+old copies are stopped before the migration (`unset.sh/schema`). The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 

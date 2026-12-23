@@ -104,6 +104,8 @@ job() {
 # either direction, the old copies are gone first.
 #   member-locks   how copies take turns at a member's data. Those that differ do not see each other, so the old ones are
 #                  gone before `phase app` starts any.
+#   schema         which schema they can run on. The old ones cannot run on the next, or the next not on the old, so they
+#                  are gone before the migration.
 #   plugin-source  which plugins they offer, from where, and what an operator approved. The old ones read keys and
 #                  settings the next release may take away, so they are gone before anything is changed.
 stop_other() {
@@ -112,7 +114,7 @@ stop_other() {
     { echo "Could not read which $what the running API has; stopped" >&2; exit 1; }
   next=$(sed -nE "s|.*unset\.sh/$mark: *([a-z0-9-]+).*|\1|p" "$tree/app.yaml")
   [[ $live == "$next" ]] && return
-  echo "Stopping the running API: its $what (${live:-unnamed}) are not this commit's (${next:-unnamed})"
+  echo "Stopping the running API: its $what (${live:-unnamed}) differ from this commit's (${next:-unnamed})"
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
 }
@@ -229,6 +231,7 @@ fi
 
 job plugin-store-account
 keep PLUGIN_PACKAGES "$(job plugin-hello | grep -oE '[0-9a-f]{64}' | tail -1)"
+stop_other schema schemas
 job migrate
 render
 phase config

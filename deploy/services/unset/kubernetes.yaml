@@ -74,9 +74,13 @@ metadata:
   # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `plugin-leases` and
   # `sign-in-leases`: plugin installs and requests to delete the account, and sign-ins and erasures, take leases, where an
   # older copy takes locks (0026).
-  # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
+  # `schema` names the last migration that an earlier copy must not run on, so a deployment stops those before it migrates.
+  # A migration like that renames it: `sessions-outlive-grants` took a foreign key they sign browsers out by
+  # (20261223175205).
+  # The last is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
     unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases
+    unset.sh/schema: sessions-outlive-grants
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2
