@@ -188,13 +188,12 @@ test("the plugin runner and the image worker open no connection", () => {
 
 test("they and the PDS start only once their network rules hold", () => {
   for (const name of ["plugin-runner", "image-worker", "pds"]) {
-    expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
-      {
-        name: "await-policy",
-        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}:release`,
-        securityContext: locked,
-      },
-    ]);
+    const waits = named(workloads, name).template?.spec.initContainers;
+    expect(waits, name).toMatchObject([{ name: "await-policy", securityContext: locked }]);
+    // Apart, not as a matcher above: Bun 1.4.4 writes the matcher into the manifests the other tests read.
+    expect(waits?.[0]?.image, name).toMatch(
+      name === "pds" ? /^oven\/bun:.*@sha256:/ : new RegExp(`^unset/${name}:release$`),
+    );
   }
 });
 
