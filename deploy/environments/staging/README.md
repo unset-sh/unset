@@ -926,6 +926,12 @@ dc exec postgres psql -U postgres -d unset -c \
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.
 
+`leftoversOverdue` counts deleted members for whom the late cleaning of what their plugins stored has not succeeded within
+7 days. It runs hourly and is due a day after the deletion, so a number above 0 means that it has failed or not run for days:
+look at `queueAway`, and at `jobs.failed` with `job: plugin-leftovers`, most often the plugin store not answering. The
+number falls by itself in the next run that succeeds. Right after the release that brings this in, it can count everyone
+deleted earlier until the first run.
+
 Synapse serves Prometheus metrics on `synapse:9000/_synapse/metrics`. The port is not published or routed by Traefik, so
 only containers on the same internal network reach it. Nothing scrapes it yet.
 

@@ -712,7 +712,7 @@ plugin's, but its name holds the member's DID, so the hourly job `plugin-leftove
 the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
 were erased (`app.erased_member.settled`), however long the queue or the store was away. The erasure deletes the
 installations, so it keeps their plugins' names with the member (`app.erased_member.plugins`) until then: the catalogue
-lists only the packages it can read now.
+lists only the packages it can read now. `leftoversOverdue` in `/health` counts those not cleaned after 7 days.
 
 A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
 cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the

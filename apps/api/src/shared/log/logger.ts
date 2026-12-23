@@ -81,6 +81,8 @@ const EVENTS = [
   "community.grant_unrevoked",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
+  // The same for erased members whose plugins' leftovers are not cleaned in time.
+  "plugin.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that

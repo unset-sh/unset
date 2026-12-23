@@ -240,6 +240,7 @@ describe("boot with its services", () => {
         pagesOldestS: 0,
         graphOldestS: 0,
         grantsOverdue: 0,
+        leftoversOverdue: 0,
       });
       while (performance.now() < deadline && Object.values(await patterns()).includes(null)) await Bun.sleep(100);
       expect(await patterns()).toEqual({

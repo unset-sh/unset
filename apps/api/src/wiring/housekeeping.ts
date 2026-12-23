@@ -124,5 +124,7 @@ export function wireHousekeeping(
     stop: () => Promise.all(cleanups.map((cleanup) => cleanup.stop())),
     /** Community grants kept past their 24 hours; undefined when Postgres does not say. */
     grantsOverdue: () => groupGrantEnds.overdue().catch(warnOf(log, "community.overdue_unread")),
+    /** Erased members whose plugins' leftovers are not cleaned a week on; undefined when Postgres does not say. */
+    leftoversOverdue: () => erasedMembers.overdue().catch(warnOf(log, "plugin.overdue_unread")),
   };
 }
