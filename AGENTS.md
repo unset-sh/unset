@@ -73,7 +73,7 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
 - New background work is a [BullMQ job in the API](apps/api/docs/libs.md#background-jobs-libsvalkeyjobsts), with bounded retries, idempotency and
-  timeouts. Plugin events (N15) and Tap (N34) keep their own loops; expiry holds while they are paused.
+  timeouts. Only reading Tap keeps a loop of its own (until N34); expiry holds while jobs are paused.
 
 ## Runtime, privacy and operations
 

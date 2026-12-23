@@ -39,6 +39,12 @@ const log = createLogger({
 // Installed first: without it the runtime prints a raw error past the scrubbing logger, and a library message can
 // carry a DID or handle. A rejection drains as SIGTERM does, then exits 1.
 onProcessEvents(log, () => stopServing(), { graceMs: config.SHUTDOWN_GRACE_MS + HOOK_TIMEOUT_MS + 1_000 });
+/** How long a request's line and headers may take. */
+const HEAD_MS = 10_000;
+/** How often the connections are looked at for that. */
+const LOOK_MS = 2_000;
+/** How long the rest of a body may still arrive once its request was answered. */
+const REST_MS = 5_000;
 /** The path SvelteKit's build stylesheet is served at, kept only in the form the build writes it. */
 const BUILD_STYLESHEET = /^_app\/immutable\/assets\/[\w.-]+\.css$/;
 
@@ -228,6 +234,11 @@ function refusedBeforeHook(req: IncomingMessage, res: ServerResponse): void {
 function serve(req: IncomingMessage, res: ServerResponse): void {
   inFlight += 1;
   res.once("close", () => (inFlight -= 1));
+  // SvelteKit reads on after an answer given before the whole body was here: a refusal, or the route's deadline. It
+  // keeps the connection for the next request, and a body that never ends would keep it for minutes.
+  res.once("finish", () => {
+    if (!req.complete) setTimeout(() => req.complete || req.socket.destroy(), REST_MS).unref();
+  });
   for (const [name, value] of Object.entries(BASE_HEADERS)) res.setHeader(name, value);
   if (!isProbe(req)) {
     const host = hostOf(req);
@@ -273,7 +284,8 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
   handler(req, res, () => res.writeHead(404).end("http.not_found\n"));
 }
 
-const server = createServer(serve);
+// Bun ends a connection whose headers take longer when it next looks (node:http; a minute and 30 s by default).
+const server = createServer({ headersTimeout: HEAD_MS, connectionsCheckingInterval: LOOK_MS }, serve);
 server.once("error", () => {
   log.error("http.listen_failed", { kind: "listen" });
   process.exit(1);

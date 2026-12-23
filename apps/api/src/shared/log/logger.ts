@@ -92,8 +92,12 @@ const EVENTS = [
   // by reason: refused, expired, never_tried or never_kept. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
-  // A member left a community and unset's own row of their grant on it stayed; the class name as kind. No DID.
+  // A member left a community and unset's own row of their grant on it stayed, for the pass to move later, or the pass
+  // could not; the class name as kind. No DID.
   "community.grant_kept",
+  // The host did not say within seven days whether a member left a community, and their grant on it was ended all the
+  // same: how many, with the reason `no_answer`. Never whose or where.
+  "community.leave_unconfirmed",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
   // The same for erased members whose plugins' leftovers are not cleaned in time.
@@ -157,7 +161,8 @@ const EVENTS = [
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
-  // the host's status or the error's class name as kind. No DID.
+  // the host's status or the error's class name as kind; `FounderListCut`, also from the job, when the host lists more
+  // founders than are read in one go. No DID.
   "community.founder_kept",
   // Founders a founding left on the group host, ended by the job (wiring/founder-ends.ts): how many. No DID.
   "community.founder_ended",
@@ -238,6 +243,12 @@ const EVENTS = [
   // share of the hour, or everyone's, was used up (kind).
   "picture.screen_limited",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
+  // A match whose report Ozone had not taken (wiring/evidence-reports.ts): taken now, or why it was not (the answer as
+  // reason; `overdue`: for over an hour). A taken report whose package could not be marked is sent once more. Counts only.
+  "evidence.reported_again",
+  "evidence.unreported",
+  "evidence.report_unmarked",
+  "evidence.unreported_unread",
   "evidence.sweep_done",
   "evidence.sweep_failed",
   // Best-effort work that failed (shared/log/warn.ts), by the error's class name only: a sign-in's side effects, a

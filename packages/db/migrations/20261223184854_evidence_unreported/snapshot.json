@@ -1,0 +1,115 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "db39d929-87cb-4eda-adbe-fd4ae54e115b",
+  "prevIds": [
+    "bba3fc13-17b8-4a44-9fdd-ce4ae70dac77"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "evidence",
+        "package",
+        "unreported"
+      ],
+      "writes": [
+        "s|col|evidence.package.unreported",
+        "n|col|evidence.package.unreported",
+        "e|col|evidence.package.unreported"
+      ],
+      "reads": [
+        "n|tbl|evidence.package",
+        "n|sch|evidence"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "evidence",
+        "package",
+        "report_next_at"
+      ],
+      "writes": [
+        "s|col|evidence.package.report_next_at",
+        "n|col|evidence.package.report_next_at",
+        "e|col|evidence.package.report_next_at"
+      ],
+      "reads": [
+        "n|tbl|evidence.package",
+        "n|sch|evidence"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "evidence",
+        "package",
+        "report_tries"
+      ],
+      "writes": [
+        "s|col|evidence.package.report_tries",
+        "n|col|evidence.package.report_tries",
+        "e|col|evidence.package.report_tries"
+      ],
+      "reads": [
+        "n|tbl|evidence.package",
+        "n|sch|evidence"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "evidence",
+        "table": "package",
+        "name": "unreported",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "evidence",
+        "table": "package",
+        "name": "report_next_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "now() + interval '5 minutes'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "evidence",
+        "table": "package",
+        "name": "report_tries",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

@@ -79,7 +79,8 @@ export const replacedGrant = app.table(
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
  * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
- * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to.
+ * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to. Both
+ * times are set while the member is leaving: since when, and when to ask the host next whether they have left.
  */
 export const groupGrant = app.table(
   "group_grant",
@@ -94,6 +95,8 @@ export const groupGrant = app.table(
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    leavingSince: timestamp("leaving_since", { withTimezone: true, mode: "date" }),
+    leaveCheckAt: timestamp("leave_check_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     check("group_grant_key", sql`${table.key} = ${table.groupDid} || ' ' || ${table.memberDid}`),
@@ -103,8 +106,10 @@ export const groupGrant = app.table(
 
 /**
  * What is left to revoke of the `group_grant`s of members who deleted their account or left the community, and of one
- * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
- * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
+ * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`,
+ * and nothing outside the seal that names a member or a community. One that did not open as it moved is kept as it was,
+ * and `sealed_as` is then the `group_grant.key` it is sealed to, which names both. A row goes once its host has
+ * answered, and by `expires_at` in any case.
  */
 export const groupGrantEnd = app.table(
   "group_grant_end",
@@ -112,6 +117,7 @@ export const groupGrantEnd = app.table(
     id: uuid().primaryKey(),
     sealed: sealed(),
     jwe: jwe(),
+    sealedAs: text("sealed_as"),
     expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
       .notNull()
@@ -1038,7 +1044,9 @@ export const appviewPageChange = appview.table("page_change", {
 
 /**
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
- * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
+ * outside account deletion. `backend` may insert a package and read or change `unreported` and its next try, nothing
+ * else of one: the account a match is still to be reported for (apps/api wiring/evidence-reports.ts), sealed to the
+ * package's id, and null once the moderators' service took the report or where there is none. The
  * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
  * is committed. Packages are destroyed 21 days (504 hours) after the police were notified unless a court order holds them longer.
  */
@@ -1055,6 +1063,12 @@ export const evidencePackage = evidence.table(
       .default(sql`now()`),
     notifiedAt: timestamp("notified_at", { withTimezone: true, mode: "date" }),
     heldUntil: timestamp("held_until", { withTimezone: true, mode: "date" }),
+    unreported: jwe(),
+    /** Not before the first report, sent as the package is kept, has had its time. */
+    reportNextAt: timestamp("report_next_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now() + interval '5 minutes'`),
+    reportTries: integer("report_tries").notNull().default(0),
   },
   (table) => [
     check("package_sealed", sql`${table.sealed} ~ '^b1\\.[A-Za-z0-9_-]{43}\\.[A-Za-z0-9_-]{16}\\.[A-Za-z0-9_-]+$'`),

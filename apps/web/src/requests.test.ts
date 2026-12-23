@@ -319,10 +319,13 @@ describe("an agent's authorization", () => {
     "http://127.0.0.1:3334/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
     "com.agent.app:/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
     "https://agent.example/callback?error=access_denied&error_description=User+denied+access&state=st",
+    // Characters no header may hold, as an address writes them: raw, they would cost the answer its headers.
+    "https://agent.example/callback%01?code=c0de-of-the-agent&state=%01%0D%0Aset-cookie:%20a=b%7F",
   ])("the browser goes back to the agent at %s, unchanged and in no log", async (location) => {
     const answer = await sentTo(location);
     expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 302, location });
     expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(answer.headers["content-security-policy"]).toBeDefined();
     expect(sessionCookies(answer)).toHaveLength(1);
   });
 
@@ -373,6 +376,21 @@ describe("other protocols' documents and calls", () => {
     expect(answer.status).toBe(200);
     expect(JSON.parse(answer.body)).toEqual(JSON.parse(DOCUMENT));
     expect(answer.headers["content-type"]).toBe("application/json");
+  });
+
+  test("the site's own name leads to the DID its document has, as a handle does", async () => {
+    let answer = problem(404, "not_found");
+    special = ({ path }) => (path === "/auth/service-did-document" ? answer : undefined);
+    expect((await web.call("/.well-known/atproto-did")).status).toBe(404);
+    answer = {
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "did:web:unset.test", alsoKnownAs: ["at://unset.test"] }),
+    };
+    const named = await web.call("/.well-known/atproto-did");
+    expect({ status: named.status, body: named.body }).toEqual({ status: 200, body: "did:web:unset.test" });
+    expect(named.headers["content-type"]).toMatch(/^text\/plain/);
+    answer = problem(503, "failed");
+    expect((await web.call("/.well-known/atproto-did")).status).toBe(503);
   });
 
   test("browsers read which origins may use a passkey of this site", async () => {

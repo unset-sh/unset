@@ -18,17 +18,31 @@ export function watchedSpace(space: string): Watched | null {
     : null;
 }
 
-export function createSpaceNotify(key: Uint8Array, endpoint: string) {
-  const tokenOf = (space: string) => createHmac("sha256", key).update(`space-notify\n${space}`).digest();
+const DAY_MS = 24 * 60 * 60_000;
+/**
+ * The days a token is taken, that of its making included. Every member's spaces are registered again once a day, so a
+ * token in use is never this old; one that a host kept, or that leaked, is worth nothing after.
+ */
+const TOKEN_DAYS = 3;
+
+/**
+ * A token is `<day it ends, from 1970>.<mac over it and the space>`. It is the same all day: a space host keeps a
+ * registration for each token, and tells of a change once for each (@atproto/pds 0.6.0).
+ */
+export function createSpaceNotify(key: Uint8Array, endpoint: string, now: () => number = Date.now) {
+  const today = () => Math.floor(now() / DAY_MS);
+  const tokenOf = (space: string, until: number) =>
+    `${until}.${createHmac("sha256", key).update(`space-notify\n${space}\n${until}`).digest("base64url")}`;
   return {
     registration: (space: string): Registration | undefined => {
-      return watchedSpace(space) === null ? undefined : { endpoint, token: tokenOf(space).toString("base64url") };
+      return watchedSpace(space) === null ? undefined : { endpoint, token: tokenOf(space, today() + TOKEN_DAYS) };
     },
     owner(space: string, token: string): Watched | null {
       const watched = watchedSpace(space);
       if (watched === null) return null;
-      const given = Buffer.from(token, "base64url");
-      const expected = tokenOf(space);
+      const until = Number(token.split(".", 1)[0]);
+      if (!Number.isSafeInteger(until) || until <= today()) return null;
+      const [given, expected] = [Buffer.from(token), Buffer.from(tokenOf(space, until))];
       return given.length === expected.length && timingSafeEqual(given, expected) ? watched : null;
     },
   };

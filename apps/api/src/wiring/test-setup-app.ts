@@ -195,7 +195,6 @@ export async function startSetupApp(
         official: () => false,
         pictures: {
           draft: () => Promise.resolve(undefined),
-          saved: () => Promise.resolve(),
           upload: () => Promise.reject(new Error("no picture")),
         },
       }),

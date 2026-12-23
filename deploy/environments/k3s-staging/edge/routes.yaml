@@ -58,10 +58,10 @@ http:
       rule: Host(`k3s.unset.sh`) && Path(`/oauth-client-metadata.json`) && Method(`GET`)
       middlewares: [request-id]
       service: web
-    # The key unset signs its own reports with, which Ozone reads there.
+    # unset as the reporter of its own reports: Ozone reads its key, handle and PDS there, and where the handle leads.
     service-did:
       entryPoints: [internal]
-      rule: Host(`k3s.unset.sh`) && Path(`/.well-known/did.json`) && Method(`GET`)
+      rule: Host(`k3s.unset.sh`) && (Path(`/.well-known/did.json`) || Path(`/.well-known/atproto-did`)) && Method(`GET`)
       middlewares: [request-id]
       service: web
     # Moderators sign in here, and members' PDSs forward reports to this name.

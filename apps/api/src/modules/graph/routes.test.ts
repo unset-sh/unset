@@ -30,6 +30,18 @@ describe("graph routes", () => {
     expect(response.status).toBe(409);
   });
 
+  test("a change whose turn did not come in time is busy, and worth another try", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: { ask: async () => ({ ok: false, failure: "busy" }) } as never,
+      }),
+    );
+    const response = await app.handle(send("PUT", `/users/${OTHER}/follow`));
+    expect([response.status, ((await response.json()) as { code: string }).code]).toEqual([503, "busy"]);
+  });
+
   test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives back what it was charged", async () => {
     const asked: string[] = [];
     const refunded: string[] = [];

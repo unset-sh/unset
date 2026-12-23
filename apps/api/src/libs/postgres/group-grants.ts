@@ -39,18 +39,22 @@ export type GroupGrantStores<V> = {
 const keyOf = (group: string, member: string) => `${group} ${member}`;
 
 /**
- * Opens the grant of the row `key`; undefined when it never will: it does not open, or an earlier release stored it.
- * Throws while its key is not configured.
+ * A grant's value, or why there is none: `key_missing`, it is under a key this process does not have; `unreadable`, it
+ * does not open, damaged or under another key of the same id. Another copy, or a corrected key ring, may open either.
  */
+export type OpenedGrant<V> = { readonly value: V } | { readonly closed: "unreadable" | "key_missing" };
+
+/** Opens the grant of the row `key`; undefined for one that an earlier release stored, which no key opens here. */
 export const grantOpener = <V>(sealer: JweSealer, log: Logger) => {
   const stored = createJweRows<V>({ kind: "group_grant", sealer, log });
-  return async (key: string, row: JweRow): Promise<V | undefined> => {
+  return async (key: string, row: JweRow): Promise<OpenedGrant<V> | undefined> => {
     if (row.jwe === null || !isMarked(row.sealed)) return undefined;
     try {
-      return await stored.open(key, row);
+      return { value: await stored.open(key, row) };
     } catch (error) {
-      if (whyClosed(error) === "unreadable") return undefined;
-      throw error;
+      const closed = whyClosed(error);
+      if (closed === undefined) throw error;
+      return { closed };
     }
   };
 };

@@ -106,6 +106,15 @@ describe("one visit of the graph job", () => {
       expect((await visited({ tries: 3 }, { reconcile: found(value) })).ended).toEqual([next]);
   });
 
+  test("what a visit leaves for the next goes with it, however it ended", async () => {
+    for (const value of ["", UNREAD, null]) {
+      const reconcile = async () => ({ ok: true, value, place: "who is away", againMs: 1_000 });
+      expect((await visited({ tries: 1 }, { reconcile })).ended).toMatchObject([{ place: "who is away" }]);
+    }
+    const reconcile = async () => ({ ok: false, place: "who is away" });
+    expect((await visited({ tries: 1 }, { reconcile })).ended).toEqual(["failed at who is away"]);
+  });
+
   test("a member whose grant is gone is left alone, and one it cannot be asked about is not", async () => {
     const reconcile = () => Promise.reject(new Error("not asked for"));
     expect((await visited({ tries: 1 }, { reconcile, authorized: async () => false })).ended).toEqual(["done"]);

@@ -76,13 +76,41 @@ in the manifest too.
 
 Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
 waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
-the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up
-follows, friends, blocks, bookmarks, community tabs, preferences and the graph job of others, but no sign-in, sign-out,
-deletion of an account, or install or removal of a plugin, and no saved page that has the fence. A request waits up to 20
-seconds for a connection, apart from the time it waits for others' work on the same thing, so other members' work never
-reads as "another change is being saved" on one's own page. A page saved with a sign-in from before the
-fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
-in vain, until those members have signed in again.
+the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). None of it holds up a sign-in, a
+sign-out, the deletion of an account, the install or removal of a plugin, or a saved page that has the fence: those hold a
+lease.
+
+Follows, friends, blocks, lists, preferences, bookmarks and community tabs share their places so that slow servers do not
+hold up everyone (`apps/api/src/wiring/member-turns.ts`):
+
+- **A change has 20 seconds,** counted once, from where its request comes in. Everything it waits for gets the smaller of
+  its own limit and what is left of them: its calls and their tries, a connection, and the same member's lock in another
+  API copy. Then every request it has open ends, and it fails. Work that goes on after the answer, such as a notice,
+  has its own 20 seconds. A visit of the graph job has five minutes instead, since a member may have many records, and its requests end
+  as soon as the job is stopped.
+- **A server that is not ours has one place at a time** in each pool, whether it is the member's or that of the person
+  they follow. Ours is the one in `SIGN_UP_SERVER`; without that setting no server has a share. Servers nobody can name
+  count as one. The graph job counts its visits apart from the requests.
+- **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, wherever the member's
+  server is, and for anything else members on other servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
+  one, and two for a member on another server.
+- **Who gets no place in three seconds is told `busy`,** and nothing was changed. The three seconds are the wait for a
+  connection alone, not for the same member's other changes, which may take longer. A block or removal is on record by then
+  and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
+
+A removal does its own part first. Then each thing it asks of the other person's server may take three seconds, and the
+graph job, which gives it more, does what is left. Their server is not counted among those the removal takes a place of,
+or one that never answers could hold up a block.
+
+These places are counted in each API copy, and nothing adds them up: with two copies a slow server can have two at a time
+in each pool.
+
+So members on one other server take turns in each API copy, also when that server is well, and at most one member on
+another server at a time follows or befriends someone there. Both pools can grow if that is felt.
+
+A page saved with a sign-in from before the fence keeps a connection of the second pool for all of its change, for up to
+five minutes, and waits up to 20 seconds for it. It leaves one place, but a few of them on slow servers still make
+bookmarks and preferences of members on other servers `busy`, until those members have signed in again.
 
 One API copy may open 20 connections as `backend`, and that role may hold 112. During a rollout two copies that are
 stopping may live on beside two new ones, and those four may open 80. Kubernetes does not count a copy that is

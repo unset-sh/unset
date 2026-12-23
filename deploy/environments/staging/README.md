@@ -276,8 +276,8 @@ before web starts, then web before Traefik. `dc logs api` should show `graph.syn
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
-the exact `/oauth-client-metadata.json` and `/.well-known/did.json` paths so authorization servers and the
-group host can fetch HTTP 200 JSON without a redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
+the exact `/oauth-client-metadata.json`, `/.well-known/did.json` and `/.well-known/atproto-did` paths so authorization
+servers, the group host and Ozone can fetch them with HTTP 200 and no redirect. They hold public keys, names and addresses only. Other paths may retain Pangolin authentication. The callback is
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 
@@ -504,6 +504,10 @@ Before the first deployment with Ozone, create `ozone-signing-key` (`openssl ran
 and `ozone-db-password` in `STAGING_SECRETS_DIR`, readable by UID 1000: Compose refuses to start without them.
 Set `OZONE_ADMIN_DIDS` in Coolify to the DIDs of the staging accounts that moderate (comma-separated). They sign in
 at `https://ozone.staging.unset.ac` with their staging account.
+
+Ozone keeps a DID document for an hour, at most a day. After the first deployment of a commit that changes unset's own
+(`apps/api/src/libs/atproto/service-identity.ts`), restart Ozone once, or reports in unset's own name wait that long:
+`dc restart ozone`.
 
 After deploying, check `https://ozone.staging.unset.ac/.well-known/did.json` names the labeler endpoint, report an
 account from staging, and find the report in the queue.
@@ -779,6 +783,28 @@ definitions, and add `TAP_ADMIN_PASSWORD_FILE` and the secret to the older `inde
 indexer image of `af8d07d0` already reads that variable. Without it that indexer starts and at first reports healthy
 although Tap refuses it, so check that its log says `channel_open`.
 
+An API image from before migration `20261223175101_grant_ends_kept` can't open a community grant moved with `sealed_as`,
+and uses up its tries; it also asks nobody about members who were leaving, so their grants would stay. A new installation
+starts empty and has neither; do not run both versions side by side on one that is not. Before restoring such an image:
+
+1. Stop `web`, so nobody starts to leave or deletes an account, and leave `api` running.
+2. Have those who were leaving cleared up now. Each is asked about once more, and one without an answer loses the grant:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "UPDATE app.group_grant SET leaving_since = least(leaving_since, now() - interval '7 days'), leave_check_at = now()
+       WHERE leaving_since IS NOT NULL"
+   ```
+
+3. Count what is left, until both are 0. Grants moved as they were take up to 24 hours, unless the key that opens them
+   is back:
+
+   ```sh
+   dc exec postgres psql -U postgres -d unset -c \
+     "SELECT (SELECT count(*) FROM app.group_grant WHERE leaving_since IS NOT NULL) AS leaving,
+             (SELECT count(*) FROM app.group_grant_end WHERE sealed_as IS NOT NULL) AS unopened"
+   ```
+
 Before restoring an API image from before migration `20261222102933_page_narrowing`, finish the changes to fewer people
 that are under way. That image does not read `app.page_narrowing`, so it would show the public copy of a card whose
 member was told it is hidden ([decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)):
@@ -956,6 +982,16 @@ falls again; act when it has only grown for 15 minutes, as public pages are then
 could not be stored, which Tap sends again, and `indexSilentS` the seconds since Tap last answered. `indexReader` is 1 in
 the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
 second. None turns the check unhealthy.
+
+`evidenceUnreportedS` is how many seconds the oldest match on the known-abuse list has waited for Ozone to take its report. A job
+sends it again, at most 6 hours apart. Above an hour, look at Ozone first (`dc logs ozone`), then at `evidence.unreported` in
+the API's log: `unavailable` is an Ozone that did not answer or failed, `refused` one that will not take it, and
+`unreadable` a missing `SEAL_KEYRING` key. The package's id is in the database, and Alex can open the package itself:
+
+```sh
+dc exec postgres psql -U postgres -d unset -c \
+  "SELECT id, created_at, report_tries, report_next_at FROM evidence.package WHERE unreported IS NOT NULL ORDER BY created_at"
+```
 
 `grantsOverdue` counts what is left to revoke of the community grants of members who left or were deleted, past its 24 hours. A job drops each in
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with

@@ -35,15 +35,16 @@ describe("draft store", () => {
     const owner = member();
     const kept = await put(store, owner);
     if (!kept.ok) throw new Error("not kept");
-    expect(await store.take(owner, kept.id)).toEqual(image);
+    expect(await store.take(owner, kept.id)).toEqual({ ...image, hashes: HASHES });
     expect(await store.take(member(), kept.id)).toBeUndefined();
     expect(await store.take(owner, crypto.randomUUID())).toBeUndefined();
-    expect(await store.hashes(owner, kept.id)).toEqual(HASHES);
-    expect(await store.hashes(member(), kept.id)).toBeUndefined();
-    expect(await store.hashes(owner, crypto.randomUUID())).toBeUndefined();
-    const left = Number(await client.send("TTL", [`image-draft-hashes:${owner}:${kept.id}`]));
+    const hashes = `image-draft-hashes:${owner}:${kept.id}`;
+    const left = Number(await client.send("TTL", [hashes]));
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThanOrEqual(86_400);
+    // The cache may drop them alone: the draft can still be saved.
+    await client.send("DEL", [hashes]);
+    expect(await store.take(owner, kept.id)).toEqual({ ...image, hashes: undefined });
   });
 
   test("counts_a_picture_that_never_became_a_draft_unless_it_is_given_back", async () => {
@@ -97,7 +98,14 @@ test("the screen's verdict on an avatar lasts thirty days, and only for the list
   await verdicts.set(file, "refused");
   expect(await verdicts.get(file)).toBe("refused");
   expect(await createScreenVerdicts(client, crypto.randomUUID()).get(file)).toBeUndefined();
-  const left = Number(await client.send("TTL", [`picture-screen:${list}:${file}`]));
+  const [key] = (await client.send("KEYS", [`picture-screen:*${list}:${file}`])) as string[];
+  const left = Number(await client.send("TTL", [key ?? ""]));
   expect(left).toBeGreaterThan(29 * 86_400);
   expect(left).toBeLessThanOrEqual(30 * 86_400);
+});
+
+test("a verdict given before hashes were read as strictly as now does not count", async () => {
+  const [file, list] = [crypto.randomUUID(), crypto.randomUUID()];
+  await client.set(`picture-screen:${list}:${file}`, "clear", "EX", 60);
+  expect(await createScreenVerdicts(client, list).get(file)).toBeUndefined();
 });

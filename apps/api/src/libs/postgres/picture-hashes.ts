@@ -20,15 +20,17 @@ export function createPictureHashes(
   const db = createDb(pool);
   return {
     async get(file) {
-      const [row] = await db.execute<{ pdqs: unknown }>(sql`
+      const [row] = await db.execute<{ pdqs: unknown; held: string }>(sql`
         WITH seen AS (
           UPDATE app.picture_hash SET seen_on = CURRENT_DATE
            WHERE file = decode(${file}, 'hex') AND seen_on < CURRENT_DATE - ${SEEN_EVERY_DAYS}::int)
-        SELECT pdqs FROM app.picture_hash WHERE file = decode(${file}, 'hex')`);
+        SELECT pdqs, pdqs::text AS held FROM app.picture_hash WHERE file = decode(${file}, 'hex')`);
       const pdqs = pictureHashes(row?.pdqs);
-      // One that is no answer of the worker goes, so that the file is hashed again and its hashes take the place.
+      // One that is no answer of the worker goes, so that the file is hashed again and its hashes take the place. Only
+      // while it is what was read: another process may have put good ones there since.
       if (row !== undefined && pdqs === undefined)
-        await db.execute(sql`DELETE FROM app.picture_hash WHERE file = decode(${file}, 'hex')`);
+        await db.execute(sql`
+          DELETE FROM app.picture_hash WHERE file = decode(${file}, 'hex') AND pdqs = ${row.held}::text::jsonb`);
       return pdqs;
     },
     async keep(file, pdqs) {

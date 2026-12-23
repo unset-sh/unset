@@ -4,15 +4,21 @@ import type { EmailCheck } from "../../shared/identity/email.ts";
 import type { AccountUser, Did } from "../../shared/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
-/** unset's did:web document: one `#atproto` Multikey. */
+/** unset's did:web document: one `#atproto` Multikey, a handle and a PDS. */
 export type ServiceDidDocument = {
   readonly "@context": string[];
   readonly id: string;
+  readonly alsoKnownAs: string[];
   readonly verificationMethod: {
     readonly id: string;
     readonly type: "Multikey";
     readonly controller: string;
     readonly publicKeyMultibase: string;
+  }[];
+  readonly service: {
+    readonly id: "#atproto_pds";
+    readonly type: "AtprotoPersonalDataServer";
+    readonly serviceEndpoint: string;
   }[];
 };
 

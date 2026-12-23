@@ -11,7 +11,9 @@ type Deps = { readonly log: Logger; readonly founders: GroupFounders; readonly n
 
 export function createFounderEndPass({ log, founders, now = () => new Date() }: Deps) {
   return async (signal: AbortSignal): Promise<void> => {
-    const left = await founders.admittedBefore(new Date(now().getTime() - FOUNDING_MS));
+    const { left, all } = await founders.admittedBefore(new Date(now().getTime() - FOUNDING_MS));
+    // Older ones may be left further down, where this did not look.
+    if (!all) log.warn("community.founder_kept", { kind: "FounderListCut" });
     let count = 0;
     for (const member of left) {
       signal.throwIfAborted();

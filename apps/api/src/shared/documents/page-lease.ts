@@ -8,14 +8,18 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { TurnOverError } from "../busy.ts";
 import type { CardRepo } from "./card-repo.ts";
 
+/** What a turn is for: whose server besides the member's own it waits on, and whether it only takes away. */
+export type TurnFor = { readonly other?: string; readonly removal?: boolean };
+
 /**
  * Runs `work` holding the lease on `name`, calling `onLost` if it goes before `work` ends. `ask` says whether it is held at
- * that moment.
+ * that moment. `about` is for a hold that shares its places by it.
  */
 export type HoldLock = <T>(
   name: string,
   work: (ask: () => Promise<boolean>) => Promise<T>,
   onLost: () => void,
+  about?: TurnFor,
 ) => Promise<T>;
 
 export function createPageLease(hold: HoldLock) {
@@ -35,6 +39,7 @@ export function createPageLease(hold: HoldLock) {
     name: string,
     operation: () => Promise<T>,
     goesOn: () => Promise<boolean> = () => Promise.resolve(true),
+    about?: TurnFor,
   ): Promise<T> => {
     let lost = () => {};
     return hold(
@@ -55,6 +60,7 @@ export function createPageLease(hold: HoldLock) {
         return lease.run(state, operation);
       },
       () => lost(),
+      about,
     );
   };
   return {

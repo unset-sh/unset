@@ -56,6 +56,8 @@ export type ServiceReport = {
   readonly comment?: string;
   /** Filed by one of unset's checks rather than for a person. */
   readonly automated: boolean;
+  /** Sent before, without an answer that it was taken: the moderators may have it already, and are told so. */
+  readonly again?: boolean;
 };
 
 /** `refused`: Ozone answered that it will not take this report. Undefined when unset has no Ozone or no identity. */

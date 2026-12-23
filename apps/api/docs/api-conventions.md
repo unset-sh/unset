@@ -324,7 +324,7 @@ more, allowing an agent, and showing a community's waiting requests to who may a
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed
   when the member's own repo says it is public and `shared/authz/public-page.ts` lets a visitor read it.
 - **Images:** adding a picture to one's own page is changing one's profile, so the upload asks the authorizer about
-  the profile. Both reads fetch only for an account unset.sh knows (`MembersPort.known`), so no one can make the API
+  the profile. Both reads fetch only for an account unset.sh knows (`MembersPort.standing`), so no one can make the API
   fetch from any DID's PDS.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin

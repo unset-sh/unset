@@ -17,6 +17,7 @@ describe("signs", () => {
     ["graphOldestS", 3_600, 3_601],
     ["jobsExhausted", 0, 1],
     ["queueAway", 0, 1],
+    ["evidenceUnreportedS", 3_600, 3_601],
     ["grantsOverdue", 0, 1],
     ["leftoversOverdue", 0, 1],
     ["indexSilentS", 899, 900],
