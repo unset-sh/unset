@@ -1,6 +1,6 @@
 // The scope the OAuth client asks for: `atproto` plus each record it writes (`repo:sh.unset.actor.profile` and the
 // rest), written out, since a permission set must resolve on the network and our lexicons are not published yet. Only
-// collections the code writes today are asked for.
+// collections the code writes today are asked for, and the two in COMING_PRIVATE_COLLECTIONS.
 //
 // A sign-in needs `atproto` (the library's check) and private spaces (pds/private-space-check.ts). Any other scope a
 // member leaves out, or signed in before, stops only what needs it, with `scope_missing` until they sign in again.
@@ -43,6 +43,13 @@ export const GRAPH_PUBLIC_SCOPES = [
 ] as const;
 
 /**
+ * What the member's private space will hold next: their bookmarks in the record other apps share, and one record for all
+ * their settings. Asked for before anything writes them, so a member agrees once. Each leaves this list when the private
+ * space's own declaration (packages/lexicons, sh.unset.space.private) names it.
+ */
+export const COMING_PRIVATE_COLLECTIONS = ["community.lexicon.bookmarks.bookmark", "sh.unset.preferences"] as const;
+
+/**
  * The checked-in permission set and space collections, written out so the PDS can grant them without fetching
  * unpublished draft lexicons. Keeps the set's exact actions, management permissions and authority restrictions, and
  * never widens a missing declaration to wildcard collections. Changing them needs renewed consent.
@@ -61,7 +68,9 @@ export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
     if (!(permission instanceof SpacePermission)) throw new Error("Expected a space permission");
     const declaration = spaceDeclarations.find((space) => space.spaceType === permission.spaceType);
     if (!declaration) throw new Error("Missing space declaration");
-    return permission.withDefaultCollections(declaration.collections.map((collection) => collection.$type)).toString();
+    const declared = declaration.collections.map((collection) => collection.$type);
+    const coming = permission.spaceType === PRIVATE_SPACE ? COMING_PRIVATE_COLLECTIONS : [];
+    return permission.withDefaultCollections([...declared, ...coming]).toString();
   })
   .join(" ");
 

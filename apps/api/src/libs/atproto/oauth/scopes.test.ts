@@ -5,7 +5,9 @@ import { sh } from "@unset-sh/lexicons";
 import {
   ACCOUNT_EMAIL_SCOPE,
   allowsKeyCopy,
+  COMING_PRIVATE_COLLECTIONS,
   GRAPH_DECLARATION_SCOPE,
+  PRIVATE_SPACE,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
   GROUP_MEMBER_SCOPES,
@@ -102,6 +104,25 @@ describe("scopes", () => {
         { action: "read" },
       ),
     ).toBe(false);
+  });
+
+  test("the_shared_bookmark_and_the_settings_record_may_be_written_in_the_private_space_and_nowhere_else", () => {
+    const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    const declared = sh.unset.space.private.main.collections.map((collection): string => collection.$type);
+    for (const collection of COMING_PRIVATE_COLLECTIONS) {
+      // Named by the declaration by now? Then it goes from the list.
+      expect(declared).not.toContain(collection);
+      expect(permissions.allowsRepo({ collection, action: "create" })).toBe(false);
+      for (const scope of SPACES_SCOPE.split(" ")) {
+        const grant = SpacePermission.fromString(scope)?.withResolvedAuthority(self);
+        if (!grant) throw new Error("Invalid space scope");
+        const target = { authority: self, spaceType: grant.spaceType, skey: "self" } as const;
+        expect(new ScopePermissions(grant.toString()).allowsSpace(target, { action: "create", collection })).toBe(
+          grant.spaceType === PRIVATE_SPACE,
+        );
+      }
+    }
   });
 
   test("only_the_collections_written_today_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
