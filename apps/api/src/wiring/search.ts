@@ -9,7 +9,7 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../libs/searxng/index.ts";
-import { personOf } from "../modules/search/people.ts";
+import { isStillFound, personOf } from "../modules/search/people.ts";
 import {
   MAX_MEDIA_BYTES,
   MAX_PEOPLE,
@@ -65,16 +65,14 @@ export function wireSearch({ config, guard, publicGuard, appview, identity }: St
         });
   const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
     const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
-    return {
-      people: await Promise.all(
-        rows
-          .slice(0, MAX_PEOPLE)
-          .map(async (row) =>
-            personOf(row, await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" })),
-          ),
-      ),
-      more: rows.length > MAX_PEOPLE,
-    };
+    const people = await Promise.all(
+      rows.slice(0, MAX_PEOPLE).map(async (row) => {
+        const handle = await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" });
+        return isStillFound(row, words, handle) ? [personOf(row, handle)] : [];
+      }),
+    );
+    // A page may come out shorter than the index's; `more` still says whether the index has another.
+    return { people: people.flat(), more: rows.length > MAX_PEOPLE };
   };
   return {
     routes: {

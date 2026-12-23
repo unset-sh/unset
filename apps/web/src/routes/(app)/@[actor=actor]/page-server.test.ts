@@ -20,11 +20,11 @@ const VIEWER = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", token: "t" };
 const LABELLED = { kind: "pictures", images: [], labels: ["nudity"] };
 const CHOICES = { nudity: "show", sexual: "blur", porn: "hide", graphicMedia: "blur" } as const;
 
-const visit = (member?: typeof VIEWER) =>
+const visit = (member?: typeof VIEWER, deadline = AbortSignal.timeout(5000)) =>
   load({
     params: { actor: "owner.unset.test" },
     url: new URL("https://unset.test/@owner.unset.test"),
-    locals: { deadline: AbortSignal.timeout(5000), member },
+    locals: { deadline, member },
     setHeaders: () => undefined,
     depends: () => undefined,
   } as never) as Promise<Record<string, unknown>>;
@@ -62,4 +62,25 @@ test("a viewer whose preferences cannot be read gets every label blurred", async
   accounts.preferences.mockRejectedValue(new Error("unavailable"));
   const data = await visit(VIEWER);
   expect(data.sensitivePictures).toEqual({ nudity: "blur", sexual: "blur", porn: "blur", graphicMedia: "blur" });
+});
+
+test("a page is shown without the viewer's follow and choices when nothing answers about them in time", async () => {
+  const bookmarks = await import("#lib/server/bookmarks.ts");
+  const untilGivenUp = (signal: AbortSignal) =>
+    new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("gave up"))));
+  accounts.relationship.mockImplementation((_token, _did, signal: AbortSignal) => untilGivenUp(signal));
+  accounts.preferences.mockImplementation((_token, signal: AbortSignal) => untilGivenUp(signal));
+  vi.mocked(bookmarks.bookmarkOf).mockImplementationOnce((_member, _subject, signal) =>
+    untilGivenUp(signal).catch(() => null),
+  );
+  const inTime = AbortSignal.timeout.bind(AbortSignal);
+  const hurried = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => inTime(ms / 100));
+  try {
+    const deadline = inTime(4_000);
+    const page = await visit(VIEWER, deadline);
+    expect(page).toMatchObject({ cards: [LABELLED], relations: null, bookmark: null });
+    expect(deadline.aborted).toBe(false);
+  } finally {
+    hurried.mockRestore();
+  }
 });

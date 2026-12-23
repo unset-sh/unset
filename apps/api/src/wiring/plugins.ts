@@ -12,7 +12,13 @@ import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
 import type { EventName } from "@unset-sh/plugin-contract";
-import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../modules/plugins/broker.ts";
+import {
+  createPlugins,
+  createPluginsWhenOff,
+  MAX_DATA_BYTES,
+  NOTICES_PER_HOUR,
+  PLUGIN_RUN_TIMEOUT_MS,
+} from "../modules/plugins/broker.ts";
 import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
@@ -73,6 +79,8 @@ export function wirePlugins(
   // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
   const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
     withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
+  const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined ||
     catalog === undefined ||
@@ -97,10 +105,7 @@ export function wirePlugins(
           mayOpen: (owner) => publicPages.mayOpen(owner),
           data: pluginData,
           serialize,
-          serializeInstall: (key, work) =>
-            withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, {
-              keepAlive: true,
-            }),
+          serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
           handleOf: async (author) => {
@@ -169,6 +174,7 @@ export function wirePlugins(
     /** Resolves once the events raised so far are in the queue or given up. */
     pluginEventsRaised: async () => events?.raised(),
     routes: {
+      pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:
         plugins === undefined
@@ -190,7 +196,7 @@ export function wirePlugins(
         async (did) =>
           plugins === undefined
             ? []
-            : (await plugins.list(did))
+            : (await plugins.list(did)).offered
                 .filter(
                   (plugin) =>
                     plugin.installation?.enabled === true &&

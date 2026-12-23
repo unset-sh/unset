@@ -2,6 +2,7 @@
 // Each is tried in three places: under way as the erasure (member-rows.ts) begins to delete, begun while it has deleted
 // and not yet committed, and once it is only on record. None may leave a row behind. The last test compares the writes
 // here with every table that names a member, so a new one cannot be left out.
+import type { TapEvent } from "../tap/event.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import type { ReadAt } from "../../shared/authz/index.ts";
@@ -71,6 +72,10 @@ const noticeOf = (userId: string) =>
   admin(`INSERT INTO app.notification (id, user_id, reason) VALUES ('${NOTICE}', '${userId}', 'new_follower')`);
 const INSTALLED = { enabled: true, operations: ["sh.unset.plugin.profile.read" as const], author: OTHER };
 const TRUST = { state: "held" as const, liftsAt: new Date(), checkedAt: new Date() };
+
+/** Stores `event` as the process that reads Tap does, in a turn of its own. */
+const indexed = async (pool: Pool, event: TapEvent) =>
+  (await createIndexWriter(pool).takeTurn(async () => true)).apply(event);
 
 const WRITES: readonly Write[] = [
   {
@@ -177,7 +182,7 @@ const WRITES: readonly Write[] = [
     by: "indexer",
     whileGoing: true,
     write: (pool) =>
-      createIndexWriter(pool).apply({
+      indexed(pool, {
         id: 1,
         type: "record",
         did: DID,
@@ -193,7 +198,7 @@ const WRITES: readonly Write[] = [
     by: "indexer",
     whileGoing: true,
     write: (pool) =>
-      createIndexWriter(pool).apply({
+      indexed(pool, {
         id: 1,
         type: "identity",
         did: DID,
