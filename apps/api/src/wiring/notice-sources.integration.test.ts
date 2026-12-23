@@ -9,6 +9,7 @@ import { signUp } from "../libs/postgres/test-account.ts";
 import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { NotificationViewer } from "../modules/notifications/store.ts";
+import { WAITING } from "../modules/preferences/notification-settings/contracts.ts";
 import { createCommunityNotices } from "../modules/communities/notices.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -178,20 +179,20 @@ describe("hiding a sender", () => {
   test("while its notice is between the look at the settings and the write, lists and counts none of it", async () => {
     const { tell } = senders();
     await tell(ME, "new_follower", ASKER);
-    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["people"]);
+    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["people"], WAITING);
     await tell(ME, "new_follower", OTHER);
     expect(await list()).toEqual({ entries: [], unseen: 0 });
     // What came after is not kept, so showing the sender again brings back only what was there.
-    await createNotificationChoices(pool).unmute(viewer.userId, ["people"]);
+    await createNotificationChoices(pool).unmute(viewer.userId, WAITING);
     expect((await list()).entries.map(({ about }) => about)).toEqual([ASKER]);
   });
 
   test("keeps the plugin's earlier notice where a new one under its key would have taken its place", async () => {
     const { plugin } = senders();
     await plugin("one", "daily");
-    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["plugin:hello"]);
+    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["plugin:hello"], WAITING);
     expect(await plugin("two", "daily")).toBe("sent");
-    await createNotificationChoices(pool).unmute(viewer.userId, ["plugin:hello"]);
+    await createNotificationChoices(pool).unmute(viewer.userId, WAITING);
     expect((await list()).entries.map(({ text }) => text)).toEqual(["one"]);
   });
 
@@ -226,7 +227,7 @@ describe("hiding a sender", () => {
     while ((await waiting()) < 1) await Bun.sleep(5);
     let hidden = false;
     const hiding = createNotificationChoices(pool)
-      .mute(viewer.userId, ["plugin:hello"])
+      .mute(viewer.userId, ["plugin:hello"], WAITING)
       .then(() => (hidden = true));
     while (!hidden && (await waiting()) < 2) await Bun.sleep(5);
     expect(hidden).toBe(false);

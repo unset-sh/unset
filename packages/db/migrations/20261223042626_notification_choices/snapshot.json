@@ -4,7 +4,7 @@
   "dialect": "postgres",
   "id": "c474db6b-28cc-40c7-933b-fc532b1ee758",
   "prevIds": [
-    "cfa2fed5-bde7-48d4-979a-d22635c3a7db"
+    "d7e8c983-663a-40d5-8829-b8ee9b99d0b5"
   ],
   "footprints": [
     {
@@ -76,6 +76,22 @@
         "table": "notification_choices",
         "name": "muted",
         "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 1,
+        "default": "'{}'",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification_choices",
+        "name": "muted_by",
+        "type": "uuid",
         "typeSchema": null,
         "notNull": true,
         "dimensions": 1,
@@ -163,6 +179,16 @@
         "table": "notification_choices",
         "name": "notification_choices_muted",
         "value": "cardinality(\"muted\") <= 500",
+        "entityType": "checks"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification_choices",
+        "name": "notification_choices_muted_by",
+        "value": "cardinality(\"muted_by\") = cardinality(\"muted\")",
         "entityType": "checks"
       }
     }

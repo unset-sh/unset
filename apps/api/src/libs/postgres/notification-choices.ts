@@ -4,7 +4,7 @@
 // Raw SQL: every write asks about the account in its own statement.
 import { createDb } from "@unset-sh/db";
 import { notificationChoices } from "@unset-sh/db/schema";
-import { eq, sql } from "drizzle-orm";
+import { eq, sql, type SQL } from "drizzle-orm";
 import type {
   Choice,
   ChoicesStore,
@@ -23,6 +23,12 @@ export const RETRY_SECONDS = 60;
 const encode = (settings: Settings): string => JSON.stringify(Object.fromEntries(settings));
 
 const decode = (stored: unknown): Settings => new Map(Object.entries(stored as Record<string, Choice>)) as Settings;
+
+/** `muted` and `muted_by`, from the rows `kept` of (sender, by). */
+const pairsOf = (kept: SQL) => sql`
+  (muted, muted_by) = (SELECT coalesce(array_agg(sender ORDER BY sender, by), '{}'),
+                              coalesce(array_agg(by ORDER BY sender, by), '{}')
+                         FROM (${kept}) AS kept (sender, by))`;
 
 const NOTHING_HELD: HeldChoices = { settings: null, muted: [], due: true, version: 0 };
 
@@ -47,27 +53,28 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
       if (row === undefined) return NOTHING_HELD;
       return {
         settings: row.choices === null ? null : decode(row.choices),
-        muted: row.muted as Source[],
+        muted: [...new Set(row.muted)] as Source[],
         due: row.due,
         version: row.version,
       };
     },
 
-    async mute(userId, sources) {
+    async mute(userId, sources, by) {
       const rows = await db.execute(sql`
-        INSERT INTO app.notification_choices AS held (user_id, muted)
-        SELECT ${userId}::uuid, ${sql.param(sources)}::text[]
+        INSERT INTO app.notification_choices AS held (user_id, muted, muted_by)
+        SELECT ${userId}::uuid, ${sql.param(sources)}::text[], array_fill(${by}::uuid, ARRAY[${sources.length}::int])
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id) DO UPDATE
-          SET muted = ARRAY(SELECT DISTINCT unnest(held.muted || excluded.muted) ORDER BY 1)
+          SET ${pairsOf(sql`SELECT * FROM unnest(held.muted, held.muted_by)
+                            UNION SELECT * FROM unnest(excluded.muted, excluded.muted_by)`)}
         RETURNING user_id`);
       if (rows.length === 0) throw new StoreError("store.superseded");
     },
 
-    async unmute(userId, sources) {
+    async unmute(userId, by) {
       await db.execute(sql`
         UPDATE app.notification_choices
-           SET muted = ARRAY(SELECT each FROM unnest(muted) AS each WHERE each <> ALL(${sql.param(sources)}::text[]))
+           SET ${pairsOf(sql`SELECT * FROM unnest(muted, muted_by) AS each (sender, by) WHERE by <> ${by}::uuid`)}
          WHERE user_id = ${userId}::uuid AND app.hold_user(${userId}::uuid) = 'here'`);
     },
 
@@ -78,7 +85,8 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id) DO UPDATE
           SET choices = excluded.choices, version = held.version + 1, read_at = now(), failed_at = NULL,
-              muted = ARRAY(SELECT each FROM unnest(held.muted) AS each WHERE each <> ALL(${sql.param(settled)}::text[]))`);
+              ${pairsOf(sql`SELECT * FROM unnest(held.muted, held.muted_by) AS each (sender, by)
+                             WHERE sender <> ALL(${sql.param(settled)}::text[])`)}`);
     },
 
     async read(userId, settings, version) {

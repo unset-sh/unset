@@ -185,6 +185,68 @@ describe("hiding a sender", () => {
     expect(await list()).toMatchObject({ from: [] });
   });
 
+  describe("twice at once, one refused for a reset in it and one while the server is away", () => {
+    const refused = [
+      { source: "people", show: false },
+      { source: "communities", reset: true, was: { show: true, badge: true } },
+    ] as const;
+    const listed = async (store: ReturnType<typeof server>["store"]) => (await store.list(me, 50)).entries.length;
+    /** Starts a save and holds it after it hid the sender and read the record. */
+    const held = async ({ at, save }: ReturnType<typeof server>, ...changes: Change[]) => {
+      const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      at.afterReading = async () => {
+        reached.resolve();
+        await go.promise;
+      };
+      const saving = save(...changes);
+      await reached.promise;
+      return async () => {
+        go.resolve();
+        return await saving;
+      };
+    };
+
+    test.each(["refused", "waiting"] as const)("holds when the %s one hid the sender first", async (first) => {
+      const site = server(hiding("communities"));
+      await site.follow(ASKER);
+      const hide = { source: "people", show: false } as const;
+      const [one, two] =
+        first === "refused"
+          ? [await held(site, ...refused), await held(site, hide)]
+          : [await held(site, hide), await held(site, ...refused)];
+      const [refuse, wait] = first === "refused" ? [one, two] : [two, one];
+      expect(await refuse()).toEqual({ ok: false, reason: "conflict" });
+      expect(await listed(site.store)).toBe(0);
+      site.at.fails = "pds_unreachable";
+      expect(await wait()).toMatchObject({ ok: true, saving: ["people"] });
+      expect(await listed(site.store)).toBe(0);
+    });
+
+    test("holds when the refusal comes last, and is saved once the server answers", async () => {
+      const site = server(hiding("communities"));
+      await site.follow(ASKER);
+      const refuse = await held(site, ...refused);
+      site.at.fails = "pds_unreachable";
+      expect(await site.save({ source: "people", show: false })).toMatchObject({ ok: true, saving: ["people"] });
+      site.at.fails = null;
+      expect(await refuse()).toEqual({ ok: false, reason: "conflict" });
+      expect(await listed(site.store)).toBe(0);
+      await later(2);
+      expect(await site.list()).toMatchObject({ from: [] });
+      expect(site.at.record).toMatchObject({ sources: [{ source: "communities" }, { source: "people", show: false }] });
+    });
+
+    test("is taken back once both are refused", async () => {
+      const site = server(hiding("communities"));
+      await site.follow(ASKER);
+      const [one, two] = [await held(site, ...refused), await held(site, ...refused)];
+      await one();
+      expect(await listed(site.store)).toBe(0);
+      await two();
+      expect(await listed(site.store)).toBe(1);
+    });
+  });
+
   test("leaves entries it hides out of reach of a dismissal and of the seen mark", async () => {
     const { follow, list, save, store } = server();
     await follow(ASKER);

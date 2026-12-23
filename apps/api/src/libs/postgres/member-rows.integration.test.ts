@@ -38,7 +38,8 @@ async function seed(letter: string) {
   await admin(`
     INSERT INTO app.notification (user_id, reason) VALUES ('${member.userId}', 'sign_in');
     INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${member.userId}', now());
-    INSERT INTO app.notification_choices (user_id, muted) VALUES ('${member.userId}', '{plugin:hello}');
+    INSERT INTO app.notification_choices (user_id, muted, muted_by)
+      VALUES ('${member.userId}', '{plugin:hello}', ARRAY[gen_random_uuid()]);
     INSERT INTO app.notification_session_seen (session_id, seen_at)
       VALUES ('${member.sessionIds[0]}', now()), ('${member.sessionIds[1]}', now());
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${member.did}', '${localpart}', 'ready');

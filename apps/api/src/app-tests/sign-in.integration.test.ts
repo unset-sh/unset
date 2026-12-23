@@ -1135,10 +1135,11 @@ describe("devices", () => {
       INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
       SELECT 'https://agent.example/client.json', "userId", '{profile:read}', now(), now()
         FROM auth.account WHERE "accountId" = '${DID_A}';
-      INSERT INTO app.notification_choices (user_id, choices, muted)
-      SELECT "userId", '{"communities": {"show": true, "badge": false}}', '{people}'
+      INSERT INTO app.notification_choices (user_id, choices, muted, muted_by)
+      SELECT "userId", '{"communities": {"show": true, "badge": false}}', '{people}', ARRAY[gen_random_uuid()]
         FROM auth.account WHERE "accountId" = '${DID_A}'
-      ON CONFLICT (user_id) DO UPDATE SET choices = excluded.choices, muted = excluded.muted;
+      ON CONFLICT (user_id) DO UPDATE
+        SET choices = excluded.choices, muted = excluded.muted, muted_by = excluded.muted_by;
     `);
     const response = await call("GET", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);

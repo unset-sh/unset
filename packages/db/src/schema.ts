@@ -151,8 +151,13 @@ export const notificationChoices = app.table(
     userId: uuid("user_id").primaryKey(),
     /** `{ "<sender>": { "show": …, "badge": … } }`, a sender with no choice of its own left out. */
     choices: jsonb("choices"),
-    /** Senders hidden here whose record does not say so yet. */
+    /** Senders hidden here whose record does not say so yet, once for each request that hid it. */
     muted: text("muted")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /** The request that hid each of `muted`, in the same order; all zeros once it waits for the member's server. */
+    mutedBy: uuid("muted_by")
       .array()
       .notNull()
       .default(sql`'{}'`),
@@ -166,6 +171,7 @@ export const notificationChoices = app.table(
   (table) => [
     check("notification_choices_object", sql`jsonb_typeof(${table.choices}) = 'object'`),
     check("notification_choices_muted", sql`cardinality(${table.muted}) <= 500`),
+    check("notification_choices_muted_by", sql`cardinality(${table.mutedBy}) = cardinality(${table.muted})`),
   ],
 );
 

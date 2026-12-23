@@ -7,12 +7,14 @@ CREATE TABLE "app"."notification_choices" (
 	"user_id" uuid PRIMARY KEY,
 	"choices" jsonb,
 	"muted" text[] DEFAULT '{}'::text[] NOT NULL,
+	"muted_by" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
 	"version" bigint DEFAULT 0 NOT NULL,
 	"read_at" timestamp with time zone,
 	"failed_at" timestamp with time zone,
 	CONSTRAINT "notification_choices_object" CHECK (jsonb_typeof("choices") = 'object'),
-	CONSTRAINT "notification_choices_muted" CHECK (cardinality("muted") <= 500)
+	CONSTRAINT "notification_choices_muted" CHECK (cardinality("muted") <= 500),
+	CONSTRAINT "notification_choices_muted_by" CHECK (cardinality("muted_by") = cardinality("muted"))
 );
 --> statement-breakpoint
 -- backend keeps the row and deletes it with the account; it never moves one to another member.
-GRANT SELECT, INSERT, DELETE, UPDATE (choices, muted, version, read_at, failed_at) ON app.notification_choices TO backend;
+GRANT SELECT, INSERT, DELETE, UPDATE (choices, muted, muted_by, version, read_at, failed_at) ON app.notification_choices TO backend;

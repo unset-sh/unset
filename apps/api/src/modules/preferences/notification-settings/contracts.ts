@@ -37,12 +37,19 @@ export type HeldChoices = {
   readonly version: number;
 };
 
+/** Whose a hidden sender is once its save waits for the member's server: no request's, so none takes it back. */
+export const WAITING = "00000000-0000-0000-0000-000000000000";
+
 /** What is held of each member's choices. Nothing is kept for a user who is gone or going. */
 export type ChoicesStore = {
   readonly of: (userId: string) => Promise<HeldChoices>;
-  /** Hides `sources` from now on, until `saved` or `unmute` names them. Throws for a user who is gone. */
-  readonly mute: (userId: string, sources: readonly Source[]) => Promise<void>;
-  readonly unmute: (userId: string, sources: readonly Source[]) => Promise<void>;
+  /**
+   * Hides `sources` from now on for `by`, a request's own id or `WAITING`, until `saved` names them or `by` takes them
+   * back. A sender stays hidden while anyone holds it. Throws for a user who is gone.
+   */
+  readonly mute: (userId: string, sources: readonly Source[], by: string) => Promise<void>;
+  /** Takes back what `by` hid, and nothing that another holds. */
+  readonly unmute: (userId: string, by: string) => Promise<void>;
   /** What a save wrote, with the hidden senders it `settled`. */
   readonly saved: (userId: string, settings: Settings, settled: readonly Source[]) => Promise<void>;
   /** What a read found, kept only while `version` is still the one held as it began. */
