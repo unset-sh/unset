@@ -121,7 +121,7 @@ describe("/me/notification-settings", () => {
     expect((await api.handle(patch([{ source: `community:${GROUP}`, badge: true, show: false }]))).status).toBe(200);
     expect(stored()).toMatchObject({
       sources: [
-        { source: "communities", show: true, badge: false },
+        { source: "communities", badge: false },
         { source: `community:${GROUP}`, show: false, badge: true },
       ],
     });
@@ -160,6 +160,16 @@ describe("/me/notification-settings", () => {
     const response = await api.handle(patch([{ source: "security", show: false }]));
     expect(response.status).toBe(422);
     expect(stored()).toBeNull();
+  });
+
+  test("a reset says what the caller was shown, and is refused when that is no longer so", async () => {
+    const { api, stored } = app({ sources: [{ source: "people", show: false }] });
+    const reset = { source: "people", reset: true };
+    expect((await api.handle(patch([reset]))).status).toBe(422);
+    expect((await api.handle(patch([{ ...reset, was: { show: true, badge: true } }]))).status).toBe(409);
+    expect(stored()).toEqual({ sources: [{ source: "people", show: false }] });
+    expect((await api.handle(patch([{ ...reset, was: { show: false, badge: true } }]))).status).toBe(200);
+    expect(stored()).toMatchObject({ sources: [] });
   });
 
   test("a plugin not listed is refused", async () => {

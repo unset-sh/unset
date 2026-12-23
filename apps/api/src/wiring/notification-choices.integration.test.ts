@@ -58,6 +58,7 @@ function server(record: unknown = null) {
     at[key] = async () => {};
     await run();
   };
+  const watched: Did[] = [];
   const settings = createNotificationSettings({
     store: {
       async load() {
@@ -77,7 +78,7 @@ function server(record: unknown = null) {
     },
     choices: createNotificationChoices(pool),
     serialize: (_did, work) => work(),
-    watch: async () => {},
+    watch: async (did) => void watched.push(did),
     now: () => "2026-12-22T00:00:00.000Z",
   });
   const store = createNotificationStore(pool);
@@ -96,6 +97,7 @@ function server(record: unknown = null) {
   };
   return {
     at,
+    watched,
     settings,
     store,
     list,
@@ -288,8 +290,28 @@ describe("a choice", () => {
     expect(await list()).toMatchObject({ from: [] });
     await save({ source: own, show: true });
     expect(await list()).toMatchObject({ from: [GROUP], count: 0 });
-    await save({ source: own, reset: true });
+    await save({ source: own, reset: true, was: { show: true, badge: false } });
     expect(await list()).toMatchObject({ from: [] });
+  });
+
+  test("is not reset by a page drawn before it was made", async () => {
+    const { at, follow, list, save } = server({ sources: [{ source: "people", badge: false }] });
+    await follow(ASKER);
+    const drawn = { source: "people", reset: true, was: { show: true, badge: false } } as const;
+    await save({ source: "people", show: false });
+    expect(await save(drawn)).toEqual({ ok: false, reason: "conflict" });
+    expect(await list()).toMatchObject({ from: [] });
+    // Nor while the newer one is only held here, their server being away as it was made.
+    at.change({ sources: [{ source: "people", badge: false }] });
+    at.fails = "pds_unreachable";
+    await save({ source: "people", show: false });
+    at.fails = null;
+    expect(await save(drawn)).toEqual({ ok: false, reason: "conflict" });
+    expect(await list()).toMatchObject({ from: [] });
+    expect(await save({ ...drawn, was: { show: false, badge: false } })).toMatchObject({ ok: true, saving: [] });
+    // Reset already, so there is nothing newer to undo.
+    expect(await save(drawn)).toMatchObject({ ok: true });
+    expect(await list()).toMatchObject({ from: [ASKER] });
   });
 
   test("another app changed meanwhile is a conflict only when it is the same one", async () => {

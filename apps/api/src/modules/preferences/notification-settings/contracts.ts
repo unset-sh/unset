@@ -10,12 +10,17 @@ export type Choice = { readonly show: boolean; readonly badge: boolean };
 /** The member's choices, only for senders they changed. */
 export type Settings = ReadonlyMap<Source, Choice>;
 
-/** One change a save asks for: the fields given are set, the others kept; `reset` takes the sender's own choice away. */
+/**
+ * One change a save asks for: the fields given are set, the others kept; `reset` takes the sender's own choice away.
+ * `was` is the choice a member who resets was shown: one made since then stays, and the reset is a conflict. A field
+ * needs none, since a box holds either what was shown or already what is asked.
+ */
 export type Change = {
   readonly source: string;
   readonly show?: boolean;
   readonly badge?: boolean;
   readonly reset?: true;
+  readonly was?: Choice;
 };
 
 /** The member whose choices these are: their server is asked by DID, what is held here is kept by user id. */

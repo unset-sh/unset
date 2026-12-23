@@ -101,15 +101,21 @@ describe("notification settings page", () => {
     expect(setNotificationSettings).not.toHaveBeenCalled();
   });
 
-  test("a refused save keeps the page and says why", async () => {
+  test("a choice changed elsewhere since the page was drawn is refused, and the page shows the present one", async () => {
+    const people = { source: "people", locked: false, show: false, badge: true, chosen: true };
+    notificationSettings.mockResolvedValue({ ok: true, sources: [people], old: false });
     setNotificationSettings.mockResolvedValue({ ok: false, code: "notifications.settings_conflict" });
     const result = await actions.save?.(
       post([
         ["source", "people"],
-        ["was:people", "11"],
+        ["was:people", "10"],
+        ["reset:people", "on"],
       ]),
     );
-    expect(result).toMatchObject({ status: 409 });
+    expect(setNotificationSettings).toHaveBeenCalledWith("synthetic-session", locals.deadline, [
+      { source: "people", reset: true, was: { show: true, badge: false } },
+    ]);
+    expect(result).toMatchObject({ status: 409, data: { sources: [people], old: false } });
   });
 
   test("a save from a sign-in older than the settings permission offers a fresh sign-in", async () => {

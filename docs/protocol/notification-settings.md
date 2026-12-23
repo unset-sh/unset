@@ -37,8 +37,12 @@ other preferences.
   `community:<group DID>` or `plugin:<name>`), `show` and `badge`. A sender with no entry is shown and counted; a
   community with none follows the `communities` entry. An entry stays when it says what the default says, so a community
   keeps its own choice when the member changes All communities later. "Back to the default" on the page (`reset`) takes
-  the entry away.
+  the entry away, and names the choice the page showed (`was`): if the member has made another one since, it answers
+  `conflict` and the page shows that one.
 - Readers keep the first entry for a sender and ignore entries they don't know.
+- A save changes only the entries of the senders it names. Every other entry stays as it was written, those the API
+  doesn't know included, and so do fields it doesn't know. A save that would leave more than 500 entries, the lexicon's
+  limit, is refused.
 - A save sends only the senders changed on the page. The API reads the record, changes those entries and writes it back,
   holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in `@atproto/pds` 0.6.4),
   so the record's CID is read again just before the write. When the record changed in between, the change is made over
@@ -56,7 +60,9 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   member's server is asked. If that server does not answer, the page says that the sender is hidden here and not saved
   yet, and it is saved with the next read that succeeds. If the server refuses, the hiding is taken back.
 - **Every other change waits for the member's server.**
-- A notice from a sender known to be hidden is not stored. A plugin is still answered `ok`, after its hourly count, so
+- A notice from a sender known to be hidden is not stored, and takes no earlier one's place. The transaction that would
+  store it asks, holding the member's row, so a sender hidden while the notice was on its way is hidden for it too. A
+  plugin is still answered `ok`, after its hourly count, so
   it can't learn the member's settings. Entries that were there before are kept, and are listed again when the sender is.
 - A sender kept off the badge is listed, and the bell doesn't count it.
 - **Choices that can't be read leave the last ones standing.** Until they were read once, notices are stored but wait:
@@ -75,7 +81,7 @@ the hour.
 | Route                             | Needs                            | Does                                                                                                                                            |
 | --------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /me/notification-settings`   | `account` `read_notifications`   | Lists the senders with `show`, `badge` and `locked`; `chosen` for the member's own choice, `saving` for one not saved yet. `old`: as last read. |
-| `PATCH /me/notification-settings` | `account` `manage_notifications` | `{ changes: [{ source, show?, badge?, reset? }] }`. Security or a sender not listed is `invalid_request`.                                       |
+| `PATCH /me/notification-settings` | `account` `manage_notifications` | `{ changes: [{ source, show?, badge?, reset?, was? }] }`. Security, a sender not listed or a reset without `was` is `invalid_request`.          |
 
 A sign-in from before the private space permission can't read or save them: both answer
 `scope_missing`, and notices wait until the member signs in again. Settings > Notifications then says a fresh sign-in is needed and offers "Sign in again"

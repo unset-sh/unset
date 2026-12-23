@@ -22,8 +22,9 @@ export const fieldsOf = (stored: unknown): Readonly<Record<string, unknown>> =>
   typeof stored === "object" && stored !== null && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
 
 export type RecordChange = {
-  /** The record to write over `existing`; null when it already says so, "invalid" when it cannot be written. */
-  readonly over: (existing: unknown) => Readonly<Record<string, unknown>> | null | "invalid";
+  /** The record to write over `existing`; null when it already says so, "invalid" when it cannot be written,
+   * "conflict" when `existing` is not what the change was chosen over. */
+  readonly over: (existing: unknown) => Readonly<Record<string, unknown>> | null | "invalid" | "conflict";
   /** What `existing` says about the choices this changes: another value than at the first read is a conflict. */
   readonly touches: (existing: unknown) => unknown;
 };
@@ -47,6 +48,7 @@ export async function changeRecord(
     first ??= touched;
     if (touched !== first) return { ok: false, reason: "conflict" };
     const record = change.over(loaded.value);
+    if (record === "conflict") return { ok: false, reason: "conflict" };
     if (record === "invalid") return { ok: false, reason: "invalid_request" };
     if (record === null) return { ok: true, record: loaded.value };
     const saved = await store.saveOver(did, record, loaded.cid);

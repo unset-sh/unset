@@ -48,6 +48,37 @@ describe("notification settings record", () => {
     });
   });
 
+  test("a change leaves every other entry as it was written, whoever wrote it", () => {
+    const theirs = [
+      { source: "messages", show: false },
+      { source: "plugin:hello", badge: false, sound: "bell" },
+      { source: "plugin:notes" },
+      { source: "PLUGIN:x", note: 1 },
+      { source: "people", show: false, sound: "none" },
+    ];
+    const changed = withChanges({ sources: theirs }, [{ source: "people", show: true }], NOW);
+    expect(changed?.sources).toEqual([
+      ...theirs.slice(0, 4),
+      { source: "people", show: true, badge: true, sound: "none" },
+    ]);
+    expect(withChanges({ sources: theirs }, [{ source: "people", reset: true }], NOW)?.sources).toEqual(
+      theirs.slice(0, 4),
+    );
+  });
+
+  test("a reset leaves no second entry of that sender to apply instead", () => {
+    const twice = { sources: [{ source: "people" }, { source: "messages" }, { source: "people", show: false }] };
+    expect(withChanges(twice, [{ source: "people", reset: true }], NOW)?.sources).toEqual([{ source: "messages" }]);
+  });
+
+  test("a record that is full takes changes and resets, and no new sender", () => {
+    const full = { sources: Array.from({ length: 500 }, (_, i) => ({ source: `their-${i}` })) };
+    expect(withChanges(full, [{ source: "people", show: false }], NOW)).toBeNull();
+    const own = { sources: [...full.sources.slice(1), { source: "people" }] };
+    expect(withChanges(own, [{ source: "people", show: false }], NOW)?.sources).toHaveLength(500);
+    expect(withChanges(own, [{ source: "people", reset: true }], NOW)?.sources).toHaveLength(499);
+  });
+
   test("security cannot be changed", () => {
     expect(withChanges(null, [{ source: "security", show: false }], NOW)).toBeNull();
     expect(withChanges(null, [{ source: "messages", show: false }], NOW)).toBeNull();
@@ -61,7 +92,7 @@ describe("notification settings record", () => {
       ],
     };
     expect(withChanges(existing, [{ source: "plugin:hello", reset: true }], NOW)?.sources).toEqual([
-      { source: "people", show: true, badge: false },
+      { source: "people", badge: false },
     ]);
   });
 

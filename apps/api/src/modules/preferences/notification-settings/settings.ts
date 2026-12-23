@@ -51,49 +51,57 @@ export const choiceFor = (settings: Settings, source: Source): Choice => {
 
 const entriesOf = (stored: unknown): readonly unknown[] => {
   const { sources } = fieldsOf(stored);
-  return Array.isArray(sources) ? sources.slice(0, MAX_SOURCES) : [];
+  return Array.isArray(sources) ? sources : [];
 };
+
+const sourceIn = (entry: unknown) => parseSource(fieldsOf(entry)["source"]);
 
 /** The settings a stored record (or null) holds, as the lexicon reads it: the first entry for a sender wins. */
 export function readSettings(stored: unknown): Settings {
   const settings = new Map<Source, Choice>();
-  for (const entry of entriesOf(stored)) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const { source, show, badge } = entry as Record<string, unknown>;
-    const parsed = parseSource(source);
-    if (parsed === null || settings.has(parsed)) continue;
-    settings.set(parsed, { show: show !== false, badge: badge !== false });
+  for (const entry of entriesOf(stored).slice(0, MAX_SOURCES)) {
+    const source = sourceIn(entry);
+    if (source === null || settings.has(source)) continue;
+    const { show, badge } = fieldsOf(entry);
+    settings.set(source, { show: show !== false, badge: badge !== false });
   }
   return settings;
 }
 
 /**
- * The record to write over `existing` with `changes` applied, keeping fields this version does not know, or null when a
- * change names a sender the member cannot change. What a change leaves out stays as it applies now, so a community taken
+ * The record to write over `existing` with `changes` applied, or null when a change names a sender the member cannot
+ * change or the record would hold more senders than its lexicon allows. Every entry no change names stays as it was
+ * written, and so do the fields this version does not know, since other apps write here too. What a change leaves out stays as it applies now, so a community taken
  * off the badge while all communities are hidden stays hidden. A choice stays the member's own when it equals the
  * default, until it is reset.
  */
 export function withChanges(existing: unknown, changes: readonly Change[], now: string) {
   const before = readSettings(existing);
-  const settings = new Map(before);
+  let sources = entriesOf(existing);
   for (const change of changes) {
     const source = parseSource(change.source);
     if (source === null) return null;
     if (change.reset === true) {
-      settings.delete(source);
+      sources = sources.filter((entry) => sourceIn(entry) !== source);
       continue;
     }
     const applies = choiceFor(before, source);
-    settings.set(source, { show: change.show ?? applies.show, badge: change.badge ?? applies.badge });
+    const choice = { show: change.show ?? applies.show, badge: change.badge ?? applies.badge };
+    // The first entry for a sender is the one that counts.
+    const at = sources.findIndex((entry) => sourceIn(entry) === source);
+    sources =
+      at === -1 ? [...sources, { source, ...choice }] : sources.with(at, { ...fieldsOf(sources[at]), ...choice });
   }
-  return recordOf(existing, settings, now);
-}
-
-function recordOf(existing: unknown, settings: Settings, now: string) {
-  if (settings.size > MAX_SOURCES) return null;
-  const sources = [...settings].map(([source, { show, badge }]) => ({ source, show, badge }));
+  if (sources.length > MAX_SOURCES) return null;
   return { ...fieldsOf(existing), $type: SETTINGS_COLLECTION, sources, updatedAt: now };
 }
+
+/** Whether a reset would take away another choice than the one the member was shown. */
+const isStale = (settings: Settings, { source, reset, was }: Change): boolean => {
+  const own = settings.get(source as Source);
+  if (reset !== true || was === undefined || own === undefined) return false;
+  return own.show !== was.show || own.badge !== was.badge;
+};
 
 const isSame = (one: Settings, other: Settings): boolean =>
   one.size === other.size &&
@@ -150,6 +158,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
           const settled = withChanges(existing, all.slice(0, muted.length), now());
           const record = settled && withChanges(settled, changes, now());
           if (record === null) return "invalid";
+          if (changes.some((change) => isStale(readSettings(settled), change))) return "conflict";
           return isSame(readSettings(existing), readSettings(record)) ? null : record;
         },
         touches: (existing) => {

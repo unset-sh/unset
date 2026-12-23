@@ -39,8 +39,10 @@ export const SettingsEditBody = closed({
       source: t.String({ pattern: SOURCE }),
       show: t.Optional(t.Boolean()),
       badge: t.Optional(t.Boolean()),
-      /** Takes the caller's own choice away, so the sender follows the default again. */
+      /** Takes the caller's own choice away, so the sender follows the default again. Needs `was`. */
       reset: t.Optional(t.Literal(true)),
+      /** The choice the caller was shown. */
+      was: t.Optional(closed({ show: t.Boolean(), badge: t.Boolean() })),
     }),
     { minItems: 1, maxItems: 100 },
   ),

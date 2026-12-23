@@ -37,7 +37,11 @@ export const actions = {
     const saved = await services().accounts.setNotificationSettings(memberOf(locals).token, locals.deadline, changes);
     if (!saved.ok) {
       const signInAgain = saved.code === "notifications.renew_sign_in";
-      return fail(ERROR_CODES[saved.code].status, { error: shown(saved, cookies), signInAgain });
+      const refused = { error: shown(saved, cookies), signInAgain };
+      if (saved.code !== "notifications.settings_conflict") return fail(ERROR_CODES[saved.code].status, refused);
+      // The page may be drawn over choices made elsewhere since, so it is drawn again with those.
+      const now = await services().accounts.notificationSettings(memberOf(locals).token, locals.deadline);
+      return fail(409, { ...refused, ...(now.ok ? { sources: now.sources.map(shownSource), old: now.old } : {}) });
     }
     return { saved: true, sources: saved.sources.map(shownSource), old: saved.old };
   },
