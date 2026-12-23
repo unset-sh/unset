@@ -70,7 +70,7 @@ async function member(did: Did, name: string): Promise<Headers> {
   return new Headers({ authorization: `Bearer ${token}.${await makeSignature(token, SECRET)}` });
 }
 
-async function confirm(method: "passkey" | "code"): Promise<void> {
+async function confirm(method: "passkey" | "authenticator"): Promise<void> {
   await admin(`DELETE FROM auth.verification WHERE identifier = '${stepUpKey(sessionId)}'`);
   await admin(`INSERT INTO auth.verification (id, identifier, value, "expiresAt", "createdAt", "updatedAt")
     VALUES (gen_random_uuid(), '${stepUpKey(sessionId)}', '${confirmedBy(userId, method)}', now() + interval '5 minutes', now(), now())`);
@@ -92,7 +92,7 @@ afterAll(async () => {
 async function race(
   left: ReturnType<typeof createAuth>,
   right: ReturnType<typeof createAuth>,
-  method: "passkey" | "code",
+  method: "passkey" | "authenticator",
 ) {
   for (let round = 0; round < ROUNDS; round++) {
     await confirm(method);
@@ -107,7 +107,7 @@ test("two simultaneous requests on one auth instance spend a passkey confirmatio
 });
 
 test("two simultaneous requests on one auth instance spend a code confirmation once", async () => {
-  await race(first, first, "code");
+  await race(first, first, "authenticator");
 });
 
 test("two simultaneous requests on two replicas spend a passkey confirmation once", async () => {
@@ -115,7 +115,7 @@ test("two simultaneous requests on two replicas spend a passkey confirmation onc
 });
 
 test("two simultaneous requests on two replicas spend a code confirmation once", async () => {
-  await race(first, second, "code");
+  await race(first, second, "authenticator");
 });
 
 test("a spent confirmation is not there for the next request", async () => {

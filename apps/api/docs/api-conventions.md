@@ -308,14 +308,17 @@ more, allowing an agent, and showing a community's waiting requests to who may a
   end one chat device when its browser logs out, because only the API's ticket can sign in on the homeserver to end it.
 - **Confirmation:** an authenticator app or email code counts five minutes for the session, exactly as a passkey
   assertion does (`POST /me/passkey-assertions`), for every action that asks for one (`passkey_required`): chat
-  tickets, passkey and method changes, deleting the account. Each route asks the authorizer first;
+  tickets, ending other browsers, deleting the account. Two take less: renaming a passkey takes a passkey alone, and
+  changing the ways to confirm takes any but an email code once the member has a passkey or an authenticator app
+  (`strong_confirmation_required`; [domains.md](domains.md#ways-to-confirm)). Each route asks the authorizer first;
   `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address
-  (`MAIL_ADDRESS`, `modules/security/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
-  each feature, however the address is spelled and whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`).
+  (`MAIL_ADDRESS`, `modules/security/confirmation/contracts.ts`; the mailer checks it again). One session gets five codes a day to
+  confirm with, and one inbox fifteen, whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`). For this count
+  alone an inbox is the address without its `+tag`, and at Gmail without dots; the address itself is kept as typed.
   A code counts ten minutes and five tries, in the browser that asked, while the address it went to is still the
   member's. One the mail server refused is not counted; one it never answered for is, since it may have arrived, and
-  its code works. The five a day are counted per feature, so proving a new address (`setup`, shared by every account that
-  tries that address) and confirming with a proven one (`confirm`) each have their own: using up one leaves the other.
+  its code works. Proving a new address (`setup`, five a day for each inbox, shared by every account that
+  tries it) and confirming with a proven one (`confirm`) are counted apart: using up one leaves the other.
   Judging a code and changing a member's methods take turns, across processes: once an address is removed or replaced,
   a code sent to it confirms nothing, and an older code never returns after a newer one was sent. No mail is sent while
   either lock is held.

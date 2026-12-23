@@ -46,6 +46,31 @@ describe("notification view", () => {
     expect([letIn?.title, letIn?.community]).toEqual(["You were let into a community", undefined]);
   });
 
+  test("a change to the ways to confirm says which one it was, and never shows a code it does not know", () => {
+    const titleOf = (topic: string | null) => viewOf({ ...entry, reason: "security_changed", topic })?.title;
+    expect(
+      [
+        "passkey_added",
+        "passkey_removed",
+        "authenticator_added",
+        "authenticator_removed",
+        "email_added",
+        "email_changed",
+        "email_removed",
+      ].map(titleOf),
+    ).toEqual([
+      "A passkey was added to your account",
+      "A passkey was removed from your account",
+      "An authenticator app was connected to your account",
+      "The authenticator app was removed from your account",
+      "An email for codes was added to your account",
+      "Your email for codes was changed",
+      "Your email for codes was removed",
+    ]);
+    for (const topic of [null, "later", "constructor"])
+      expect(titleOf(topic)).toBe("A way to confirm it's you was changed");
+  });
+
   test("an unknown reason is left out", () => {
     expect(viewOf({ ...entry, reason: "later", topic: null })).toBeUndefined();
   });
@@ -68,6 +93,7 @@ describe("notification view", () => {
     expect(sourceOf({ reason: "sign_in" })).toBe("security");
     expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
     expect(sourceOf({ reason: "account_deletion_requested" })).toBe("security");
+    expect(sourceOf({ reason: "security_changed" })).toBe("security");
     expect(sourceOf({ reason: "new_follower" })).toBe("people");
     expect(sourceOf({ reason: "friend_accepted" })).toBe("people");
     expect(sourceOf({ reason: "plugin" })).toBe("plugins");

@@ -12,10 +12,11 @@ import {
   createCodeAttempts,
   createConfirmations,
   createDeletionRequests,
+  createFactorNotices,
   createPasskeys,
   createSessions,
   disconnectAllAgents,
-  type MethodChanges,
+  type FactorChanges,
   createSessionsEnd,
   createUserErasure,
 } from "../libs/auth/index.ts";
@@ -111,12 +112,20 @@ export function wireAuth(
     serializeErasure: (did, work) => erasedMembers.serialize(did, work),
     log,
   });
-  const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.confirmationMethods, userId, work);
-  const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
   const notificationStore = stores.notificationStore;
+  const factorChanges: FactorChanges = {
+    alone: (userId, work) =>
+      withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.confirmationMethods, userId, work),
+    tell: createFactorNotices({
+      insert: (userId, notification) => notificationStore.insert(userId, notification, undefined),
+      sendMail,
+      webOrigin: config.WEB_ORIGIN,
+      log,
+    }),
+  };
+  const passkeys = createPasskeys(auth, factorChanges);
   const notifications = createNotifications(
     notificationStore,
     (headers) => sessions.viewer(headers),
@@ -191,7 +200,7 @@ export function wireAuth(
         ...withFollowUps(sessions, followUps, log),
       },
       passkeys,
-      confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
+      confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), factorChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests,

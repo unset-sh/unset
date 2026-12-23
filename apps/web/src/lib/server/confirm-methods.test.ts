@@ -123,6 +123,14 @@ describe("confirm methods", () => {
       stepUp: true,
       signInAgain: false,
     });
+    answer = { ok: false, code: "security.strong_confirmation_required" };
+    expect(failed(await actions.authRemove(event().event))).toEqual({
+      status: 403,
+      methodError: messageOf("security.strong_confirmation_required"),
+      stepUp: true,
+      strong: true,
+      signInAgain: false,
+    });
     answer = { ok: false, code: "security.sign_in_again" };
     expect(failed(await actions.emailRemove(event().event))).toMatchObject({ stepUp: false, signInAgain: true });
   });

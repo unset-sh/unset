@@ -1,6 +1,7 @@
 // What the passkey routes call: the member's passkeys and security keys over Better Auth's passkey plugin, implemented
 // by src/libs/auth/passkeys.ts `createPasskeys`. No Elysia here: the controller (./index.ts) turns each outcome
 // into an HTTP answer. Every call acts for the session its headers carry, and only on that member's own passkeys.
+import type { Gate } from "../confirmation/contracts.ts";
 
 /** A passkey as the member sees it in their settings. Its public key and credential id never leave backend. */
 export type PasskeySummary = {
@@ -64,22 +65,16 @@ export type PasskeysPort = {
   startRegistration(
     headers: Headers,
     userName: string | undefined,
-  ): Promise<
-    | { ok: true; registration: Registration }
-    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" }
-  >;
+  ): Promise<{ ok: true; registration: Registration } | { ok: false; reason: Gate }>;
   /**
    * `sign_in_again`: the session is older than a day (Better Auth's `freshAge`), or, for the member's first passkey,
-   * than ten minutes. `passkey_required`: the member has a passkey and asserted none in the last five minutes. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
+   * than ten minutes. The rest of `Gate` is the confirmation it asks for. `ceremony_expired`: the registration was not started, was used already or ran out of time. `refused`: the
    * authenticator's answer did not verify, or the key cannot verify its user.
    */
   finishRegistration(
     headers: Headers,
     answer: { readonly ceremony: string; readonly response: Record<string, unknown>; readonly name?: string },
-  ): Promise<
-    | { ok: true; passkey: PasskeySummary }
-    | { ok: false; reason: "no_session" | "sign_in_again" | "passkey_required" | "ceremony_expired" | "refused" }
-  >;
+  ): Promise<{ ok: true; passkey: PasskeySummary } | { ok: false; reason: Gate | "ceremony_expired" | "refused" }>;
   /**
    * `sign_in_again`: the session started more than a day ago (`SESSION_FRESH_AGE_S`), the same window as adding one.
    * `passkey_required`: no passkey assertion in the last five minutes; a code confirmation does not count.
@@ -92,6 +87,6 @@ export type PasskeysPort = {
   ): Promise<
     { ok: true; passkey: PasskeySummary } | { ok: false; reason: "not_found" | "sign_in_again" | "passkey_required" }
   >;
-  /** `not_found` and `sign_in_again` mean the same as on `rename`; `passkey_required` as on `finishRegistration`. */
-  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | "sign_in_again" | "passkey_required">;
+  /** `not_found` and `sign_in_again` mean the same as on `rename`; the rest as on `finishRegistration`. */
+  remove(headers: Headers, id: string): Promise<"ok" | "not_found" | Exclude<Gate, "no_session">>;
 };

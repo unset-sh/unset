@@ -165,7 +165,10 @@ export async function startAccountApi(
     erased,
     sessions,
     accounts,
-    passkeys: createPasskeys(auth, (_userId, work) => work()),
+    passkeys: createPasskeys(auth, {
+      alone: (_userId, work) => work(),
+      tell: () => Promise.resolve(),
+    }),
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */
     async signIn(did: Did): Promise<string | null> {
       const result = await sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
