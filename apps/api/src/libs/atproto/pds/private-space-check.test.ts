@@ -42,6 +42,23 @@ describe("askForPrivateSpace", () => {
     ["400, as an older PDS answers a method it does not know", refusal(400, "InvalidRequest")],
     ["404", refusal(404, "NotFound")],
     ["403 of another kind", refusal(403, "AccountTakedown")],
+    [
+      "403 with an OAuth challenge and no named error",
+      () =>
+        new Response("<html>", {
+          status: 403,
+          headers: { "www-authenticate": 'DPoP error="insufficient_scope", scope="x"' },
+        }),
+    ],
+    [
+      "403 of another name beside that challenge",
+      () =>
+        Response.json(
+          { error: "Forbidden", message: "no" },
+          { status: 403, headers: { "www-authenticate": 'DPoP error="insufficient_scope"' } },
+        ),
+    ],
+    ["the right name with another status", refusal(400, "ScopeMissingError")],
     ["401", refusal(401, "InvalidToken")],
     ["429", refusal(429, "RateLimitExceeded")],
     ["500", refusal(500, "InternalServerError")],
