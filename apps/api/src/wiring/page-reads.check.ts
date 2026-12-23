@@ -471,7 +471,7 @@ test("what each page reads", async () => {
     ["followers' picture, follower", 16, 0, 3, 12],
     ["what web asks beside a member's page, follower", 11, 0, 0, 8],
     ["member page with no card for followers, stranger", 7, 0, 2, 11],
-    ["member page with no card for followers, follower", 9, 0, 2, 11],
+    ["member page with no card for followers, follower", 13, 0, 2, 11],
     ["page for followers, follower", 11, 0, 1, 8],
     ["member page not in the index, visitor", 13, 0, 2, 6],
     ["public picture not in the index, visitor", 15, 0, 3, 5],

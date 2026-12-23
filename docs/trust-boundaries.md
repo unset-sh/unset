@@ -65,15 +65,16 @@ not have, is read from its PDS instead. Until then unset goes by what it last re
 30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
-**What one view asks members' servers.** For a public or signed-in page: whether the owner blocked the viewer, then the
-owner's private page and the viewer's own side of the two relationships, then the audience spaces. Which spaces are asked
-follows from the viewer, not from the cards, so how long the answer takes does not tell someone that there are cards kept
-from them. The friends' space is asked when the viewer's own side says friend, and the followers' space when it says
-follower and a named card it could hold is still missing. Anyone may follow, so that tells a follower nothing they may
-not know. The space of the people chosen is asked every time: only the owner's side knows who is in it, and the viewer
-holds no record of it. When the private page cannot be read, every space the viewer's side allows is asked. A view
-restores each member's session once and looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps
-no record, no decision and no credential of a space for the next view.
+**What one view asks members' servers.** For a public or signed-in page, in this order: whether the owner blocked the
+viewer; the viewer's own side of the two relationships, once the page may be shown; the audience spaces, side by side;
+and last the owner's private page. That page decides which copies show, so a card another app removed or kept to fewer
+people while the copies were read is not shown. Which spaces are asked follows from the viewer, not from the cards, so
+how long the answer takes does not tell someone that there are cards kept from them: the followers' and friends' spaces
+when the viewer's own side says so, and the space of the people chosen every time, as only the owner's side knows who is
+in it. A viewer the owner blocked is answered as a visitor, after fewer calls. One who measures closely could tell; that
+is accepted, as what they get already differs from what a member gets. A view restores each member's session once and
+looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps no record, no decision and no credential
+of a space for the next view.
 
 **When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
 seconds and, holding the page's lock, reads the

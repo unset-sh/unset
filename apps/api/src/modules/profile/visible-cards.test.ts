@@ -187,6 +187,7 @@ describe("cumulative audience reads", () => {
     { who: "one who only says they are a friend", sides: { friend: "accepted", refused: true }, notTheirs: HIDDEN },
     { who: "one who waits to be a friend", sides: { friend: "pending" }, notTheirs: HIDDEN },
     { who: "a follower", sides: { follow: "accepted" }, notTheirs: HIDDEN.slice(1) },
+    { who: "a friend", sides: { friend: "accepted" }, notTheirs: HIDDEN.slice(2) },
   ] as const)("$who is asked about the same with cards kept from them and without", async ({ sides, notTheirs }) => {
     const view = async (listed: readonly (readonly [Visibility, PublicCard])[]) => {
       const w = world({ page: "allow", members: "allow", ...sides, listed: [["signed-in", SIGNED], ...listed] });
@@ -199,42 +200,75 @@ describe("cumulative audience reads", () => {
     expect(await view(notTheirs)).toEqual(without);
   });
 
-  test("the followers' copy is read only for a card nothing else gave", async () => {
-    const asked = async (options: Parameters<typeof world>[0]) => {
-      const w = world({ page: "allow", members: "allow", ...options });
-      const seen = await w.seen();
-      return { asked: w.reads.toSorted(), cards: seen.ok ? seen.cards : seen.reason };
-    };
-    const forFollowers = [
-      ["signed-in", SIGNED],
-      ["followers", FOLLOWER],
-    ] as const;
-    expect(await asked({ listed: [["signed-in", SIGNED]], follow: "accepted" })).toEqual({
-      asked: ["chosen"],
-      cards: [PUBLIC, SIGNED],
-    });
-    expect(await asked({ listed: forFollowers, follow: "accepted" })).toEqual({
-      asked: ["chosen", "followers"],
-      cards: [PUBLIC, FOLLOWER, SIGNED],
-    });
-    expect(await asked({ listed: forFollowers, follow: "accepted", friend: "accepted" })).toEqual({
-      asked: ["chosen", "friends"],
-      cards: [PUBLIC, FOLLOWER, SIGNED],
-    });
-  });
+  test.each(
+    (["public", "signed-in"] as const).flatMap((visibility) =>
+      (
+        [
+          ["taken off the page", []],
+          ["kept to fewer people", [["only-me", { ...FRIEND }]]],
+        ] as const
+      ).map(([change, after]) => ({ visibility, change, after })),
+    ),
+  )(
+    "a card $change in another app while the copies are read is not shown from one, on a $visibility page",
+    async ({ visibility, after }) => {
+      const options: Parameters<typeof world>[0] = {
+        page: "allow",
+        members: "allow",
+        friend: "accepted",
+        close: true,
+        listed: [["friends", FRIEND]],
+      };
+      const w = world(options);
+      const cards = visibility === "public" ? [PUBLIC] : [];
+      expect(await w.seen(visibility)).toEqual({ ok: true, cards: [...cards, FRIEND] });
+      const before = { ...w.deps.audiencePages };
+      w.deps.audiencePages.read = async (...asked) => {
+        const copy = await before.read(...asked);
+        options.listed = after;
+        return copy;
+      };
+      expect(await w.seen(visibility)).toEqual({ ok: true, cards });
+    },
+  );
 
-  test("a card missing from a friend's copy is looked for in the followers'", async () => {
+  const HELD = ["block", "page check"] as const;
+  test.each(
+    (["public", "signed-in", "followers", "friends"] as const).flatMap((visibility) =>
+      HELD.map((held) => ({ visibility, held })),
+    ),
+  )(
+    "a friendship that ends during the $held lets nobody in to a $visibility page's cards",
+    async ({ visibility, held }) => {
+      const options: Parameters<typeof world>[0] = { page: "allow", friend: "accepted", listed: [["friends", FRIEND]] };
+      const w = world(options);
+      const admitted = await w.seen(visibility);
+      expect(admitted.ok && admitted.cards).toContainEqual(FRIEND);
+      // What runs beside the held check has read the friendship by the time it ends.
+      const ends = async <T>(answer: Promise<T>) => {
+        const value = await answer;
+        options.friend = "none";
+        return value;
+      };
+      const { graph, publicPages } = w.deps;
+      const before = { graph: { ...graph }, pages: { ...publicPages } };
+      if (held === "block") graph.blocked = (...asked) => ends(before.graph.blocked(...asked));
+      else {
+        publicPages.mayOpen = (...asked) => ends(before.pages.mayOpen(...asked));
+        publicPages.mayRead = (...asked) => ends(before.pages.mayRead(...asked));
+      }
+      const seen = await w.seen(visibility);
+      expect(seen.ok && seen.cards).toEqual(visibility === "public" ? [PUBLIC] : []);
+    },
+  );
+
+  test("a card missing from one copy is taken from another that has it", async () => {
     for (const read of [
       { ok: true, cards: [] },
       { ok: false, reason: "forbidden" },
       { ok: false, reason: "unavailable" },
     ] as const) {
-      const w = world({
-        page: "allow",
-        follow: "accepted",
-        friend: "accepted",
-        listed: [["followers", FOLLOWER]],
-      });
+      const w = world({ page: "allow", follow: "accepted", friend: "accepted", listed: [["followers", FOLLOWER]] });
       const others = { ...w.deps.audiencePages };
       w.deps.audiencePages.read = (viewer, owner, audience, keep) =>
         audience === "friends" ? Promise.resolve(read) : others.read(viewer, owner, audience, keep);
