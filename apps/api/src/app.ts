@@ -28,7 +28,7 @@ import * as spaceSync from "./shared/ingestion/space-sync/index.ts";
 import * as style from "./modules/page/style/index.ts";
 import * as trust from "./modules/account/trust/index.ts";
 import type { Logger } from "./shared/log/index.ts";
-import { BUSY_RETRY_S, isBusy } from "./shared/busy.ts";
+import { BUSY_RETRY_S, isBusy, TurnOverError } from "./shared/busy.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
 import { StoreError } from "./shared/store-error.ts";
 import { createUploadPlaces, type UploadPlaces } from "./shared/http/upload-places.ts";
@@ -120,7 +120,7 @@ export function internalApi(
     })
     .onError("global", ({ error, set, status }) => {
       set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
-      if (isBusy(error)) {
+      if (isBusy(error) || error instanceof TurnOverError) {
         set.headers["retry-after"] = String(BUSY_RETRY_S);
         // Only the routes that change a page name this answer in their types; web shows it as unavailable for any other.
         return status(503, problem(503, "busy")) as never;

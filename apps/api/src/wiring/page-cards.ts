@@ -79,7 +79,7 @@ export function wirePageCards(
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const { log, pool, pdsCall: unleased, facts, publicRepos, publicProfiles } = deps;
-  const { locked, taken, written, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
+  const { locked, taken, written, run, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
   /** A grant from before the fence keeps the page's lock for its whole turn; any other turn sends nothing without it. */
@@ -92,7 +92,7 @@ export function wirePageCards(
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const levels = createLevelTurns({
-    lease: pageLease,
+    lease: { run },
     narrowings: recorded,
     // One with the look at the turn: a process that slept past its lease changes nothing that whoever had the turn since
     // has read or written.
@@ -158,9 +158,10 @@ export function wirePageCards(
     narrowings,
     unpublished,
     copies,
+    /** Its plain `run` is not here: a turn that writes cards stops once the member chooses again who sees the page. */
     pageLease,
-    /** Turns that move cards to match the page's level: they stop once the member chooses again who sees it. */
-    levelTurns: { run: levels.run, choose: levels.choose },
+    /** The turns every change to the page's cards, pictures and copies runs in. */
+    levelTurns: { run: levels.run, choose: levels.choose, held: pageLease.held },
     /** For the page's other records: a write goes only while the page's lease is held. */
     leasedCall: pdsCall,
     pageCards,

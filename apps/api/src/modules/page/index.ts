@@ -85,7 +85,8 @@ export type PageDeps = {
     readonly expect: (did: Did) => Promise<boolean>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
-     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
+     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
+     * writes nothing more once the member chooses again who sees the page (level-turns.ts).
      */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
     /**

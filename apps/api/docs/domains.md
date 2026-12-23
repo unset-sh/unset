@@ -296,7 +296,12 @@ A delete, an edit or a layout that arrives after a later batch is refused whole,
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
-it was. Only the whole page's level holds before its turn (`level-turns.ts`).
+it was. Only the whole page's level holds before its turn (`level-turns.ts`). It also stops what has the turn: a save, a
+card being opened or a change to a picture asks before each write whether the member chose again who sees the page, and
+then writes nothing more. A save answers its drafts as `unsaved`, so the editor keeps them. Neither waits long for the
+other: a change to fewer people is in effect at once and answered after about five seconds without the turn, and a
+save gives the turn up at its next write. A write already sent cannot be called back; the closing then takes it out of
+the public repo. The profile and the look are public on a closed page too, so they are not stopped.
 
 A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
 `pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads

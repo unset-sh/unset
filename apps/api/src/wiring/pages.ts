@@ -104,14 +104,13 @@ export function wirePages(
         publish: publishAudiences,
         withdraw: copies.withdraw,
         expect: copies.expect,
-        run: pageLease.run,
-        choose: levelTurns.choose,
-        held: pageLease.held,
+        ...levelTurns,
       },
-      // Choosing a look writes to the page, so it waits its turn as every other change to it does.
+      // Choosing a look writes to the page, so it waits its turn as every other change to it does. The look and the
+      // profile are public on a closed page too, so closing it does not stop them.
       styles: {
         ...styles,
-        edit: (...args: Parameters<typeof styles.edit>) => pageLease.run(args[0], () => styles.edit(...args)),
+        edit: (...args: Parameters<typeof styles.edit>) => pageLease.within(args[0], () => styles.edit(...args)),
       },
       privatePages: createPrivatePages(pdsCall),
       privateImages,
