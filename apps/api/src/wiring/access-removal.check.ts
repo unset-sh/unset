@@ -16,7 +16,6 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../server/http/test-deps/index.ts";
 import { removalApi } from "./test-removal-api.ts";
-import { startProcess } from "./test-process.ts";
 import { type LettingIn, realPorts, startTwoPds, unguarded } from "./test-real-pds.ts";
 
 const FOLLOWERS = "sh.unset.space.followers";
@@ -228,7 +227,17 @@ describe("a process killed between the write to the list and its check", () => {
       guarded,
     };
     const held = two.holdAdding();
-    const app = startProcess("test-real-pds.ts", options);
+    const child = Bun.spawn([process.execPath, `${import.meta.dir}/test-real-pds.ts`], {
+      stdin: new Blob([JSON.stringify(options)]),
+      stdout: "inherit",
+      stderr: "inherit",
+    });
+    const app = {
+      kill: async () => {
+        child.kill("SIGKILL");
+        await child.exited;
+      },
+    };
     await held.reached;
     return { held, app };
   };

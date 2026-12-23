@@ -29,9 +29,9 @@ const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "tes
 /** A member and the gate in front of their PDS. */
 export type Placed = { readonly did: Did; readonly bearer: string; readonly gate: string };
 
-async function docker(args: readonly string[], env: Record<string, string> = {}): Promise<string> {
+async function docker(args: readonly string[], stdin = ""): Promise<string> {
   const child = Bun.spawn(["docker", ...args], {
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...env },
+    stdin: new Blob([stdin]),
     stdout: "pipe",
     stderr: "pipe",
   });
@@ -189,12 +189,15 @@ export async function startTwoPds() {
         `127.0.0.1:${port}:2583`,
         "--add-host",
         "host.docker.internal:host-gateway",
-        // By name alone, so no secret is on the command line.
-        ...Object.keys(secrets).flatMap((key) => ["--env", key]),
+        // From stdin, so no secret is on the command line.
+        "--env-file",
+        "/dev/stdin",
         ...Object.entries(settings).flatMap(([key, value]) => ["--env", `${key}=${value}`]),
         IMAGE,
       ],
-      secrets,
+      Object.entries(secrets)
+        .map(([key, value]) => `${key}=${value}\n`)
+        .join(""),
     );
     const pds = `http://127.0.0.1:${port}`;
     const gate = startGate(pds);
@@ -302,7 +305,7 @@ export type LettingIn = {
 };
 
 if (import.meta.main) {
-  const { postgres, members, directory, me, other, guarded } = JSON.parse(process.env.APP ?? "") as LettingIn;
+  const { postgres, members, directory, me, other, guarded } = (await Bun.stdin.json()) as LettingIn;
   const connect = (service: string) => createPool({ connection: postgres, service, max: 2, connectTimeoutS: 5 });
   const [pool, locks] = [connect("dies"), connect("dies-lock")];
   const { ports } = realPorts(members, directory, pool);
