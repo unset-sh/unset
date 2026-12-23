@@ -253,6 +253,8 @@ for (const [when, how] of [
         await (when === "waiting" ? Bun.sleep(0) : shut);
       });
       await letIn(late.graph);
+      // A follow is answered before its notice is sent, which reads on; what comes in then must end before it is judged.
+      await Bun.sleep(0);
       await shut;
       if (!late.reached()) {
         // Undisturbed it lets them in.
