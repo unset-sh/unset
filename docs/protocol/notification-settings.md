@@ -17,11 +17,12 @@ The list is built from what can send, not written by hand:
 - **Security**: new sign-ins and changes to the member's Messages key. Always shown and counted, and drawn locked
   (Alex, 2026-12-10). The record can't turn it off.
 - **People**: follows and friend requests.
-- **Communities**: requests to join a community the member admits people to, and being let into one. One
-  "All communities" row, and one row for each community the member is in (`community:<group DID>`, from the group
-  host's `getActorGroups`), which follows the All communities row until changed. The community page's bell opens its
-  row. Hiding a community here only keeps it out of the member's inbox: its requests still show on the community's
-  Activity tab. If the group host can't list the member's communities, only the All communities row is drawn.
+- **Communities**: requests to join a community the member admits people to, and being let into one. One "All
+  communities" row, and one row for each community the member is in (`community:<group DID>`, from the group host's
+  `getActorGroups`, up to a thousand), which follows the All communities row until changed. The community page's bell
+  opens its row. Hiding a community here only keeps it out of the member's inbox: its requests still show on the
+  community's Activity tab. If the group host can't list the member's communities, only the All communities row is
+  drawn.
 - **Each plugin the member installed that holds the notify grant**. A plugin that loses the grant leaves the list.
   Its page links to the plugin's permissions, where the grant itself is taken away. Hiding a plugin doesn't change
   its grant.

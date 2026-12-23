@@ -5,7 +5,6 @@ import { actions, load } from "./+page.server.ts";
 const accounts = vi.hoisted(() => ({
   community: vi.fn(),
   communityStanding: vi.fn(),
-  communityMembers: vi.fn(),
   setCommunityJoinPolicy: vi.fn(),
   communityJoinForm: vi.fn(),
   communityAvatar: vi.fn(),
@@ -43,6 +42,8 @@ const post = (action: "joinPolicy" | "joinForm", body: URLSearchParams, member: 
   ).catch((cause: unknown) => cause);
 const save = (fields: Record<string, string>, member: typeof ME | null = ME) =>
   post("joinPolicy", new URLSearchParams(fields), member);
+/** An admin wherever they come in the member list, which the page does not read. */
+const ADMIN_TABS = ["public", "members", "admins"];
 const FORM = { rules: [{ title: "Be kind", text: "No insults." }], questions: ["Why join?"] };
 
 beforeEach(() => {
@@ -50,9 +51,8 @@ beforeEach(() => {
   accounts.community.mockResolvedValue({ ok: true, community: { ...GROUP, about: { displayName: "Riders" } } });
   accounts.communityStanding.mockResolvedValue({
     ok: true,
-    standing: { status: "member", joinPolicy: "approval", admits: true },
+    standing: { status: "member", tabs: ADMIN_TABS, joinPolicy: "approval", admits: true },
   });
-  accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member", "admin"] }] });
   accounts.communityJoinForm.mockResolvedValue({ ok: true, form: FORM });
   accounts.communityAvatar.mockResolvedValue({ ok: true, avatar: "file-1", cid: "about-1" });
 });
@@ -70,17 +70,20 @@ test("a visitor is sent to sign in, and a member who is no admin is refused", as
   const visitor = await visit();
   expect(isRedirect(visitor)).toBe(true);
   expect(visitor).toMatchObject({ status: 303 });
-  accounts.communityMembers.mockResolvedValue({ ok: true, members: [{ did: ME.did, roles: ["member"] }] });
+  const plain = { status: "member", tabs: ["public", "members"], admits: true };
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing: plain });
   const member = await visit(ME);
   expect(isHttpError(member)).toBe(true);
   expect(member).toMatchObject({ status: 403 });
-  accounts.communityStanding.mockResolvedValue({ ok: true, standing: { status: "none", admits: false } });
-  accounts.communityMembers.mockResolvedValue({ ok: false, code: "community.members_hidden" });
+  accounts.communityStanding.mockResolvedValue({
+    ok: true,
+    standing: { status: "none", tabs: ["public"], admits: false },
+  });
   expect(await visit(ME)).toMatchObject({ status: 403 });
 });
 
-test("a member list the host can't give is a failed load, not a refusal", async () => {
-  accounts.communityMembers.mockResolvedValue({ ok: false, code: "community.unreachable" });
+test("a standing the host can't give is a failed load, not a refusal", async () => {
+  accounts.communityStanding.mockResolvedValue({ ok: false, code: "community.unreachable" });
   expect(await visit(ME)).toMatchObject({ status: 503 });
 });
 

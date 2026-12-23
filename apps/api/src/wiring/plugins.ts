@@ -179,7 +179,7 @@ export function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },
