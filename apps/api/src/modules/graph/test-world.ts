@@ -93,20 +93,22 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
             : { ok: false, reason },
         );
       },
-      read: async (_viewer, space, repo, c, r) => {
+      read: async (viewer, space, repo, c, r) => {
+        if (gone.has(viewer)) return { ok: false, reason: "unavailable" };
         const value = spaces.get(`${space} ${repo} ${c} ${r}`);
         return value === undefined
           ? { ok: false, reason: "not_found" }
           : { ok: true, value, cid: await recordCid(value) };
       },
-      list: async (_viewer, space, repo, c) => ({
-        ok: true,
-        records: await Promise.all(
+      list: async (viewer, space, repo, c) => {
+        if (gone.has(viewer)) return { ok: false, reason: "unavailable" };
+        const records = await Promise.all(
           [...spaces]
             .filter(([k]) => k.startsWith(`${space} ${repo} ${c} `))
             .map(async ([k, value]) => ({ rkey: k.split(" ")[3] as string, value, cid: await recordCid(value) })),
-        ),
-      }),
+        );
+        return { ok: true, records };
+      },
       writers: (viewer, space, limit, cursor) =>
         inPages([
           ...new Set([...spaces.keys()].filter((k) => k.startsWith(`${space} `)).map((k) => k.split(" ")[1] as Did)),
