@@ -277,7 +277,9 @@ another client wrote to the PDS could name someone else's picture, and web keeps
 
 A picture with a crop draws only that window over its tile (`image-library/cropped-image.svelte`): an SVG whose
 viewBox is the window, since the CSP refuses a `style` attribute. A window that does not fit the file's pixel size
-(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile.
+(`crop.ts` `acceptedCrop`) is dropped once the file loads, and the whole picture covers the tile. `/images/` always
+answers the whole file to whoever may see the card, and the crop field tells the member so. An avatar is different: the
+browser cuts it before it is sent (`crop.ts` `cropFile`).
 
 When the route answers 404 or 503 the `<img>` is removed and the tile is the image again. `cards/picture-drawing.ts`
 notices the failure with an attachment rather than an `onerror` attribute: for an `onerror` on an `<img>`, Svelte's
