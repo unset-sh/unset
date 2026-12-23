@@ -693,10 +693,12 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
     const known = row.sourceCid !== null && sides.some(({ copy }) => copy.cid === row.sourceCid);
     if (!known || (second !== undefined && !(await sameCard(stores, did, first.copy, second.copy)))) return ask();
   }
+  // Neither store has it, and no server was ever asked to delete it: there was no such card.
+  if (first === undefined && closed.ok && row.unsent === true && (await narrowings.forget(did, row))) return true;
   let last: Narrowing | null = row;
   for (const { side, copy } of sides) {
     // Before the commit: whatever stops this, the next try only looks.
-    last = await narrowings.update(did, row, { sourceCid: null });
+    last = await narrowings.update(did, row, { sourceCid: null, unsent: undefined });
     if (last === null) return false;
     const removed = await remove(did, row.card, side, copy, moves.now());
     if (removed.ok) continue;

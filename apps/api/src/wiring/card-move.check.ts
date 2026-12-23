@@ -73,6 +73,7 @@ async function member(start: Place) {
     begin: async (...args) => (alive(), recorded.begin(...args)),
     update: async (...args) => (alive(), recorded.update(...args)),
     clear: async (...args) => (alive(), recorded.clear(...args)),
+    forget: async (...args) => (alive(), recorded.forget(...args)),
   };
   const moves: CardMoves = {
     stores,

@@ -87,9 +87,14 @@ export type Narrowing = {
    * own try was the last. `conflict`: it could not be deleted, and the member says what now.
    */
   readonly deletes?: true;
+  /**
+   * With `deletes`: nothing was on record for the card before, and no server was asked to delete it yet. Only then can
+   * the row be forgotten when no store has the card (`forget`): once one was asked, it may have been this that took it.
+   */
+  readonly unsent?: true;
 };
 
-export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes" | "unsent">;
 
 /** Every method throws when the store cannot answer. */
 export type Narrowings = {
@@ -108,10 +113,16 @@ export type Narrowings = {
     held: Narrowing,
     to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
       readonly deletes?: true | undefined;
+      readonly unsent?: undefined;
     },
   ) => Promise<Narrowing | null>;
   /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
   readonly clear: (did: Did, held: Narrowing) => Promise<void>;
+  /**
+   * Takes `held`, an `unsent` deletion of a card in neither store, off the record without a trace; false when a later ask
+   * replaced it, or the index still has the card, which others could then be shown.
+   */
+  readonly forget: (did: Did, held: Narrowing) => Promise<boolean>;
 };
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
@@ -165,7 +176,9 @@ export async function holdTo(narrowings: Narrowings, did: Did, known: readonly N
 export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
   if (before === undefined) return narrowings.clear(did, row);
   const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
-  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes });
+  // Kept by the row when it was so before.
+  const unsent = before.unsent === true ? {} : { unsent: undefined };
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes, ...unsent });
 }
 
 /** The level each card is still held to, by record key. */

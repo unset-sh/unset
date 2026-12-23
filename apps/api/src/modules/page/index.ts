@@ -411,6 +411,7 @@ export function plugin({
           if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
           // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
           const deletes = await holdDeletes(narrowings, session.did, body.documents);
+          if (deletes === undefined) return status(503, problem(503, "busy"));
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
           if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did))) {

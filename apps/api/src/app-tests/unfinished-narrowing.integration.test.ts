@@ -3785,6 +3785,130 @@ describe("a picture another app replaced under the same address", () => {
   });
 });
 
+describe("a deletion of a card that never was", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+  const remove = (w: World, keys: readonly string[], cid = CID) =>
+    w.ask("/me/page/documents", "PATCH", { documents: keys.map((rkey) => ({ rkey, cid, delete: true })) });
+  const LETTERS = "bcdefghijklmnopqrstuvwxyz";
+  const madeUp = (count: number, from = "z") =>
+    Array.from(
+      { length: count },
+      (_, n) => `3jzfcijpj2${from}${LETTERS[Math.floor(n / LETTERS.length)]}${LETTERS[n % LETTERS.length]}`,
+    );
+  const rows = async (w: World) => (await w.recorded()).filter(([card]) => !String(card).startsWith("/"));
+  const cidOf = async (w: World) => (await w.own()).cards.find((card) => card.rkey === SECRET)?.cid;
+
+  test("leaves nothing on record once the server says there is none", async () => {
+    const w = await world(CARDS);
+    const { status, body } = await remove(w, madeUp(5));
+    expect([status, body.undeleted]).toEqual([200, undefined]);
+    expect(body.refused).toHaveLength(5);
+    expect(await rows(w)).toEqual([]);
+  });
+
+  test("is held while the server is away, and forgotten by the page job after it", async () => {
+    const w = await world(CARDS);
+    w.gate.setAway(true);
+    expect((await remove(w, madeUp(5))).body.undeleted).toHaveLength(5);
+    await settle(w);
+    expect(await rows(w)).toHaveLength(5);
+    w.gate.setAway(false);
+    await settle(w);
+    expect(await rows(w)).toEqual([]);
+  });
+
+  test("is refused while the member has more waiting than both stores have places, and records none of it", async () => {
+    const w = await world(CARDS);
+    w.gate.setAway(true);
+    for (const from of ["x", "y"]) expect((await remove(w, madeUp(100, from))).status).toBe(200);
+    expect(await remove(w, madeUp(1))).toMatchObject({ status: 503, body: { code: "busy" } });
+    expect(await rows(w)).toHaveLength(200);
+    // One that waits already can be asked for again.
+    expect((await remove(w, madeUp(1, "x"))).status).toBe(200);
+    w.gate.setAway(false);
+    await settle(w);
+    expect(await rows(w)).toEqual([]);
+  });
+
+  test("stays on record while others could still be shown the card", async () => {
+    const w = await world(CARDS);
+    // Another app deleted it, and the index has not heard of that.
+    w.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+    const page = w.open.records.get(`${PAGE_COLLECTION}/self`) as { cards: unknown[] };
+    w.open.put(`${PAGE_COLLECTION}/self`, { ...page, cards: page.cards.slice(1) });
+    await remove(w, [SECRET]);
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await rows(w)).toEqual([[SECRET, "only-me", "finished"]]);
+  });
+
+  test.each(FAULTS)(
+    "a real one stays on record when a write of it %s",
+    async (fault) => {
+      let at = 1;
+      for (; at < 30; at += 1) {
+        const w = await world(CARDS);
+        const cid = (await cidOf(w)) as string;
+        w.gate.plan(at, fault);
+        await remove(w, [SECRET], cid).catch((error: unknown) => {
+          if (!(error instanceof Gone)) throw error;
+        });
+        const hit = w.gate.hit();
+        w.gate.clear();
+        await w.cutLock();
+        // Asked for again, as the member may, over whatever is on record.
+        await remove(w, [SECRET], cid);
+        for (let pass = 0; pass < 3; pass += 1) await w.finish();
+        // The index hears of nothing: only the row keeps the card from others.
+        expect(await w.everyone()).toEqual(onlyOther);
+        expect((await rows(w)).map(([card]) => card)).toEqual([SECRET]);
+        await w.index();
+        expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+        if (!hit) break;
+      }
+      expect(at).toBeGreaterThan(1);
+      expect(at).toBeLessThan(30);
+    },
+    60_000,
+  );
+
+  test("one that was sent and got no answer is never taken for one that never was", async () => {
+    const w = await world(CARDS);
+    const cid = (await cidOf(w)) as string;
+    // It lands, and the index hears of the end before the job looks.
+    w.gate.plan(await landingAt(w, cid), "lands but its answer is lost");
+    await remove(w, [SECRET], cid);
+    w.gate.clear();
+    const old = w.open.events();
+    await w.index();
+    for (let pass = 0; pass < 3; pass += 1) await w.finish();
+    expect((await rows(w)).map(([card]) => card)).toEqual([SECRET]);
+    expect(old.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+  });
+
+  /** Which write of a deletion is the repo's commit. */
+  const landingAt = async (_w: World, _cid: string): Promise<number> => {
+    for (let at = 1; at < 30; at += 1) {
+      const w = await world(CARDS);
+      w.gate.plan(at, "is refused");
+      await remove(w, [SECRET], (await cidOf(w)) as string).catch(() => undefined);
+      w.gate.clear();
+      if (w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)) {
+        const next = await world(CARDS);
+        next.gate.plan(at, "lands but its answer is lost");
+        await remove(next, [SECRET], (await cidOf(next)) as string).catch(() => undefined);
+        next.gate.clear();
+        if (!next.open.records.has(`${CARD_COLLECTION}/${SECRET}`)) return at;
+      }
+    }
+    throw new Error("no commit");
+  };
+});
+
 describe("a picture no public card shows any more", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },

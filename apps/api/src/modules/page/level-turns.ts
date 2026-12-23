@@ -122,6 +122,8 @@ export function createLevelTurns(deps: LevelTurnDeps) {
       await inTurn(turn, (own) => own.clear(did, held));
       if (turn !== undefined) Object.assign(turn, { known: null, opened: true });
     },
+    // Only ever a card's row, which is no choice of the page's level.
+    forget: (did, held) => inTurn(undefined, (own) => own.forget(did, held)),
   };
 
   /** Runs `work` in the page's turn. It stops at its next write once the member chooses again who sees the page. */

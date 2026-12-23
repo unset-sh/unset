@@ -239,18 +239,24 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), with the version the
   member deleted. Nobody else sees the card from then on. How it ends:
 
-  | What the PDS did                                | The row                     | What happens next                                           |
-  | ----------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
-  | Deleted it                                      | `settling`, then `finished` | Nothing                                                     |
-  | Was away, or the sign-in had ended              | `moving`                    | The page job deletes it, also right after the next sign-in  |
-  | Gave no answer, or one that proves nothing      | `moving`                    | The page job looks, and deletes it once if it is there      |
-  | Refused: a broken request, a missing permission | `conflict`                  | The member deletes it again or shows it again               |
-  | Refused, as the page had changed                | as before the deletion      | The save is a conflict, and the editor reads the page again |
+  | What the PDS did                                 | The row                     | What happens next                                           |
+  | ------------------------------------------------ | --------------------------- | ----------------------------------------------------------- |
+  | Deleted it                                       | `settling`, then `finished` | Nothing                                                     |
+  | Was away, or the sign-in had ended               | `moving`                    | The page job deletes it, also right after the next sign-in  |
+  | Gave no answer, or one that proves nothing       | `moving`                    | The page job looks, and deletes it once if it is there      |
+  | Refused: a broken request, a missing permission  | `conflict`                  | The member deletes it again or shows it again               |
+  | Refused, as the page had changed                 | as before the deletion      | The save is a conflict, and the editor reads the page again |
+  | Has no such card, and was not asked to delete it | taken away                  | Nothing: there was no such card                             |
 
   The job (`card-visibility.ts` `finishDelete`) asks the member instead when the card is no longer that version, or
   when its own try got no answer and the card is still there. The save's answer lists such deletions in `undeleted`, with
   `again` while the job goes on, and `GET /me/page/documents` marks the card `deleting`. Words in the same save stay in
   the editor until a try succeeds. An edited card shows its old words until the index hears of it.
+
+  A row says until its first delete is sent that no server was asked (`unsent`). Only such a row, with nothing recorded
+  for the card before, is taken away (`forget`), and only when both stores say they have no such card and the index has
+  none: after a delete was sent, a missing card may be one it took, and the row stays. At most 200 such rows wait for a
+  member's PDS, as many as both their pages have places; one more answers 503 `busy`, and nothing of that save is done.
 
 - A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
   change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people

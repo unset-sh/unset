@@ -17,6 +17,7 @@ const settled = {
     begin: () => Promise.reject(new Error("no card is deleted")),
     update: () => Promise.reject(new Error("no change is unfinished")),
     clear: () => Promise.reject(new Error("no change is unfinished")),
+    forget: () => Promise.reject(new Error("no change is unfinished")),
   },
   moveInside: () => Promise.reject(new Error("no card has to move")),
 };

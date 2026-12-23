@@ -15,6 +15,7 @@ import {
   REOPENED,
   WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
@@ -47,14 +48,19 @@ const DOUBLINGS = 7;
  * know the word reads the strictest level (`levelOf`).
  */
 const DELETED = "deleted";
-const ownLevelOf = (change: { readonly ownLevel: Narrowing["ownLevel"]; readonly deletes?: true | undefined }) =>
-  change.deletes === true ? DELETED : change.ownLevel;
+/** The same, while no server was asked to delete it (`Narrowing.unsent`). */
+const DELETED_UNSENT = "deleted-unsent";
+const ownLevelOf = (
+  change: Pick<Narrowing, "ownLevel"> & { readonly [K in "deletes" | "unsent"]?: true | undefined },
+) => (change.deletes !== true ? change.ownLevel : change.unsent === true ? DELETED_UNSENT : DELETED);
+const deletes = (ownLevel: string | null) => ownLevel === DELETED || ownLevel === DELETED_UNSENT;
 
 const narrowingOf = (row: Row): Narrowing => ({
   card: row.card,
   level: levelOf(row.level),
-  ownLevel: row.own_level === null || row.own_level === DELETED ? null : levelOf(row.own_level),
-  ...(row.own_level === DELETED ? { deletes: true as const } : {}),
+  ownLevel: row.own_level === null || deletes(row.own_level) ? null : levelOf(row.own_level),
+  ...(deletes(row.own_level) ? { deletes: true as const } : {}),
+  ...(row.own_level === DELETED_UNSENT ? { unsent: true as const } : {}),
   withPage: row.with_page,
   version: row.version,
   state: row.state,
@@ -152,6 +158,18 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
         INSERT INTO app.page_narrowing (did, card, level, state, due_at)
         SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone WHERE state = 'here'
         ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`);
+    },
+    // One statement with the look at the index, and no REOPENED row: nobody was shown a card that never was.
+    async forget(did, held) {
+      const gone = await db.execute(sql`
+        WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state)
+        DELETE FROM app.page_narrowing AS n USING account
+         WHERE n.did = ${did} AND n.card = ${held.card} AND n.version = ${held.version}::uuid
+           AND n.state = ${held.state} AND n.own_level = ${DELETED_UNSENT}
+           AND NOT EXISTS (SELECT 1 FROM appview.record r
+                            WHERE r.did = n.did AND r.collection = ${CARD_COLLECTION} AND r.rkey = n.card)
+        RETURNING n.card`);
+      return gone.length > 0;
     },
     async wake(limit = 100) {
       await db.execute(sql`

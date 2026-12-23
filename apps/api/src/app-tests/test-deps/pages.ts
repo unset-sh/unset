@@ -66,6 +66,7 @@ export const pageDefaults = {
     begin: unused("narrowings.begin"),
     update: unused("narrowings.update"),
     clear: unused("narrowings.clear"),
+    forget: unused("narrowings.forget"),
   },
   shownLevel: () => Promise.resolve(undefined),
   pageChanges: { enqueue: unused("pageChanges.enqueue") },
