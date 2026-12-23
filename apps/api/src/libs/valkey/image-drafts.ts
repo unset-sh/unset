@@ -66,9 +66,15 @@ const VERDICT_S = 300;
 /** How long the known-abuse screen's verdict on a picture is kept. A new list asks again at once. */
 const SCREENED_S = 30 * DAY_S;
 
-/** The known-abuse screen's verdicts on pictures from other servers (modules/image/found-pictures.ts), each good for the `list` it was given by. */
+/** Raise it when pictures are hashed, or hashes read or matched, in another way: older verdicts then stop counting. */
+const SCREEN_VERSION = 2;
+
+/**
+ * The known-abuse screen's verdicts on pictures from other servers (modules/image/found-pictures.ts), each good for the
+ * `list` it was given by and for `SCREEN_VERSION`.
+ */
 export function createScreenVerdicts(client: ValkeyClient, list: string): CheckVerdicts {
-  return verdictsOf(client, (hash) => `picture-screen:${list}:${hash}`, SCREENED_S);
+  return verdictsOf(client, (hash) => `picture-screen:${SCREEN_VERSION}:${list}:${hash}`, SCREENED_S);
 }
 
 const HOUR_MS = 60 * 60 * 1000;

@@ -495,7 +495,8 @@ is only a copy in Valkey, for 30 days and for one list. When that is gone, or th
 list of the kept hashes, without the worker. So a new list is asked of every picture before it is next shown, and those
 it does not have show without a gap. A picture nobody looks at is not asked about, as the table does not say whose it is.
 A row goes a year after its picture was last looked at; the picture is then screened as a new one. When the worker's
-hashing changes, a migration must empty the table.
+hashing changes, a migration must empty the table. `SCREEN_VERSION` (`libs/valkey/image-drafts.ts`) goes up then, and
+also when the hashes are read or matched in another way, so that no verdict given before counts.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
