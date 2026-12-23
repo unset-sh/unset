@@ -192,7 +192,12 @@ async function world() {
   function resolved(actor: string) {
     return Promise.resolve({ did: actor, handle: { status: "unknown" }, pds: new URL(PDS) });
   }
-  const stores = { pool, lockPool, pageLockPool: lockPool, sessionStore: { get: () => Promise.resolve(undefined) } };
+  const stores = {
+    pool,
+    lockPool,
+    memberServerLockPool: lockPool,
+    sessionStore: { get: () => Promise.resolve(undefined) },
+  };
   /** One process's own wiring of members' pages. */
   const processOf = (more: object) =>
     wirePageCards({ log: silent, ...stores, pdsCall, facts, ...more } as never, images as never);
@@ -245,7 +250,7 @@ async function world() {
       dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run },
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
       pageChanges: { enqueue: api.pageChanges.enqueue },
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },

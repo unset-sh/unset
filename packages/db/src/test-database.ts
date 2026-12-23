@@ -57,7 +57,8 @@ export type TestPostgres = {
   readonly stop: () => Promise<void>;
 };
 
-export type RuntimeRole = "backend" | "backend_auth" | "door" | "indexer" | "plugin_operator";
+const RUNTIME_ROLES = ["backend", "backend_auth", "door", "indexer", "plugin_operator"] as const;
+export type RuntimeRole = (typeof RUNTIME_ROLES)[number];
 
 /** Connects as the superuser, creates `migrator` when missing, and tracks the databases it makes. */
 export async function startTestPostgres(): Promise<TestPostgres> {
@@ -148,7 +149,12 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         password: migratorPassword,
         tls: false as const,
       };
-      const result = await changingRoles(() => migrate({ connection, ...MIGRATIONS, log: silent, retryDelaysMs: [] }));
+      const result = await changingRoles(async () => {
+        const migrated = await migrate({ connection, ...MIGRATIONS, log: silent, retryDelaysMs: [] });
+        // The limits are one deployment's. Here every test file beside this one signs in with the same roles.
+        if (migrated.ok) for (const role of RUNTIME_ROLES) await admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
+        return migrated;
+      });
       if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
       return database;
     },

@@ -97,6 +97,7 @@ const DELETION_REQUEST = {
   sign_in_again: "account.request_sign_in_again",
   not_needed: "account.not_needed",
   not_found: "account.no_request",
+  deletion_begun: "account.deletion_begun",
   authorization_unavailable: "account.unavailable",
   invalid_request: "account.unavailable",
   failed: "account.unavailable",

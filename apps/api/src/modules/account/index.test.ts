@@ -198,7 +198,10 @@ describe("deleting the caller's account", () => {
           },
           deletionRequests: {
             ...testDeps().deletionRequests,
-            deleteWith: async (_headers, work) => (taken.ok ? { ...taken, result: await work() } : taken),
+            deleteWith: async (_headers, work) =>
+              taken.ok
+                ? { ...taken, result: await work({ request: "asked", lost: new AbortController().signal }) }
+                : taken,
             tellDeleted: async (email) => void told.push(email),
           },
         }),
@@ -225,7 +228,11 @@ describe("deleting the caller's account", () => {
           accounts: { delete: async () => outcome },
           deletionRequests: {
             ...testDeps().deletionRequests,
-            deleteWith: async (_headers, work) => ({ ok: true, email: "me@example.com", result: await work() }),
+            deleteWith: async (_headers, work) => ({
+              ok: true,
+              email: "me@example.com",
+              result: await work({ request: "asked", lost: new AbortController().signal }),
+            }),
             tellDeleted: async (email) => void told.push(email),
           },
         }),

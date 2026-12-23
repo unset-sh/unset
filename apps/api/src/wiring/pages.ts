@@ -20,7 +20,18 @@ export function wirePages(
   { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, narrowings, pageLease, leasedCall, pageCards, pageChanges, finishPage, copies, dropAvatar }: PageCards,
+  {
+    pages,
+    narrowings,
+    pageLease,
+    levelTurns,
+    leasedCall,
+    pageCards,
+    pageChanges,
+    finishPage,
+    copies,
+    dropAvatar,
+  }: PageCards,
   { raisePluginEvent }: PluginWiring,
   pageJob: Pick<PageJob, "prompt">,
 ) {
@@ -68,7 +79,7 @@ export function wirePages(
     pages,
     publishAudiences,
     settlePage,
-    runPageMutation: pageLease.run,
+    runPageMutation: levelTurns.run,
     routes: {
       profiles: {
         ...profiles,
@@ -89,6 +100,8 @@ export function wirePages(
         withdraw: copies.withdraw,
         expect: copies.expect,
         run: pageLease.run,
+        choose: levelTurns.choose,
+        held: pageLease.held,
       },
       styles: createStyles(
         createRecordStore(pdsCall, {

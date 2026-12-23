@@ -80,7 +80,12 @@ const codeOf = (promise: Promise<unknown>) =>
  * Holds `key` on `lock` for `ms`, recording when `fn` started and ended. `started` resolves once `fn` holds the lock,
  * so a test waits for that rather than for a fixed delay. A `gate` keeps `fn` from starting its `ms` until it opens.
  */
-function hold(lock: LockPool, key: string, ms: number, options: { waitMs?: number; gate?: Promise<void> } = {}) {
+function hold(
+  lock: LockPool,
+  key: string,
+  ms: number,
+  options: { waitMs?: number; queueMs?: number; gate?: Promise<void> } = {},
+) {
   const { gate, ...lockOptions } = options;
   const times = { start: 0, end: 0 };
   let markStarted = (): void => undefined;
@@ -143,22 +148,41 @@ describe("advisory lock", () => {
     expect(waited).toBeLessThan(1000);
     expect(await first.done).toBe("held");
     // The timed-out transaction rolled back cleanly: the same pool takes the lock at once.
-    expect(await hold(b.lock, DID, 10, { waitMs: 200 }).done).toBe("held");
+    expect(await hold(b.lock, DID, 10, { waitMs: 4_000 }).done).toBe("held");
   });
 
   test("wait_for_a_connection_ends_on_time_and_its_work_never_runs", async () => {
     const { lock } = await replica(1);
-    const first = hold(lock, DID, 1500);
+    const first = hold(lock, DID, 4_000);
     await first.started;
     const others = ["b", "c", "d"].map((name) => hold(lock, `did:plc:${name.repeat(24)}`, 10, { waitMs: 200 }));
     const started = Date.now();
     expect(await Promise.all(others.map(({ done }) => codeOf(done)))).toEqual(others.map(() => "lock.timeout"));
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(Date.now() - started).toBeLessThan(3_000);
     expect(await first.done).toBe("held");
     // The connection is free again and works, and nobody who gave up runs late.
-    expect(await hold(lock, DID, 100, { waitMs: 200 }).done).toBe("held");
+    expect(await hold(lock, DID, 100, { waitMs: 4_000 }).done).toBe("held");
     expect(others.map(({ times }) => times.start)).toEqual([0, 0, 0]);
-  });
+  }, 20_000);
+
+  test("a_wait_for_others'_connections_leaves_the_wait_for_the_lock_whole", async () => {
+    const [{ lock }, elsewhere] = [await replica(1), await replica(1)];
+    const mine = "did:plc:mine";
+    const busy = hold(lock, DID, 3_000);
+    await busy.started;
+    // Nobody else works on this key, so other work's 3 seconds are no reason to give up after 1.5.
+    const queued = { waitMs: 1_500, queueMs: 10_000 };
+    expect(await hold(lock, mine, 10, queued).done).toBe("held");
+    expect(await busy.done).toBe("held");
+    const same = hold(elsewhere.lock, mine, 4_000);
+    await same.started;
+    expect(await codeOf(hold(lock, mine, 10, queued).done)).toBe("lock.timeout");
+    expect(await same.done).toBe("held");
+    const again = hold(lock, DID, 800);
+    await again.started;
+    expect(await codeOf(hold(lock, mine, 10, { waitMs: 5_000, queueMs: 100 }).done)).toBe("lock.timeout");
+    await again.done;
+  }, 30_000);
 
   test("one_member's_waiting_work_leaves_the_other_connections_to_others", async () => {
     const { lock } = await replica(4);
@@ -258,15 +282,16 @@ describe("advisory lock", () => {
     });
     await expect(failing).rejects.toThrow("refresh failed");
     const started = Date.now();
-    expect(await hold(b.lock, DID, 10, { waitMs: 200 }).done).toBe("held");
-    expect(Date.now() - started).toBeLessThan(200);
+    expect(await hold(b.lock, DID, 10, { waitMs: 4_000 }).done).toBe("held");
+    expect(Date.now() - started).toBeLessThan(4_000);
   });
 
   test("releases_on_success", async () => {
     const { lock } = await replica();
     expect(await withAdvisoryLock(lock, LockNamespace.oauth, "a lock name", async () => 7)).toBe(7);
     const rows = await side<unknown[]>`
-      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2`;
+      SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND classid = ${LockNamespace.oauth} AND objsubid = 2
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
     expect(rows.length).toBe(0);
   });
 

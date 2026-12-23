@@ -1,14 +1,15 @@
 // Deleting the account without a confirmation, for a member who has a way to confirm and cannot use it: a request kept
 // as one Better Auth verification row per member (`deletionRequestKey`), holding when it was made and lapsing with the
 // row. The request alone deletes nothing: DELETE /me/account accepts it once DELETE_WAIT_S has passed, from a session
-// signed in within ten minutes, and the erasure deletes it with the account, so a deletion that fails can be tried
-// again. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
+// signed in within ten minutes, and the start of the erasure uses it up in its own transaction, so a deletion that never
+// began can be tried again and one that has can no longer be cancelled. Every session but the asking one gets a notice, sessions signed in later too, and any may cancel it.
 import {
   DELETE_WAIT_S,
   DELETE_WINDOW_S,
   type DeletionRequest,
   type DeletionRequestsPort,
 } from "../../modules/account/contracts.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S, readSession } from "./better-auth.ts";
 import { changeGate } from "./confirmations.ts";
@@ -23,8 +24,13 @@ export type DeletionRequestOptions = {
   readonly sendMail: SendMail | undefined;
   /** Hears that a warning was refused or never answered, by which one it was. */
   readonly mailFailed: (warning: Warning, result: "failed" | "unanswered") => void;
-  /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */
-  readonly alone: <T>(userId: string, work: () => Promise<T>) => Promise<T>;
+  /**
+   * Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock); its `lost` aborts when
+   * that no longer holds.
+   */
+  readonly alone: <T>(userId: string, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  /** Whether `did`'s account is erased or being erased (erased-members.ts). */
+  readonly leaving: (did: Did) => Promise<boolean>;
   readonly now?: () => Date;
 };
 
@@ -48,7 +54,7 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, mailFailed, alone, now = () => new Date() }: DeletionRequestOptions,
+  { announce, sendMail, mailFailed, alone, leaving, now = () => new Date() }: DeletionRequestOptions,
 ): DeletionRequestsPort {
   const sessionOf = (headers: Headers) => readSession(auth, headers);
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
@@ -151,22 +157,25 @@ export function createDeletionRequests(
       const userId = found.user.id;
       return alone(userId, async () => {
         const row = await pending(userId);
-        if (row === null || requestOf(row).id !== id) return "not_found";
-        return (await takeBack(userId, row)) ? "ok" : "not_found";
+        if (row !== null && requestOf(row).id === id && (await takeBack(userId, row))) return "ok";
+        // The start of a deletion ends every session with the request it uses up.
+        if ((await sessionOf(headers)) !== null) return "not_found";
+        const did = parseDid(found.session.did ?? "");
+        return did !== null && (await leaving(did)) ? "begun" : "no_session";
       });
     },
 
     async deleteWith(headers, work) {
       const first = await sessionOf(headers);
       if (first === null) return { ok: false, reason: "no_session" };
-      return alone(first.user.id, async () => {
+      return alone(first.user.id, async (lost) => {
         const found = await sessionOf(headers);
         if (found === null) return { ok: false, reason: "no_session" } as const;
         const row = await pending(found.user.id);
         if (row === null) return { ok: false, reason: "none" } as const;
         if (now().getTime() < requestOf(row).deletableFrom.getTime()) return { ok: false, reason: "waiting" } as const;
         if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" } as const;
-        return { ok: true, email: emailOf(found), result: await work() } as const;
+        return { ok: true, email: emailOf(found), result: await work({ request: row.value, lost }) } as const;
       });
     },
 

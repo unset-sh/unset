@@ -35,11 +35,7 @@ release_complete "$(release_file "$commit")" "$commit" ||
   { echo "Nothing was changed: $commit has no complete release. Run ./images.sh $commit first" >&2; exit 1; }
 tree=$(mktemp -d)
 locked=""
-give_lock_back() {
-  if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi
-  locked=""
-}
-trap 'give_lock_back; rm -rf "$tree"' EXIT
+trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; rm -rf "$tree"' EXIT
 git -C "$root" archive "$commit" deploy packages/lexicons/lexicons | tar -x -C "$tree"
 source=$tree/deploy/environments/k3s-staging
 [[ -d $source ]] || { echo "Nothing was changed: $commit has no K3s environment" >&2; exit 1; }
@@ -107,16 +103,22 @@ stop_other_locks() {
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
 }
+rolled_out() {
+  local each
+  for each in "$@"; do k rollout status "$each" --timeout=600s; done
+}
+
+# One deployment runs at a time: this creates the lock, or stops when it is there.
 take_lock() {
+  # The lock lives in the namespace, so only a new cluster gets that first.
+  local namespace
+  namespace=$(kubectl get namespace unset --ignore-not-found -o name)
+  [[ -n $namespace ]] || kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
   k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
     echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
     exit 1
   }
   locked=yes
-}
-rolled_out() {
-  local each
-  for each in "$@"; do k rollout status "$each" --timeout=600s; done
 }
 
 # Once before anything is applied: a release that does not render, or names another image, changes nothing.
@@ -127,22 +129,23 @@ if grep -q "name: openfga$" "$tree/app.yaml"; then
   [[ $(grep '^AUTHZ_MODE=' "$source/app/api.env") == AUTHZ_MODE=postgres ]] || { echo "Nothing was changed: $commit does not let Postgres decide permissions (AUTHZ_MODE)" >&2; exit 1; }
   # Its own scripts know how to set OpenFGA up. They read Git, so they run from a checkout, with this folder's local/.
   git -C "$root" -c core.hooksPath=/dev/null worktree add --quiet --detach "$tree/back" "$commit"
-  trap 'give_lock_back; git -C "$root" worktree remove --force "$tree/back"; rm -rf "$tree"' EXIT
-  ln -s "$PWD/local" "$tree/back/deploy/environments/k3s-staging/local"
-  # They take the lock themselves, and do not stop an API that takes turns in another way.
+  trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi; git -C "$root" worktree remove --force "$tree/back"; rm -rf "$tree"' EXIT
+  back=$tree/back/deploy/environments/k3s-staging
+  ln -s "$PWD/local" "$back/local"
+  # They stop no API whose locks differ, so that is done here, and nobody may start one until they are done. So this run
+  # holds the lock from before to after, and its copy of their deploy.sh neither takes nor gives back one of its own.
+  sed -e 's/^k create configmap deploy-lock .* || {$/[[ -n deploy-lock ]] || {/' -e 's/^locked=yes$/locked=/' "$back/deploy.sh" > "$tree/held.sh"
+  [[ $(diff "$back/deploy.sh" "$tree/held.sh" | grep -c '^>') == 2 ]] || { echo "Nothing was changed: the deploy.sh of $commit takes its lock in a way this one does not know" >&2; exit 1; }
+  cat "$tree/held.sh" > "$back/deploy.sh"
   take_lock
   stop_other_locks
-  give_lock_back
-  "$tree/back/deploy/environments/k3s-staging/deploy.sh" "$commit"
+  "$back/deploy.sh" "$commit"
   exit
 fi
 if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
   echo "Nothing was changed: $commit runs plugin-worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
   exit 1
 fi
-# The lock lives in the namespace, so only a new cluster gets that first.
-namespace=$(kubectl get namespace unset --ignore-not-found -o name)
-[[ -n $namespace ]] || kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 take_lock
 # Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
 # While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the

@@ -533,7 +533,7 @@ it the `backend` role runs out of connections during a rolling restart.
 **Stop every old API copy before the new one starts when the two take turns at a member's data in different ways.** The
 API's name for its way is `unset.sh/member-locks` in [kubernetes.yaml](../../services/unset/kubernetes.yaml); compare it
 between the running commit and the next (`git diff <running> <next> -- deploy/services/unset/kubernetes.yaml`). It is
-new with migration `20261222205907_work_lease`, and an API from before that has none. Two copies that differ do not see
+new with migration `20261223000500_work_lease`, and an API from before that has none. Two copies that differ do not see
 each other's turns ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)), so both could change one page or
 spend one refresh token at once. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:

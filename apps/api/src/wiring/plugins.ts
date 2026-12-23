@@ -49,8 +49,8 @@ export function wirePlugins(
     guard,
     pool,
     pdsCall,
-    pluginDataLockPool,
-    pluginInstallLockPool,
+    ownStoreLockPool,
+    outerLockPool,
     queueValkey,
     authorizer,
     publicPages,
@@ -106,9 +106,9 @@ export function wirePlugins(
         };
   // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
   const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
-    withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work);
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
   const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
-    withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
+    withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined || offered === undefined || pluginData === undefined
       ? undefined

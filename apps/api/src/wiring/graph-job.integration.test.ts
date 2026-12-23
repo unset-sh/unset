@@ -453,12 +453,16 @@ test("a host that stays away wears nothing out, and the ending is delivered once
   await endUndelivered();
   hosts.setDown(true);
   const app = start("only");
-  const tries = () => app.logged("graph.sync_failed").filter(({ attempt }) => Number(attempt) >= 10);
-  await until(async () => {
+  /** The failures in a row, written as a visit ends; 0 while one is under way. */
+  const failures = () => sql(`SELECT attempts FROM app.graph_due WHERE did = '${A}'`).then(Number);
+  // Each visit has ended before the next is due, so none is left that ends in an hour's wait once the host is back.
+  for (let before = 0; before < 10; before = await failures()) {
     await makeDue();
-    await app.prompt(A);
-    return tries().length > 0;
-  }, 60_000);
+    await until(async () => {
+      await app.prompt(A);
+      return (await failures()) > before;
+    });
+  }
   expect(await queued(A)).toBe(true);
   hosts.setDown(false);
   await makeDue();

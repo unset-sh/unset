@@ -29,5 +29,35 @@ export function createPool(options: PoolOptions): Pool {
   });
 }
 
+/** Bun lets whoever was refused a connection wait for one of the pool's others, so only the time tells. */
+const IN_FULL_MS = 4_000;
+
+/**
+ * Says, once, whether every connection `pools` may have can be opened together: all are, and given back. A login or a
+ * server that is full refuses some, while a query on one that is open already would still be answered. Asked again only
+ * until it has succeeded, and by one caller at a time.
+ */
+export function opensInFull(pools: readonly Pool[]): () => Promise<void> {
+  let opened: Promise<void> | undefined;
+  const open = async () => {
+    const asked = pools.flatMap((pool) => Array.from({ length: pool.options.max ?? 1 }, () => pool.reserve()));
+    const late = Promise.withResolvers<never>();
+    const timer = setTimeout(() => late.reject(new Error("connections refused")), IN_FULL_MS);
+    try {
+      await Promise.race([Promise.all(asked), late.promise]);
+    } finally {
+      clearTimeout(timer);
+      // Those still waiting get one of the others now, and give it back too. One that failed has none.
+      // ast-grep-ignore: no-silent-catch
+      for (const each of asked) void each.then((connection) => connection.release()).catch(() => undefined);
+    }
+  };
+  return () =>
+    (opened ??= open().catch((error: unknown) => {
+      opened = undefined;
+      throw error;
+    }));
+}
+
 /** How a pool is asked, for the adapters that hold no table of the app's own (libs/auth, libs/tap). */
 export { createDb, type Db, ping, sqlstateOf } from "@unset-sh/db";
