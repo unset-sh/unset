@@ -61,6 +61,7 @@ export const COMPLETE_FAILURES = [
   "pds_unreachable",
   "failed",
   "scope_missing",
+  "spaces_unsupported",
 ] as const;
 export type StartFailure = (typeof START_FAILURES)[number];
 export type CompleteFailure = (typeof COMPLETE_FAILURES)[number];

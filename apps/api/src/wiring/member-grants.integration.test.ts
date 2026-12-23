@@ -3,16 +3,14 @@
 // about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
 // directory are stand-ins; the OAuth library, the stores, the locks and the cascade to browser sessions are real.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { IdentityError } from "../shared/identity/index.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { memberGrants, sealer, silent } from "./test-member-grants.ts";
+import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
 const FOUNDER = "did:plc:ffffffffffffffffffffffff";
@@ -110,13 +108,14 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
     groupGrants: createGroupGrantStores<SavedSession>({ pool: breakable(pool, broken, "store"), sealer, log: silent }),
     /** A whole sign-in, from the PDS's page to the browser's session row, as the sign-in route runs one. */
     async signIn(browser: string) {
-      await grants.client.authorize(PDS, { scope: SCOPE });
-      const callback = new URLSearchParams({ code: "code", iss: PDS, state: server.lastState });
-      await grants.signInLock.during(async () => {
-        await grants.client.callback(callback);
-        await sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-          SELECT now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`);
-      });
+      await signInOver(
+        grants,
+        did,
+        async () => new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }),
+        () =>
+          sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+            SELECT now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`),
+      );
     },
     callPds: () => grants.pdsCall(null, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true }),
   };
@@ -564,14 +563,7 @@ async function until(ready: () => boolean) {
   if (!ready()) throw new Error("it never happened");
 }
 
-const grantOf = (on: Replica) =>
-  createGrant({
-    client: on.client,
-    dropTokenSet: (account) => on.signInLock.tokenSets.del(account),
-    scopes: on.signInLock,
-    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
-    log: silent,
-  });
+const grantOf = (on: Replica) => grantOver(on);
 
 // The lock of a sign-in or a sign-out goes with its connection, and the work goes on. What it still writes or deletes
 // must then leave alone what the other replica stored since. Each case runs with either replica as the one that fails.
@@ -600,35 +592,36 @@ for (const failing of ["first", "second"] as const) {
       return working;
     }
 
-    test("in a sign-in, it does not write over a newer sign-in", async () => {
+    test("in a sign-in that has stored its credentials, both it and a newer sign-in stay", async () => {
       const { a, b } = await pair();
       await b.signIn("old");
       expect(
         await revokingAt(
-          () => a.signIn("stale"),
+          () => a.signIn("earlier"),
           () => b.signIn("new"),
         ),
-      ).toBe("failed");
+      ).toBe("done");
       expect(await access(b)).toBe("at-3-0");
-      expect(await browsers()).toEqual(["old", "new"]);
+      expect((await browsers()).sort()).toEqual(["earlier", "new", "old"]);
       expect((await b.callPds()).kind).toBe("ok");
     });
 
-    test("in a sign-in that cannot store its credentials, it deletes nothing newer", async () => {
-      const broken: Broken = {};
-      const { a, b } = await pair(broken);
+    test("right before a sign-in stores its credentials, it does not write over a newer sign-in", async () => {
+      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const { a, b } = await pair({}, pause);
       await b.signIn("old");
-      expect(
-        await revokingAt(
-          () => a.signIn("stale"),
-          async () => {
-            broken.writes = "before";
-            await b.signIn("new");
-          },
-        ),
-      ).toBe("failed");
+      const stale = a.signIn("stale").then(
+        () => "done",
+        () => "failed",
+      );
+      await pause.reached;
+      await loseLocks();
+      await b.signIn("new");
+      pause.resume();
+      expect(await stale).toBe("failed");
       expect(await access(b)).toBe("at-3-0");
       expect(await browsers()).toEqual(["old", "new"]);
+      expect((await b.callPds()).kind).toBe("ok");
     });
 
     test("in a sign-in, it brings nothing back after a sign-out", async () => {

@@ -323,19 +323,29 @@ Postgres.
 
 ## Sign-in lock (`libs/atproto/oauth/sign-in-lock.ts`)
 
-The OAuth library's `callback` revokes the account's stored token set and deletes it before it stores the new one.
-Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). Without a lock:
+Every unset.sh session rides on its DID's token set and is deleted with it (migration 0006). The OAuth library's own
+`callback` ends the account's stored token set and deletes it before anyone could refuse the new one, so a sign-in does
+not run it over our store. It goes in this order (`oauth/grant.ts` `finish`), and everything that can refuse comes before
+the stored set is touched:
 
-- a sign-in on a second browser would delete the first browser's session and every other session of the account;
-- a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
-  just stored.
+1. Read the sign-in's state without spending it. None: `expired`.
+2. Compare the browser's nonce. Another browser: `state_mismatch`, and the one that started it can still finish.
+3. Take the state in one statement, so of two equal answers one goes on, and exchange the code. The new set is in memory.
+4. The account is the one the handle named, else `account_mismatch`.
+5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
+   `scope_missing`. A server that answers 501: `spaces_unsupported`. Any other answer is no answer: `pds_unreachable`.
+6. Store the new set over the old one in one write (`replace`), then end the old one at its server.
 
-So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
-library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
+A refusal, or a write that is known not to have landed, ends the new set alone. When it cannot be known whether the write
+landed, neither is ended. A process that dies in between leaves the old set stored and working.
+
+Without a lock, a last browser signing out at that moment could count no sessions and then revoke the set the new sign-in
+had just stored.
+
+So a sign-in (`during`, from `replace` on) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
+lock, the one the library takes around every token read, until the scope ends. Inside a scope, the library's lock calls
 for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
-library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
-scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+library asks (a second client from the same bounded pool could wait on itself). An `exclusive` scope's lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the lock went.
 
@@ -346,12 +356,12 @@ read or wrote, by their ciphertext, and names them in everything it stores or de
 
 | Work                                      | May store over                                           | May delete                   |
 | ----------------------------------------- | -------------------------------------------------------- | ---------------------------- |
-| A sign-in that read a set                 | only that set; not at all once it knows its lock is lost | that set, and its own        |
+| A sign-in that found a set                | only that set; not at all once it knows its lock is lost | its own                      |
 | A sign-in that found none                 | nothing: it stores only where there is still none        | its own                      |
 | A renewal                                 | only the set it read                                     | the same                     |
 | A sign-out, or the deletion of an account | does not store                                           | the set stored when it began |
 
-So a sign-in fails when the set it read is gone, because the member signed out or deleted their account meanwhile. They
+So a sign-in fails when the set it found is gone, because the member signed out or deleted their account meanwhile. They
 can sign in again. A set that turns out dead and is deleted in that moment has the same effect.
 
 A sign-out or a deletion never hands the OAuth library another set than the one it began with, or the library would revoke

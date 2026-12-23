@@ -8,9 +8,11 @@ import {
   type SavedSession,
   type SavedState,
 } from "../libs/atproto/oauth/oauth-client.ts";
+import type { GrantOptions } from "../libs/atproto/oauth/grant.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
+import { askForPrivateSpace } from "../libs/atproto/pds/private-space-check.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
 import { createRequestLock } from "../libs/postgres/lock.ts";
@@ -110,10 +112,13 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     client,
     clientFor,
     metadata: oauthClientMetadata,
+    exchange,
+    endSaved,
   } = await createOAuthClient({
     redirectUri: options.redirectUri,
     ...(options.signingKeyset ? { signingKeyset: options.signingKeyset } : {}),
-    stateStore,
+    // The library reads a state only to finish its sign-in, then deletes it. Taken at once, it finishes one callback.
+    stateStore: { ...stateStore, get: (state) => stateStore.take(state) },
     sessionStore: signInLock.tokenSets,
     requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
     groupLock: (name, fn) => groupLock(name, renewals.under(fn)),
@@ -139,6 +144,17 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     /** For the process's stop, before its pools close: no refresh token is spent from here on, and those spent land. */
     finishRenewals: () => renewals.finish(),
     client,
+    /** What a sign-in is made of (grant.ts), but for the lookup of a handle and where new accounts are made. */
+    signInParts: {
+      client,
+      pending: async (state: string) => (await stateStore.get(state))?.appState,
+      exchange,
+      endSaved,
+      askForSpaces: askForPrivateSpace,
+      dropTokenSet: (did: string) => signInLock.tokenSets.del(did),
+      scopes: signInLock,
+      log,
+    } satisfies Partial<GrantOptions>,
     /** The client over one member's community grants (group-grants.ts), storing a renewal within the time it has. */
     clientFor: (grants: GroupGrantStore<SavedSession>) =>
       clientFor({ ...grants, set: (group, value) => grants.set(group, value, renewals.storeUntil()) }),

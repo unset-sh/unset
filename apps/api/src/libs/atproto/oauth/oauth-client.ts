@@ -65,9 +65,23 @@ export function savedSession(session: Session): SavedSession {
   return { ...rest, dpopJwk: privateJwkOf(dpopKey) };
 }
 
-/** A store of library values over a store of JSON-safe ones: the DPoP key crosses as a JWK. */
-function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
+/** The library's session from what `savedSession` made of it, its DPoP key usable again. */
+export async function openedSession({ dpopJwk, ...rest }: SavedSession): Promise<Session> {
+  return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) };
+}
+
+function savedState({ dpopKey, ...rest }: InternalStateData): SavedState {
+  return { ...rest, dpopJwk: privateJwkOf(dpopKey) };
+}
+
+async function openedState({ dpopJwk, ...rest }: SavedState): Promise<InternalStateData> {
+  return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) };
+}
+
+/** A store of library values over a store of JSON-safe ones, converted by `save` and `open`. */
+function converting<V, S>(
   store: SavedStore<S>,
+  { save, open }: { readonly save: (value: V) => S; readonly open: (saved: S) => Promise<V> },
 ): {
   get(key: string, options?: { signal?: AbortSignal }): Promise<V | undefined>;
   set(key: string, value: V): Promise<void>;
@@ -78,18 +92,14 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
       const saved = await store.get(key, options);
       if (saved === undefined) return undefined;
       try {
-        const { dpopJwk, ...rest } = saved;
-        return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
+        return await open(saved);
       } catch (error) {
         // The seal proved the value is what we stored, so a key that does not load is our fault, or our release's. The
         // library would take a TypeError here for bad credentials and delete them.
         throw new StoreError("store.unavailable", { cause: error });
       }
     },
-    async set(key, value) {
-      const { dpopKey, ...rest } = value;
-      await store.set(key, { ...rest, dpopJwk: privateJwkOf(dpopKey) } as unknown as S);
-    },
+    set: async (key, value) => store.set(key, save(value)),
     del: (key) => store.del(key),
   };
 }
@@ -237,6 +247,18 @@ function publicMetadata(client: OAuthClient): OAuthClientMetadata {
   };
 }
 
+/** A grant the authorization server has just given, held in this process only: nothing stored has changed for it. */
+export type NewGrant = {
+  /** The account the server vouched for: the token's `sub`, checked by the library against its DID document. */
+  readonly did: string;
+  /** The grant as the session store keeps one. */
+  saved(): SavedSession;
+  /** A request to the member's PDS with this grant. */
+  fetchHandler(path: `/${string}`, init: RequestInit): Promise<Response>;
+  /** Ends this grant at the server, and no other. */
+  end(): Promise<void>;
+};
+
 /** Why the library dropped a token set, as one fixed word for the log line. */
 function deletedBecause(cause: unknown): "revoked" | "refresh_failed" | "invalid" | "other" {
   if (cause instanceof TokenRevokedError) return "revoked";
@@ -268,22 +290,27 @@ export type OAuthClientOptions = {
 };
 
 /**
- * Builds the client. The library fires `onSessionDeleted` on every callback (it revokes the previous set first, even
- * when there was none) and on sign-out, so the hook writes nothing and ends no app session: that would sign a member
- * out of every other browser at each login. It logs the reason word only.
+ * Builds the client. `onSessionDeleted` writes nothing and ends no app session: it logs the reason word only.
  */
 export async function createOAuthClient(options: OAuthClientOptions) {
   const onSessionDeleted = (_sub: string, cause: unknown): void => {
     options.log.info("oauth.session_deleted", { reason: deletedBecause(cause) });
   };
   const keyset = await signingKeys(options.redirectUri, options.signingKeyset);
-  const build = (sessionStore: SavedStore<SavedSession>, requestLock: RuntimeLock) =>
+  const build = (
+    sessionStore: SavedStore<SavedSession>,
+    requestLock: RuntimeLock,
+    hooks: { readonly onSessionDeleted?: typeof onSessionDeleted } = { onSessionDeleted },
+  ) =>
     new OAuthClient({
       responseMode: "query",
       clientMetadata: clientMetadata(options.redirectUri),
       ...(keyset ? { keyset } : {}),
-      stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
-      sessionStore: withJwk<Session, SavedSession>(followingMoves(sessionStore, options.knownPds)),
+      stateStore: converting(options.stateStore, { save: savedState, open: openedState }),
+      sessionStore: converting(followingMoves(sessionStore, options.knownPds), {
+        save: savedSession,
+        open: openedSession,
+      }),
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
@@ -292,7 +319,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       }),
       identityResolver: options.identityResolver,
       allowHttp: false,
-      onSessionDeleted,
+      ...hooks,
     });
   const client = build(options.sessionStore, options.requestLock);
   /**
@@ -301,5 +328,45 @@ export async function createOAuthClient(options: OAuthClientOptions) {
    */
   const clientFor = (sessionStore: SavedStore<SavedSession>) =>
     build(sessionStore, options.groupLock ?? options.requestLock);
-  return { client, metadata: publicMetadata(client), onSessionDeleted, clientFor };
+  /** A client whose grant lives in `held`, in this process, and ends with it. */
+  const inMemory = (held: { now?: SavedSession | undefined; last?: SavedSession }) =>
+    build(
+      {
+        get: () => Promise.resolve(held.now),
+        set: (_did, value) => {
+          held.now = held.last = value;
+          return Promise.resolve();
+        },
+        del: () => {
+          held.now = undefined;
+          return Promise.resolve();
+        },
+      },
+      async (_name, fn) => fn(),
+      {},
+    );
+  /** Ends `saved` at its server. What is stored for the account stays. */
+  const endSaved = (did: string, saved: SavedSession): Promise<void> => inMemory({ now: saved }).revoke(did);
+  /**
+   * Completes an authorization without storing what it brings. The library's own `callback` ends the account's previous
+   * grant first and stores the new one before anyone could refuse it (@atproto/oauth-client 0.11.1 oauth-client.js), so
+   * it runs over an empty store here, and the caller stores the grant once it is accepted.
+   */
+  async function exchange(query: URLSearchParams): Promise<NewGrant> {
+    const held: Parameters<typeof inMemory>[0] = {};
+    const { session } = await inMemory(held).callback(query);
+    return {
+      did: session.did,
+      saved() {
+        if (held.now === undefined) throw new Error("the new grant has ended");
+        return held.now;
+      },
+      fetchHandler: (path, init) => session.fetchHandler(path, init),
+      // The library drops a grant whose token the PDS refuses, without ending it at the server.
+      end: async () => {
+        if (held.last !== undefined) await endSaved(session.did, held.last);
+      },
+    };
+  }
+  return { client, metadata: publicMetadata(client), onSessionDeleted, clientFor, exchange, endSaved };
 }

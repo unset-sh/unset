@@ -1,12 +1,12 @@
 // grant.ts: what sign-in and sign-out see of the OAuth client. A callback is accepted only for the browser and the
-// account that started it; a wrong scope or a mismatch names its grant for the caller to end once it is the last;
+// account that started it, and a refused one ends its new grant alone;
 // ending a grant leaves no token set even when the revocation fails.
 import { describe, expect, test } from "bun:test";
 import { type Did, IdentityError, type IdentityErrorKind } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
-import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";
-import { SCOPE } from "./scopes.ts";
+import { createGrant, type GrantOptions, type SignInScopes, type SpacesAnswer } from "./grant.ts";
+import type { SavedSession } from "./oauth-client.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER_DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -16,8 +16,14 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 /** Scopes that run their work at once (sign-in-lock.test.ts covers the real ones), recording which ran. */
 const held: string[] = [];
+/** The accounts whose new grant was stored. */
+const stored: string[] = [];
 const scopes: SignInScopes = {
   during: (fn) => fn(),
+  replace: async (did) => {
+    stored.push(did);
+    return { stored: true, old: undefined };
+  },
   exclusive: (did, fn) => {
     held.push(did);
     return fn(new AbortController().signal);
@@ -29,27 +35,38 @@ const scopes: SignInScopes = {
 const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, did });
 /** The handle resolves to DID. */
 const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
-const deps = { dropTokenSet: async () => undefined, scopes, resolveHandle, log };
+const nothing = () => Promise.reject(new Error("not asked in this test"));
+const deps = {
+  dropTokenSet: async () => undefined,
+  pending: nothing,
+  exchange: nothing,
+  endSaved: nothing,
+  askForSpaces: nothing,
+  scopes,
+  resolveHandle,
+  log,
+};
 
-/** A library client whose callback answers `state` and `scope`, recording revocations. */
-function client(state: string | null, scope: string) {
-  const revoked: string[] = [];
-  const session = {
-    did: DID,
-    serverMetadata: { issuer: "https://pds.example" },
-    getTokenInfo: async () => ({ scope }),
-    signOut: async () => {
-      revoked.push("callback");
+/** A sign-in under way with `appState`, whose server vouches for `did` and whose PDS says `spaces`; `ended` counts. */
+function callback(appState: string | undefined, spaces: SpacesAnswer = "allowed", did: Did = DID) {
+  stored.length = 0;
+  const seen = { exchanged: 0, ended: 0 };
+  const grant = createGrant({
+    ...deps,
+    client: {} as GrantOptions["client"],
+    pending: async () => appState,
+    exchange: async () => {
+      seen.exchanged += 1;
+      return {
+        did,
+        saved: () => ({}) as SavedSession,
+        fetchHandler: nothing,
+        end: async () => void (seen.ended += 1),
+      };
     },
-  };
-  const fake = {
-    authorize: async () => new URL("https://pds.example/authorize"),
-    callback: async () => ({ session, state }),
-    revoke: async () => {
-      revoked.push("revoke");
-    },
-  } as unknown as GrantOptions["client"];
-  return { fake, revoked };
+    askForSpaces: async () => spaces,
+  });
+  return { grant, seen };
 }
 
 describe("grant", () => {
@@ -60,7 +77,7 @@ describe("grant", () => {
       did === DID ? didDocument(DID, "https://pds.example", ["alice.unset.sh"]) : undefined,
     );
     const identity = identityOver({ fetch, txt: () => texts });
-    const grant = createGrant({ client: client(null, SCOPE).fake, ...deps, resolveHandle: identity.resolve });
+    const grant = createGrant({ client: {} as GrantOptions["client"], ...deps, resolveHandle: identity.resolve });
     const other = identity.resolve("alice.unset.sh");
     const started = grant.start("alice.unset.sh", NONCE, AbortSignal.timeout(20));
     expect(await Promise.race([started, Bun.sleep(1_000)])).toEqual({ ok: false, reason: "identity_unavailable" });
@@ -68,30 +85,29 @@ describe("grant", () => {
     expect((await other).did).toBe(DID);
   });
 
-  test("finish_returns_the_did_for_the_full_scope", async () => {
-    const { fake, revoked } = client(sealed(NONCE), SCOPE);
-    const grant = createGrant({ client: fake, ...deps });
+  test("finish_stores_an_accepted_grant_and_returns_its_did", async () => {
+    const { grant, seen } = callback(sealed(NONCE));
     expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
-    expect(revoked).toEqual([]);
+    expect(stored).toEqual([DID]);
+    expect(seen.ended).toBe(0);
   });
 
-  test("finish_names_a_grant_missing_the_profile_scope_without_revoking", async () => {
-    // A narrow grant is a failed attempt. finish does not revoke it: that would delete the account's token set and
-    // every session on it. The caller ends the named grant with endIfLast, and only when no other session remains.
-    const { fake, revoked } = client(sealed(NONCE), "atproto");
-    const grant = createGrant({ client: fake, ...deps });
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({
-      ok: false,
-      reason: "scope_missing",
-      stray: DID,
-    });
-    expect(revoked).toEqual([]);
+  test("finish_ends_the_new_grant_and_stores_nothing_when_the_pds_gives_no_yes_to_private_spaces", async () => {
+    for (const [answer, reason] of [
+      ["not_allowed", "scope_missing"],
+      ["unsupported", "spaces_unsupported"],
+      ["unavailable", "pds_unreachable"],
+    ] as const) {
+      const { grant, seen } = callback(sealed(NONCE), answer);
+      expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason });
+      expect(stored).toEqual([]);
+      expect(seen.ended).toBe(1);
+    }
   });
 
-  test("finish_refuses_a_sign_in_another_browser_started_without_revoking", async () => {
-    // Sign-in CSRF: the callback is real, but its nonce is not the one this browser holds. No session, and the grant
-    // stays: the library put it in place of that account's token set, which its other sessions ride on.
-    for (const [stored, nonce] of [
+  test("finish_refuses_a_sign_in_another_browser_started_before_spending_it", async () => {
+    // Sign-in CSRF: the callback is real, but its nonce is not the one this browser holds.
+    for (const [appState, nonce] of [
       [sealed(OTHER_NONCE), NONCE],
       [sealed(NONCE), OTHER_NONCE],
       ["web", NONCE],
@@ -101,27 +117,27 @@ describe("grant", () => {
       [sealed(NONCE), "short"],
       [sealed(NONCE), `${NONCE}A`],
     ] as const) {
-      const { fake, revoked } = client(stored, "atproto repo:sh.unset.actor.profile");
-      const grant = createGrant({ client: fake, ...deps });
+      const { grant, seen } = callback(appState);
       expect(await grant.finish(new URLSearchParams("code=c"), nonce)).toEqual({
         ok: false,
         reason: "state_mismatch",
-        stray: DID,
       });
-      expect(revoked).toEqual([]);
+      expect(seen).toEqual({ exchanged: 0, ended: 0 });
     }
+  });
+
+  test("finish_without_a_sign_in_under_way_is_expired", async () => {
+    const { grant, seen } = callback(undefined);
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason: "expired" });
+    expect(seen.exchanged).toBe(0);
   });
 
   test("finish_refuses_another_account_than_the_handle_named", async () => {
     // The member typed a handle for OTHER_DID, then picked DID at the server's chooser.
-    const { fake, revoked } = client(sealed(NONCE, OTHER_DID), "atproto repo:sh.unset.actor.profile");
-    const grant = createGrant({ client: fake, ...deps });
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({
-      ok: false,
-      reason: "account_mismatch",
-      stray: DID,
-    });
-    expect(revoked).toEqual([]);
+    const { grant, seen } = callback(sealed(NONCE, OTHER_DID));
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason: "account_mismatch" });
+    expect(stored).toEqual([]);
+    expect(seen.ended).toBe(1);
   });
 
   test("start_seals_the_nonce_and_the_handle's_did_and_refuses_a_malformed_nonce", async () => {
@@ -188,14 +204,11 @@ describe("grant", () => {
   });
 
   test("finish_takes_the_new_account_for_a_sign_up_but_only_from_its_browser", async () => {
-    const signUp = JSON.stringify({ v: 1, nonce: NONCE, did: null });
-    const { fake } = client(signUp, SCOPE);
-    const grant = createGrant({ client: fake, ...deps });
+    const { grant } = callback(JSON.stringify({ v: 1, nonce: NONCE, did: null }));
     expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
     expect(await grant.finish(new URLSearchParams("code=c"), OTHER_NONCE)).toEqual({
       ok: false,
       reason: "state_mismatch",
-      stray: DID,
     });
   });
 
@@ -242,9 +255,8 @@ describe("grant", () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
     const broken: SignInScopes = {
-      during: (fn) => fn(),
+      ...scopes,
       exclusive: async () => Promise.reject(new Error("timeout")),
-      ending: scopes.ending,
     };
     let signedOut = false;
     const afterwards = async () => void (signedOut = true);
@@ -326,11 +338,9 @@ describe("grant", () => {
       revoke: async () => Promise.reject(new Error("unreachable")),
     } as unknown as GrantOptions["client"];
     const grant = createGrant({
+      ...deps,
       client: failing,
       dropTokenSet: async () => Promise.reject(new Error("db down")),
-      scopes,
-      resolveHandle,
-      log,
     });
     await expect(grant.end(DID, AbortSignal.timeout(1000))).rejects.toThrow("db down");
   });

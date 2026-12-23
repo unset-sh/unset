@@ -27,6 +27,7 @@ const COMPLETE = {
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",
+  spaces_unsupported: "login.spaces_unsupported",
   invalid_request: "login.expired",
 } as const satisfies Record<CompleteCodes, ErrorCode>;
 const EMAIL = {

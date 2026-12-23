@@ -30,6 +30,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.state_mismatch": "That sign-in was started in another browser or tab. Start again here.",
   "login.consent_denied": "Sign-in was cancelled at the account's server.",
   "login.scope_insufficient": "Your account provider did not grant what unset needs. Try again and allow access.",
+  "login.spaces_unsupported":
+    "Your account provider doesn't support private spaces yet, and unset needs them. You can still look around without signing in.",
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",

@@ -29,6 +29,7 @@ export const ERROR_CODES = {
   "login.state_mismatch": { status: 400, public: true },
   "login.consent_denied": { status: 403, public: true },
   "login.scope_insufficient": { status: 403, public: true },
+  "login.spaces_unsupported": { status: 403, public: true },
   "login.account_mismatch": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },

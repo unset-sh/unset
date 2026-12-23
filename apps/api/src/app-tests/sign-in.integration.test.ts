@@ -1,10 +1,10 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
+import { OAuthCallbackError } from "@atproto/oauth-client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { createGrant, type FinishResult, type Grant } from "../libs/atproto/oauth/grant.ts";
-import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
-import { grantCovers } from "../libs/atproto/oauth/scopes.ts";
+import { createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
+import { keyOfSet, type NewGrant, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../libs/auth/atproto-plugin.ts";
 import { SESSION_EXPIRES_IN_S, SESSION_UPDATE_AGE_S } from "../libs/auth/better-auth.ts";
@@ -33,7 +33,7 @@ import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
 import type { EmailAnswer } from "../shared/identity/email.ts";
-import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
+import { type Did, IdentityError } from "../shared/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
@@ -68,7 +68,7 @@ const log = createLogger({
 let app: ReturnType<typeof createServer>;
 let closeAuth: () => Promise<void>;
 let authDatabaseOf: () => ReturnType<typeof createAuthDatabase>;
-let signInLockOf: () => ReturnType<typeof createSignInLock>;
+let signInLockOf: () => ReturnType<typeof createSignInLock<SavedSession>>;
 let erasedMembers: ReturnType<typeof createErasedMembers>;
 let eraseUser: ReturnType<typeof createUserErasure>;
 /** The hourly retry, run as if 16 minutes had passed, so a failure just now is past its 15-minute wait. */
@@ -83,6 +83,8 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** The accounts whose new grant a refused sign-in ended, and nothing else with it. */
+const refusedGrants: string[] = [];
 /** No lock can be had in time, as when every lock connection is taken. */
 let lockDown = false;
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
@@ -122,21 +124,38 @@ let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
 let chatConfigured = true;
 
+/** The tokens the stand-in server gave and the account they are for: what it is asked to end is told by them. */
+const newGrantOf = (did: string): NewGrant => ({
+  did,
+  saved: () => ({ authMethod: { method: "none" }, tokenSet: { sub: did } }) as unknown as SavedSession,
+  fetchHandler: () => Promise.reject(new Error("no PDS here")),
+  end: async () => void refusedGrants.push(did),
+});
+
 /**
- * The authorization server's part. `finish` reads the DID from the query (`sub=`), as if the server had vouched for
- * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
- * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
+ * The real grant with the authorization server and the PDS standing in: the callback's query names the DID the server
+ * vouches for (`sub=`) and, in `spaces=no`, that the member left private spaces out. Its revoke deletes the set, as the
+ * library's does.
  */
-function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
-  const client = {
-    revoke: async (did: string) => {
-      if (grantDown) throw new Error("authorization server down");
-      ended.push(did as Did);
-      await lock.tokenSets.del(did);
-    },
-  };
+function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): Grant {
+  let left = "";
   const real = createGrant({
-    client: client as never,
+    client: {
+      revoke: async (did: string) => {
+        if (grantDown) throw new Error("authorization server down");
+        ended.push(did as Did);
+        await lock.tokenSets.del(did);
+      },
+    } as never,
+    pending: async () => JSON.stringify({ v: 1, nonce: NONCE, did: null }),
+    exchange: async (query) => {
+      const did = query.get("sub");
+      if (did === null) throw new OAuthCallbackError(query, "Unknown authorization session");
+      left = query.get("spaces") ?? "";
+      return newGrantOf(did);
+    },
+    endSaved: async () => {},
+    askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
       await lock.tokenSets.del(did);
@@ -151,19 +170,6 @@ function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
       handle === HANDLE_A && nonce === NONCE
         ? { ok: true, url: "https://pds.example/oauth/authorize?request_uri=x" }
         : { ok: false, reason: "handle_unverified" },
-    async finish(query, nonce): Promise<FinishResult> {
-      const did = parseDid(query.get("sub") ?? "");
-      if (did === null) return { ok: false, reason: "expired" };
-      await lock.tokenSets.del(did);
-      await lock.tokenSets.set(did, { authMethod: { method: "none" }, tokenSet: { sub: did } });
-      // The real grant compares the sealed nonce and DID with this browser's (grant.test.ts); the library has stored
-      // the server's grant by then, so a refusal names it. `scope` stands in for the token's scope: a grant that
-      // does not cover what sign-in requires is the same kind of refusal, named for endIfLast rather than revoked.
-      if (nonce !== NONCE) return { ok: false, reason: "state_mismatch", stray: did };
-      const scope = query.get("scope");
-      if (scope !== null && !grantCovers(scope).ok) return { ok: false, reason: "scope_missing", stray: did };
-      return { ok: true, did };
-    },
   };
 }
 
@@ -2020,7 +2026,8 @@ describe("sign-in and session", () => {
     expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
   });
 
-  test("a callback with another browser's nonce makes no session, and its grant ends with no session on it", async () => {
+  test("a callback with another browser's nonce makes no session and stores no grant", async () => {
+    await signOutEverywhere(DID_A);
     ended.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
       body: { query: `code=c&state=s&sub=${DID_A}`, nonce: OTHER_NONCE },
@@ -2028,7 +2035,7 @@ describe("sign-in and session", () => {
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("state_mismatch");
     expect(await admin("SELECT count(*) FROM auth.session")).toBe("0");
-    expect(ended).toEqual([DID_A]);
+    expect(ended).toEqual([]);
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
@@ -2136,25 +2143,27 @@ describe("sign-in and session", () => {
     expect(await whoami(second)).toBe(DID_A);
   });
 
-  test("a narrow grant with no other session is refused and that grant ends", async () => {
+  test("a sign-in without private spaces is refused, and its grant ends unstored", async () => {
     await signOutEverywhere(DID_B);
     ended.length = 0;
+    refusedGrants.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
-      body: { query: `code=c&state=s&sub=${DID_B}&scope=atproto`, nonce: NONCE },
+      body: { query: `code=c&state=s&sub=${DID_B}&spaces=no`, nonce: NONCE },
     });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("scope_missing");
     expect(await admin(`SELECT count(*) FROM auth.session WHERE did = '${DID_B}'`)).toBe("0");
-    expect(ended).toEqual([DID_B]);
+    expect(ended).toEqual([]);
+    expect(refusedGrants).toEqual([DID_B]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(false);
   });
 
-  test("a narrow grant on a second sign-in returns scope_missing and leaves the first session", async () => {
+  test("a second sign-in without private spaces is refused and leaves the first session", async () => {
     await signOutEverywhere(DID_A);
     const first = await signIn(DID_A);
     ended.length = 0;
     const response = await call("POST", "/auth/sign-in/atproto/callback", {
-      body: { query: `code=c&state=s&sub=${DID_A}&scope=atproto`, nonce: NONCE },
+      body: { query: `code=c&state=s&sub=${DID_A}&spaces=no`, nonce: NONCE },
     });
     expect(response.status).toBe(400);
     expect(((await response.json()) as { code: string }).code).toBe("scope_missing");

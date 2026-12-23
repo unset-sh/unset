@@ -62,14 +62,11 @@ export function wireAuth(
     identity,
     memberUser,
   } = stores;
-  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { clientFor, sessionStore, signInParts, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
-    client,
-    dropTokenSet: (did) => signInLock.tokenSets.del(did),
-    scopes: signInLock,
+    ...signInParts,
     resolveHandle: identity.resolve,
     signUpServer: config.SIGN_UP_SERVER,
-    log,
   });
   const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
   // A member who deletes their account (modules/account/erasure.ts), and the hourly retry of one that stopped

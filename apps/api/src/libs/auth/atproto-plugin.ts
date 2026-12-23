@@ -10,13 +10,7 @@ import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
-import {
-  BROWSER_NONCE,
-  type FinishFailure,
-  type FinishResult,
-  type Grant,
-  type StartResult,
-} from "../atproto/oauth/grant.ts";
+import { BROWSER_NONCE, type FinishFailure, type Grant, type StartResult } from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
 /** The longest callback query web relays. */
@@ -141,9 +135,7 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
-            async (): Promise<
-              CompleteResult | Exclude<FinishResult, { ok: true }> | { ok: false; reason: "failed"; stray: Did }
-            > => {
+            async (): Promise<CompleteResult | { ok: false; reason: "failed"; stray: Did }> => {
               const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
               if (!finished.ok) return finished;
               const { did } = finished;
@@ -188,8 +180,7 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
             },
           );
           if (outcome.ok) return outcome;
-          // A refused callback's grant (a mismatch, or one missing a required scope) ends only if no session of that
-          // account rides on it. A narrow grant is a failed attempt, not evidence the other browsers are compromised.
+          // A grant that was stored for a sign-in that then failed ends only if no session of that account rides on it.
           // Run after the sign-in's scope, which still held that account's lock.
           if ("stray" in outcome) {
             const stray = outcome.stray;

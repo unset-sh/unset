@@ -4,14 +4,15 @@
 import { timingSafeEqual } from "node:crypto";
 import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
-import type { createOAuthClient } from "./oauth-client.ts";
+import type { createOAuthClient, NewGrant, SavedSession } from "./oauth-client.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";
-import { grantCovers } from "./scopes.ts";
+import type { Replaced } from "./sign-in-lock.ts";
 import {
   type AuthorizeFailure,
   authorize,
   type CallbackFailure,
   completeAuthorization,
+  endNewGrant,
   identityReason,
 } from "./sign-in.ts";
 
@@ -59,24 +60,12 @@ function sameNonce(a: string, b: string): boolean {
 export type StartResult =
   | { readonly ok: true; readonly url: string }
   | { readonly ok: false; readonly reason: AuthorizeFailure | "sign_up_closed" };
-export type FinishFailure = CallbackFailure | "scope_missing" | "state_mismatch" | "account_mismatch";
+/** What the member's PDS says of private spaces, asked with the new grant (pds/private-space-check.ts). */
+export type SpacesAnswer = "allowed" | "not_allowed" | "unsupported" | "unavailable";
+export type FinishFailure =
+  CallbackFailure | "scope_missing" | "spaces_unsupported" | "state_mismatch" | "account_mismatch";
 export type FinishResult =
-  | { readonly ok: true; readonly did: Did }
-  /**
-   * A callback that is not this browser's, not for the account it typed, or whose grant misses a required scope.
-   * The server's grant for `stray` is kept, since the library put it in place of that account's token set, which its
-   * other sessions ride on; the caller ends it with `endIfLast`. A missing scope is a failed attempt, not evidence
-   * those sessions are compromised.
-   */
-  | {
-      readonly ok: false;
-      readonly reason: "state_mismatch" | "account_mismatch" | "scope_missing";
-      readonly stray: Did;
-    }
-  | {
-      readonly ok: false;
-      readonly reason: Exclude<FinishFailure, "state_mismatch" | "account_mismatch" | "scope_missing">;
-    };
+  { readonly ok: true; readonly did: Did } | { readonly ok: false; readonly reason: FinishFailure };
 
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
@@ -84,14 +73,16 @@ export type Grant = {
   /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
   create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
-   * The DID the server vouched for, with its token set stored, only when `nonce` is the one the sign-in started with
-   * and the DID is the one its handle named. A missing scope or a mismatch names its stray grant.
+   * The DID the server vouched for, with its token set stored, inside `signingIn`. Everything that can refuse comes
+   * before the account's stored grant is replaced, so a refusal ends the new grant alone: another browser than the one
+   * holding `nonce` (the sign-in stays open for that one), another account than the handle named, and a grant without
+   * private spaces.
    */
   finish(query: URLSearchParams, nonce: string): Promise<FinishResult>;
   /**
-   * Runs a whole sign-in, from `finish` to its session row, holding the account's lock (sign-in-lock.ts `during`):
-   * the library's delete of the old token set waits for the new one and is dropped, so the account's other sessions
-   * stay, and a last browser's sign-out cannot revoke the new set before its session exists.
+   * Runs a whole sign-in, from `finish` to its session row. From the moment the new token set is stored it holds the
+   * account's lock (sign-in-lock.ts `during`), so a last browser's sign-out cannot revoke that set before its session
+   * exists.
    */
   signingIn<T>(fn: () => Promise<T>): Promise<T>;
   /**
@@ -118,12 +109,20 @@ export type Grant = {
 /** The sign-in lock's scopes (sign-in-lock.ts), whose `tokenSets` and `requestLock` the client was built with. */
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
+  readonly replace: (did: string, value: SavedSession) => Promise<Replaced<SavedSession>>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
 };
 
 export type GrantOptions = {
-  readonly client: Pick<Client, "authorize" | "callback" | "revoke">;
+  readonly client: Pick<Client, "authorize" | "revoke">;
+  /** The `appState` of a sign-in under way, which stays under way; undefined when there is none. */
+  readonly pending: (state: string) => Promise<string | undefined>;
+  /** Completes an authorization, spending its state, and stores nothing (oauth-client.ts). */
+  readonly exchange: (query: URLSearchParams) => Promise<NewGrant>;
+  /** Ends a replaced token set at its server. */
+  readonly endSaved: (did: Did, saved: SavedSession) => Promise<void>;
+  readonly askForSpaces: (grant: NewGrant, did: Did) => Promise<SpacesAnswer>;
   /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
@@ -136,6 +135,9 @@ export type GrantOptions = {
   readonly signUpServer?: string | undefined;
   readonly log: Logger;
 };
+
+/** How long a sign-in waits for the server to end the grant it replaced. */
+const END_OLD_MS = 5_000;
 
 const className = (cause: unknown): string => (cause instanceof Error && cause.name !== "" ? cause.name : "Error");
 
@@ -151,6 +153,40 @@ export function createGrant(options: GrantOptions): Grant {
         await options.dropTokenSet(did);
       }
     });
+  /** Why the new grant may not take the place of the stored one. */
+  async function refusalOf(state: SignInState, did: Did, grant: NewGrant): Promise<FinishFailure | undefined> {
+    // The server's own chooser lets a member switch to another account than the one they typed.
+    if (state.did !== null && did !== state.did) return "account_mismatch";
+    const spaces = await options.askForSpaces(grant, did);
+    if (spaces === "allowed") return undefined;
+    if (spaces === "not_allowed") return "scope_missing";
+    return spaces === "unsupported" ? "spaces_unsupported" : "pds_unreachable";
+  }
+
+  /** Stores the new grant over the old one, then ends the old one at its server. False when the old one stays. */
+  async function keep(did: Did, grant: NewGrant): Promise<boolean> {
+    let replaced: Replaced<SavedSession>;
+    try {
+      replaced = await options.scopes.replace(did, grant.saved());
+    } catch (cause) {
+      // Either grant may be the stored one now, so neither is ended.
+      log.warn("oauth.callback_failed", { kind: className(cause) });
+      return false;
+    }
+    if (!replaced.stored) {
+      log.warn("oauth.callback_failed", { kind: "not_stored" });
+      await endNewGrant(grant, log);
+      return false;
+    }
+    if (replaced.old !== undefined) {
+      const ended = options.endSaved(did, replaced.old);
+      await withRevokeTimeout(ended, AbortSignal.timeout(END_OLD_MS)).catch((cause: unknown) =>
+        log.warn("oauth.revoke_failed", { kind: className(cause) }),
+      );
+    }
+    return true;
+  }
+
   return {
     async start(handle, nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
@@ -182,32 +218,28 @@ export function createGrant(options: GrantOptions): Grant {
       return result.ok ? { ok: true, url: result.url.href } : result;
     },
     async finish(query, nonce) {
-      const result = await completeAuthorization(client, query, log);
+      const refuse = (reason: FinishFailure, kind: string = reason): FinishResult => {
+        log.warn("oauth.callback_failed", { kind });
+        return { ok: false, reason };
+      };
+      const appState = await options.pending(query.get("state") ?? "");
+      if (appState === undefined) return { ok: false, reason: "expired" };
+      const state = openState(appState);
+      if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce))
+        return refuse("state_mismatch", "app_state");
+
+      const result = await completeAuthorization(options.exchange, query, log);
       if (!result.ok) {
         // A refusal the server explains (consent denied, a page needed) is a failed sign-in.
-        return result.reason === "interaction_required"
-          ? { ok: false, reason: "failed" }
-          : { ok: false, reason: result.reason };
+        return { ok: false, reason: result.reason === "interaction_required" ? "failed" : result.reason };
       }
-      // Another browser's callback (a sign-in CSRF), or one this code did not start: no session. The grant stays for
-      // now: it replaced that account's token set, which other sessions use.
-      const state = openState(result.appState);
-      if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce)) {
-        log.warn("oauth.callback_failed", { kind: "app_state" });
-        return { ok: false, reason: "state_mismatch", stray: result.did };
+      const { did, grant } = result;
+      const refusal = await refusalOf(state, did, grant);
+      if (refusal !== undefined) {
+        await endNewGrant(grant, log);
+        return refuse(refusal);
       }
-      // The server signed in another account than the handle named (its chooser let the member switch).
-      if (state.did !== null && result.did !== state.did) {
-        log.warn("oauth.callback_failed", { kind: "account_mismatch" });
-        return { ok: false, reason: "account_mismatch", stray: result.did };
-      }
-      if (!grantCovers(result.scope).ok) {
-        // The library already stored this grant over the account's token set. Revoking it here would delete that
-        // set and, through migration 0006, every session on the DID. The caller ends it with endIfLast instead.
-        log.warn("pds.scope_missing");
-        return { ok: false, reason: "scope_missing", stray: result.did };
-      }
-      return { ok: true, did: result.did };
+      return (await keep(did, grant)) ? { ok: true, did } : { ok: false, reason: "failed" };
     },
     signingIn: (fn) => options.scopes.during(fn),
     async endIfLast(did, remaining, deadline, afterwards) {

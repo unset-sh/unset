@@ -122,6 +122,7 @@ export const COMPLETE_STATUS = {
   state_mismatch: 400,
   account_mismatch: 400,
   scope_missing: 400,
+  spaces_unsupported: 400,
   pds_unreachable: 503,
   failed: 502,
 } as const satisfies Record<CompleteFailure, 400 | 502 | 503>;

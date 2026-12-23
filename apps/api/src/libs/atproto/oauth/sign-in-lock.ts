@@ -1,9 +1,8 @@
-// One sign-in at a time per account, against the last browser's sign-out. The library's `callback` revokes and deletes
-// the account's stored token set before it stores the new one, and every session rides on its DID's token set
-// (migration 0006). So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth
-// lock for their whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A
-// delete inside a sign-in waits for the end and is dropped when a store follows it. A lock can go with its connection
-// while the work under it runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one
+// One sign-in at a time per account, against the last browser's sign-out. Every session rides on its DID's token set
+// (migration 0006), so a sign-in replaces the stored set in place, and never deletes it first. A sign-in (`during`)
+// holds the account's own OAuth lock from that replacement to its session row, and a last-browser sign-out (`exclusive`)
+// for its whole scope (docs/libs.md, "Sign-in lock"); inside a scope the library's lock calls reuse it. A lock can go
+// with its connection while the work under it runs on, and every other use of a token set (`attempt`) holds none by the time it deletes one
 // that failed. So whatever a scope writes or deletes names the versions it knows, and leaves alone one stored since.
 // A restored session signs with the key of the set it came from, but the library reads the stored set anew for each of
 // its requests. A set of another key is a newer sign-in's: such a session is not handed it, so it can't spend or delete it.
@@ -48,12 +47,13 @@ type Scope = {
   /** Settles when the library's last call under the scope's lock has. */
   turn: Promise<unknown>;
   held: Promise<Held> | null;
-  deleteAtEnd: string | null;
   open: boolean;
-  readonly deferDelete: boolean;
   readonly lock: NamedLock;
   readonly lost: AbortController;
 };
+
+/** Whether a new token set is the stored one now, and the one it took the place of, when that could be read. */
+export type Replaced<V> = { readonly stored: true; readonly old: V | undefined } | { readonly stored: false };
 
 export function createSignInLock<V>(options: {
   readonly store: VersionedStore<V>;
@@ -64,6 +64,7 @@ export function createSignInLock<V>(options: {
   tokenSets: TokenSetStore<V>;
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
+  replace: (did: string, value: V) => Promise<Replaced<V>>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>, key?: string) => Promise<T>;
   ending: (did: string, fn: () => Promise<void>) => Promise<void>;
@@ -147,28 +148,20 @@ export function createSignInLock<V>(options: {
       const scope = scopes.getStore();
       if (scope === undefined) return store.set(did, value);
       try {
-        // Under its lock the library only renews the set it read there. That set's refresh token is spent, so the write
-        // is worth waiting for, with the lock or without.
-        if (scope.locked) await store.renew(did, scope.known ?? [], value);
-        else {
-          if (scope.open) await stillHold(scope, lockName(did));
-          await store.setOver(did, await knownBy(scope, did), value);
-        }
+        // The library only renews the set it read under its lock. That set's refresh token is spent, so the write is
+        // worth waiting for, with the lock or without.
+        await store.renew(did, scope.known ?? [], value);
       } finally {
         // Also after a failure: the write may have landed although its answer was lost.
         scope.known = [...(scope.known ?? []), ...versions(value)];
       }
-      // Only a stored replacement cancels the pending delete: a failed write leaves the old set to be deleted.
-      if (scope.open) scope.deleteAtEnd = null;
     },
     async del(did) {
       const scope = scopes.getStore();
       if (scope === undefined) return store.del(did);
       if (!scope.open) return store.delKnown(did, scope.known ?? []);
       await hold(scope, lockName(did));
-      const known = await knownBy(scope, did);
-      if (scope.deferDelete) scope.deleteAtEnd = did;
-      else await store.delKnown(did, known);
+      await store.delKnown(did, await knownBy(scope, did));
     },
   };
 
@@ -194,39 +187,56 @@ export function createSignInLock<V>(options: {
     return mine;
   }
 
-  const scopeOf = (options: Pick<Scope, "open" | "deferDelete" | "lock">): Scope => ({
+  const scopeOf = (options: Pick<Scope, "open" | "lock">): Scope => ({
     ...options,
     known: undefined,
     ends: false,
     locked: false,
     turn: Promise.resolve(),
     held: null,
-    deleteAtEnd: null,
     lost: new AbortController(),
   });
 
-  async function run<T>(fn: () => Promise<T>, deferDelete: boolean, scopeLock: NamedLock): Promise<T> {
-    const scope = scopeOf({ open: true, deferDelete, lock: scopeLock });
+  async function run<T>(fn: () => Promise<T>, scopeLock: NamedLock): Promise<T> {
+    const scope = scopeOf({ open: true, lock: scopeLock });
     try {
       return await scopes.run(scope, fn);
     } finally {
       scope.open = false;
       const held = scope.held === null ? null : await scope.held.catch(() => null);
       if (held !== null) {
-        try {
-          if (scope.deleteAtEnd !== null) await store.delKnown(scope.deleteAtEnd, scope.known ?? []);
-        } finally {
-          held.release();
-          // The holder's own failure reached its caller; this only waits for the lock's end.
-          // ast-grep-ignore: no-silent-catch
-          await held.ended.catch(() => undefined);
-        }
+        held.release();
+        // The holder's own failure reached its caller; this only waits for the lock's end.
+        // ast-grep-ignore: no-silent-catch
+        await held.ended.catch(() => undefined);
       }
     }
   }
 
-  /** A sign-in: a delete waits for the end and is dropped when a store follows it. */
-  const during = <T>(fn: () => Promise<T>): Promise<T> => run(fn, true, lock);
+  /** A sign-in: it holds the account's lock from `replace` to its end. */
+  const during = <T>(fn: () => Promise<T>): Promise<T> => run(fn, lock);
+
+  /**
+   * Inside `during`: stores a sign-in's `value` in place of what is stored for `did`, in one write, so the account never
+   * has none. An old set that does not open is replaced too. Throws when it cannot be known whether the write landed:
+   * then either set may be the stored one, and neither may be ended.
+   */
+  async function replace(did: string, value: V): Promise<Replaced<V>> {
+    const scope = live();
+    if (scope === undefined) throw new Error("sign-in lock: replace outside a sign-in");
+    await stillHold(scope, lockName(did));
+    const known = await knownBy(scope, did);
+    // What cannot be read cannot be ended at its server either; the store has logged why.
+    // ast-grep-ignore: no-silent-catch
+    const old = known.length === 0 ? undefined : await store.get(did).catch(() => undefined);
+    try {
+      await store.setOver(did, known, value);
+    } catch {
+      if ((await store.current(did)) !== store.versionOf(value)) return { stored: false };
+    }
+    scope.known = versions(value);
+    return { stored: true, old };
+  }
 
   /**
    * Runs `fn` holding `did`'s lock for its whole run; the library's lock calls inside it reuse that lock, and a delete
@@ -234,15 +244,11 @@ export function createSignInLock<V>(options: {
    * if that lock goes with its connection before `fn` ends.
    */
   const exclusive = <T>(did: string, fn: (lost: AbortSignal) => Promise<T>): Promise<T> =>
-    run(
-      async () => {
-        const scope = scopes.getStore() as Scope;
-        await hold(scope, lockName(did));
-        return fn(scope.lost.signal);
-      },
-      false,
-      exclusiveLock,
-    );
+    run(async () => {
+      const scope = scopes.getStore() as Scope;
+      await hold(scope, lockName(did));
+      return fn(scope.lost.signal);
+    }, exclusiveLock);
 
   /**
    * One use of an account's token set outside a sign-in or sign-out: a restore, or a call to its PDS. A delete in it,
@@ -253,9 +259,7 @@ export function createSignInLock<V>(options: {
    * library takes for a failed read: it sends nothing with that set, and deletes nothing.
    */
   const attempt = <T>(fn: () => Promise<T>, key?: string): Promise<T> =>
-    signing.run(key, () =>
-      live() === undefined ? scopes.run(scopeOf({ open: false, deferDelete: false, lock }), fn) : fn(),
-    );
+    signing.run(key, () => (live() === undefined ? scopes.run(scopeOf({ open: false, lock }), fn) : fn()));
 
   /**
    * Work that ends `did`'s grant, inside an `exclusive` scope or without the lock. It
@@ -271,5 +275,5 @@ export function createSignInLock<V>(options: {
       if ((await store.current(did)) !== undefined) throw new Error("sign-in lock: a newer token set is stored");
     });
 
-  return { tokenSets, requestLock, during, exclusive, attempt, ending, lost: () => live()?.lost.signal };
+  return { tokenSets, requestLock, during, replace, exclusive, attempt, ending, lost: () => live()?.lost.signal };
 }

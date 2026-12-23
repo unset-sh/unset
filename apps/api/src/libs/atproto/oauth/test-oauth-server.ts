@@ -4,13 +4,15 @@ import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
-import { SCOPE } from "./scopes.ts";
+import { PRIVATE_SPACE, SCOPE } from "./scopes.ts";
 
 export const PDS = "https://pds-test.dev";
 const clientKey = await JoseKey.generate(["ES256"], "held");
 export const signingKeyset = new Secret(JSON.stringify({ keys: [clientKey.privateJwk] }));
 
 export const did = `did:plc:${"a".repeat(24)}` as Did;
+/** Another account on the same server. */
+export const otherDid = `did:plc:${"b".repeat(24)}` as Did;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -36,6 +38,13 @@ export function standInServer() {
   const state = {
     lastState: "",
     refuseRefresh: false,
+    /** The account the member picks at the server, and the scope they leave ticked. */
+    account: did,
+    scope: SCOPE,
+    /** What the PDS answers when asked for the member's spaces; undefined for its own answer. */
+    spaces: undefined as (() => Response) | undefined,
+    /** Runs once the server has given a sign-in its tokens, before it answers with them. */
+    granted: async () => {},
     /** Sign-ins whose access tokens the PDS answers with `invalid_token`. */
     refused: new Set<string>(),
     revoking: Promise.resolve(),
@@ -55,9 +64,9 @@ export function standInServer() {
       access_token: `at-${signIn}-${turn}`,
       refresh_token: `rt-${signIn}-${turn}`,
       token_type: "DPoP",
-      sub: did,
+      sub: state.account,
       expires_in: 3600,
-      scope: SCOPE,
+      scope: state.scope,
     });
   };
   const end = (signIn: string) => {
@@ -94,7 +103,11 @@ export function standInServer() {
     if (pathname === "/oauth/token") {
       const key = proofKey(request);
       const refresh = body.get("refresh_token");
-      if (refresh === null) return tokens(String((signIns += 1)), 0, key);
+      if (refresh === null) {
+        const answered = tokens(String((signIns += 1)), 0, key);
+        await state.granted();
+        return answered;
+      }
       const [, signIn = "", turn = ""] = refresh.split("-");
       const grant = grants.get(signIn);
       if (state.refuseRefresh || grant?.refresh !== refresh || grant.key !== key) {
@@ -115,7 +128,12 @@ export function standInServer() {
     await state.called();
     const signIn = /^DPoP at-(\d+)-/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
     const grant = grants.get(signIn);
-    return state.refused.has(signIn) || grant?.refresh === undefined || grant.key !== proofKey(request)
+    const live = !(state.refused.has(signIn) || grant?.refresh === undefined || grant.key !== proofKey(request));
+    if (live && pathname === "/xrpc/com.atproto.space.listSpaces") {
+      if (state.spaces !== undefined) return state.spaces();
+      return state.scope.includes(PRIVATE_SPACE) ? json({ spaces: [] }) : json({ error: "ScopeMissingError" }, 403);
+    }
+    return !live
       ? json({ error: "InvalidToken" }, 401, { "www-authenticate": 'DPoP error="invalid_token"' })
       : json({ did, handle: "alice.pds-test.dev", active: true });
   };
@@ -123,5 +141,5 @@ export function standInServer() {
 }
 
 export const identity = identityOver({
-  fetch: plcAnswering((asked) => (asked === did ? didDocument(did, PDS) : undefined)),
+  fetch: plcAnswering((asked) => (asked === did || asked === otherDid ? didDocument(asked, PDS) : undefined)),
 });

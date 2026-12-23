@@ -8,12 +8,11 @@ import { newAccount } from "../libs/atproto/accounts.check.ts";
 import { agree, issuer, toPds } from "../libs/atproto/browser-sign-in.check.ts";
 import { didDocument } from "../libs/atproto/identity.fake.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
-import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createMemberGrants } from "./atproto-runtime.ts";
-import { sealer, silent } from "./test-member-grants.ts";
+import { sealer, signInOver, silent } from "./test-member-grants.ts";
 
 const ROUNDS = Number(process.env.ROUNDS ?? 20);
 const MEMBERS = 5;
@@ -88,11 +87,12 @@ async function member() {
     did,
     addBrowser,
     async signIn(on: Process, browser: string) {
-      const answer = await agree(account, await on.client.authorize(did, { scope: SCOPE }));
-      await on.signInLock.during(async () => {
-        await on.client.callback(answer);
-        await addBrowser(browser);
-      });
+      await signInOver(
+        on,
+        did,
+        (url) => agree(account, url),
+        () => addBrowser(browser),
+      );
     },
     /** The browsers signed in as the member, oldest first. */
     async browsers() {

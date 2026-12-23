@@ -142,7 +142,11 @@ async function setup(world: World = {}) {
   const logged: { event: LogEvent; fields: LogFields }[] = [];
   const record = (event: LogEvent, fields: LogFields = {}) => void logged.push({ event, fields });
   const log: Logger = { info: record, warn: record, error: record, logError: () => undefined };
-  const { client, metadata: registration } = await createOAuthClient({
+  const {
+    client,
+    metadata: registration,
+    exchange,
+  } = await createOAuthClient({
     redirectUri: world.signingKeyset ? "https://unset.example/auth/callback" : REDIRECT,
     ...(world.signingKeyset ? { signingKeyset: world.signingKeyset } : {}),
     stateStore: {
@@ -178,13 +182,20 @@ async function setup(world: World = {}) {
     await run(PDS);
     return new URLSearchParams({ state: pars.at(-1)?.get("state") ?? "", ...extra });
   };
-  const complete = (query: URLSearchParams) => completeAuthorization(client, query, log);
+  const complete = (query: URLSearchParams) => completeAuthorization(exchange, query, log);
+  /** As `complete`, with the grant accepted and stored. */
+  const signIn = async (query: URLSearchParams) => {
+    const result = await complete(query);
+    if (!result.ok) throw new Error(result.reason);
+    sessions.set(result.did, result.grant.saved());
+  };
   return {
     client,
     identity,
     run,
     started,
     complete,
+    signIn,
     pars,
     posts,
     tokenBodies,
@@ -337,13 +348,15 @@ describe("authorize", () => {
 });
 
 describe("completeAuthorization", () => {
-  test("callback_completes", async () => {
+  test("callback_completes_and_stores_nothing", async () => {
     const { started, complete, states, sessions } = await setup();
     const result = await complete(await started());
-    expect(result).toMatchObject({ ok: true, did: DID, issuer: PDS, appState: APP_STATE, scope: SCOPE });
-    // The library spent its state and stored the tokens the server issued, under the DID.
+    if (!result.ok) throw new Error("expected a completed sign-in");
+    expect(String(result.did)).toBe(DID);
+    // The library spent its state. The tokens the server issued are the caller's to store.
     expect(states.size).toBe(0);
-    expect(sessions.get(DID)?.tokenSet).toMatchObject({
+    expect(sessions.size).toBe(0);
+    expect(result.grant.saved().tokenSet).toMatchObject({
       access_token: "at",
       refresh_token: "rt",
       sub: DID,
@@ -352,14 +365,14 @@ describe("completeAuthorization", () => {
   });
 
   test("callback_stores_only_json_with_the_dpop_key_as_a_jwk", async () => {
-    // The sealed stores keep JSON: the library's Key objects cross as private JWKs (oauth-client.ts withJwk).
-    const { run, complete, started, states, sessions } = await setup();
+    // The sealed stores keep JSON: the library's Key objects cross as private JWKs (oauth-client.ts converting).
+    const { run, signIn, started, states, sessions } = await setup();
     await run(PDS);
     const [state] = [...states.values()];
     expect(JSON.parse(JSON.stringify(state))).toEqual(state);
     expect(state).toMatchObject({ dpopJwk: { kty: "EC", crv: "P-256" } });
     expect(Object.keys(state ?? {})).not.toContain("dpopKey");
-    expect((await complete(await started())).ok).toBe(true);
+    await signIn(await started());
     const [session] = [...sessions.values()];
     expect(JSON.parse(JSON.stringify(session))).toEqual(session);
     expect(Object.keys(session ?? {}).sort()).toEqual(["authMethod", "dpopJwk", "tokenSet"]);
@@ -425,12 +438,24 @@ describe("completeAuthorization", () => {
     expect(await complete(await started())).toEqual({ ok: false, reason: "pds_unreachable" });
   });
 
-  test("callback_revoke_drops_the_grant", async () => {
-    const { started, complete, posts, sessions } = await setup();
+  test("callback_ends_the_new_grant_alone_when_asked_to", async () => {
+    const { started, complete, signIn, posts, sessions } = await setup();
+    await signIn(await started());
+    const stored = sessions.get(DID);
     const result = await complete(await started());
     if (!result.ok) throw new Error("expected a completed sign-in");
-    await result.revoke();
-    expect(posts).toEqual(["/oauth/token", "/oauth/revoke"]);
+    expect(posts).toEqual(["/oauth/token", "/oauth/token"]);
+    await result.grant.end();
+    expect(posts).toEqual(["/oauth/token", "/oauth/token", "/oauth/revoke"]);
+    expect(sessions.get(DID)).toEqual(stored);
+  });
+
+  test("callback_of_a_grant_without_atproto_fails", async () => {
+    // The library's own check (@atproto/oauth-types atproto-oauth-token-response): there is no account to sign in.
+    const { started, complete, sessions } = await setup({
+      token: () => json({ ...TOKENS, scope: "repo:sh.unset.actor.profile" }),
+    });
+    expect(await complete(await started())).toEqual({ ok: false, reason: "failed" });
     expect(sessions.size).toBe(0);
   });
 
@@ -447,18 +472,6 @@ describe("completeAuthorization", () => {
     expect(posts).toEqual(["/oauth/token", "/oauth/revoke"]);
     // The refusal is logged as a fixed kind, never the DID, handle or host.
     expect(JSON.stringify(logged)).not.toContain(other);
-  });
-
-  test("callback_without_app_state_revokes_the_grant", async () => {
-    // A callback the library completes but that this app cannot use leaves no grant behind. The stored
-    // state loses its appState here, so the library hands back `state: null` after it has stored the token set.
-    const { started, complete, states, sessions, posts, logged } = await setup();
-    const query = await started();
-    for (const [key, { appState: _dropped, ...saved }] of states) states.set(key, saved);
-    expect(await complete(query)).toEqual({ ok: false, reason: "failed" });
-    expect(sessions.size).toBe(0);
-    expect(posts).toEqual(["/oauth/token", "/oauth/revoke"]);
-    expect(logged).toContainEqual({ event: "oauth.callback_failed", fields: { kind: "no_app_state" } });
   });
 
   test("callback_checks_the_token_against_where_the_account_is_now", async () => {
@@ -480,29 +493,13 @@ describe("completeAuthorization", () => {
     expect(await complete(query)).toEqual({ ok: false, reason: "pds_unreachable" });
     expect(sessions.size).toBe(0);
   });
-
-  test("callback_second_login_replaces_the_set", async () => {
-    // A second browser's callback revokes the stored grant and keeps the new one.
-    let issued = 0;
-    const { started, complete, sessions, posts } = await setup({
-      token: () => {
-        issued += 1;
-        return json({ ...TOKENS, access_token: `at-${issued}`, refresh_token: `rt-${issued}`, scope: SCOPE });
-      },
-    });
-    expect((await complete(await started({ code: "code-1", iss: PDS }))).ok).toBe(true);
-    expect((await complete(await started({ code: "code-2", iss: PDS }))).ok).toBe(true);
-    expect([...sessions.keys()]).toEqual([DID]);
-    expect(sessions.get(DID)?.tokenSet.refresh_token).toBe("rt-2");
-    expect(posts).toEqual(["/oauth/token", "/oauth/token", "/oauth/revoke"]);
-  });
 });
 
 describe("restore", () => {
   /** A signed-in member whose access token has expired, so the next restore refreshes. */
   async function expired(world: World = {}) {
     const flow = await setup(world);
-    expect((await flow.complete(await flow.started())).ok).toBe(true);
+    await flow.signIn(await flow.started());
     const saved = flow.sessions.get(DID);
     if (saved === undefined) throw new Error("no session was stored");
     flow.sessions.set(DID, { ...saved, tokenSet: { ...saved.tokenSet, expires_at: "2026-01-01T00:00:00.000Z" } });
@@ -561,7 +558,7 @@ describe("restore", () => {
     async function moved(issuer?: string) {
       const world: World = { now: 0 };
       const flow = await setup(world);
-      expect((await flow.complete(await flow.started())).ok).toBe(true);
+      await flow.signIn(await flow.started());
       world.pds = NEW_PDS;
       if (issuer !== undefined) world.issuer = issuer;
       const write = async () => (await flow.client.restore(DID)).fetchHandler(WRITE, { method: "POST" });
