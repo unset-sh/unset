@@ -6,7 +6,6 @@ import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
 import type { ChoicesStore, Change, Choice, HeldChoices, Member, Settings, Source } from "./contracts.ts";
-import { WAITING } from "./contracts.ts";
 import { changeRecord, failureOf, fieldsOf, type PrivateRecordStore, type ReadFailure } from "../private-record.ts";
 
 export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
@@ -151,9 +150,8 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
   /** Writes `changes`, and with them what was hidden here before. */
   const write = ({ did, userId }: Member, changes: readonly Change[]): Promise<SettingsSaved> =>
     serialize(did, async () => {
-      const { muted } = await choices.of(userId);
+      const { muted, requests } = await choices.of(userId);
       const all: readonly Change[] = [...muted.map((source) => ({ source, show: false })), ...changes];
-      const touched = [...new Set(all.map(({ source }) => source as Source))];
       const changed = await changeRecord(store, did, {
         over: (existing) => {
           const settled = withChanges(existing, all.slice(0, muted.length), now());
@@ -170,7 +168,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       if (!changed.ok) return changed;
       const settings = readSettings(changed.record);
       watched(did);
-      await choices.saved(userId, settings, touched);
+      await choices.saved(userId, settings, requests);
       const { muted: left } = await choices.of(userId);
       return { ok: true, settings: applied(settings, left), saving: left };
     });
@@ -234,18 +232,18 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
      */
     async edit(member: Member, changes: readonly Change[]): Promise<SettingsSaved> {
       if (!changes.every(({ source }) => parseSource(source) !== null)) return { ok: false, reason: "invalid_request" };
-      const hides = changes
-        .filter(({ show, reset }) => show === false && reset !== true)
-        .map(({ source }) => source as Source);
+      const hiding = changes.filter(({ show, reset }) => show === false && reset !== true);
+      const hides = [...new Set(hiding.map(({ source }) => source as Source))];
       const request = crypto.randomUUID();
       if (hides.length > 0) await choices.mute(member.userId, hides, request);
       const saved = await write(member, changes);
       if (saved.ok || hides.length === 0) return saved;
-      // Before this request lets go of them. Another save that landed meanwhile settles what it found hidden, this too.
-      if (saved.reason === "pds_unreachable") await choices.mute(member.userId, hides, WAITING);
-      await choices.unmute(member.userId, request);
-      if (saved.reason !== "pds_unreachable") return saved;
-      if (hides.length < changes.length) return saved;
+      if (saved.reason !== "pds_unreachable") {
+        await choices.unmute(member.userId, request);
+        return saved;
+      }
+      await choices.wait(member.userId, request);
+      if (hiding.length < changes.length) return saved;
       const held = await choices.of(member.userId);
       return { ok: true, settings: applied(held.settings, held.muted), saving: held.muted, old: true };
     },

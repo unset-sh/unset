@@ -151,12 +151,12 @@ export const notificationChoices = app.table(
     userId: uuid("user_id").primaryKey(),
     /** `{ "<sender>": { "show": …, "badge": … } }`, a sender with no choice of its own left out. */
     choices: jsonb("choices"),
-    /** Senders hidden here whose record does not say so yet, once for each request that hid it. */
+    /** Senders hidden here whose record does not say so yet, once for each request that hid it, in the order they came. */
     muted: text("muted")
       .array()
       .notNull()
       .default(sql`'{}'`),
-    /** The request that hid each of `muted`, in the same order; all zeros once it waits for the member's server. */
+    /** The request that hid each of `muted`, in the same order. */
     mutedBy: uuid("muted_by")
       .array()
       .notNull()

@@ -14,9 +14,10 @@ const RIDERS: MemberCommunity = { did: GROUP, handle: "riders.c.unset.test", dis
 
 /** Postgres holding nothing of the member's choices (wiring/notification-choices.integration.test.ts has the real one). */
 const NOTHING_HELD: ChoicesStore = {
-  of: async () => ({ settings: null, muted: [], due: true, version: 0 }),
+  of: async () => ({ settings: null, muted: [], requests: [], due: true, version: 0 }),
   mute: async () => {},
   unmute: async () => {},
+  wait: async () => {},
   saved: async () => {},
   read: async () => {},
   failed: async () => {},

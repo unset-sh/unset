@@ -58,8 +58,19 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
 
 - **Hiding a sender holds at once**, for entries already there and for a notice on its way. The row says so before the
   member's server is asked. If that server does not answer, the page says that the sender is hidden here and not saved
-  yet, and it is saved with the next read that succeeds. If the server refuses, the save takes its own hiding back. The
-  row keeps who hid each sender, so one that another save hid too, or that waits for the server, stays hidden.
+  yet, and it is saved with the next read that succeeds. If the server refuses, the save takes its own hiding back.
+  Saves can cross, so the row keeps each hidden sender with the request that hid it:
+
+  | Moment                                   | What happens to the hiding                               |
+  | ---------------------------------------- | -------------------------------------------------------- |
+  | The request arrives                      | Added; the sender is hidden while any request holds it   |
+  | A save that found it in the row succeeds | Ends: that save wrote it, or a later choice in its place |
+  | A save that began before it succeeds     | Stays                                                    |
+  | Its own save is refused                  | Ends, and nothing another request holds                  |
+  | Its own save gets no answer              | Stays, and no request can take it back any more          |
+
+  A save that finds a hiding whose own save is refused afterwards has written it already, so that sender stays hidden.
+
 - **Every other change waits for the member's server.**
 - A notice from a sender known to be hidden is not stored, and takes no earlier one's place. The transaction that would
   store it asks, holding the member's row, so a sender hidden while the notice was on its way is hidden for it too. A

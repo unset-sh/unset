@@ -9,7 +9,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { NotificationId } from "../../shared/notifications.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { type ChoicesStore, WAITING } from "../../modules/preferences/notification-settings/contracts.ts";
+import type { ChoicesStore } from "../../modules/preferences/notification-settings/contracts.ts";
 import { DISCOVERABILITY_OFF } from "../../modules/profile/discoverability/discoverability.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
@@ -69,6 +69,7 @@ const seen = (pool: Pool, userId: string) =>
   createNotificationStore(pool).markSeen({ userId, sessionId: SESSION, sessionCreatedAt: new Date(0) }, NOTICE);
 const noticeOf = (userId: string) =>
   admin(`INSERT INTO app.notification (id, user_id, reason) VALUES ('${NOTICE}', '${userId}', 'sign_in')`);
+const REQUEST = crypto.randomUUID();
 const INSTALLED = { enabled: true, operations: ["sh.unset.plugin.profile.read" as const], author: OTHER };
 const TRUST = { state: "held" as const, liftsAt: new Date(), checkedAt: new Date() };
 
@@ -117,7 +118,7 @@ const WRITES: readonly Write[] = [
   { name: "what the account has seen", into: "app.notification_account_seen.user_id", before: noticeOf, write: seen },
   ...(
     [
-      ["a sender hidden", (held, userId) => held.mute(userId, ["people"], WAITING)],
+      ["a sender hidden", (held, userId) => held.mute(userId, ["people"], REQUEST)],
       ["choices saved", (held, userId) => held.saved(userId, new Map(), [])],
       ["choices read", (held, userId) => held.read(userId, new Map(), 0)],
       ["choices that could not be read", (held, userId) => held.failed(userId)],
@@ -345,9 +346,9 @@ describe("someone who deleted their account and signed up again", () => {
     const [old, now] = [await joinedThenLeft(), await joined()];
     const store = createNotificationChoices(backend);
     await store.saved(now, new Map([["people", { show: false, badge: true }]]), []);
-    await expect(store.mute(old, ["communities"], WAITING)).rejects.toThrow("store.superseded");
-    await store.saved(old, new Map(), ["people"]);
-    await store.unmute(old, WAITING);
+    await expect(store.mute(old, ["communities"], REQUEST)).rejects.toThrow("store.superseded");
+    await store.saved(old, new Map(), [REQUEST]);
+    await store.unmute(old, REQUEST);
     expect(await store.of(old)).toMatchObject({ settings: null, muted: [] });
     expect((await store.of(now)).settings).toEqual(new Map([["people", { show: false, badge: true }]]));
   });

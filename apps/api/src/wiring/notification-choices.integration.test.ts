@@ -153,6 +153,25 @@ describe("hiding a sender", () => {
     },
   );
 
+  test("again and again while their server is away is held once, and showing it ends them all", async () => {
+    const { at, save, settings } = server();
+    await settings.get(me);
+    at.fails = "pds_unreachable";
+    for (let n = 0; n < 3; n += 1)
+      await save({ source: "people", show: false }, { source: "communities", show: false });
+    await save({ source: "people", show: false });
+    expect(await admin("SELECT cardinality(muted) FROM app.notification_choices")).toBe("2");
+    expect(await settings.get(me)).toMatchObject({ saving: ["communities", "people"] });
+    at.fails = null;
+    expect(await save({ source: "people", show: true })).toMatchObject({ ok: true, saving: [] });
+    expect(at.record).toMatchObject({
+      sources: [
+        { source: "communities", show: false },
+        { source: "people", show: true },
+      ],
+    });
+  });
+
   test("holds before their server has answered", async () => {
     const { at, follow, list, save } = server();
     await follow(ASKER);
@@ -177,8 +196,8 @@ describe("hiding a sender", () => {
       hide = save({ source: "people", show: false });
       await reading.promise;
     };
-    // This one read before the sender was hidden, so what it writes and holds says nothing of it.
-    expect(await save({ source: "people", badge: false })).toMatchObject({ ok: true, saving: [] });
+    // This one read before the sender was hidden, so what it writes says nothing of it, and it stays hidden here.
+    expect(await save({ source: "people", badge: false })).toMatchObject({ ok: true, saving: ["people"] });
     at.fails = "pds_unreachable";
     go.resolve();
     expect(await hide).toMatchObject({ ok: true, saving: ["people"] });
