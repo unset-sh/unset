@@ -8,6 +8,7 @@ import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";
 import { ensureSpace, putRecord } from "./space-client.ts";
+import { createMemberLists } from "./space-repo.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const HEAD = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
@@ -459,5 +460,26 @@ describe("a call in a space", () => {
       expect(write).toEqual({ kind: "transient", code: "pds_unavailable" });
       expect(fetches()).toBe(times);
     }
+  });
+
+  test("that lets someone in is not sent again by itself: they may have been taken off the list since", async () => {
+    const friends = "sh.unset.space.friends";
+    const BOB = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const sent: string[] = [];
+    const { pdsCall } = harness({
+      fetch: async (url) => {
+        const method = new URL(url, "https://pds.test").pathname.split(".").at(-1) ?? "";
+        sent.push(method);
+        return method === "listSpaces"
+          ? Response.json({ spaces: [{ space: `at:space/${DID}/${friends}/self` }] })
+          : Response.json({ error: "InternalServerError", message: "down" }, { status: 503 });
+      },
+    });
+    const lists = createMemberLists(pdsCall, { warn: () => undefined });
+    expect(await lists.add(DID, friends, [BOB])).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(sent.filter((method) => method === "putMembers")).toHaveLength(1);
+    // Taking someone off says the same thing twice, so that is sent again.
+    expect((await lists.remove(DID, friends, [BOB])).ok).toBe(false);
+    expect(sent.filter((method) => method === "removeMembers")).toHaveLength(2);
   });
 });

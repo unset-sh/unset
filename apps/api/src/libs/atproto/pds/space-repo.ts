@@ -423,6 +423,10 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
         },
         true,
       ),
+    /**
+     * Lets `members` read. Not marked as one to send again: a second try, after an answer that was lost, could let in
+     * someone taken off the list in between. The caller decides that from the relationship as it is then.
+     */
     add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
       call(
         did,
@@ -435,7 +439,7 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
             members.map((member) => ({ did: member, read: true, write: false })),
           );
         },
-        true,
+        false,
       ),
     /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
