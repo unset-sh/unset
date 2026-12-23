@@ -47,13 +47,25 @@ export type Ended = {
   readonly askedAt: string;
   readonly state: EndedState;
   /**
-   * The friendship it ends, by its request id, once that is known. With a block, that the other person is still to be
-   * told (./blocks.ts); with an unfollow, what had ended when they were taken off (./inbox.ts).
+   * The friendship it ends, by its request id, once that is known. With a block or an unfollow, that the other person is
+   * still to be told (`TO_TELL`); with an unfollow that settles, what had ended when they were taken off (./inbox.ts).
    */
   readonly attempt: string | null;
   /** The record they meant, read before this was recorded; undefined when it could not be read in time. */
   readonly record: Seen | undefined;
 };
+
+/**
+ * The `attempt` of a removal whose records no longer show that the other person has to be told: the blocked one is off
+ * the followers list, or the follow is gone that was only found while finishing the unfollow.
+ */
+export const TO_TELL = {
+  block: "followed",
+  unfollow: "untold",
+  remove_follower: null,
+  remove_chosen: null,
+  end_friendship: null,
+} as const satisfies Readonly<Record<EndedAction, string | null>>;
 
 /** The record a relationship is in, by when it was made and its request id; null for none. */
 export type Seen = { readonly at: string; readonly id?: string } | null;
@@ -109,8 +121,9 @@ export type AccessEnded = {
   /**
    * Records what `actor` asks for now, all of `actions` or none, over an earlier ask for the same, with a visit by the
    * graph job in case the caller is cut off, and tells answers already on their way that the pages it closes have
-   * changed. What lets the person in and is not checked yet is `stale` from then on (`GIVES_UP`). `records` names what they meant, where it is known; asked again with nothing left there, it stays what it
-   * was. `finished` takes the visit back. `kept` is false when either account is erased or being erased: no row
+   * changed. What lets the person in and is not checked yet is `stale` from then on (`GIVES_UP`). `records` names what
+   * they meant, where it is known; asked again with nothing left there, it stays what it was, and so does that someone is
+   * still to be told (`TO_TELL`). `finished` takes the visit back. `kept` is false when either account is erased or being erased: no row
    * names it then, so the caller has to finish `ended` itself. Asked with `since` (`versions`), it records nothing and
    * answers null when either ended something after that. The `since` it answers is from right after this ask.
    */

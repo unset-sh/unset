@@ -1,6 +1,7 @@
 // Turns on what a member keeps on their own data server. Each holds a database connection while servers answer, so a
 // server may have one place at a time in a pool, and none has the last places: those are for members whose server is
-// ours, which most are, and the very last for blocks and removals, wherever the member's server is. Who gets no place soon is told "busy", with nothing changed.
+// ours, which most are, and the very last for blocks and removals, wherever the member's server is, while they ask no
+// other one. Who gets no place soon is told "busy", with nothing changed.
 import type { Identity } from "../libs/atproto/identity.ts";
 import { type LockNamespace, type LockPool, type Share, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { changeTime, inChangeTime } from "../shared/change-time.ts";
@@ -16,6 +17,8 @@ const PLACE_MS = 3_000;
 const JOB_PLACE_MS = 10_000;
 /** How long the look at where a member's repo is may take, which another server may have to answer. */
 const LOOKUP_MS = 2_000;
+/** The same before a removal, which is on record by then and still to be brought to the member's own server. */
+const REMOVAL_LOOKUP_MS = 500;
 /** Everyone whose server nobody could name shares one place. */
 const UNKNOWN = "unknown";
 
@@ -51,6 +54,10 @@ export function memberTurns({ log, config, identity }: TurnStores) {
     );
   }
 
+  /** Whether `did`'s server is another than ours, also when nobody says soon where it is. */
+  const isElsewhere = async (did: Did): Promise<boolean> =>
+    ours !== undefined && (await within(serverOf(did), REMOVAL_LOOKUP_MS, UNKNOWN)) !== ours;
+
   /** `toOurs`: whether members on other servers leave a place to those on ours. */
   async function shareOf(dids: readonly string[], leaves: number, job: boolean, toOurs: boolean): Promise<Share> {
     if (ours === undefined) return { servers: [], leaves };
@@ -64,7 +71,8 @@ export function memberTurns({ log, config, identity }: TurnStores) {
   }
 
   /** `who`: the members whose servers a turn waits on, when its key does not say. */
-  return (
+  const turns =
+    (
       lock: LockPool["pool"],
       namespace: LockNamespace,
       kind: TurnKind = {},
@@ -75,7 +83,7 @@ export function memberTurns({ log, config, identity }: TurnStores) {
       const leaves = removal ? (kind.removalsLeave ?? kind.leaves) : kind.leaves;
       const turn = async () => {
         const asked = [...who(key), ...(other === undefined ? [] : [other])];
-        const share = await shareOf(asked, leaves ?? 0, kind.job === true, !removal);
+        const share = await shareOf(asked, leaves ?? 0, kind.job === true, !removal || other !== undefined);
         return withAdvisoryLock({ pool: lock, log }, namespace, key, work, {
           keepAlive: true,
           queueMs: kind.job === true ? JOB_PLACE_MS : PLACE_MS,
@@ -86,4 +94,5 @@ export function memberTurns({ log, config, identity }: TurnStores) {
       // A visit of the job may have much to go through, and has an end of its own.
       return kind.job === true ? turn() : inChangeTime(turn);
     };
+  return Object.assign(turns, { isElsewhere });
 }

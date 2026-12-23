@@ -90,9 +90,11 @@ hold up everyone (`apps/api/src/wiring/member-turns.ts`):
   connection alone, not for the same member's other changes, which may take longer. A block or removal is on record by then
   and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
 
-A removal does its own part first. Then each thing it asks of the other person's server may take three seconds, and the
-graph job, which gives it more, does what is left. Their server is not counted among those the removal takes a place of,
-or one that never answers could hold up a block.
+A removal does its own part first. Where the other person's server is not ours, that is a turn by itself, which asks
+nobody but the member's own server and may have the last place. What the other server has to do comes in a turn after
+it, which counts for that server and leaves the last place to others. Each thing it asks there may take three seconds,
+and the graph job, which gives it more, does what is left, also when there was no place. Before the first turn unset
+looks up for half a second at most where the other person is; not knowing counts as not ours.
 
 These places are counted in each API copy, and nothing adds them up: with two copies a slow server can have two at a time
 in each pool.

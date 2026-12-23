@@ -1,13 +1,15 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
-import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./contracts.ts";
+import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission, TO_TELL } from "./contracts.ts";
 import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 /** Read by `world`, so that a file can run another file's cases with it on. */
 export const PORTABLE = { on: false };
+/** Whether everybody's data server counts as another than ours. */
+export const ELSEWHERE = { on: false };
 export const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
 /** `portable`: whether friendships are also kept in the records other apps read. */
@@ -126,6 +128,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
       remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
     },
     ended: endedInMemory(ahead),
+    ...(ELSEWHERE.on ? { isElsewhere: () => Promise.resolve(true) } : {}),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
     active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {
@@ -214,14 +217,18 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
           ];
           if (mine || others) admissions.set(key, { ...each, stale: true });
         }
-      const ended = actions.map((action): Ended => ({
-        ...ask,
-        action,
-        version: crypto.randomUUID(),
-        state: "pending",
-        attempt: null,
-        record: records[action] === null ? (rows.get(keyOf({ ...ask, action }))?.record ?? null) : records[action],
-      }));
+      const ended = actions.map((action): Ended => {
+        const held = rows.get(keyOf({ ...ask, action }));
+        const toTell = (records[action] ?? null) === null && held !== undefined && held.attempt === TO_TELL[action];
+        return {
+          ...ask,
+          action,
+          version: crypto.randomUUID(),
+          state: "pending",
+          attempt: toTell ? TO_TELL[action] : null,
+          record: records[action] === null ? (held?.record ?? null) : records[action],
+        };
+      });
       for (const each of ended) rows.set(keyOf(each), each);
       versions.set(ask.actor, crypto.randomUUID());
       ahead.add(ask.actor);

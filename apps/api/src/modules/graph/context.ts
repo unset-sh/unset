@@ -63,6 +63,12 @@ export type Watch = {
   readonly unchanged: () => Promise<boolean>;
 };
 
+/**
+ * What telling someone came to: it is in their list, or was before; it is kept from them on purpose, by what is known of
+ * the two; or it cannot be told now, because something could not be read or written.
+ */
+export type Told = "told" | "kept_back" | "not_now";
+
 export type Context = {
   /** Without the lists: only `admit` puts someone on one. Nor `foreign`, which asks first (`whileActive`). */
   readonly ports: Omit<GraphPorts, "members" | "foreign">;
@@ -75,7 +81,14 @@ export type Context = {
   readonly handshake: ReturnType<typeof createHandshake>;
   /** A reader for one run that reads many records in one space. */
   readonly visit: () => SpaceReading;
-  readonly tell: (to: Did, reason: TellReason, about: Did, event: string | undefined) => Promise<void>;
+  /** `kept`: the event is on record, and whoever tells of it comes back until this answers something else than "not_now". */
+  readonly tell: (
+    to: Did,
+    reason: TellReason,
+    about: Did,
+    event: string | undefined,
+    how?: { readonly kept: boolean },
+  ) => Promise<Told>;
   /** Takes `about`'s friend request `event` out of `to`'s notification list, which `to` or `about` asked for `at`. */
   readonly untell: (to: Did, about: Did, event: string | undefined, at: string) => Promise<void>;
   /** Takes all that either was told about the other out of their notification lists; false when some may be left. */
@@ -196,10 +209,11 @@ export function createContext(ports: GraphPorts): Context {
   const admitFollower: Context["admitFollower"] = (owner, person, watching, made) =>
     letIn(owner, person, "sh.unset.space.followers", watching, made ?? null);
 
-  /** Whether `to` blocked or muted `about`, or `about` blocked `to`; true when that cannot be read. */
-  const shutOut = async (to: Did, about: Did): Promise<boolean> => {
+  /** Whether `to` blocked or muted `about`, or `about` blocked `to`; undefined when that cannot be read. */
+  const shutOut = async (to: Did, about: Did): Promise<boolean | undefined> => {
     const [shut, left, muted] = await Promise.all([blocked(to, about), blocked(about, to), own.get(to, MUTE, about)]);
-    return !shut.ok || !left.ok || !muted.ok || shut.value || left.value || muted.value !== null;
+    if ((shut.ok && shut.value) || (left.ok && left.value) || (muted.ok && muted.value !== null)) return true;
+    return shut.ok && left.ok && muted.ok ? false : undefined;
   };
 
   /**
@@ -207,13 +221,30 @@ export function createContext(ports: GraphPorts): Context {
    * never announced. Nor is anything of someone whose account is inactive. What cannot be read sends nothing either, and
    * never fails the step that sent it.
    */
-  const tell = async (to: Did, reason: TellReason, about: Did, event: string | undefined) => {
-    if ((await shutOut(to, about)) || !(await ports.active(about).catch(() => false))) return;
+  const tell: Context["tell"] = async (to, reason, about, event, { kept } = { kept: false }) => {
+    const untold = async () => ((await takeBack(to, reason, about, { event, until: now() })) ? "kept_back" : "not_now");
+    const shut = await shutOut(to, about);
+    // An earlier try may have told it, and could not see then that it had to be taken back.
+    if (shut === true) return kept ? untold() : "kept_back";
     // The port logs its own failure.
     // ast-grep-ignore: no-silent-catch
-    await ports.tell(to, reason, about, event).catch(() => undefined);
+    const active = await ports.active(about).catch(() => undefined);
+    if (active === false) return "kept_back";
+    if (shut === undefined || active === undefined) return "not_now";
+    // The port logs its own failure.
+    const sent = await ports.tell(to, reason, about, event).then(
+      () => true,
+      () => false,
+    );
     // A block made while it was announced has already taken back what it found, so it is read again.
-    if (await shutOut(to, about)) await takeBack(to, reason, about, { event, until: now() });
+    const since = await shutOut(to, about);
+    if (since === true) return untold();
+    if (since === undefined) {
+      // Taken back, the event is over for good, so one that is asked about again waits for that answer.
+      if (!kept) await untold();
+      return "not_now";
+    }
+    return sent ? "told" : "not_now";
   };
   const followers = async (me: Did): Promise<Outcome<readonly string[]>> => {
     const lost = lostFollowers(await ended.of(me), me);

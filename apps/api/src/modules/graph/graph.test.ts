@@ -123,10 +123,10 @@ describe("a follower whose server is away", () => {
       server,
       followers: () => [...list(B, "sh.unset.space.followers")].toSorted(),
       /** The graph job's visit `at` seconds after the first; when the next is due, in seconds after the first too. */
-      visit: async (at: number) => {
+      visit: async (at: number, ok = true) => {
         setSystemTime(START + at * S);
         const visit = await graph.reconcile(B, place);
-        expect(visit.ok).toBe(true);
+        expect(visit.ok).toBe(ok);
         ({ place } = visit);
         return visit.againMs === undefined ? undefined : at + visit.againMs / S;
       },
@@ -190,6 +190,28 @@ describe("a follower whose server is away", () => {
     expect(await visit(30)).toBeUndefined();
     expect(await ports.ended.admissions(B)).toEqual([]);
     expect(followers()).toEqual([C]);
+  });
+
+  test.each([
+    ["goes through", true],
+    ["fails before it comes to them", false],
+  ])("is asked after twice as long, when only a list needs them and the visit in between %s", async (_, ok) => {
+    const { visit, ports, server, spaces } = await left();
+    for (const key of [...spaces.keys()]) if (key.includes(A)) spaces.delete(key);
+    const since = await ports.ended.versions(B, A);
+    const made = "2026-12-02T00:00:00Z";
+    await ports.ended.admitting({ owner: B, person: A, list: "sh.unset.space.followers", made, since });
+    await ports.ended.begin({ actor: A, other: B, actions: ["unfollow"], askedAt: "2026-12-03T00:00:00Z" });
+    for (const each of (await ports.ended.between(A, B)).filter(isEnded)) await ports.ended.clear(each);
+    expect(await visit(0)).toBe(30);
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const { remove } = members;
+    if (!ok) members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
+    await visit(30, ok);
+    members.remove = remove;
+    expect(server.asked).toEqual(ok ? [0, 30] : [0]);
+    // One that never came to them leaves the wait as it was.
+    expect(await visit(90)).toBe(ok ? 210 : 150);
   });
 
   test("is told of once their server answers, when the notice of their follow was cut off", async () => {
@@ -290,6 +312,71 @@ describe("ending something with somebody whose server is slow", () => {
     expect(await graph.end(A, B, "follow")).toMatchObject({ ok: true });
     expect(await ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
     expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+  });
+
+  test("one nobody had seen is told of also when it is ended twice, the first cut off once it was gone", async () => {
+    const made = await both();
+    const { own, foreign } = made.ports;
+    let looks = 0;
+    let away = true;
+    const graph = createGraph({
+      ...made.ports,
+      own: {
+        ...own,
+        get: (did, collection, rkey) =>
+          did === A && collection === "sh.unset.graph.follow" && looks++ === 0
+            ? Promise.resolve({ ok: true, value: null })
+            : own.get(did, collection, rkey),
+      },
+      foreign: {
+        ...foreign,
+        remove: (...asked) =>
+          away ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : foreign.remove(...asked),
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: true } });
+    expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: null });
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(true);
+    away = false;
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
+  test("a follow another app makes while the end is being noted is not deleted", async () => {
+    const { ports } = await both();
+    const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
+    const { own } = ports;
+    const graph = createGraph({
+      ...ports,
+      own: {
+        ...own,
+        put: async (did, collection, rkey, record) => {
+          const kept = await own.put(did, collection, rkey, record);
+          if (collection === "sh.unset.graph.delivery") await own.put(A, "sh.unset.graph.follow", B, newer);
+          return kept;
+        },
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toMatchObject({ ok: true });
+    expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
+    expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
+  });
+
+  test("a follow another app makes while one made here is taken back is not deleted", async () => {
+    const { ports } = world();
+    const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
+    const graph = createGraph({
+      ...ports,
+      members: {
+        ...ports.members,
+        add: async () => {
+          await ports.own.put(A, "sh.unset.graph.follow", B, newer);
+          return { ok: false, failure: "pds_unreachable" };
+        },
+      },
+    });
+    expect((await graph.ask(A, B, "follow")).ok).toBe(false);
+    expect(await ports.own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: { value: newer } });
   });
 
   test("a follow nobody had seen when it was ended is told of later too", async () => {
@@ -984,6 +1071,26 @@ describe("blocks and mutes", () => {
     expect(await graph.side(B, A, "follow")).toEqual({ ok: true, value: "none" });
   });
 
+  test("a block asked for twice, the first cut off once the follower was off the list, still tells them", async () => {
+    const { graph, ports, list, spaces } = world();
+    await graph.ask(B, A, "follow");
+    const notices = ports as { untell: NonNullable<GraphPorts["untell"]> };
+    const { untell } = notices;
+    notices.untell = () => Promise.reject(new Error("cut off"));
+    const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+    const { remove } = members;
+    members.remove = async (did, type, dids) =>
+      type === "sh.unset.space.friends" ? { ok: false, failure: "pds_unreachable" } : remove(did, type, dids);
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: true } });
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    const told = () => [...spaces.keys()].filter((key) => key.startsWith(`${inboxOf(B)} ${A} sh.unset.graph.notice`));
+    expect(told()).toEqual([]);
+    members.remove = remove;
+    notices.untell = untell;
+    expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
+    expect(told()).toHaveLength(1);
+  });
+
   test("a block that could neither take the member off the other's followers nor tell them is finished by a retry", async () => {
     const { graph, ports, list } = world();
     await graph.ask(A, B, "follow");
@@ -1112,11 +1219,12 @@ describe("blocks and mutes", () => {
         serialize: (_did, work) => ((turns += 1) > after ? Promise.reject(busy) : work()),
       });
       const blocked = await graph.block(A, B);
-      expect(blocked).toEqual({ ok: true, value: { waiting: after === 0 } });
+      // With the other person's server apart (./graph-elsewhere.test.ts), telling them takes another turn.
+      expect(blocked).toEqual({ ok: true, value: { waiting: after === 0 || ports.isElsewhere !== undefined } });
       const visit = createGraph(ports);
       expect((await visit.reconcile(A)).ok).toBe(true);
       expect([...list(A, "barred")]).toEqual([B]);
-      expect(chat).toEqual([`${A} ignores ${B}`]);
+      expect(new Set(chat)).toEqual(new Set([`${A} ignores ${B}`]));
       chat.length = 0;
     }
   });
@@ -1499,6 +1607,62 @@ describe("blocks and mutes", () => {
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 
+  describe.each<[string, Record<string, string>]>([
+    ["is still pending", { state: "pending", createdAt: "2026-12-03T00:00:00.000Z" }],
+    ["has no date that can be read", { state: "accepted", createdAt: "soon" }],
+    ["has no date", { state: "accepted" }],
+  ])("a newer follow that %s", (_what, said) => {
+    const written = async ({ own }: Pick<World, "own">) =>
+      void own.set(`${A} sh.unset.graph.follow ${B}`, { $type: "sh.unset.graph.follow", subject: B, ...said });
+
+    test.each([
+      ["here", false],
+      ["with another app", true],
+    ])("lists nobody whose earlier one ended %s while their server was away", async (_where, elsewhere) => {
+      const { graph, list, back } = await takenOffThenAway(written, elsewhere);
+      back();
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+
+    test.each(["before", "while"])("lists nobody when it is there %s an ended one is taken off", async (when) => {
+      const w = world();
+      const { graph, list, gone, ports } = w;
+      await graph.ask(A, B, "follow");
+      gone.add(B);
+      await graph.end(A, B, "follow");
+      gone.delete(B);
+      const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+      const { remove } = members;
+      if (when === "before") await written(w);
+      members.remove = async (...asked) => {
+        members.remove = remove;
+        await written(w);
+        return remove(...asked);
+      };
+      expect((await graph.reconcile(B)).ok).toBe(true);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+
+    test("lists nobody when the member had taken them off", async () => {
+      const w = world();
+      const { graph, list, ports } = w;
+      await graph.ask(A, B, "follow");
+      const members = ports.members as { remove: GraphPorts["members"]["remove"] };
+      const { remove } = members;
+      members.remove = async (...asked) => {
+        members.remove = remove;
+        // Followed again here, which ends the removal, and then another app wrote over that.
+        expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+        await written(w);
+        return remove(...asked);
+      };
+      await graph.removeFollower(B, A);
+      await graph.reconcile(B);
+      expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    });
+  });
+
   test("a follow made again while its old follow-ended notice is applied stays listed", async () => {
     const { graph, list, gone, ports } = world();
     await graph.ask(A, B, "follow");
@@ -1742,6 +1906,111 @@ describe("telling the other member", () => {
     expect(told).toEqual([`new_follower ${A} -> ${B}`]);
     await graph.reconcile(B);
     expect(told).toHaveLength(1);
+  });
+
+  /** Lets what a follow leaves to run after its answer run. */
+  const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const unreadable = (w: World, did: Did, collection: string, failure: "pds_unreachable" | "session_ended") => {
+    const own = w.ports.own as { get: GraphPorts["own"]["get"] };
+    const { get } = own;
+    own.get = (who, where, rkey) =>
+      who === did && where === collection ? Promise.resolve({ ok: false, failure }) : get(who, where, rkey);
+    return () => void (own.get = get);
+  };
+
+  test.each<[string, (w: World) => () => void]>([
+    [
+      "could not be stored",
+      ({ ports }) => {
+        const { tell } = ports;
+        Object.assign(ports, { tell: () => Promise.reject(new Error("down")) });
+        return () => void Object.assign(ports, { tell });
+      },
+    ],
+    ["met mutes nobody could read", (w) => unreadable(w, B, "sh.unset.graph.mute", "pds_unreachable")],
+    [
+      "met an account whose state nobody could read",
+      ({ ports, own }) => {
+        const { active } = ports;
+        // While the follow is made it still answers.
+        const made = () => own.has(`${A} sh.unset.graph.follow ${B}`);
+        Object.assign(ports, {
+          active: (did: Did) => (did === A && made() ? Promise.reject(new Error("down")) : active(did)),
+        });
+        return () => void Object.assign(ports, { active });
+      },
+    ],
+  ])("a follow whose notice %s is told of once that is over, and once only", async (_what, down) => {
+    const w = world();
+    const { graph, ports, told } = w;
+    const up = down(w);
+    expect(await graph.ask(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
+    await settled();
+    expect(await ports.ended.admissions(B)).toHaveLength(1);
+    // A visit meanwhile comes to nothing either, fails nothing, and says when to look again.
+    const visited = await graph.reconcile(B);
+    expect(visited.ok && (visited.againMs ?? 0) > 0).toBe(true);
+    expect(await ports.ended.admissions(B)).toHaveLength(1);
+    up();
+    expect(told).toEqual([]);
+    await graph.reconcile(B);
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+    expect(await ports.ended.admissions(B)).toEqual([]);
+    await graph.reconcile(B);
+    expect(told).toHaveLength(1);
+  });
+
+  test("a follow whose mutes could not be read again after it was told of is asked about later, and stays told", async () => {
+    const w = world();
+    const { graph, ports, told } = w;
+    const { tell } = ports;
+    let up = () => {};
+    Object.assign(ports, {
+      tell: async (...what: Parameters<GraphPorts["tell"]>) => {
+        await tell(...what);
+        up = unreadable(w, B, "sh.unset.graph.mute", "pds_unreachable");
+      },
+    });
+    await graph.ask(A, B, "follow");
+    await settled();
+    expect(told).toEqual([`new_follower ${A} -> ${B}`]);
+    expect(await ports.ended.admissions(B)).toHaveLength(1);
+    up();
+    // Muted by then: what was told unread goes too.
+    await graph.mute(B, A, true);
+    await graph.reconcile(B);
+    expect(told).toEqual([]);
+    expect(await ports.ended.admissions(B)).toEqual([]);
+  });
+
+  test("a follow of someone who muted the follower is over with its notice kept back", async () => {
+    const { graph, ports, told } = world();
+    await graph.mute(B, A, true);
+    await graph.ask(A, B, "follow");
+    await settled();
+    expect(told).toEqual([]);
+    expect(await ports.ended.admissions(B)).toEqual([]);
+  });
+
+  test("a notice that cannot be sent for a week is given up", async () => {
+    const w = world();
+    const { ports } = w;
+    unreadable(w, A, "sh.unset.graph.block", "session_ended");
+    const made = "2026-12-02T00:00:30.000Z";
+    const left = async (at: string) => {
+      expect((await createGraph({ ...ports, now: () => at }).reconcile(B)).ok).toBe(true);
+      return (await ports.ended.admissions(B)).length;
+    };
+    w.own.set(`${A} sh.unset.graph.follow ${B}`, {
+      $type: "sh.unset.graph.follow",
+      subject: B,
+      state: "accepted",
+      createdAt: made,
+    });
+    const since = await ports.ended.versions(A, B);
+    await ports.ended.admitting({ owner: B, person: A, list: "sh.unset.space.followers", since, made });
+    expect(await left("2026-12-08T00:00:00.000Z")).toBe(1);
+    expect(await left("2026-12-10T00:00:00.000Z")).toBe(0);
   });
 
   test("a follow that was told of leaves nothing for a visit", async () => {

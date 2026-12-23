@@ -648,7 +648,8 @@ flowchart TD
 - **A follower whose server is away fails no visit.** Somebody ended their follow, or was being let in, and only their
   own record says whether that holds. Their server alone is asked again after 30 seconds, then twice as long each time up
   to an hour (`modules/graph/place.ts`), and the member stays open to what everyone else does. A visit that comes sooner,
-  whoever caused it, does not ask that server about the follow and leaves its time as it was. It still reads what the
+  whoever caused it, does not ask that server about the follow and leaves its time as it was. A time is dropped only at the
+  end of a visit that failed nowhere. It still reads what the
   follower left in the inbox, as it does for every writer. The times lie in the row's `place`, for at most 100 followers
   of a member, each under a digest of the two DIDs. A friend's notice that needs a read of their server still fails the
   visit.
@@ -663,7 +664,8 @@ flowchart TD
 - **The member's lock** is the requests' own, held on a connection of the job's pool for as long as the visit takes
   ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
-  says so it writes nothing more, and the next visit starts from the records as they are then.
+  says so it writes nothing more, and the next visit starts from the records as they are then. The lock is held while
+  servers answer, so another change of the same member can wait for a slow one; a block is on record and holds meanwhile.
 - **A visit to a member whose account is inactive only takes away.** It finishes what was ended, sends and applies endings
   and removes stale list entries and public copies. It lets nobody in, sends no request or acceptance, adds no public
   copy and makes no inbox. Whether it is active is asked again before each of these, and under the lock, since a visit
@@ -695,17 +697,25 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   owner's next visit reads the list and both people's records and takes off who is not wanted. The write may still land,
   as a PDS goes on with one whose sender is gone. So the row stays, and the list is looked at again 45 seconds, ten minutes
   and a day after the write began (`LOOKS_S`). The last of these forgets the row, unless it was ended meanwhile.
+- The row of a new follow also stays until its owner was told of it, or it is known that they are not to be: they blocked or
+  muted the follower, were blocked by them, or the follower's account is inactive. When that cannot be read, or the notice
+  cannot be stored, visits try again every ten minutes, for a week after the follow.
 - Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
   other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
   another.
 - Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
-  seen to.
+  seen to. A block or unfollow asked for again also keeps that the other person is still to be told (`TO_TELL` in
+  `contracts.ts`), unless it is about another record.
+- When a removal is done but a later step needs a new sign-in, the answer is that sign-in alone and does not say that the
+  removal holds. Saying both needs a new field in the answers of blocks and relationships, and words for it in web.
 - PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
   `applyWrites`). A record that another app writes between the last read and the delete goes with it.
 - An unfollow deletes the member's own follow first, having kept in their records whom it tells. Whatever a removal asks
   of the other person's server comes after the member's own part and gets three seconds a call while the member waits
-  (`briefly` in `shared/change-time.ts`); the visit gives it longer. Until that visit a new follow of the same person
-  can fail as if their server were away.
+  (`briefly` in `shared/change-time.ts`); the visit gives it longer. A server that is not ours is asked in a turn of its
+  own (`modules/graph/own-part.ts`), once the lock was let go and taken anew. Until that visit a new follow of the same
+  person can fail as if their server were away.
+- Right before it deletes a follow, an unfollow reads it once more and leaves a newer one alone.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
@@ -713,6 +723,8 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
 - Neither person's erasure can miss a row: both take a short lock on the account in one order, and nothing is recorded
   about an account that is erased or being erased. The end is then carried out at once or fails.
 - Whoever was taken off the followers may follow again at once, which ends the removal.
+- Whoever is put back on a followers list for a newer follow found in their records is so only when that follow is accepted
+  and has a date that can be read (`followsSince` in `modules/graph/ended.ts`).
 - A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
   unset it counts for nothing until the member follows, or unfollows, again.
 - A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other

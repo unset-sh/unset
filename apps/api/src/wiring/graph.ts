@@ -116,7 +116,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     reader: spaceReader,
     ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
-    active: createInactiveAccounts(pool).active,
+    active: warnOnFailure(log, "graph.account_check_failed", createInactiveAccounts(pool).active),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
@@ -133,6 +133,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...ports,
     ...memberSpaces(leasedCall, log),
     serialize: (did, work, about) => lease.run(did, work, undefined, about),
+    isElsewhere: turns.isElsewhere,
     // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
     // waits for the member's list in chat and closes it after (./chat-accounts.ts).
     chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),
@@ -196,19 +197,15 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     // The event, when it is named, is told of once and taken back alone.
-    tell: async (to, reason, about, sourceKey) => {
-      try {
-        // A did:web longer than a topic may be is in `about` alone.
-        await tellMember(to, {
-          reason,
-          about,
-          ...(about.length <= 64 ? { topic: about } : {}),
-          ...(sourceKey === undefined ? {} : { sourceKey }),
-        });
-      } catch {
-        log.warn("graph.tell_failed", { reason });
-      }
-    },
+    tell: warnOnFailure(log, "graph.tell_failed", (to, reason, about, sourceKey) =>
+      // A did:web longer than a topic may be is in `about` alone.
+      tellMember(to, {
+        reason,
+        about,
+        ...(about.length <= 64 ? { topic: about } : {}),
+        ...(sourceKey === undefined ? {} : { sourceKey }),
+      }),
+    ),
     untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, what) => {
       const userId = await memberUser(to);
       if (userId === null) return;

@@ -10,6 +10,7 @@ import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { LockNamespace, queuesFor, takePlace } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { parseTarget } from "../modules/bookmarks/targets.ts";
+import { createLogger } from "../shared/log/index.ts";
 import { CHANGE_MS, changeTime, inChangeTime } from "../shared/change-time.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { wireBookmarks } from "./bookmarks.ts";
@@ -38,6 +39,8 @@ let world: ReturnType<typeof servers>;
 let slowAt: (did: Did) => string;
 /** Whose servers were asked and have not answered. */
 let hanging: Set<Did>;
+/** Whether the slow members' servers answer for now. */
+let awake: boolean;
 let over: AbortController;
 
 beforeAll(async () => {
@@ -62,6 +65,7 @@ beforeEach(async () => {
   );
   world = servers();
   hanging = new Set();
+  awake = false;
   over = new AbortController();
   slowAt = (did) => `https://${did.slice(-1)}.example`;
   const sessions = [...SLOW, FRIEND].map((did) => `('${did}', 's1.k1.x', 'k1', now())`);
@@ -77,19 +81,23 @@ afterEach(async () => {
 });
 afterAll(() => postgres?.stop());
 
+/** What a server that never answers comes to. */
+const noAnswer = (init: RequestInit) =>
+  new Promise<never>((_, reject) => {
+    const gone = () => reject(new Error("no answer"));
+    init.signal?.addEventListener("abort", gone, { once: true });
+    over.signal.addEventListener("abort", gone, { once: true });
+  });
+
 /** One copy of the API, as far as a member's graph, preferences and bookmarks go. */
-function api(ignore = () => Promise.resolve(true)) {
+function api(ignore = () => Promise.resolve(true), log = silent) {
   const { pdsCall } = createPdsCall({
     client: {
       restore: async (did) =>
         sessionOver((at, init) => {
-          if (!SLOW.includes(did as Did)) return world.answer(did as Did, at, init);
+          if (awake || !SLOW.includes(did as Did)) return world.answer(did as Did, at, init);
           hanging.add(did as Did);
-          return new Promise((_, reject) => {
-            const gone = () => reject(new Error("no answer"));
-            init.signal?.addEventListener("abort", gone, { once: true });
-            over.signal.addEventListener("abort", gone, { once: true });
-          });
+          return noAnswer(init);
         }),
     },
     attempt: (use) => use(),
@@ -100,7 +108,7 @@ function api(ignore = () => Promise.resolve(true)) {
   const stores = {
     ...database,
     config: { WEB_ORIGIN: "http://127.0.0.1:8080", SIGN_UP_SERVER: OURS },
-    log: silent,
+    log,
     pdsCall,
     guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
     queueValkey: undefined,
@@ -322,3 +330,72 @@ test("members who follow people on servers that never answer keep nobody else fr
   for (const { answer } of others) expect(answer).toMatchObject(DONE);
   expect(Math.max(...others.map(({ ms }) => ms))).toBeLessThan(SOON_MS);
 }, 90_000);
+
+test("a look at whether an account is active that fails is logged, without naming anybody", async () => {
+  const lines: string[] = [];
+  const log = createLogger({ service: "api", commit: "test", env: "test", write: (line) => void lines.push(line) });
+  const on = api(undefined, log);
+  await postgres.sql(name, "ALTER TABLE appview.account RENAME TO account_away");
+  try {
+    expect((await on.graph.ask(ME, FRIEND, "follow")).ok).toBe(false);
+  } finally {
+    await postgres.sql(name, "ALTER TABLE appview.account_away RENAME TO account");
+  }
+  expect(lines.join()).toContain("graph.account_check_failed");
+  for (const did of [ME, FRIEND]) expect(lines.join()).not.toContain(did);
+});
+
+type Ends = (on: ReturnType<typeof api>, me: Did, other: Did) => Promise<unknown>;
+const unfriends: Ends = (on, me, other) => on.graph.end(me, other, "friend");
+const ONE = () => "https://one.example";
+describe.each<[string, (did: Did) => string, Ends]>([
+  ["unfollow people on one server", ONE, (on, me, other) => on.graph.end(me, other, "follow")],
+  ["unfriend people on one server", ONE, unfriends],
+  ["unfriend people, each on a server of their own", (did) => `https://${did.slice(-1)}.example`, unfriends],
+  ["take followers off who are on one server", ONE, (on, me, other) => on.graph.removeFollower(me, other)],
+  ["block people on one server", ONE, (on, me, other) => on.graph.block(me, other)],
+])("members who %s that never answers", (_what, at, ends) => {
+  test("keep nobody else's block waiting, and are done themselves", async () => {
+    slowAt = at;
+    awake = true;
+    const on = api();
+    const pairs = ["l", "m", "n"].map((letter, i) => [member(letter), SLOW[i] as Did] as const);
+    for (const [me, other] of pairs) {
+      await postgres.sql(
+        name,
+        `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${me}', 's1.k1.x', 'k1', now())`,
+      );
+      expect(await on.graph.ask(me, other, "follow")).toMatchObject(DONE);
+      expect(await on.graph.ask(other, me, "follow")).toMatchObject(DONE);
+      for (const [one, two] of [
+        [me, other],
+        [other, me],
+      ] as const)
+        world.write(one, "sh.unset.space.private", `sh.unset.graph.friend/${two}`, {
+          $type: "sh.unset.graph.friend",
+          subject: two,
+          state: "accepted",
+          requestId: `r${me.slice(-1)}`,
+          createdAt: new Date().toISOString(),
+        });
+    }
+    awake = false;
+    // A member's own server tells the one an inbox is on of each write there, and answers after that.
+    const { answer } = world;
+    let asked = 0;
+    world.answer = (caller, at, init) => {
+      if (!JSON.stringify([at.searchParams.get("space"), init.body]).match(/at:space\/did:plc:([f-k])\1/))
+        return answer(caller, at, init);
+      asked += 1;
+      return noAnswer(init);
+    };
+    const removals = pairs.map(([me, other]) => timed(ends(on, me, other)));
+    while (asked + hanging.size === 0) await Bun.sleep(5);
+    await Bun.sleep(300);
+    const block = await timed(on.graph.block(ELSE, FRIEND));
+    expect(block.answer).toEqual({ ok: true, value: { waiting: false } });
+    expect(block.ms).toBeLessThan(SOON_MS);
+    // Whoever cannot be told yet is left to the graph job.
+    for (const { answer } of await Promise.all(removals)) expect(answer).toMatchObject(DONE);
+  }, 90_000);
+});

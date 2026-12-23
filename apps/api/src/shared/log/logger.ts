@@ -120,6 +120,8 @@ const EVENTS = [
   "session.grant_check",
   // A follow or friend notification that could not be stored. The action itself already succeeded. Reason only.
   "graph.tell_failed",
+  // Whether an account is active could not be read, so nobody was let in and a notice waits. Reason only.
+  "graph.account_check_failed",
   "communities.tell_failed",
   // A report was sent, but holding the reported new member's limits failed. No identifier.
   "trust.hold_failed",
