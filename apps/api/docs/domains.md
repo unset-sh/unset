@@ -435,8 +435,9 @@ door's key copy (`POST /chat-door/space-copies`, 7 MiB). Who sends them is known
 
 Link previews have places of their own (`createPreviewPlaces` in `modules/page/link-previews`), as a page and its picture
 stay in memory until they are answered. One API process reads four at once, and a member has one at a time. A preview
-waits up to 2 seconds for a place and then gets `busy`, as does a member's second. A member who leaves ends the read. Of
-a tag's text only the beginning is read, as much as a card can hold.
+waits up to 2 seconds for a place and then gets `busy`, as does a member's second. A member who leaves ends the read. The
+page and its picture have 8 seconds together; without the picture in time the words are answered alone. Of a tag's text
+only the beginning is read, as much as a card can hold.
 
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
