@@ -49,6 +49,8 @@ function server(record: unknown = null) {
     fails: null as StoreFailure | null,
     /** Runs once, after unset read and before it writes. */
     beforeWriting: async () => {},
+    /** Runs once, after unset wrote and before it has the answer. */
+    afterWriting: async () => {},
     /** Runs once, after the record was looked up and before unset has it. */
     afterReading: async () => {},
     change(next: unknown) {
@@ -56,7 +58,7 @@ function server(record: unknown = null) {
       at.cid += 1;
     },
   };
-  const once = async (key: "beforeWriting" | "afterReading") => {
+  const once = async (key: "beforeWriting" | "afterWriting" | "afterReading") => {
     const run = at[key];
     at[key] = async () => {};
     await run();
@@ -76,6 +78,7 @@ function server(record: unknown = null) {
         if (at.fails !== null) return { ok: false, failure: at.fails };
         if (cid !== String(at.cid)) return { ok: false, failure: "conflict" };
         at.change(next);
+        await once("afterWriting");
         return { ok: true };
       },
     },
@@ -509,6 +512,54 @@ describe("settings that cannot be read", () => {
       expect(await list()).toEqual({ from: [], count: 0, waiting: false });
       await asked(GROUP);
       expect(await list()).toEqual({ from: [], count: 0, waiting: true });
+    });
+  });
+
+  describe("after they changed elsewhere while a save here was being noted", () => {
+    /** A server where another app writes `record` right after the save, and which is then away. */
+    const overtaken = async (record: unknown, meanwhile = async () => {}) => {
+      const made = server();
+      await made.follow(ASKER);
+      await made.list();
+      made.at.afterWriting = async () => {
+        made.at.change(record);
+        await meanwhile();
+        await made.settings.changedElsewhere(me.userId);
+        made.at.fails = "pds_unreachable";
+      };
+      const back = async () => {
+        made.at.fails = null;
+        await later(2);
+      };
+      return { ...made, back };
+    };
+
+    test("list nothing by what the save wrote, and go by the other app's once read", async () => {
+      const { back, list, save } = await overtaken(hiding("people"));
+      expect(await save({ source: "communities", badge: false })).toMatchObject({ ok: true });
+      expect(await list()).toEqual({ from: [], count: 0, waiting: true });
+      await back();
+      expect(await list()).toEqual({ from: [], count: 0, waiting: false });
+    });
+
+    test("keep hidden who was hidden here meanwhile, and save that once the server answers", async () => {
+      const { at, back, list, save } = await overtaken(null, async () => {
+        await createNotificationChoices(pool).mute(me.userId, ["people"], crypto.randomUUID());
+      });
+      await save({ source: "communities", badge: false });
+      expect(await list()).toEqual({ from: [], count: 0, waiting: false });
+      await back();
+      expect(await list()).toEqual({ from: [], count: 0, waiting: false });
+      expect(at.record).toMatchObject({ sources: [{ source: "people", show: false }] });
+    });
+
+    test("show again who the save hid, when the other app did", async () => {
+      const { at, back, list, save } = await overtaken(null);
+      await save({ source: "people", show: false });
+      expect(await list()).toEqual({ from: [], count: 0, waiting: true });
+      await back();
+      expect(await list()).toEqual({ from: [ASKER], count: 1, waiting: false });
+      expect(at.record).toBeNull();
     });
   });
 

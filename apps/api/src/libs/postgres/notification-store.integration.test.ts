@@ -6,13 +6,12 @@ import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
 import type { NotificationViewer } from "../../modules/notifications/store.ts";
-import { createNotificationChoices } from "./notification-choices.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUp, signUpAs } from "./test-account.ts";
-import { nothingHidden } from "./test-choices.ts";
+import { chose, nothingHidden } from "./test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -96,7 +95,7 @@ describe("notification store", () => {
     const alice = member(at(0));
     const quiet = { show: true, badge: false };
     const choices = new Map([["people", quiet] as const, ["plugin:hello", quiet] as const]);
-    await createNotificationChoices(backend).saved(alice.userId, choices, []);
+    await chose(backend, alice.userId, choices);
     await store.insert(alice.userId, { reason: "sign_in" }, at(1));
     for (let minute = 2; minute < 13; minute++)
       await store.insert(alice.userId, { reason: "new_follower", topic: `p${minute}.test` }, at(minute));

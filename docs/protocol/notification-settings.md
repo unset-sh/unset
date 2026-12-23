@@ -74,6 +74,9 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   When a save came counts, not when its turn did. One that would show a sender again is refused as changed meanwhile when
   a sender was hidden after it came, and the page then shows the present choices.
 
+  When the space host reports a change while a save is under way, that save still ends its hidings, but the choices are
+  not known until they are read again: the change may have come after what was saved.
+
   A save that finds a hiding whose own save is refused afterwards has written it already, so that sender stays hidden.
 
 - **Every other change waits for the member's server.**

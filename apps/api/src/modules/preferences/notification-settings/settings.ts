@@ -199,7 +199,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     came?: { readonly request: string; readonly hides: number },
   ): Promise<SettingsSaved> =>
     serialize(did, async () => {
-      const { muted, holds, hides } = await choices.of(userId);
+      const { muted, holds, hides, version } = await choices.of(userId);
       const isEnded = ({ source }: Change) =>
         !holds.some((hold) => hold.source === source && hold.by === came?.request);
       const changes =
@@ -229,7 +229,7 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       const settled = holds.filter(
         ({ source }) => settings.get(source)?.show === false || changes.some((change) => change.source === source),
       );
-      await choices.saved(userId, settings, settled);
+      await choices.saved(userId, settings, settled, version);
       const { muted: left } = await choices.of(userId);
       return { ok: true, settings: applied(settings, left), saving: left };
     });

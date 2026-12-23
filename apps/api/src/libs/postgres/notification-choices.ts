@@ -105,14 +105,15 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
          WHERE user_id = ${userId}::uuid AND app.hold_user(${userId}::uuid) = 'here'`);
     },
 
-    async saved(userId, settings, settled) {
+    async saved(userId, settings, settled, version) {
       const [senders, requests] = [settled.map(({ source }) => source), settled.map(({ by }) => by)];
       await db.execute(sql`
         INSERT INTO app.notification_choices AS held (user_id, choices, version, read_at)
         SELECT ${userId}::uuid, ${encode(settings)}::text::jsonb, 1, now()
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id) DO UPDATE
-          SET choices = excluded.choices, version = held.version + 1, read_at = now(), failed_at = NULL,
+          SET choices = excluded.choices, version = held.version + 1, failed_at = NULL,
+              read_at = CASE WHEN held.version = ${version}::bigint THEN now() END,
               ${leaving(sql`NOT EXISTS (
                 SELECT 1 FROM unnest(${sql.param(senders)}::text[], ${sql.param(requests)}::uuid[]) AS ended (sender, by)
                  WHERE ended.sender = each.sender AND ended.by = each.by)`)}`);

@@ -4,11 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { NotificationViewer } from "../../modules/notifications/store.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Notification } from "../../shared/notifications.ts";
-import { createNotificationChoices } from "./notification-choices.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
 import { signUp } from "./test-account.ts";
-import { nothingHidden } from "./test-choices.ts";
+import { chose, nothingHidden } from "./test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const [ME, ASKER, OTHER, GROUP] = ["a", "b", "c", "g"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
@@ -131,10 +130,9 @@ describe("an event delivered again", () => {
 
   test("while its sender was hidden does not come back once the sender is shown", async () => {
     const { tell, list } = inbox();
-    const choices = createNotificationChoices(pool);
-    await choices.saved(me.userId, new Map([["people", { show: false, badge: true }]]), []);
+    await chose(pool, me.userId, new Map([["people", { show: false, badge: true }]]));
     await tell(request("one"));
-    await choices.saved(me.userId, new Map(), []);
+    await chose(pool, me.userId, new Map());
     await tell(request("one"));
     expect(await list()).toEqual({ entries: [], unseen: 0 });
     await tell(request("two"));

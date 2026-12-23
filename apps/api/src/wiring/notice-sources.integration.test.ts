@@ -6,7 +6,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
-import { nothingHidden } from "../libs/postgres/test-choices.ts";
+import { chose, nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { NotificationViewer } from "../modules/notifications/store.ts";
 import { createCommunityNotices } from "../modules/communities/notices.ts";
@@ -225,13 +225,12 @@ describe("an event sent with its key", () => {
 
   test("of a hidden plugin stays away once it is shown, under a key of the plugin's own too", async () => {
     const { plugin } = senders();
-    const choices = createNotificationChoices(pool);
     wanted = false;
-    await choices.saved(viewer.userId, new Map([["plugin:hello", { show: false, badge: true }]]), []);
+    await chose(pool, viewer.userId, new Map([["plugin:hello", { show: false, badge: true }]]));
     expect(await plugin("one", undefined, "event/1")).toBe("sent");
     expect(await plugin("two", "daily", "event/2")).toBe("sent");
     wanted = true;
-    await choices.saved(viewer.userId, new Map(), []);
+    await chose(pool, viewer.userId, new Map());
     expect(await plugin("one", undefined, "event/1")).toBe("sent");
     expect(await plugin("two", "daily", "event/2")).toBe("sent");
     expect(await list()).toEqual({ entries: [], unseen: 0 });
@@ -240,11 +239,10 @@ describe("an event sent with its key", () => {
   test("while its sender was hidden stays away once they are shown", async () => {
     const { tell } = senders();
     wanted = false;
-    const choices = createNotificationChoices(pool);
-    await choices.saved(viewer.userId, new Map([["people", { show: false, badge: true }]]), []);
+    await chose(pool, viewer.userId, new Map([["people", { show: false, badge: true }]]));
     await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
     wanted = true;
-    await choices.saved(viewer.userId, new Map(), []);
+    await chose(pool, viewer.userId, new Map());
     await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
     expect(await list()).toEqual({ entries: [], unseen: 0 });
   });
@@ -275,7 +273,7 @@ describe("hiding a sender", () => {
     "%s, once saved, keeps what it sends out of the store",
     async (source) => {
       const { tell, community, plugin } = senders();
-      await createNotificationChoices(pool).saved(viewer.userId, new Map([[source, { show: false, badge: true }]]), []);
+      await chose(pool, viewer.userId, new Map([[source, { show: false, badge: true }]]));
       await tell(ME, "new_follower", ASKER);
       await community.requested(GROUP, "riders.example.com", ASKER);
       await plugin("one");

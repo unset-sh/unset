@@ -61,8 +61,11 @@ export type ChoicesStore = {
    * back; earlier requests need not hold the same senders any longer.
    */
   readonly wait: (userId: string, by: string) => Promise<void>;
-  /** What a save wrote, which ends the holds it found here and settled: what came since is not in it, and stays. */
-  readonly saved: (userId: string, settings: Settings, settled: readonly Hold[]) => Promise<void>;
+  /**
+   * What a save wrote, which ends the holds it found here and settled: what came since is not in it, and stays. The
+   * choices are not known by it when `version` is no longer the one held as it began: another app may have changed them.
+   */
+  readonly saved: (userId: string, settings: Settings, settled: readonly Hold[], version: number) => Promise<void>;
   /** What a read found, kept only while `version` is still the one held as it began. */
   readonly read: (userId: string, settings: Settings, version: number) => Promise<void>;
   readonly failed: (userId: string) => Promise<void>;

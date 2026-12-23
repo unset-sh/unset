@@ -141,7 +141,7 @@ const WRITES: readonly Write[] = [
   ...(
     [
       ["a sender hidden", (held, userId) => held.mute(userId, ["people"], REQUEST).then(() => {})],
-      ["choices saved", (held, userId) => held.saved(userId, new Map(), [])],
+      ["choices saved", (held, userId) => held.saved(userId, new Map(), [], 0)],
       ["choices read", (held, userId) => held.read(userId, new Map(), 0)],
       ["choices that could not be read", (held, userId) => held.failed(userId)],
       ["choices changed elsewhere", (held, userId) => held.changed(userId)],
@@ -373,9 +373,9 @@ describe("someone who deleted their account and signed up again", () => {
   test("keeps what they hide since, whatever their old session still hides or saves", async () => {
     const [old, now] = [await joinedThenLeft(), await joined()];
     const store = createNotificationChoices(backend);
-    await store.saved(now, new Map([["people", { show: false, badge: true }]]), []);
+    await store.saved(now, new Map([["people", { show: false, badge: true }]]), [], 0);
     await expect(store.mute(old, ["communities"], REQUEST)).rejects.toThrow("store.superseded");
-    await store.saved(old, new Map(), [{ source: "people", by: REQUEST }]);
+    await store.saved(old, new Map(), [{ source: "people", by: REQUEST }], 0);
     await store.unmute(old, REQUEST);
     expect(await store.of(old)).toMatchObject({ settings: null, muted: [] });
     expect((await store.of(now)).settings).toEqual(new Map([["people", { show: false, badge: true }]]));
