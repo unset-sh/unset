@@ -64,14 +64,25 @@ export function markdownImages(text: string): readonly MarkdownImage[] {
 export const markdownImageDestinations = (text: string): readonly string[] =>
   markdownImages(text).map(({ src }) => src);
 
-/** From the address to the end of its picture: a title or none, then the bracket. */
-const PICTURE_END = />?(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/y;
-/** Where a picture may start: `![`, not after a backslash that takes its meaning away. */
-const PICTURE_START = /(?<=(?<!\\)(?:\\\\)*)!\[/g;
+/** From the address to the end of its picture: a title of ordinary length or none, then the bracket. */
+const PICTURE_END = />?(?:\s+(?:"(?:\\.|[^"\\]){0,1000}"|'(?:\\.|[^'\\]){0,1000}'|\((?:\\.|[^()\\]){0,1000}\)))?\s*\)/y;
+/** Where a picture may start: `![`, passing over what a backslash takes the meaning away from. */
+const PICTURE_START = /\\[^]|!\[/g;
+/** The most places a picture may start or end in a text one is cut out of: far more than a card shows. */
+const MOST_PLACES = 1_000;
+
+/** Letters that are not in `text`: always as many, so that marking a text cannot make it much longer. */
+function unusedMark(text: string): string | undefined {
+  for (let tries = 0; tries < 5; tries += 1) {
+    const mark = `x${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}x`;
+    if (!text.includes(mark)) return mark;
+  }
+  return undefined;
+}
 
 /**
  * `text` without its pictures whose destination is in `gone`, every other byte as it was. Undefined when it shows one in
- * a way that cannot be cut out alone, such as by a link reference.
+ * a way that cannot be cut out alone, such as by a link reference, or has too many places to look at.
  *
  * Bun's parser gives no positions, so it is asked: each place a picture may start and end gets a mark no text has, and
  * a cut goes from the mark drawn right before a picture to the one right after it.
@@ -79,10 +90,10 @@ const PICTURE_START = /(?<=(?<!\\)(?:\\\\)*)!\[/g;
 export function withoutMarkdownImages(text: string, gone: ReadonlySet<string>): string | undefined {
   const before = markdownImageDestinations(text);
   if (!before.some((src) => gone.has(src))) return text;
-  let mark = "x";
-  while (text.includes(mark)) mark += "x";
+  const mark = unusedMark(text);
+  const starts = [...text.matchAll(PICTURE_START)].flatMap(({ 0: found, index }) => (found === "![" ? [index] : []));
+  if (mark === undefined || starts.length > MOST_PLACES) return undefined;
   const inserts: { readonly at: number; readonly text: string }[] = [];
-  const starts = [...text.matchAll(PICTURE_START)].map(({ index }) => index);
   const ends: number[] = [];
   for (const { 0: open, index } of text.matchAll(/\]\(\s*<?/g)) {
     const from = index + open.length;
@@ -94,6 +105,7 @@ export function withoutMarkdownImages(text: string, gone: ReadonlySet<string>): 
     // The address gets the number of its end, so that the parser's picture can be told from another with the same one.
     inserts.push({ at: from + src.length, text: `~${ends.length}` }, { at: PICTURE_END.lastIndex, text: `${mark}e` });
     ends.push(PICTURE_END.lastIndex);
+    if (ends.length > MOST_PLACES) return undefined;
   }
   // After the ends: where one picture follows another, the first one's end comes first.
   for (const [i, at] of starts.entries()) inserts.push({ at, text: `${mark}${i}s` });

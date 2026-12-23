@@ -60,6 +60,24 @@ describe("imageUris and withoutImages", () => {
       expect(without(`${before}${shown}${after}`)).toBe(before + after);
   });
 
+  test.each([
+    ["one long word of the letter x", "x".repeat(79_000)],
+    ["openings of pictures that never end", "![".repeat(39_500)],
+    ["backslashes", "\\".repeat(79_000)],
+    ["titles that never end", `](${uri("a")} "`.repeat(1_100)],
+  ])("a picture after %s is cut out or refused, soon and in little memory", (_what, before) => {
+    const text = `${before}\n\n![x](${uri("a")})`;
+    const began = performance.now();
+    const left = without(text);
+    expect(performance.now() - began).toBeLessThan(1_000);
+    if (left !== undefined) expect(left).toBe(`${before}\n\n`);
+  });
+
+  test("a text with more openings of pictures than any card has is refused", () => {
+    expect(without(`${"\\![ ".repeat(2_000)}![x](${uri("a")})`)).toBe("\\![ ".repeat(2_000));
+    expect(without(`${"![ ".repeat(2_000)}![x](${uri("a")})`)).toBeUndefined();
+  });
+
   test("a picture's description is plain words, whatever syntax is in it", () => {
     const inside = `![a ![b](${uri("a")})](${uri("b")})`;
     expect(without(inside)).toBe(inside);
