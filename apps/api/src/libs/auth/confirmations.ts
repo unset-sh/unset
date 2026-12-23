@@ -34,7 +34,7 @@ const WRONG_CODES_A_DAY = 30;
 const EMAIL_CODE_S = 10 * 60;
 const EMAIL_RESEND_S = 60;
 const EMAIL_CODE_TRIES = 5;
-/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask. */
+/** One address gets at most five codes a day for each feature that sends them, whichever accounts ask; one that may have gone out counts. */
 const EMAIL_CODES_A_DAY = 5;
 const DAY_S = 24 * 60 * 60;
 const MAIL_DEADLINE_MS = 10_000;
@@ -53,8 +53,9 @@ type EmailCode = {
 };
 
 /**
- * Runs `work` alone for the member: no other change to their ways to confirm runs at once, in any replica, so two
- * first methods cannot both pass the gate for a member who has none (libs/postgres/lock.ts).
+ * Runs `work` alone for the member: no other change to their ways to confirm, and no confirmation with a code, runs at
+ * once, in any replica, so two first methods cannot both pass the gate for a member who has none and a method being
+ * removed confirms nothing more (libs/postgres/lock.ts). No mail is sent inside it.
  */
 export type MethodChanges = <T>(userId: string, work: () => Promise<T>) => Promise<T>;
 
@@ -246,9 +247,9 @@ export function createConfirmations(
     return result === true ? ("ok" as const) : result === false ? ("code_refused" as const) : result;
   }
 
-  async function mail(to: string, code: string): Promise<"sent" | "mail_unavailable" | "mail_failed"> {
+  async function mail(to: string, code: string): Promise<"sent" | "failed" | "unanswered" | "mail_unavailable"> {
     if (sendMail === undefined) return "mail_unavailable";
-    const sent = await sendMail(
+    return sendMail(
       {
         to,
         subject: `Your unset security code: ${code}`,
@@ -258,7 +259,6 @@ export function createConfirmations(
       },
       AbortSignal.timeout(MAIL_DEADLINE_MS),
     );
-    return sent === "sent" ? "sent" : "mail_failed";
   }
 
   /**
@@ -282,26 +282,26 @@ export function createConfirmations(
       return "too_soon" as const;
     }
     const result = await mail(email, code);
-    // The day's slot goes back; the stored code and its minute's wait stay, so a failing mailer is not retried in a loop.
-    if (result !== "sent") await attempts.refund(sends);
-    return result;
+    // The day's slot goes back when nothing went out; the stored code and its minute's wait stay, so a failing mailer is
+    // not retried in a loop, and a code that arrived after all still works.
+    if (result === "failed" || result === "mail_unavailable") await attempts.refund(sends);
+    return result === "failed" || result === "unanswered" ? ("mail_failed" as const) : result;
   }
 
   /** Checks this session's email code for `purpose`; a wrong one is kept with one more try, up to five. */
   async function checkEmailCode(found: Found, code: string, purpose: EmailCode["purpose"]) {
-    const adapter = (await context).internalAdapter;
-    const kept = await adapter.consumeVerificationValue(emailCodeKey(found.session.id));
-    if (kept === null || new Date(kept.expiresAt).getTime() <= Date.now()) return "code_expired" as const;
-    const value = JSON.parse(kept.value) as EmailCode;
-    if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
-    if ((await codes()).same(value.hash, { sessionId: found.session.id, purpose }, code))
-      return { email: value.email, first: value.first === true };
-    await keepVerification(adapter, {
-      identifier: emailCodeKey(found.session.id),
-      value: JSON.stringify({ ...value, tries: value.tries + 1 }),
-      expiresAt: new Date(kept.expiresAt),
-    });
-    return "code_refused" as const;
+    const { same } = await codes();
+    return attempts.judge<"code_expired" | "code_refused" | { email: string; first: boolean }>(
+      emailCodeKey(found.session.id),
+      (kept) => {
+        if (kept === undefined) return { result: "code_expired" };
+        const value = JSON.parse(kept) as EmailCode;
+        if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return { result: "code_expired" };
+        if (same(value.hash, { sessionId: found.session.id, purpose }, code))
+          return { result: { email: value.email, first: value.first === true } };
+        return { result: "code_refused", keep: JSON.stringify({ ...value, tries: value.tries + 1 }) };
+      },
+    );
   }
 
   /**
@@ -459,33 +459,40 @@ export function createConfirmations(
     },
 
     async confirm(headers, { method, code, chatReset }) {
-      const found = await sessionOf(auth, headers);
-      if (found === null) return "no_session";
-      const ctx = await context;
-      if (method === "email") {
-        if (verifiedEmailOf(found) === null) return "method_missing";
-      } else if ((await twoFactorOf(ctx, found.user.id))?.verified !== true) return "method_missing";
-      else await noSessionSwap(found);
-      const result = await counted(found.user.id, async () => {
+      const asked = await sessionOf(auth, headers);
+      if (asked === null) return "no_session";
+      return alone(asked.user.id, async () => {
+        // Read again: a method may have been removed or replaced while this waited, and no other change starts now.
+        const found = await sessionOf(auth, headers);
+        if (found === null) return "no_session";
+        const ctx = await context;
         if (method === "email") {
-          const checked = await checkEmailCode(found, code, "confirm");
-          return typeof checked === "string" ? checked : true;
-        }
-        try {
-          if (method === "authenticator")
-            return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
-          await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
-          return true;
-        } catch (error) {
-          const code = refusal(error);
-          // CONFLICT: another confirmation used up the same backup code at the same moment.
-          if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE" || code === "CONFLICT") return false;
-          throw error;
-        }
+          if (verifiedEmailOf(found) === null) return "method_missing";
+        } else if ((await twoFactorOf(ctx, found.user.id))?.verified !== true) return "method_missing";
+        else await noSessionSwap(found);
+        const result = await counted(found.user.id, async () => {
+          if (method === "email") {
+            const checked = await checkEmailCode(found, code, "confirm");
+            if (typeof checked === "string") return checked;
+            // The address may have been replaced since, and whoever reads the old one confirms nothing.
+            return checked.email === verifiedEmailOf(found) ? true : "code_expired";
+          }
+          try {
+            if (method === "authenticator")
+              return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
+            await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+            return true;
+          } catch (error) {
+            const code = refusal(error);
+            // CONFLICT: another confirmation used up the same backup code at the same moment.
+            if (code === "INVALID_CODE" || code === "INVALID_BACKUP_CODE" || code === "CONFLICT") return false;
+            throw error;
+          }
+        });
+        if (result !== "ok") return result;
+        await keepConfirmation(ctx, found, chatReset);
+        return "ok";
       });
-      if (result !== "ok") return result;
-      await keepConfirmation(ctx, found, chatReset);
-      return "ok";
     },
   };
 }

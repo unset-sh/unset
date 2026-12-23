@@ -48,7 +48,7 @@
         </ul>
         {#if failed}<p class="mt-4 text-sm text-destructive" role="alert">{failed}</p>{/if}
       </Card.Content>
-      <form {@attach pending} method="POST" action={asOpened(`?${data.query}`)}>
+      <form {@attach pending} method="POST" autocomplete="off" action={asOpened(`?${data.query}`)}>
         <input type="hidden" name="oauth_query" value={data.query} />
         <Card.Footer class="mt-6 flex gap-3">
           <Button type="submit" name="answer" value="allow">Allow</Button>

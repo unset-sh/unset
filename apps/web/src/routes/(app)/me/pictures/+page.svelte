@@ -137,7 +137,7 @@
 </script>
 
 {#snippet keep(file: string)}
-  <form method="POST" action={asOpened("?/keep")} use:enhance class="mt-2">
+  <form method="POST" autocomplete="off" action={asOpened("?/keep")} use:enhance class="mt-2">
     <input type="hidden" name="file" value={file} />
     <Button type="submit" variant="outline" size="sm">Show it again</Button>
   </form>
@@ -173,6 +173,7 @@
       <form
         bind:this={addForm}
         method="POST"
+        autocomplete="off"
         action={asOpened("?/add")}
         hidden
         use:enhance={() =>
@@ -189,6 +190,7 @@
       <noscript>
         <form
           method="POST"
+          autocomplete="off"
           action={asOpened(`${resolve("/(app)/me/images")}?then=pictures`)}
           enctype="multipart/form-data"
           class="flex flex-wrap items-center gap-2"
@@ -306,7 +308,13 @@
               </Alert.Description>
             </Alert.Root>
           {/if}
-          <form method="POST" action={asOpened("?/delete")} use:enhance class="flex flex-col gap-3 border-t pt-4">
+          <form
+            method="POST"
+            autocomplete="off"
+            action={asOpened("?/delete")}
+            use:enhance
+            class="flex flex-col gap-3 border-t pt-4"
+          >
             <input type="hidden" name="file" value={selected.file} />
             {#each selected.records as record (`${record.store}:${record.rkey}`)}
               <input type="hidden" name="record" value={record.rkey} />

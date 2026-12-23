@@ -2,15 +2,22 @@
 // a request, and sends one again with a new nonce or token (@atproto/oauth-client 0.11.1 oauth-session.js,
 // fetch-dpop.js). What allowed the write can end meanwhile, so it is asked for here, under the library, each time.
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { OAuthSession } from "@atproto/oauth-client";
 import type { Fetch } from "../egress/index.ts";
 
 /** Throws when the write may not be sent. */
 type MayWrite = () => Promise<void>;
+type Session = Pick<OAuthSession, "fetchHandler">;
 
 const asked = new AsyncLocalStorage<MayWrite>();
 
 /** `send`, whose requests that write to a PDS each ask `mayWrite` first. */
 export const askingToWrite = <T>(mayWrite: MayWrite, send: () => Promise<T>): Promise<T> => asked.run(mayWrite, send);
+
+/** `session`, each of whose requests that write asks `mayWrite` as it leaves, the library's own second sends included. */
+export const sessionAsking = (session: Session, mayWrite: MayWrite): Session => ({
+  fetchHandler: (path, init) => askingToWrite(mayWrite, () => session.fetchHandler(path, init)),
+});
 
 /**
  * The fetch under the OAuth library. It asks for XRPC calls alone (https://atproto.com/specs/xrpc: the path is `/xrpc/`

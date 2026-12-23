@@ -85,7 +85,7 @@
         {#if plugin.installation?.authorChanged}
           <Alert.Root>
             <Alert.Description>
-              {`${plugin.title} now comes from ${plugin.by}, not the author you added it from. It is off until you check what it may do and add it again.`}
+              {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
         {:else if plugin.notAllowed.length > 0}
@@ -96,7 +96,13 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action={asOpened("?/install")} use:enhance={saving} class="flex flex-col gap-3">
+        <form
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/install")}
+          use:enhance={saving}
+          class="flex flex-col gap-3"
+        >
           <input type="hidden" name="name" value={plugin.name} />
           <input type="hidden" name="author" value={plugin.author} />
           <Field.Set>

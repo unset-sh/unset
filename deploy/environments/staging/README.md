@@ -819,6 +819,17 @@ systemctl restart systemd-journald
 caps the disk the journal may take; set it from the VM's free space. `docker logs <container>` still works with this
 driver, and `journalctl CONTAINER_NAME=<container>` reads the same lines.
 
+The notice also says these logs name no member. Our own loggers see to that; for the others it is a setting, which
+`scripts/staging-log-privacy.test.ts` checks. It keeps out what they write for every request; a line from `warn` up can
+still name a member:
+
+- **Postgres** logs a slow statement without its values and a refused row without its key. To find an error, read its code
+  (`23505`), the constraint in its message and the statement below it. A message that quotes a word it could not read still
+  shows that word.
+- **Ozone**, **the group host** and **Tap** log from `warn` up, so a request that was refused leaves no line there. Tap
+  still names the repo it failed to read.
+- **The PDS** logs nothing unless `LOG_ENABLED` is set, and **Traefik** has no access log.
+
 Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix
 routes; verify public PDS discovery, an invited tester OAuth flow, explicit space scopes and record writes.
 Test a failed media-account setup prevents Synapse from starting, then recovery after correcting its inputs.

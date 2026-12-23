@@ -36,9 +36,12 @@ test("the core range takes in this Core's version", () => {
     expect(parseManifest({ ...valid, core })).toEqual({ ...valid, core });
 });
 
-test("an operation named twice is granted once", () => {
-  const twice = ["sh.unset.plugin.profile.read", "sh.unset.plugin.profile.read"] as const;
-  expect(parseManifest({ ...valid, operations: twice })).toEqual(valid);
+test("an operation named twice is refused, and the refusal says where", () => {
+  const twice = ["sh.unset.plugin.profile.read", "sh.unset.plugin.notify", "sh.unset.plugin.profile.read"];
+  expect(parseManifest({ ...valid, operations: twice })).toEqual({
+    refused: "operations[2]",
+    why: "sh.unset.plugin.profile.read is already named: each operation once.",
+  });
 });
 
 test("a refusal says what the field must be", () => {

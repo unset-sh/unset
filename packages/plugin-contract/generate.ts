@@ -12,7 +12,6 @@ type Entry = {
   readonly nsid: string;
   readonly kind: "query" | "procedure" | "event";
   readonly grant: string;
-  readonly output: boolean;
 };
 
 const files = (dir: string): string[] =>
@@ -36,7 +35,9 @@ function entries(): Entry[] {
     if (kind === "event" && type !== "object") throw new Error(`${doc.id}: an event is an object`);
     if (kind !== "event" && kind !== "query" && kind !== "procedure")
       throw new Error(`${relative(ROOT, file)}: ${type} is neither an operation nor an event`);
-    found.push({ nsid: doc.id, kind, grant: grantFor(doc.id), output: doc.defs.main.output !== undefined });
+    // Every answer to a plugin has a value: a call with nothing to say answers an empty object.
+    if (kind !== "event" && doc.defs.main.output === undefined) throw new Error(`${doc.id}: a call has an output`);
+    found.push({ nsid: doc.id, kind, grant: grantFor(doc.id) });
   }
   return found.toSorted((a, b) => a.nsid.localeCompare(b.nsid));
 }
@@ -52,13 +53,13 @@ function inputSchema(entry: Entry): string {
 function types(entry: Entry): string {
   if (entry.kind === "event") return `{ input: ${type(entry.nsid)}.Main; output: never }`;
   const input = entry.kind === "query" ? `${type(entry.nsid)}.$Params` : `${type(entry.nsid)}.$InputBody`;
-  const output = entry.output ? `${type(entry.nsid)}.$OutputBody` : "undefined";
-  return `{ input: ${input}; output: ${output} }`;
+  return `{ input: ${input}; output: ${type(entry.nsid)}.$OutputBody }`;
 }
 
 function contract(all: readonly Entry[]): string {
+  const output = (e: Entry) => (e.kind === "event" ? "" : `, output: ${ref(e.nsid)}.$output.schema`);
   const table = (list: readonly Entry[]) =>
-    list.map((e) => `  "${e.nsid}": { grant: "${e.grant}", input: ${inputSchema(e)} },`).join("\n");
+    list.map((e) => `  "${e.nsid}": { grant: "${e.grant}", input: ${inputSchema(e)}${output(e)} },`).join("\n");
   const calls = all.filter((e) => e.kind !== "event");
   const events = all.filter((e) => e.kind === "event");
   return `// Generated from packages/lexicons/lexicons/sh/unset/plugin by packages/plugin-contract/generate.ts. Do not edit.

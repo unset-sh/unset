@@ -3,6 +3,7 @@
 // app.erasure_pending whose are going, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
+// Raw SQL, since one statement answers from several tables, through `compile`, so that a slow one is cancelled.
 import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
 import type {
   AuthzFacts,
@@ -16,6 +17,8 @@ import type {
 import type { Standing } from "../../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import { compile, createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import { UNREAD } from "./page-changes.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
@@ -42,14 +45,17 @@ export function createPostgresAuthorizer({
   readonly log: Logger;
   readonly timeoutMs?: number;
 }): Authorizer {
+  const db = createDb(pool);
   /**
    * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` is the one place that
    * closes everything of a member's, and `level` the one that says who else reads their page: a further reason to close
    * an account, or a restriction not yet carried out, joins the query there.
    */
   const read = async (owner: string, plugin: string | null, operation: string | null): Promise<Facts> => {
-    const [row] = (await untilAbort(
-      pool`
+    const [row] = await untilAbort(
+      compile<Facts[]>(
+        pool,
+        db.execute(sql`
         SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${owner})
              AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS owned,
           EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
@@ -57,9 +63,10 @@ export function createPostgresAuthorizer({
           EXISTS (SELECT 1 FROM app.plugin_installation
              WHERE did = ${owner} AND plugin = ${plugin}::text AND enabled
                AND operations @> to_jsonb(${operation}::text)) AS granted
-          FROM (VALUES (1)) AS one LEFT JOIN app.profile_level l ON l.did = ${owner}`,
+          FROM (VALUES (1)) AS one LEFT JOIN app.profile_level l ON l.did = ${owner}`),
+      ),
       AbortSignal.timeout(timeoutMs),
-    )) as Facts[];
+    );
     if (row === undefined) throw new Error("postgres: no answer");
     return row;
   };
@@ -138,8 +145,11 @@ function allowed(
 export const createStandings =
   (pool: Pool, timeoutMs = TIMEOUT_MS) =>
   async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {
-    const rows = (await untilAbort(
-      pool`
+    const db = createDb(pool);
+    const rows = await untilAbort(
+      compile<{ did: Did; standing: Standing }[]>(
+        pool,
+        db.execute(sql`
         SELECT o.did,
           CASE
             WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = o.did)
@@ -150,9 +160,10 @@ export const createStandings =
             WHEN EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
             ELSE 'outsider'
           END AS standing
-        FROM jsonb_array_elements_text(${JSON.stringify(owners)}::text::jsonb) AS o (did)`,
+        FROM jsonb_array_elements_text(${JSON.stringify(owners)}::text::jsonb) AS o (did)`),
+      ),
       AbortSignal.timeout(timeoutMs),
-    )) as { did: Did; standing: Standing }[];
+    );
     return new Map(rows.map(({ did, standing }) => [did, standing]));
   };
 
@@ -176,9 +187,10 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
    */
   closeUnread(did: Did): Promise<boolean>;
 } {
+  const db = createDb(pool);
   return {
     async readingNow() {
-      const [row] = (await pool`SELECT clock_timestamp()::text AS now`) as { now: ReadAt }[];
+      const [row] = await db.execute<{ now: ReadAt }>(sql`SELECT clock_timestamp()::text AS now`);
       if (row === undefined) throw new Error("postgres: no time");
       return row.now;
     },
@@ -187,39 +199,39 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
      * back their row is made again with that moment (erased-members.ts), so a level read before it is refused too.
      */
     async record(did, visibility, readAt) {
-      await pool`
+      await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT ${did}::text, ${visibility}::text, true, ${readAt}::timestamptz
          WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
         ON CONFLICT (did) DO UPDATE SET visibility = excluded.visibility, verified = true, read_at = excluded.read_at
-          WHERE l.read_at <= excluded.read_at`;
+          WHERE l.read_at <= excluded.read_at`);
     },
     async held(did) {
-      const [row] = (await pool`
+      const [row] = await db.execute<HeldLevel>(sql`
         SELECT CASE WHEN e.did IS NULL AND l.verified THEN l.visibility ELSE 'owner-only' END AS visibility,
                CASE WHEN e.did IS NULL THEN l.read_at::text ELSE ${ERASED}::text END AS "from"
           FROM (VALUES (${did}::text)) AS one (did)
           LEFT JOIN app.erased_member e ON e.did = one.did
           LEFT JOIN app.profile_level l ON l.did = one.did AND l.read_at > '-infinity'
-         WHERE e.did IS NOT NULL OR l.did IS NOT NULL`) as HeldLevel[];
+         WHERE e.did IS NOT NULL OR l.did IS NOT NULL`);
       return row ?? null;
     },
     async closeUnread(did) {
-      const rows = (await pool`
+      const rows = await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT did, 'owner-only', false, clock_timestamp() FROM app.member
          WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
         ON CONFLICT (did) DO UPDATE
           SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at
           WHERE (l.verified OR l.read_at = '-infinity') AND l.read_at < excluded.read_at - ${UNREAD}::interval
-        RETURNING did`) as unknown[];
+        RETURNING did`);
       return rows.length > 0;
     },
     /** Only while the erasure is on record: once they are back, their row is the new account's. */
     async forgetMember(did) {
-      await pool`
+      await db.execute(sql`
         DELETE FROM app.profile_level
-         WHERE did = ${did} AND EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})`;
+         WHERE did = ${did} AND EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})`);
     },
   };
 }
@@ -228,12 +240,13 @@ export type LevelCounts = { readonly verified: number; readonly unverified: numb
 
 /** How many members' levels their page record confirmed, how many it has not yet, and how many have none. */
 export async function countProfileLevels(pool: Pool): Promise<LevelCounts> {
-  const [row] = (await pool`
+  const db = createDb(pool);
+  const [row] = await db.execute<LevelCounts>(sql`
     SELECT count(*) FILTER (WHERE l.verified)::int AS verified,
            count(*) FILTER (WHERE NOT l.verified)::int AS unverified,
            count(*) FILTER (WHERE l.did IS NULL)::int AS missing
       FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
-     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)`) as LevelCounts[];
+     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)`);
   if (row === undefined) throw new Error("postgres: no count");
   return row;
 }

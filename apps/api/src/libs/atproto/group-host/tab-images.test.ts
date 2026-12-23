@@ -3,8 +3,8 @@ import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createTabImages } from "./tab-images.ts";
-import { GET_SPACE_BLOB } from "./tabs.ts";
-import { LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { LIST_RECORDS } from "./space-index.ts";
+import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

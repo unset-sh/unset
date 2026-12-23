@@ -34,6 +34,7 @@ import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const AUTHOR = "did:web:unset.sh";
+const AT = "2026-12-08T01:02:03.000Z";
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
@@ -49,11 +50,14 @@ const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
 const CALLS = Object.keys(INPUTS) as (keyof typeof INPUTS)[];
 const EVENTS = OPERATION_NAMES.filter(isEvent);
 
+/** The author of the plugins Core offers. */
+let offeredBy = AUTHOR;
+
 const manifest = (name: string): Manifest => ({
   $type: "sh.unset.plugin.manifest",
   name,
   version: "1.0.0",
-  author: AUTHOR,
+  author: offeredBy,
   core: "^2.0.0",
   title: name,
   description: "A test plugin.",
@@ -81,6 +85,8 @@ let app: ReturnType<typeof internalApi>;
 const tokens = new Map<Did, string>();
 /** Every value a plugin stored, by member and plugin. */
 const values = new Map<string, Readonly<Record<string, object>>>();
+/** Where a read of a plugin's stored values is held before they are handed on; it goes straight on otherwise. */
+let beforeValues: () => Promise<void> = async () => {};
 /** Where a notice is held once Core has checked it and before it is written; it goes straight on otherwise. */
 let beforeNotice: () => Promise<void> = async () => {};
 /** Where a notice is held after Core's last check of it, on its way into the inbox. */
@@ -178,7 +184,7 @@ beforeAll(async () => {
     store: {
       ...store,
       save: async (...saved) => {
-        stopping("switching it off");
+        stopping(saved[2].enabled ? "switching it on" : "switching it off");
         await store.save(...saved);
       },
       remove: async (...gone) => {
@@ -216,6 +222,11 @@ beforeAll(async () => {
     },
     data: {
       ...stored,
+      read: async (...from) => {
+        const read = await stored.read(...from);
+        await beforeValues();
+        return read;
+      },
       remove: async (...from) => {
         stopping("the stored values");
         await stored.remove(...from);
@@ -252,6 +263,8 @@ beforeEach(async () => {
   confirmation = null;
   beforeNotice = async () => {};
   beforeInsert = async () => {};
+  beforeValues = async () => {};
+  offeredBy = AUTHOR;
   decides = authorizer.up;
   plugin = async () => "ran";
   values.clear();
@@ -360,7 +373,7 @@ describe("an installed plugin", () => {
         expect(await authorizerSays(step)).toBe("deny");
         expect(await run(ME)).toBe("404 not_found");
         const version = (await store.get(ME, "one"))?.version ?? "";
-        expect(await plugins.runEvent({ did: ME, plugin: "one", event, version }, {})).toBeNull();
+        expect(await plugins.runEvent({ did: ME, plugin: "one", event, at: AT, version }, {})).toBeNull();
         stopsAt = null;
         expect(await plugins.remove(ME, "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
@@ -382,7 +395,10 @@ describe("an installed plugin", () => {
 
   describe.each(EVENTS)("a run for %s", (event) => {
     const raise = async () =>
-      plugins.runEvent({ did: ME, plugin: "one", event, version: (await store.get(ME, "one"))?.version ?? "" }, {});
+      plugins.runEvent(
+        { did: ME, plugin: "one", event, at: AT, version: (await store.get(ME, "one"))?.version ?? "" },
+        {},
+      );
     const others = OPERATION_NAMES.filter((name) => name !== event);
     let ran = 0;
     beforeEach(() => {
@@ -540,6 +556,129 @@ describe("a notice on its way when its plugin is taken away", () => {
     expect(await listed()).not.toContain("nobody to ask");
   });
 });
+
+describe("a plugin offered by another author under the same name", () => {
+  const [READ, WRITE, SETTINGS] = [
+    "sh.unset.plugin.storage.read",
+    "sh.unset.plugin.storage.write",
+    "sh.unset.plugin.settings.read",
+  ] as const;
+  const NEW_AUTHOR = "did:web:someone.else";
+  const accept = async (author: string) => {
+    const response = await app.handle(
+      new Request("http://backend/me/plugins/one", {
+        method: "PUT",
+        headers: { authorization: `Bearer ${tokens.get(ME)}`, "content-type": "application/json" },
+        body: JSON.stringify({ operations: [READ, WRITE, SETTINGS], author }),
+      }),
+    );
+    return response.status;
+  };
+  const kept = { diary: { text: "for the first author's plugin" } };
+  const readDiary = (core: RunCall) => core(READ, { key: "diary" });
+
+  test("does not get what the first one stored once the member accepts it", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    values.set(`${ME}/one`, kept);
+    offeredBy = NEW_AUTHOR;
+    expect(await accept(NEW_AUTHOR)).toBe(204);
+    plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("stays off while what the first one stored cannot be deleted, and accepting again finishes", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    values.set(`${ME}/one`, kept);
+    offeredBy = NEW_AUTHOR;
+    stopsAt = "the stored values";
+    expect(await accept(NEW_AUTHOR)).toBe(503);
+    expect(await run(ME)).toBe("404 not_found");
+    stopsAt = null;
+    expect(await accept(NEW_AUTHOR)).toBe(204);
+    plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("stays off when Core stops between deleting and switching on, and accepting again finishes", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    values.set(`${ME}/one`, kept);
+    offeredBy = NEW_AUTHOR;
+    stopsAt = "switching it on";
+    expect(await accept(NEW_AUTHOR)).toBe(500);
+    expect(values.get(`${ME}/one`)).toBeUndefined();
+    expect(await store.get(ME, "one")).toMatchObject({ enabled: false, author: AUTHOR });
+    expect(await run(ME)).toBe("404 not_found");
+    // The first author's plugin does not come back on by being offered again.
+    offeredBy = AUTHOR;
+    expect(await run(ME)).toBe("404 not_found");
+    offeredBy = NEW_AUTHOR;
+    stopsAt = null;
+    expect(await accept(NEW_AUTHOR)).toBe(204);
+    plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
+    await store.save(ME, "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    values.set(`${ME}/one`, kept);
+    plugin = readDiary;
+    expect(await run(ME)).toBe("404 not_found");
+    stopsAt = "the stored values";
+    expect(await accept(AUTHOR)).toBe(503);
+    expect(await run(ME)).toBe("404 not_found");
+    stopsAt = null;
+    expect(await accept(AUTHOR)).toBe(204);
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("gets nothing the first one still writes from a run under way", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    let late: unknown;
+    plugin = async (core) => {
+      offeredBy = NEW_AUTHOR;
+      await accept(NEW_AUTHOR);
+      late = await callCore(core, WRITE, { key: "diary", value: { text: "late" } });
+    };
+    await run(ME);
+    expect(late).toBe("denied");
+    expect(values.get(`${ME}/one`)).toBeUndefined();
+  });
+
+  test("keeps what is stored when the same author's plugin is accepted again", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    values.set(`${ME}/one`, kept);
+    expect(await accept(AUTHOR)).toBe(204);
+    plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary", value: kept.diary } });
+  });
+});
+
+describe("a read under way when its permission is taken back", () => {
+  const READ = "sh.unset.plugin.storage.read";
+  test.each([
+    ["narrowed", () => install(ME, ["sh.unset.plugin.settings.read"])],
+    ["switched off", () => install(ME, [READ], { enabled: false })],
+    ["removed", () => store.remove(ME, "one")],
+  ] as const)("is denied once the installation is %s", async (_what, change) => {
+    await install(ME, [READ]);
+    values.set(`${ME}/one`, { diary: { text: "kept" } });
+    beforeValues = async () => {
+      beforeValues = async () => {};
+      await change();
+    };
+    plugin = (core) => core(READ, { key: "diary" });
+    expect(await run(ME)).toEqual({ ok: false, error: "denied" });
+  });
+});
+
+test.each(["__proto__", "constructor", "toString"])(
+  "a key nothing was stored under reads as absent: %s",
+  async (key) => {
+    await install(ME, ["sh.unset.plugin.storage.read"]);
+    plugin = async (core) => JSON.stringify(await core("sh.unset.plugin.storage.read", { key }));
+    expect(await run(ME)).toBe(JSON.stringify({ ok: true, value: { key } }));
+  },
+);
 
 describe("a member's run", () => {
   test("needs a session and an installation of their own", async () => {

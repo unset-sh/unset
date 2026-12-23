@@ -163,6 +163,11 @@ The database logs can still hold a value in two cases, which no setting used her
 - An error's own message or detail can quote a value, such as the key that was already taken or a word it could not read.
 
 Treat these logs as private, and replace a role's password if a crash was logged while it was being set.
+`log_error_verbosity: terse`, which removes the detail on Compose, does not help here: CloudNativePG fixes the log to
+`csvlog`, and Postgres writes the detail there at every setting.
+
+No log here has an age limit. The kubelet keeps a container's last files by size
+(https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines stay for months.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to

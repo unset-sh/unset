@@ -69,9 +69,12 @@
   /** The page's own address, without the tab, an edit or a form action a visit happened to carry. */
   const link = $derived(`${page.url.origin}${page.url.pathname}`);
   /** Admins edit; the group host decides for certain when they save. */
-  const admin = $derived(data.members?.some((each) => each.did === data.self && each.roles.includes("admin")) === true);
-  /** The host refuses to let a group's last admin go; say so rather than offer it. */
-  const onlyAdmin = $derived(admin && data.members?.filter((each) => each.roles.includes("admin")).length === 1);
+  const admin = $derived(standing?.tabs.includes("admins") === true);
+  const allMembers = $derived(data.membersNext === null && !data.membersEarlier);
+  /** The host refuses to let a group's last admin go; say so rather than offer it, when everyone in it is listed. */
+  const onlyAdmin = $derived(
+    admin && allMembers && data.members?.filter((each) => each.roles.includes("admin")).length === 1,
+  );
   const answered = $derived(
     form && "answered" in form ? (form.answered === "admitted" ? "They're in." : "Request declined.") : "",
   );
@@ -94,7 +97,7 @@
       {#if data.shell.signedIn && standing?.status === "member"}
         <Badge variant="secondary">Member</Badge>
       {:else if data.shell.signedIn && standing?.status === "pending"}
-        <form {@attach pending} method="POST" action={asOpened(withQuery("/withdraw"))}>
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/withdraw"))}>
           <Button type="submit" size="sm" variant="outline">Withdraw request</Button>
         </form>
       {:else if data.shell.signedIn && standing?.joinPolicy === "approval"}
@@ -102,7 +105,7 @@
           >Ask to join</Button
         >
       {:else if data.shell.signedIn && standing !== null && standing.joinPolicy !== "invite"}
-        <form {@attach pending} method="POST" action={asOpened(withQuery("/join"))}>
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/join"))}>
           <Button type="submit" size="sm">Join</Button>
         </form>
       {/if}
@@ -196,6 +199,9 @@
             class="self-start">Older</Button
           >
         {/if}
+        {#if data.activity.limited}
+          <p class="text-sm text-muted-foreground">Some older activity may not be shown.</p>
+        {/if}
       {/if}
     {:else if data.editProblem !== null && editing === null && !data.signInAgain}
       <LoadProblem title="This page's cards couldn't be loaded for editing" />
@@ -284,11 +290,11 @@
                   {/if}
                 </span>
                 <span class="flex gap-2">
-                  <form {@attach pending} method="POST" action={asOpened(withQuery("/admit"))}>
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/admit"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" aria-label="Let {who} in">Let in</Button>
                   </form>
-                  <form {@attach pending} method="POST" action={asOpened(withQuery("/decline"))}>
+                  <form {@attach pending} method="POST" autocomplete="off" action={asOpened(withQuery("/decline"))}>
                     <input type="hidden" name="did" value={request.did} />
                     <Button type="submit" size="sm" variant="outline" aria-label="Decline {who}">Decline</Button>
                   </form>
@@ -296,6 +302,11 @@
               </li>
             {/each}
           </ul>
+          {#if standing.moreRequests}
+            <p class="text-sm text-muted-foreground">
+              These are the newest {requests.length}. Older ones, if there are any, appear as you answer these.
+            </p>
+          {/if}
         {/if}
       </Card.Content>
     </Card.Root>
@@ -332,6 +343,18 @@
               </li>
             {/each}
           </ul>
+          {#if !allMembers}
+            <nav aria-label="Pages of members" class="flex gap-2 pt-4">
+              {#if data.membersEarlier}
+                <Button href={here} variant="outline" size="sm">First members</Button>
+              {/if}
+              {#if data.membersNext !== null}
+                <Button href={withQuery(`members=${encodeURIComponent(data.membersNext)}`)} variant="outline" size="sm"
+                  >More members</Button
+                >
+              {/if}
+            </nav>
+          {/if}
         </Card.Content>
       </Card.Root>
     {:else}
@@ -340,7 +363,13 @@
     {#if onlyAdmin}
       <p class="text-sm text-muted-foreground">You're its only admin, so you can't leave yet.</p>
     {:else}
-      <form {@attach pending} method="POST" action={asOpened(withQuery("/leave"))} class="self-start">
+      <form
+        {@attach pending}
+        method="POST"
+        autocomplete="off"
+        action={asOpened(withQuery("/leave"))}
+        class="self-start"
+      >
         <Button type="submit" variant="outline" size="sm">Leave {name}</Button>
       </form>
     {/if}

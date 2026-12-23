@@ -60,6 +60,9 @@
             </li>
           {/each}
         </ul>
+        {#if data.more}
+          <p class="text-sm text-muted-foreground">Your communities go on after these {data.communities.length}.</p>
+        {/if}
       {/if}
     </section>
   {/if}

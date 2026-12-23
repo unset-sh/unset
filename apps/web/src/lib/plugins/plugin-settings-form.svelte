@@ -15,20 +15,24 @@
     title: string;
     settings: readonly Setting[];
     values: Readonly<Record<string, boolean | string>>;
+    /** Names the installation these are the options of; saving sends it back. */
+    version: string;
     saved: boolean;
     error: string | null;
   };
-  let { title, settings, values, saved, error }: Props = $props();
+  let { title, settings, values, version, saved, error }: Props = $props();
   const id = (key: string) => `plugin-setting-${key}`;
 </script>
 
 <form
   method="POST"
+  autocomplete="off"
   action={asOpened("?/settings")}
   use:enhance
   class="flex flex-col gap-3"
   aria-labelledby="plugin-options"
 >
+  <input type="hidden" name="version" value={version} />
   <Field.Set>
     <Field.Legend id="plugin-options">{title} options</Field.Legend>
     {#each settings as setting (setting.key)}

@@ -59,7 +59,7 @@ people after it, so a process that dies in between leaves the page closed to tho
 it still says. It then writes the page record.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
-sign-in reads the page again, and once a day every signed-in member's page is queued.
+sign-in of someone who has agreed to the terms reads the page again, as does agreeing, and once a day every signed-in member's page is queued.
 
 **When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
 seconds and, holding the page's lock, reads the

@@ -28,6 +28,7 @@ const PLUGINS = {
   sign_in_again: "plugins.sign_in_again",
   setting_invalid: "plugins.setting_invalid",
   settings_too_large: "plugins.settings_full",
+  installation_changed: "plugins.settings_changed",
 } as const satisfies Record<Codes, ErrorCode>;
 
 /** Reading or saving options: the store being down is about the options, not removing the plugin. */
@@ -59,7 +60,7 @@ export function createPlugins({ api, as }: BackendClient) {
         }),
       ),
 
-    /** An installed plugin's options as Core draws them, and the member's value for each. */
+    /** An installed plugin's options as Core draws them, the member's value for each, and the installation they are of. */
     pluginSettings: (token: string, name: string, deadline: AbortSignal) =>
       answer(
         () => api.me.plugins({ name }).settings.get(as(token, deadline)),
@@ -67,6 +68,7 @@ export function createPlugins({ api, as }: BackendClient) {
         (data) => ({
           settings: data.settings,
           values: data.values,
+          version: data.version,
         }),
       ),
 
@@ -83,12 +85,18 @@ export function createPlugins({ api, as }: BackendClient) {
     removePlugin: (token: string, name: string, deadline: AbortSignal) =>
       answer(() => api.me.plugins({ name }).delete(undefined, as(token, deadline)), PLUGINS),
 
+    /** Saves options to the installation `version` names, the one they were read from. */
     savePluginSettings: (
       token: string,
       name: string,
+      version: string,
       values: Readonly<Record<string, boolean | string>>,
       deadline: AbortSignal,
-    ) => answer(() => api.me.plugins({ name }).settings.put({ values: { ...values } }, as(token, deadline)), SETTINGS),
+    ) =>
+      answer(
+        () => api.me.plugins({ name }).settings.put({ version, values: { ...values } }, as(token, deadline)),
+        SETTINGS,
+      ),
 
     invokePlugin: (token: string, name: string, input: unknown, deadline: AbortSignal) =>
       answer(

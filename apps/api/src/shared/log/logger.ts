@@ -109,6 +109,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A report that failed and whose claim could not be released (libs/valkey/report-once.ts): the same report, sent again
+  // within its window, is answered as sent and not forwarded. The error's class name as kind. No reporter or subject.
+  "report.claim_kept",
   // A community the member asked for that was not founded, or founded without unset's grant on it
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
@@ -149,6 +152,9 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
+  // A deletion's email warning was not sent (libs/auth/deletion-requests.ts): `requested` or `deleted` as kind, and
+  // whether the mail server refused it or never answered as reason. No address.
+  "account.deletion_mail_failed",
   "agents.token_sweep_done",
   "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
