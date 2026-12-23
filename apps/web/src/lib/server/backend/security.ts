@@ -45,6 +45,7 @@ const PASSKEY = {
   not_found: "security.not_found",
   failed: "security.unavailable",
   passkey_required: "security.passkey_required",
+  strong_confirmation_required: "security.strong_confirmation_required",
   passkey_missing: "security.passkey_missing",
 } as const satisfies Record<PasskeyCodes, ErrorCode>;
 const CONFIRM = {
@@ -53,6 +54,7 @@ const CONFIRM = {
   authorization_unavailable: "security.unavailable",
   sign_in_again: "security.sign_in_again",
   passkey_required: "security.passkey_required",
+  strong_confirmation_required: "security.strong_confirmation_required",
   invalid_request: "security.code_refused",
   code_refused: "security.code_refused",
   code_expired: "security.code_expired",

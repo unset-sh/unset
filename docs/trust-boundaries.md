@@ -113,6 +113,10 @@ scripts and images to the app's own origin. A hidden button is never permission:
 API. Browser sessions and PDS credentials are separate: losing the grant leaves the member signed in and refuses
 whatever needs their PDS until they reconnect, and erasure ends both, the sessions first.
 
+A session alone does not change how its member confirms it's them: that takes a passkey, an authenticator code or a backup
+code once the member has one, never a mailed code, and the member is told in their other sessions and by mail
+([Ways to confirm](../apps/api/docs/domains.md#ways-to-confirm)).
+
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,
 from the `backend` role's own reads in Postgres, refusing when Postgres cannot answer. The cards
@@ -205,6 +209,9 @@ use `backend`, so a mistake in one of their statements cannot.
 
 ## Known gaps
 
+- A member who lost their passkey and has only the security email left cannot change their ways to confirm until recovery
+  ([decision 0004](decisions/0004-recovery-proves-identity-inside-unset.md)) is built.
+- A mailed code still confirms deleting the account at once, also for a member who has a passkey.
 - The API cannot tell which caller a client certificate names (P15). A certificate alone opens nothing private, which
   `apps/api/src/app-tests/door-certificate.test.ts` checks on every route.
   [Decision 0027](decisions/0027-the-chat-door-gets-its-own-api-listener.md) proposes a listener for each caller.

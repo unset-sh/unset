@@ -3,7 +3,7 @@ import type { NotificationEntry } from "#lib/server/accounts/index.ts";
 import { reasonScreen } from "./reasons.ts";
 import type { ReasonScreen } from "./reasons.ts";
 
-export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody"> & {
+export type NotificationView = Omit<ReasonScreen, "topicTitle" | "topicBody" | "titles"> & {
   readonly id: string;
   readonly reason: string;
   /** What the entry is about, as the API wrote it: a handle or DID for a request, else a label. */
@@ -48,6 +48,7 @@ const SECURITY_REASONS: ReadonlySet<string> = new Set([
   "chat_key_reset",
   "chat_history_deleted",
   "account_deletion_requested",
+  "security_changed",
 ]);
 /** Where an entry comes from, for the page's source filters: a person, a community, a plugin, or the account's own safety. */
 export const sourceOf = (view: Pick<NotificationView, "reason">): Source =>
@@ -66,10 +67,13 @@ export const badgeText = (count: number): string => (count >= 10 ? "9+" : String
 export function viewOf(entry: NotificationEntry): NotificationView | undefined {
   const screen = reasonScreen(entry.reason);
   if (screen === undefined) return undefined;
-  const { topicTitle, topicBody, ...shown } = screen;
+  const { topicTitle, topicBody, titles, ...shown } = screen;
   // A topic is the API's own words (a sign-in's "Firefox on macOS") or a plugin's title, never text a person typed.
-  const title =
-    topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : shown.title;
+  const named =
+    titles !== undefined && entry.topic !== null && Object.hasOwn(titles, entry.topic)
+      ? (titles[entry.topic] ?? shown.title)
+      : shown.title;
+  const title = topicTitle !== undefined && entry.topic !== null ? topicTitle.replace("{topic}", entry.topic) : named;
   // A plugin's notice says what the plugin wrote; shown as text, never markup.
   const body =
     entry.text ??

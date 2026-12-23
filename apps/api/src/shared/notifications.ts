@@ -25,6 +25,8 @@ export const REASONS = [
   "community_accepted",
   // Someone asked to delete the account without a confirmation (libs/auth/deletion-requests.ts).
   "account_deletion_requested",
+  // A way to confirm was added, removed or replaced (libs/auth/factor-notices.ts): which one is the topic.
+  "security_changed",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -44,6 +46,7 @@ export const SECURITY_REASONS: readonly string[] = [
   "chat_key_reset",
   "chat_history_deleted",
   "account_deletion_requested",
+  "security_changed",
 ] satisfies readonly Reason[];
 
 /** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */

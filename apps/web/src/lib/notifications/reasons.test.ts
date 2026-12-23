@@ -17,6 +17,7 @@ describe("notification reasons", () => {
       "community_join_request",
       "community_accepted",
       "account_deletion_requested",
+      "security_changed",
     ]);
     expect(REASON_SCREENS.sign_in.href).toBe("/(app)/settings/security");
     expect(REASON_SCREENS.follow_request.href).toBe("/(app)/notifications");

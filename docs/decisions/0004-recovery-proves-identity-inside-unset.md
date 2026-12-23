@@ -272,3 +272,10 @@ Alex, 2026-12-15, on a voice call:
 A PDS-independent way back appears, such as a member's own recovery key kept in a vault space, or atproto offers an
 account-recovery flow apps can use. Also when the 72-hour wait is softened (answer 3): a shorter wait supersedes this
 record.
+
+## Note, 2026-12-23
+
+The rule for changing two-factor settings is built, with its notices. They go to every session but the acting one, later
+ones included, rather than to older sessions only: an owner whose browsers were ended first, and who signs in again
+afterwards, would never see a notice kept to older sessions. The recovery key and the way back through a mailed code are
+not built yet.

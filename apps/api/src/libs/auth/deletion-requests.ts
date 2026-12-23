@@ -13,7 +13,7 @@ import {
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S, readSession } from "./better-auth.ts";
-import { changeGate } from "./confirmations.ts";
+import { actionGate } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
 
@@ -152,7 +152,7 @@ export function createDeletionRequests(
     async request(headers) {
       const found = await sessionOf(headers);
       if (found === null) return { ok: false, reason: "no_session" };
-      const gate = await changeGate(auth, headers);
+      const gate = await actionGate(auth, headers);
       if (gate === "no_session") return { ok: false, reason: gate };
       if (gate !== "passkey_required") return { ok: false, reason: gate === null ? "not_needed" : gate };
       if (!signedInLately(found)) return { ok: false, reason: "sign_in_again" };
