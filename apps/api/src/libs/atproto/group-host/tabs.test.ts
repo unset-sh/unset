@@ -4,7 +4,8 @@ import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
-import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { LIST_RECORDS } from "./space-index.ts";
+import { createCommunityTabs, GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

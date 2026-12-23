@@ -435,6 +435,7 @@ describe("a member's dealings with groups", () => {
     const space = `at:space/${GROUP}/org.atgrp.members/self`;
     const record = (did: string, createdAt: unknown, repo: string = GROUP) => ({
       uri: `${space}/${GROUP}/org.atgrp.membership/${did}`,
+      cid: "bafy",
       repo,
       value: { roles: ["member"], createdAt },
     });
@@ -459,6 +460,33 @@ describe("a member's dealings with groups", () => {
     ]);
     const outsider = membership(() => Response.json({ error: "NotAuthorized" }, { status: 403 }));
     expect(await outsider.port.joined(ME, GROUP)).toEqual({ ok: false, failure: "forbidden" });
+  });
+
+  test("an answer that leaves out what it was asked for is a failure, not an empty one", async () => {
+    const answers = (body: unknown) => membership(() => Response.json(body)).port;
+    const failed = { ok: false, failure: "failed" } as const;
+    for (const body of [{}, null, { groups: {}, members: {}, records: {} }]) {
+      const port = answers(body);
+      expect(await port.communitiesOf(ME)).toEqual(failed);
+      expect(await port.members(ME, GROUP)).toEqual(failed);
+      expect(await port.joined(ME, GROUP)).toEqual(failed);
+      expect(await port.standing(ME, GROUP)).toEqual(failed);
+      expect(await port.join(ME, GROUP)).toEqual(failed);
+    }
+  });
+
+  test("where someone stands is read from the group asked about, and only when the host says it", async () => {
+    const read = (group: unknown) => membership(() => Response.json({ group })).port.standing(ME, GROUP);
+    const viewer = { member: true, roles: [{ role: "admin" }] };
+    expect(await read({ did: ASKER, viewer })).toEqual({ ok: false, failure: "failed" });
+    expect(await read({ did: GROUP })).toEqual({ ok: false, failure: "failed" });
+    expect((await read({ did: GROUP, viewer })).ok).toBe(true);
+  });
+
+  test("leaving that the host refuses for any reason but not being a member is said, and withdraws nothing", async () => {
+    const { port, asked } = membership(() => Response.json({ error: "LastConfigurer" }, { status: 403 }));
+    expect((await port.leave(ME, GROUP)).ok).toBe(false);
+    expect(asked).toHaveLength(1);
   });
 
   test("a grant without the scope, an ended session and a host that is down each say so", async () => {

@@ -616,9 +616,11 @@ export function plugin({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const before = await group.membership.standing(session.did, group.did);
-        if (before.ok && before.value.status !== "none") return standingBody(group.did, before.value);
+        // Unanswered, it does not say whether the community asks its questions first.
+        if (!before.ok) return refuseMember(status, before.failure);
+        if (before.value.status !== "none") return standingBody(group.did, before.value);
         let message: string | undefined;
-        if (before.ok && before.value.joinPolicy === "approval" && joinForms !== undefined) {
+        if (before.value.joinPolicy === "approval" && joinForms !== undefined) {
           const form = await joinForms.read(group.did);
           if (!form.ok) return refuseMember(status, form.failure);
           const answers = checkAnswers(form.value.questions, body?.answers);
@@ -732,9 +734,8 @@ export function plugin({
         detail: {
           summary: "A community's activity",
           description:
-            "What happened in the community `actor` names, newest first, fifty at a time: who joined (the first five " +
-            "thousand membership records the host lists), from the " +
-            "membership records in its members space, read as the caller, so `forbidden` unless the group host lets " +
+            "What happened in the community `actor` names, newest first, fifty at a time: who joined, from the " +
+            "membership records in its members space (the newest five thousand), read as the caller, so `forbidden` unless the group host lets " +
             "them read it; and, to a caller whose roles let them admit people, the requests waiting to join.",
           tags: ["communities"],
         },
@@ -750,7 +751,9 @@ export function plugin({
           group.membership.standing(session.did, group.did),
         ]);
         if (!joined.ok) return refuseMember(status, joined.failure);
-        const entries = activityEntries(joined.value, standing.ok ? (standing.value.requests ?? []) : []);
+        // Without it the page would say nobody is asking to join, when the host has not said.
+        if (!standing.ok) return refuseMember(status, standing.failure);
+        const entries = activityEntries(joined.value, standing.value.requests ?? []);
         const page = activityPage(entries, query.cursor);
         return {
           data: await named(page.entries),

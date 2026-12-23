@@ -21,7 +21,8 @@ import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
 import { tabPolicy, widerPolicy } from "./tab-policy.ts";
-import { LIST_RECORDS, picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
+import { picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
 
@@ -65,9 +66,14 @@ export function createTabStore(options: TabStoreOptions): TabStore {
   return async (member, group, tab) => {
     const space = tabSpace(group, tab);
     // Reading the tab and getting the group's token are independent; together they halve the wait to open the editor.
-    const reading = memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS).then((auth) =>
+    const deadline = answerDeadline();
+    const reading = memberServiceAuth(options.pdsCall, options.did, member, LIST_RECORDS, deadline).then((auth) =>
       auth.ok
-        ? readTab(hostFetch, options.url, group, tab, auth.value, [PAGE_COLLECTION, CARD_COLLECTION, IMAGE_COLLECTION])
+        ? readTab({ fetch: hostFetch, url: options.url, bearer: auth.value, deadline }, group, tab, [
+            PAGE_COLLECTION,
+            CARD_COLLECTION,
+            IMAGE_COLLECTION,
+          ])
         : auth,
     );
     const [read, token, stale] = await Promise.all([

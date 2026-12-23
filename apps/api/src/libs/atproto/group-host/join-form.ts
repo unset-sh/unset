@@ -16,8 +16,9 @@ import { xrpc } from "../pds/space-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
+import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
 import { tabPolicy, widerPolicy } from "./tab-policy.ts";
-import { LIST_RECORDS, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 const AUTH_TTL_S = 60;
 
@@ -52,7 +53,9 @@ export function createJoinForms(options: JoinFormsOptions) {
     } catch {
       return { ok: false as const, failure: "failed" as const };
     }
-    return readTab(hostFetch, options.url, group, "public", bearer, [JOIN_FORM_COLLECTION]);
+    return readTab({ fetch: hostFetch, url: options.url, bearer, deadline: answerDeadline() }, group, "public", [
+      JOIN_FORM_COLLECTION,
+    ]);
   };
 
   return {
