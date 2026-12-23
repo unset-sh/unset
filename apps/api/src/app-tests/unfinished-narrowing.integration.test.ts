@@ -2779,7 +2779,7 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     expect([status, body.cards]).toEqual([404, undefined]);
   });
 
-  test.each(["page_narrowing", "erased_member"])("gives nothing when app.%s cannot be asked again", async (table) => {
+  test.each(["page_narrowing", "account_leaving"])("gives nothing when app.%s cannot be asked again", async (table) => {
     const w = await world(PLAIN);
     try {
       w.during("a decision", () => sql(`REVOKE SELECT ON app.${table} FROM backend`));
