@@ -441,4 +441,30 @@ describe("a card's pictures", () => {
     expect([...w.open.keys()]).toEqual(["page/self"]);
     expect(w.closed.has(`card/${RKEY}`)).toBe(true);
   });
+
+  test("a page that opens opens no card once its member's account is no longer active, however far the card has come", async () => {
+    const w = world("public");
+    w.open.delete(`card/${RKEY}`);
+    w.open.set("page/self", { $type: "sh.unset.actor.page", cards: [], visibility: "public", createdAt: NOW });
+    w.closed.set("page/self", { $type: "sh.unset.actor.page", cards: [{ uri: URI }], createdAt: NOW });
+    w.closed.set(`card/${RKEY}`, PICTURE_CARD("pic", "space-image/pic"));
+    w.closed.set("image/pic", IMAGE);
+    let active = true;
+    // It ends as the card's picture is read, after the question the move began with.
+    const files: { read: PictureFiles["read"] } = {
+      read: async () => {
+        active = false;
+        return FILE_BYTES;
+      },
+    };
+    const move = () => rehomeCards(w.moves(files), DID, new Set(), async () => active);
+    expect(await move()).toEqual({ unmoved: 0, moved: [], waiting: 1 });
+    expect([...w.open.keys()]).toEqual(["page/self"]);
+    expect(w.closed.has(`card/${RKEY}`)).toBe(true);
+    // Active again, the next try opens it.
+    files.read = async () => FILE_BYTES;
+    active = true;
+    expect(await move()).toEqual({ unmoved: 0, moved: [], waiting: 0 });
+    expect(w.open.has(`card/${RKEY}`)).toBe(true);
+  });
 });
