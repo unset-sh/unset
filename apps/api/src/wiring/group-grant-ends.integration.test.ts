@@ -7,6 +7,7 @@ import { createOAuthClient, type SavedSession } from "../libs/atproto/oauth/oaut
 import { dpopJwk, identity, PDS, signingKeyset, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createGroupGrantEnds, KEPT_MS } from "../libs/postgres/group-grant-ends.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -190,6 +191,30 @@ test("one its server refuses for good is dropped, and one never tried is told ap
     ["community.grant_unrevoked", { count: 1, reason: "refused" }],
     ["community.grant_unrevoked", { count: 1, reason: "never_tried" }],
   ]);
+});
+
+test("the member's rows stay while a grant is still in use, and go once the next try took it", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-late"));
+  await admin(
+    `INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${MEMBER}', true, false, now())`,
+  );
+  const erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
+    VALUES ('${MEMBER}', now(), 'deletion') RETURNING since::text`);
+  const forget = () =>
+    createMemberRows(backend).forget({ userId: crypto.randomUUID(), did: MEMBER, sessionIds: [], erasure });
+  const rows = () =>
+    admin(`SELECT (SELECT count(*) FROM app.discoverability), (SELECT count(*) FROM app.erased_member)`);
+
+  await expect(forget()).rejects.toThrow("community grant");
+  expect(await rows()).toBe("1|0");
+  expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-late");
+
+  await endsUnder().retire(MEMBER, erasure);
+  await forget();
+  expect(await rows()).toBe("0|1");
+  const { asked, pass } = await servers();
+  await pass();
+  expect(asked).toEqual(["rt-late"]);
 });
 
 test("someone who comes back never gets an old grant, and keeps the one they made since", async () => {

@@ -24,7 +24,14 @@ function world() {
             events.push("unlock");
           }
         },
+        choose: async (_did, _visibility, change) => {
+          events.push("lock");
+          const value = await change();
+          events.push("unlock");
+          return { kind: "done", value };
+        },
         expect: async () => true,
+        held: () => true,
         withdraw: async () => {
           events.push("withdraw");
           return controls.withdrawal;

@@ -49,6 +49,7 @@ const PAGE = {
   pds_unreachable: "privacy.unavailable",
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
+  outcome_unknown: "http.outcome_unknown",
 } as const satisfies Record<PageCodes, ErrorCode>;
 const PREFERENCES = {
   session_ended: "login.session_ended",

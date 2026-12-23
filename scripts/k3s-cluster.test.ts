@@ -348,17 +348,31 @@ test("deploy.sh changes nothing for a commit that still runs a plugin worker, wh
 });
 
 describe("going back to a release with OpenFGA", () => {
-  /** Commits a release that sets `mode`, whose own deploy.sh says it ran, and has today's name `named` as the one to go back to. */
-  const earlier = (mode: string, named?: string) => {
+  /** Takes the lock and gives it back as the one release with OpenFGA does, and says what it ran as in between. */
+  const OWN_DEPLOY = `#!/usr/bin/env bash
+set -euo pipefail
+k() { kubectl -n unset "$@"; }
+locked=""
+trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi' EXIT
+k create configmap deploy-lock --from-literal=deploying="$1" >/dev/null || {
+  echo "Another deployment runs" >&2
+  exit 1
+}
+locked=yes
+k apply -f its-own
+echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
+`;
+  /** Commits a release from before leases that sets `mode`, whose own deploy.sh says it ran, and has today's name `named` as the one to go back to. */
+  const earlier = (mode: string, named?: string, ownDeploy = OWN_DEPLOY) => {
     const today = readFileSync(deploySh(), "utf8");
     const settings = join(repo, K3S, "app/api.env");
     const kept = readFileSync(settings, "utf8");
     writeFileSync(settings, `${kept}${mode}\n`);
-    writeFileSync(
-      deploySh(),
-      '#!/usr/bin/env bash\necho "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"\n',
-    );
+    writeFileSync(deploySh(), ownDeploy);
+    const api = readFileSync(join(repo, API), "utf8");
+    writeFileSync(join(repo, API), unmarked(api));
     const commit_ = commit();
+    writeFileSync(join(repo, API), api);
     writeFileSync(settings, kept);
     writeFileSync(deploySh(), today.replace(/^openfga_release=.*$/m, `openfga_release=${named ?? commit_}`));
     commit();
@@ -369,11 +383,43 @@ describe("going back to a release with OpenFGA", () => {
 
   test("is done by that release's own scripts, and leaves no checkout behind", async () => {
     const back = earlier("AUTHZ_MODE=postgres");
-    const { code, out } = await run(script("deploy.sh", back));
+    const { code, out } = await run(script("deploy.sh", back), {
+      FAKE_LOCKS: "leases",
+      FAKE_LOCK: "0",
+      FAKE_NAMESPACE: "yes",
+    });
+    // Those scripts would replace the API's copies one by one, beside ones whose locks they do not see. One lock is held
+    // from before the running API is stopped until they are done, so nobody starts it again meanwhile.
+    expect(changes().map((call) => / (?:create|delete|apply) .*/.exec(call)?.[0].split(" --")[0]?.trim())).toEqual([
+      "create configmap deploy-lock",
+      "delete deployment/api",
+      "apply -f its-own",
+      "delete configmap deploy-lock",
+    ]);
     expect(out).toContain(`its own deploy.sh: ${back}, CONTEXT=ours`);
     expect(code).toBe(0);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
+  });
+
+  test("stops nothing while another deployment runs", async () => {
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres")), {
+      FAKE_LOCKS: "leases",
+      FAKE_LOCK: "1",
+      FAKE_NAMESPACE: "yes",
+    });
+    expect(code).not.toBe(0);
+    expect(err).toContain("Another deployment runs");
+    expect(changes()).toHaveLength(1);
+    expect(changes()[0]).toContain("create configmap deploy-lock");
+  });
+
+  test("stops nothing when that release takes its lock in another way", async () => {
+    const other = OWN_DEPLOY.replace("k create configmap deploy-lock", "k create configmap other-lock");
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", undefined, other)));
+    expect(code).not.toBe(0);
+    expect(err).toContain("in a way this one does not know");
+    expect(changes()).toEqual([]);
   });
 
   test.each(["AUTHZ_MODE=openfga", "AUTHZ_MODE=compare", "", "AUTHZ_MODE=postgres\nAUTHZ_MODE=openfga"])(

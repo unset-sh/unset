@@ -4,7 +4,7 @@ import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
-import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
+import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
@@ -56,7 +56,10 @@ const bookmarks = createBookmarks({
     ? {}
     : { pluginLimit: createNoticeLimit(stores.queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
   serialize: (did, work) =>
-    withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
+    withAdvisoryLock({ pool: stores.memberServerLockPool, log }, LockNamespace.bookmarks, did, work, {
+      keepAlive: true,
+      queueMs: REQUEST_QUEUE_MS,
+    }),
 });
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs);

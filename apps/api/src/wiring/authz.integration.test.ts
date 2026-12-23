@@ -151,7 +151,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     {
       pool,
       lockPool: over.locks ?? lockPool,
-      pageLockPool: lockPool,
+      memberServerLockPool: lockPool,
       sessionStore: { get: async () => undefined },
       log,
     },
@@ -173,6 +173,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
       narrowings,
       withdraw: async () => true,
       now: () => new Date().toISOString(),
+      held: lease.held,
     },
     pages: operations,
     publish: async () => true,

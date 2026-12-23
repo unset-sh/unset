@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
-import { type HoldLock, LockNamespace, lockOn } from "./lock.ts";
+import { type HoldLock, LockNamespace, lockOn, REQUEST_QUEUE_MS } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { type Lease, LeaseError, type LeaseTimes, withLease } from "./work-lease.ts";
 
@@ -29,7 +29,10 @@ export function createPageTurns(
 ) {
   const db = createDb(pool);
   const turns = new AsyncLocalStorage<{ readonly lease: Lease; readonly locked: boolean }>();
-  const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, { waitMs });
+  const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, {
+    waitMs,
+    queueMs: REQUEST_QUEUE_MS,
+  });
 
   /**
    * Waits until nobody holds the page's lock: a turn from before the member's grant could write the fence may still have
@@ -69,6 +72,13 @@ export function createPageTurns(
 
   return {
     hold,
+    /** Whether somebody has the page's turn now, in any process. */
+    taken: async (did: string): Promise<boolean> => {
+      const [row] = await db.execute(sql`
+        SELECT 1 FROM app.work_lease
+         WHERE namespace = ${LockNamespace.pageAudience}::int4 AND key = ${did} AND expires_at > clock_timestamp()`);
+      return row !== undefined;
+    },
     /** Whether this turn holds the page's lock too, so that its saves may go without the fence. */
     locked: (): boolean => turns.getStore()?.locked === true,
     /** `write` in one transaction with the check that this turn is still on. Throws, with nothing written, if it is not. */

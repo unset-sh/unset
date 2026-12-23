@@ -281,7 +281,7 @@ async function standing(
 }
 
 /** Whether the account of any of `dids` is erased, or being erased. */
-async function isErased(tx: Db | Tx, dids: readonly Did[]): Promise<boolean> {
+export async function isErased(tx: Db | Tx, dids: readonly Did[]): Promise<boolean> {
   const [row] = await tx.execute<{
     erased: boolean;
   }>(sql`

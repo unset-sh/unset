@@ -56,8 +56,8 @@ export function wireAuth(
     log,
     pool,
     erasureLockPool,
-    deletionLockPool,
-    confirmationLockPool,
+    outerLockPool,
+    ownStoreLockPool,
     authDatabase,
     pdsCall,
     facts,
@@ -120,7 +120,7 @@ export function wireAuth(
     log,
   });
   const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: confirmationLockPool, log }, LockNamespace.confirmationMethods, userId, work);
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
@@ -176,7 +176,7 @@ export function wireAuth(
         sendMail,
         mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
         alone: (userId, work) =>
-          withAdvisoryLock({ pool: deletionLockPool, log }, LockNamespace.deletionRequest, userId, work, {
+          withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.deletionRequest, userId, work, {
             waitMs: 30_000,
             holdMs: 90_000,
             keepAlive: true,

@@ -15,6 +15,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "http.misdirected": "That request reached the wrong address.",
   "http.rate_limited": "Too many tries. Wait a moment and try again.",
   "http.deadline": "That took too long. Try again.",
+  "http.outcome_unknown": "That took too long, so we can't tell yet whether it went through. Reload the page to see.",
   "csrf.denied": "The form expired or came from another site. Reload the page and try again.",
   "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",

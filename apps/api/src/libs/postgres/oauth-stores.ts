@@ -5,7 +5,7 @@
 // Every other failure is thrown as `store.unavailable` too, whatever the driver threw: the library deletes a token set
 // on any TypeError it meets.
 import type { Did } from "../../shared/identity/index.ts";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
 import type { JweSealer } from "@unset-sh/seal";
 import { compile, createDb, type Db, oauthSession, oauthState, replacedGrant } from "@unset-sh/db";
