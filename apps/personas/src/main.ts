@@ -101,6 +101,8 @@ const tester = createTester({
 const server = Bun.serve({
   hostname: "0.0.0.0",
   port: config.LISTEN_PORT,
+  // An MCP call from the tester's own client: JSON with no files.
+  maxRequestBodySize: 1_048_576,
   routes: { "/health": new Response("ok"), "/mcp": (request) => tester.fetch(request) },
   fetch: () => new Response(null, { status: 404 }),
 });

@@ -28,9 +28,13 @@ The API itself is never public. Web forwards these paths to it, and the API answ
 In web, authorize and `/connect` are ordinary SvelteKit routes, as they read the member's session. The other
 protocol calls (`/mcp`, token, revoke and the metadata) carry no cookie, and a token request is a form post with no
 `Origin`, which SvelteKit's Origin check would refuse. `server.ts` hands exactly those paths to
-`apps/web/src/lib/server/agents/lane.ts`, outside SvelteKit: each path's methods, a 64 KiB body cap and the `agents`
+`apps/web/src/lib/server/agents/lane.ts`, outside SvelteKit: each path's methods, a 32 KiB body cap and the `agents`
 rate limit (`agentClients` for token and revoke) apply, cookies are dropped, and the rest goes to the API. Every page
 keeps SvelteKit's Origin check.
+
+A call to `/mcp` that names an `Origin` other than unset's own gets 403 before its body is read, as the MCP
+specification asks (2025-11-25, basic/transports, Security Warning). Agents that are not a web page send none and are
+served. An agent that runs in a page of another site is refused until its origin is approved here.
 
 Whether the edge should send these paths to the API directly is still open. This boundary stays until Alex decides.
 
