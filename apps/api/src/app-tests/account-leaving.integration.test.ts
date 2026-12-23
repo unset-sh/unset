@@ -18,9 +18,10 @@ const running: Api[] = [];
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
 });
 beforeEach(async () => {
-  database = await postgres.migratedDatabase();
+  await postgres.empty(database);
   for (const known of Object.values(outside)) known.clear();
 });
 afterEach(async () => {
@@ -196,7 +197,11 @@ describe("someone who deleted their account and signs in again", () => {
   test("an agreement that cannot open the account again is not recorded either", async () => {
     const { api, token } = await returned();
     await admin(`ALTER TABLE app.profile_level ADD CONSTRAINT refuses CHECK (verified)`);
-    await expect(api.agree(token)).rejects.toThrow();
+    try {
+      await expect(api.agree(token)).rejects.toThrow();
+    } finally {
+      await admin(`ALTER TABLE app.profile_level DROP CONSTRAINT refuses`);
+    }
     expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user"`)).toBe("t");
     expect(await standing()).toBe("gone");
   });
