@@ -195,8 +195,9 @@ test.each([
     () => first.graph.choose(me, OTHER, true),
     () => newer(second.graph, me),
   );
-  expect(ended).toMatchObject([OK, OK]);
   expect(await second.graph.chosen(me)).toEqual({ ok: true, value: [] });
+  // Taken off again by the one who added them, so theirs did not succeed (modules/graph/context.ts `admit`).
+  expect(ended).toMatchObject([{ ok: false, failure: "failed" }, OK]);
 });
 
 test("preferences that arrive late do not go over newer ones", async () => {
