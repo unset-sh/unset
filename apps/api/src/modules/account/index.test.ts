@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { internalApi } from "../../server/http/internal-api.ts";
 import { testDeps } from "../../server/http/test-deps/index.ts";
-import type { PasskeysPort } from "../../modules/passkey/contracts.ts";
+import type { PasskeysPort } from "../passkey/contracts.ts";
 import { problemOf } from "../../server/http/test-deps/requests.ts";
 
 describe("downloading the caller's data", () => {

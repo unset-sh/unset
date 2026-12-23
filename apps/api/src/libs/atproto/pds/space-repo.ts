@@ -6,9 +6,9 @@ import { TID } from "@atproto/common-web";
 import type { Agent } from "@atproto/api";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
-import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
+import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
-import { type GonePictures, withoutPicturesIn } from "../../../domains/profile/pictures.ts";
+import { type GonePictures, withoutPicturesIn } from "../../../domains/page/card-pictures.ts";
 import { type CardLoad, type CardRepo, type ListedRecord } from "../../../domains/page/card-repo.ts";
 import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
 import {
@@ -18,7 +18,7 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../../domains/page/public-page.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
 import {
   ANSWER,

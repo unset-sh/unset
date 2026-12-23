@@ -35,6 +35,8 @@ export type Profile = HandleNames & {
   /** A new member, still under the new-account limits: shown as a tag beside the name. */
   readonly newMember?: true;
 };
+/** The member's own profile with the version of its record, empty before there is one. */
+export type OwnProfile = Profile & { readonly cid: string };
 
 /**
  * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
@@ -135,6 +137,8 @@ export type MemberStyle = {
   readonly accent: "default" | "blue" | "violet" | "rose" | "orange" | "green";
   readonly typography: "default" | "editorial" | "classic" | "mono" | "system";
 };
+/** The member's own look with its version, empty before they first choose one. */
+export type OwnStyle = MemberStyle & { readonly cid: string };
 
 /** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
 export type ListingKind = "search-engines" | "ai-search";
@@ -512,7 +516,7 @@ export type Accounts = {
   acceptLegal(token: string, versions: LegalVersions, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
-  profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: OwnProfile } | Refusal>;
   /** The member's limits as a new member, looked at again now. */
   trust(token: string, deadline: AbortSignal): Promise<{ ok: true; trust: Trust } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
@@ -553,11 +557,12 @@ export type Accounts = {
     cid: string | undefined,
     deadline: AbortSignal,
   ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
+  /** `cid` is the version the edit was chosen over: a profile changed since is `profile.conflict`. */
   editProfile(
     token: string,
-    edit: ProfileEdit,
+    edit: ProfileEdit & Pick<OwnProfile, "cid">,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile } | Refusal>;
+  ): Promise<{ ok: true; profile: OwnProfile } | Refusal>;
   /**
    * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
    * of a kind web does not know as `unknown`.
@@ -657,13 +662,16 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */
-  style(token: string, deadline: AbortSignal): Promise<{ ok: true; style: MemberStyle } | Refusal>;
-  /** Sets the fields given and keeps the other; answers the look as saved. */
+  style(token: string, deadline: AbortSignal): Promise<{ ok: true; style: OwnStyle } | Refusal>;
+  /**
+   * Sets the fields given and keeps the other; answers the look as saved. `cid` is the version the edit was chosen over:
+   * a look changed since is `style.conflict`.
+   */
   setStyle(
     token: string,
-    edit: Partial<MemberStyle>,
+    edit: Partial<MemberStyle> & Pick<OwnStyle, "cid">,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; style: MemberStyle } | Refusal>;
+  ): Promise<{ ok: true; style: OwnStyle } | Refusal>;
   /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
   relationship(
     token: string,
@@ -734,14 +742,21 @@ export type Accounts = {
     joinPolicy: JoinPolicy,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
+  /** A community's avatar, null for none, with the version (`cid`) a change to it names. */
+  communityAvatar(
+    token: string,
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; avatar: string | null; cid: string } | Refusal>;
   /**
    * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
-   * member whose roles let them change its settings.
+   * member whose roles let them change its settings. `cid` is the version it was chosen over: a community changed since
+   * is `profile.conflict`.
    */
   setCommunityAvatar(
     token: string,
     actor: string,
-    draft: string | null,
+    change: { readonly draft: string | null; readonly cid: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** A community's rules and the questions people asking to join it answer; anyone may read them. */

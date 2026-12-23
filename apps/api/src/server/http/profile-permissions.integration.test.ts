@@ -19,7 +19,8 @@ import {
 } from "../../domains/page/visibility.ts";
 import { createDiscoverability } from "../../domains/profile/discoverability.ts";
 import { personOf } from "../../domains/profile/people.ts";
-import { type Audience, publishAudience } from "../../domains/profile/audience.ts";
+import { type Audience } from "../../shared/records/audience.ts";
+import { publishAudience } from "../../domains/profile/audience.ts";
 import { createAudiencePages } from "../../libs/atproto/audience-pages.ts";
 import { online } from "../../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../../libs/atproto/public-profile.ts";

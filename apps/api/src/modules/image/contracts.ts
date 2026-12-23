@@ -1,5 +1,5 @@
 import type { Did } from "../../domains/identity/index.ts";
-import type { Pixels } from "../../domains/image/image.ts";
+import type { Pixels } from "../../shared/records/image.ts";
 
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {

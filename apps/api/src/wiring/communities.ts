@@ -20,7 +20,7 @@ import {
   createCommunityNotices,
 } from "../domains/communities/notices.ts";
 import { parseDid } from "../domains/identity/index.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
 import { communitySource } from "../domains/notifications/settings.ts";
 import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
@@ -72,6 +72,7 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
         });
+  const tabLease = wirePageLease(stores);
   const communityMembership =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -81,6 +82,7 @@ export function wireCommunities(
           pdsCall,
           asGroup: actAsGroup,
           fetch: libraryFetch(guard),
+          stillHeld: tabLease.stillHeld,
         });
   const communityTabs =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -92,7 +94,6 @@ export function wireCommunities(
           pdsCall,
           fetch: libraryFetch(guard),
         });
-  const tabLease = wirePageLease(stores);
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined

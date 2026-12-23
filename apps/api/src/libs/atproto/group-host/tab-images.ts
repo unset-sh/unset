@@ -8,7 +8,7 @@ import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { ROLE_TABS } from "../../../domains/communities/tabs.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import { isRecordFile, parseImageRecord } from "../../../domains/image/image.ts";
+import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../domains/page/page-commit.ts";
 import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";

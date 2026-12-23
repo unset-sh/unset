@@ -137,7 +137,9 @@ describe("the build context", () => {
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
     .map((file) => `src/${file}`)
-    .filter((file) => file.endsWith(".ts"));
+    .filter((file) => file.endsWith(".ts"))
+    // The order of a folder is the file system's own, and a missing file is reported for the first that imports it.
+    .toSorted();
 
   test("leaves out the tests and their helpers", () => {
     for (const file of ["src/main.test.ts", "src/server/http/test-deps/index.ts", "src/libs/egress/remote.fake.ts"]) {

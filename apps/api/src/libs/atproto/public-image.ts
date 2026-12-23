@@ -1,12 +1,12 @@
 // A library image's file for any reader, with no session: the DID's PDS from its document (identity.ts), then com.atproto.repo.getRecord at the version the use names and
 // com.atproto.sync.getBlob for its file. Only a file the record names, in WebP, within the lexicon's size, is answered
-// (domains/image/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
+// (shared/records/image.ts isRecordFile), without its Exif or XMP: another app may have written the file with them.
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { isRecordFile, isWebpFile, parseImageRecord } from "../../domains/image/image.ts";
+import { isRecordFile, isWebpFile, parseImageRecord } from "../../shared/records/image.ts";
 import type { ImageConverter } from "../../domains/image/upload.ts";
-import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../domains/profile/profile.ts";
+import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../domains/page/visibility.ts";
 import { parseDid } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";

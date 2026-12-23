@@ -50,43 +50,86 @@ describe("withStyle", () => {
   });
 });
 
-function store(stored: unknown, failure?: "conflict" | "scope_missing" | "pds_unreachable" | "session_ended") {
-  const written: unknown[] = [];
-  const records: RecordStore<Readonly<Record<string, unknown>>, never> = {
+type Failure = "conflict" | "scope_missing" | "pds_unreachable" | "session_ended";
+
+/** A repo holding one look, whose version changes with every write. */
+function repo(record: unknown, failure?: Failure) {
+  const held = { record, cid: record === null ? null : ("cid-0" as string | null), writes: 0 };
+  const records: RecordStore<Readonly<Record<string, unknown>>> = {
     load: async () =>
-      failure === undefined || failure === "conflict" ? { ok: true, value: stored } : { ok: false, failure },
+      failure === undefined || failure === "conflict"
+        ? { ok: true, value: held.record, cid: held.cid }
+        : { ok: false, failure },
     save: async (_did, build) => {
       if (failure !== undefined) return { ok: false, failure };
-      const built = build(stored);
-      if (built.ok) written.push(built.record);
-      return { ok: true };
+      const built = build(held.record, held.cid);
+      if (!built.ok) return built;
+      held.record = built.record;
+      held.writes += 1;
+      held.cid = `cid-${held.writes}`;
+      return { ok: true, cid: held.cid };
     },
   };
-  return { records, written };
+  return { held, styles: createStyles(records, () => NOW) };
 }
 
 describe("createStyles", () => {
-  test("get reads the stored look", async () => {
-    const styles = createStyles(store({ accent: "green" }).records, () => NOW);
-    expect(await styles.get(DID)).toEqual({ ok: true, style: { accent: "green", typography: "default" } });
+  test("get reads the stored look and its version, which is empty before there is a record", async () => {
+    expect(await repo({ accent: "green" }).styles.get(DID)).toEqual({
+      ok: true,
+      style: { accent: "green", typography: "default", cid: "cid-0" },
+    });
+    expect(await repo(null).styles.get(DID)).toEqual({ ok: true, style: { ...DEFAULT_STYLE, cid: "" } });
   });
 
-  test("edit writes the patched record and answers the saved look", async () => {
-    const { records, written } = store({ accent: "green" });
-    const styles = createStyles(records, () => NOW);
-    expect(await styles.edit(DID, { typography: "classic" })).toEqual({
-      ok: true,
-      style: { accent: "green", typography: "classic" },
+  test("a stored look that comes without its version cannot be edited, so it is not answered as one", async () => {
+    const { held, styles } = repo({ accent: "green" });
+    held.cid = null;
+    expect(await styles.get(DID)).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(await styles.edit(DID, { accent: "green" }, "")).toEqual({ ok: false, reason: "conflict" });
+  });
+
+  test("edit writes the patched record and answers the saved look with the version to edit next", async () => {
+    const { held, styles } = repo({ accent: "green" });
+    const saved = { accent: "green", typography: "classic", cid: "cid-1" } as const;
+    expect(await styles.edit(DID, { typography: "classic" }, "cid-0")).toEqual({ ok: true, style: saved });
+    expect(held.record).toEqual({
+      $type: "sh.unset.actor.style",
+      accent: "green",
+      typography: "classic",
+      createdAt: NOW,
     });
-    expect(written).toEqual([
-      { $type: "sh.unset.actor.style", accent: "green", typography: "classic", createdAt: NOW },
-    ]);
+    expect(await styles.edit(DID, { accent: "blue" }, saved.cid)).toMatchObject({ ok: true, style: { cid: "cid-2" } });
+  });
+
+  test("the later of two edits chosen over one look is a conflict and writes nothing", async () => {
+    for (const first of [null, { accent: "green" }]) {
+      const { held, styles } = repo(first);
+      const opened = await styles.get(DID);
+      if (!opened.ok) throw new Error(opened.reason);
+      expect(await styles.edit(DID, { accent: "blue" }, opened.style.cid)).toMatchObject({ ok: true });
+      for (const later of [{ accent: "rose" }, { typography: "mono" }] as const)
+        expect(await styles.edit(DID, later, opened.style.cid)).toEqual({ ok: false, reason: "conflict" });
+      expect(held).toMatchObject({ record: { accent: "blue" }, writes: 1 });
+      expect(held.record).not.toHaveProperty("typography");
+    }
+  });
+
+  test("a choice the look already holds, as when a save's answer was lost, is no conflict and no write", async () => {
+    const { held, styles } = repo({ accent: "green" });
+    await styles.edit(DID, { accent: "blue" }, "cid-0");
+    expect(await styles.edit(DID, { accent: "blue" }, "cid-0")).toEqual({
+      ok: true,
+      style: { accent: "blue", typography: "default", cid: "cid-1" },
+    });
+    expect(held.writes).toBe(1);
   });
 
   test("a lost race, a missing scope and an unreachable PDS keep their reason", async () => {
-    for (const failure of ["conflict", "scope_missing", "pds_unreachable", "session_ended"] as const) {
-      const styles = createStyles(store(null, failure).records, () => NOW);
-      expect(await styles.edit(DID, { accent: "blue" })).toEqual({ ok: false, reason: failure });
-    }
+    for (const failure of ["conflict", "scope_missing", "pds_unreachable", "session_ended"] as const)
+      expect(await repo(null, failure).styles.edit(DID, { accent: "blue" }, "")).toEqual({
+        ok: false,
+        reason: failure,
+      });
   });
 });

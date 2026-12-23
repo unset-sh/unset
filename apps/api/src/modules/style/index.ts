@@ -4,11 +4,10 @@ import { Elysia } from "elysia";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { authz } from "../../server/http/route-guards.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { Style } from "../../server/http/schema.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { StylesPort } from "./contracts.ts";
-import { StyleConflict, StyleEditBody, StyleFailed, StyleRefused } from "./model.ts";
+import { OwnStyle, StyleConflict, StyleEditBody, StyleFailed, StyleRefused } from "./model.ts";
 
 export type StyleDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -18,7 +17,7 @@ export type StyleDeps = {
 
 export function plugin({ sessions, styles, authorizer }: StyleDeps) {
   const responses = {
-    200: Style,
+    200: OwnStyle,
     401: StyleRefused[401],
     403: StyleRefused[403],
     502: StyleFailed,
@@ -36,7 +35,7 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
           summary: "The caller's look",
           description:
             "Read from the caller's `sh.unset.actor.style/self`. No record, no field, or a value this version does " +
-            "not know reads as `default`.",
+            "not know reads as `default`. `cid` is the record's version, empty while there is none; an edit sends it.",
           tags: ["style"],
         },
       },
@@ -69,13 +68,14 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
           summary: "Change the caller's look",
           description:
             "Reads the caller's `sh.unset.actor.style/self`, sets the fields given, keeps every other field and " +
-            "writes it back with a compare-and-swap on the CID it read: a change made in between answers `conflict` " +
-            "and writes nothing. A grant from before the style scope answers `scope_missing`.",
+            "writes it back with a compare-and-swap. `cid` is the version the edit was chosen over: a look changed " +
+            "since answers `conflict` and writes nothing, unless it already holds the choice. A grant from before the " +
+            "style scope answers `scope_missing`.",
           tags: ["style"],
         },
       },
-      async ({ session, body, status }) => {
-        const result = await styles.edit(session.did, body);
+      async ({ session, body: { cid, ...edit }, status }) => {
+        const result = await styles.edit(session.did, edit, cid);
         if (result.ok) return result.style;
         const { reason } = result;
         switch (reason) {

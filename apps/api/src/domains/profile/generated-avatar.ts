@@ -3,25 +3,8 @@
 // ports; the upload happens before the profile's compare-and-swap save, and a failure saves without it.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import type { StoreFailure } from "./store.ts";
-
-/** The lexicon's known value for how the pictures were drawn. */
-export const AVATAR_SCHEME = "ascii-framed-v1";
-
-/** The four pictures, by the lexicon's field names: both shapes, both themes. */
-type Picture = "circleDark" | "circleLight" | "squareDark" | "squareLight";
-export type Pictures<T> = { readonly [P in Picture]: T };
-
-/** A blob as a record's JSON names it (https://atproto.com/specs/data-model, "blob"). */
-export type StoredBlob = {
-  readonly $type: "blob";
-  readonly ref: { readonly $link: string };
-  readonly mimeType: string;
-  readonly size: number;
-};
-
-/** `generatedAvatar` as the record holds it. */
-export type GeneratedAvatar = { readonly scheme: typeof AVATAR_SCHEME } & Pictures<StoredBlob>;
+import { AVATAR_SCHEME, type GeneratedAvatar, type Pictures, type StoredBlob } from "../../shared/records/profile.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 /** Why a save went ahead without the generated avatar: a store failure of the upload, or one of these. */
 export type AvatarSkip = StoreFailure | "draw_failed" | "blob_invalid";

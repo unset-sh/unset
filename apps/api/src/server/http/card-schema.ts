@@ -8,7 +8,7 @@ import {
   PROJECTS_SHOW,
   SELF_LABELS,
   SURFACES,
-} from "../../domains/page/card-kinds.ts";
+} from "../../shared/records/card-kinds.ts";
 import { closed } from "./schema.ts";
 
 /**

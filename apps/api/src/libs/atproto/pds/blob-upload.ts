@@ -5,9 +5,10 @@
 // guard carries uploadBlob under its upload policy (libs/egress/library-fetch.ts).
 import type { Client } from "@atproto/lex-client";
 import { toJson } from "@unset-sh/lexicons";
-import type { AvatarPorts, StoredBlob } from "../../../domains/profile/generated-avatar.ts";
+import type { StoredBlob } from "../../../shared/records/profile.ts";
+import type { AvatarPorts } from "../../../domains/profile/generated-avatar.ts";
 import type { Did } from "../../../domains/identity/index.ts";
-import type { StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { failureOf, operationContext, RECORD_OPERATION_MS } from "./record-store.ts";
 import type { PdsCall } from "./repo-record.ts";
 

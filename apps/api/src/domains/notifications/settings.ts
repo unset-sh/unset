@@ -3,7 +3,7 @@
 // mute is a preference, so settings that cannot be read deliver as if nothing were muted.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import type { StoreFailure } from "../profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 import { isCommunityReason, type Notification } from "./notifications.ts";
 
 export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;

@@ -1,7 +1,7 @@
 // What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../identity/index.ts";
-import type { StoreFailure } from "../profile/store.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
 
 const lex = sh.unset.graph;
 export const FOLLOW = lex.follow.$nsid;

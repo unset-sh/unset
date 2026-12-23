@@ -180,7 +180,11 @@ of the tab's is uploaded again as a new draft, so a picture moves between tabs o
 
 The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
 uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
-as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). The settings page reads the avatar with the record's CID
+(`GET` on the same address), and a change names it: when another admin, or another app, changed the record since, nothing
+is written and the page shows the community as it is now. The host takes no swap here either, so a change reads the
+record and writes it inside one turn, under a lock named by the group. The rest of the record is written back as it was
+read. The avatar is served from unset's origin like a member's
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 

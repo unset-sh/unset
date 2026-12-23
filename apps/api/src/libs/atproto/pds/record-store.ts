@@ -2,7 +2,9 @@
 // (pds-call.ts) for the transport, the record helpers (repo-record.ts) for the read and the compare-and-swap write.
 // Each operation gets its own deadline, so a slow PDS answers `pds_unreachable` instead of holding the request; the
 // session restored for it is reused for the write.
-import type { RecordStore, StoreFailure } from "../../../domains/profile/store.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
+import type { Did } from "../../../domains/identity/index.ts";
+import type { Built, RecordStore } from "../../../domains/profile/store.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import { loadRecord, type PdsCall, type RecordAddress, saveRecord } from "./repo-record.ts";
 
@@ -28,24 +30,24 @@ export function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): 
   }
 }
 
-export function createRecordStore<R extends Readonly<Record<string, unknown>>, E extends string>(
+export function createRecordStore<R extends Readonly<Record<string, unknown>>>(
   pdsCall: PdsCall,
   at: RecordAddress,
   operationMs = RECORD_OPERATION_MS,
-): RecordStore<R, E> {
+): RecordStore<R> {
   return {
     async load(did) {
       const result = await loadRecord(pdsCall, operationContext(operationMs), did, at);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
     },
-    async save(did, build) {
+    async save<E extends string>(did: Did, build: (existing: unknown, cid: string | null) => Built<R, E>) {
       const result = await saveRecord<E>(pdsCall, operationContext(operationMs), did, at, build);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       const outcome = result.value;
       if (outcome.kind === "conflict") return { ok: false, failure: "conflict" };
       if (outcome.kind === "refused") return { ok: false, code: outcome.code };
-      return { ok: true };
+      return { ok: true, cid: outcome.cid };
     },
   };
 }
