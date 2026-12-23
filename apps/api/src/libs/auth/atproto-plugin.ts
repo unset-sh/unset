@@ -251,6 +251,8 @@ export function atproto(
                 reconnected: true,
               } as const;
               const admit = async () => {
+                // Another browser can have ended it since.
+                if ((await heldSession())?.id !== reconnecting) return { ok: false, reason: "expired" } as const;
                 if (!(await attempts.admit(nonce, attempt, reconnecting)))
                   return { ok: false, reason: "replaced" } as const;
                 return { result, undo: () => Promise.resolve() };

@@ -381,8 +381,8 @@ the stored set is touched:
 7. Refuse while the browser is signed in to another account (`other_account`): one browser, one account, and whoever is
    in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Refuse
    too when this browser has started another sign-in since (`replaced`, below). Then make the browser's session
-   (`admit`). A sign-in that was
-   the open one a moment ago can have been overtaken since, so that is asked again as the session is made.
+   (`admit`), or for a reconnect look once more that the session which asked is still there, and refuse it then if the
+   browser started another sign-in in the meantime.
 8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
 9. Let go of the turn, end the old set at its server and delete its row there.
 

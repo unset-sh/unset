@@ -194,6 +194,20 @@ describe("reconnecting", () => {
     return { laptop, phone };
   }
 
+  test("a session ended by another browser while the reconnect finishes gets no new grant", async () => {
+    let asked = () => Promise.resolve();
+    const api = await replica(() => asked());
+    const { laptop, phone } = await disconnected(api);
+    const answer = await api.reconnect(laptop);
+    asked = async () =>
+      void (await sql(`DELETE FROM auth."session" WHERE token = '${laptop.slice(0, laptop.lastIndexOf("."))}'`));
+    expect(await api.finish(answer, ann, laptop)).toEqual({ refused: "expired" });
+    asked = () => Promise.resolve();
+    expect(await api.whoIs(phone)).toBe(ann);
+    expect(await sql("SELECT count(*) FROM app.oauth_session")).toBe("0");
+    expect(await signedIn()).toEqual([ann]);
+  });
+
   test("is ended by a sign-in started after it, like any other", async () => {
     const api = await replica();
     const { laptop } = await disconnected(api);
