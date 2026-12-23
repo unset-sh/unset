@@ -418,3 +418,33 @@ describe("search", () => {
     expect(settings.split("\n")).toContain("SEARXNG_URL=http://searxng:8080");
   });
 });
+
+describe("mail", () => {
+  test("the PDS and the API hand it to the catcher over TLS, and nobody else may", async () => {
+    expect(named(policies, "mailpit").ingress).toEqual([
+      {
+        ports: [{ port: 1025 }],
+        from: [{ podSelector: { matchLabels: { app: "pds" } } }, { podSelector: { matchLabels: { app: "api" } } }],
+      },
+    ]);
+    expect(named(policies, "mailpit").egress).toBeUndefined();
+    expect(named(workloads, "mailpit").template?.spec.containers[0]?.env).toContainEqual({
+      name: "MP_SMTP_REQUIRE_STARTTLS",
+      value: "true",
+    });
+    const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+    expect(settings.split("\n")).toContain("MAIL_SMTP_URL_FILE=/run/secrets/mail_smtp_url");
+  });
+
+  test("its way to a provider is no part of the app, and opens the two mail ports at public addresses only", async () => {
+    expect(await Bun.file(`${root}deploy/environments/k3s-staging/app/kustomization.yaml`).text()).not.toContain(
+      "mail/",
+    );
+    const outside = await read("deploy/environments/k3s-staging/mail/network.yaml");
+    expect(outside.map(({ metadata }) => metadata.name)).toEqual(["mailpit-outside"]);
+    const [mail, dns] = named(outside, "mailpit-outside").egress ?? [];
+    const [web, sameDns] = named(policies, "smokescreen").egress ?? [];
+    expect(mail).toEqual({ ports: [{ port: 465 }, { port: 587 }], to: web?.to ?? [] });
+    expect(dns).toEqual(sameDns as Rule);
+  });
+});

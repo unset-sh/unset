@@ -12,6 +12,7 @@
 #   groups       the edge to group-host and its console, the console to group-host, and that to plc
 #   search       api to searxng:8080
 #   searxng-proxy, smokescreen-egress  searxng to smokescreen:4750, which opens ports 80 and 443 of public addresses
+#   mail         api and pds to mailpit:1025 (../mail/ opens its way to a provider)
 #   egress       none
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -53,6 +54,8 @@ spec:
       to: [{ podSelector: { matchLabels: { app: ozone } } }]
     - ports: [{ port: 8080 }]
       to: [{ podSelector: { matchLabels: { app: searxng } } }]
+    - ports: [{ port: 1025 }]
+      to: [{ podSelector: { matchLabels: { app: mailpit } } }]
     - ports: [{ port: 8444 }]
       to:
         [
@@ -146,6 +149,7 @@ spec:
     - ports: [{ port: 1025 }]
       from:
         - podSelector: { matchLabels: { app: pds } }
+        - podSelector: { matchLabels: { app: api } }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy

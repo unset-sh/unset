@@ -1,0 +1,34 @@
+# The provider's ports at public addresses, with the same blocks left out as Smokescreen's (../app/network.yaml): a rule
+# cannot name a host. The provider's name needs DNS.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mailpit-outside
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: mailpit } }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 465 }, { port: 587 }]
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 224.0.0.0/3
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]

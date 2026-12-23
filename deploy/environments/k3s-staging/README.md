@@ -9,7 +9,8 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse, the simulated testers, and mail to the outside.
+- **Left out:** chat, Synapse and the simulated testers.
+- **Mail stays inside** until someone gives it a provider: [Send mail to the outside](#send-mail-to-the-outside).
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
   told of it until [the names have some](#before-the-names-are-public).
@@ -71,6 +72,7 @@ flowchart LR
   dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
   names -->|looks up the handle| pds
   pds -->|mail| mail[Mailpit]
+  api -->|codes and warnings by mail| mail
 ```
 
 The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's calls through Traefik.
@@ -121,6 +123,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
 | `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
 | `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
+| `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
 | `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
 | `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
 | `public-egress.yaml`, `public-egress-test.sh` | Not applied: a way to the internet for four services, and the check of it                          |
@@ -268,7 +271,7 @@ on the client, and give it the environment's CA:
 curl --cacert local/edge-ca.crt --resolve k3s.unset.sh:443:<a node> https://k3s.unset.sh/health
 ```
 
-The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops in Mailpit:
+The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail and the API's stop in Mailpit:
 `./cluster.sh kubectl -n unset port-forward deploy/mailpit 8025`.
 
 ## Before the names are public
@@ -296,6 +299,36 @@ the day this environment gets public names and certificates, and only if the own
 | 7   | A makes a tab for members only                                     | B sees it; a visitor and a member of another community do not, by its address either |
 | 8   | A removes B, and B reloads the open tab                            | B reads nothing of it on the next request                                            |
 | 9   | Restart `statefulset/group-host` and open the page again           | The page, its members and its picture are as before                                  |
+
+## Send mail to the outside
+
+This is off. Mailpit catches every message and has no way out. Switched on, it still catches every message, and also
+passes on those to the addresses you list, through a mail provider: Mailpit's
+[auto-relay](https://mailpit.axllent.org/docs/configuration/smtp-relay/), read for v1.35.1. All others stay inside, so the
+made-up members never write to anyone. Only Mailpit gets the provider's login.
+
+You need an account with a provider that takes mail on port 465 (TLS) or 587 (STARTTLS), and a sender address it lets
+that account use. Put three files in a folder outside the repository:
+
+- `url`: `smtps://<user>:<password>@<host>` for port 465, or `smtp://…` for 587. Write `@`, `:`, `/` and `%` in the user or
+  password as `%40`, `%3A`, `%2F` and `%25`.
+- `from`: the sender, one plain address. Every message to the outside carries it, and `[staging]` before its subject.
+- `recipients`: the addresses that get their mail, one on each line. Ask these people first.
+
+```sh
+./cluster.sh kubectl -n unset-keys create secret generic mail --from-file=url=<folder>/url \
+  --from-file=from=<folder>/from --from-file=recipients=<folder>/recipients
+./deploy.sh <the deployed commit>
+```
+
+`deploy.sh` stops if one of the three is not as described. Then delete the folder, and let one of the listed people ask
+for a code. If nothing arrives, `./cluster.sh kubectl -n unset logs deploy/mailpit` holds what the provider answered: the
+app is told that a message was sent once Mailpit has it. The network rule opens 465 and 587 at every public address,
+because a rule cannot name a host.
+
+To change a value, delete the Secret `mail`, create it again, run `deploy.sh`, and then
+`./cluster.sh kubectl -n unset rollout restart deploy/mailpit`, because a running Mailpit does not read it again. To switch
+it off, delete the Secret and run `deploy.sh`: that takes the login and the way out away.
 
 ## Differences from Compose
 
