@@ -36,6 +36,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
       list,
       convert,
       verdicts: held.verdicts,
+      hashes: held.hashes,
       flag:
         reports === undefined
           ? undefined

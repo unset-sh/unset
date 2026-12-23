@@ -1,21 +1,24 @@
-// What uploads and avatars share of the known-abuse screen: the held PDQ list, read once here, the verdicts already
-// given by it, and the reports unset files in its own name.
+// What uploads and pictures from other servers share of the known-abuse screen: the held PDQ list, read once here, the
+// hashes of the files it cleared, the verdicts already given by it, and the reports unset files in its own name.
 import { createHash } from "node:crypto";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createServiceReports } from "../libs/ozone/service-report.ts";
+import { createPictureHashes } from "../libs/postgres/picture-hashes.ts";
 import { createScreenVerdicts } from "../libs/valkey/image-drafts.ts";
 import { parseHeldList } from "../modules/image/safety.ts";
 import { uploadsAllowed } from "../modules/image/upload.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
+import type { PictureHashes } from "../modules/image/contracts.ts";
 import type { Stores } from "./stores.ts";
 
 export async function wireHeldPictures({
   config,
   log,
+  pool,
   guard,
   valkey,
   serviceIdentity,
-}: Pick<Stores, "config" | "log" | "guard" | "valkey" | "serviceIdentity">) {
+}: Pick<Stores, "config" | "log" | "pool" | "guard" | "valkey" | "serviceIdentity">) {
   const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
   // Reports filed in unset's own name (a signed-out visitor's, or an automatic check's): its did:web signs them for
   // our Ozone, so both must be configured.
@@ -47,9 +50,16 @@ export async function wireHeldPictures({
     valkey === undefined || text === undefined
       ? undefined
       : createScreenVerdicts(valkey, createHash("sha256").update(text).digest("hex").slice(0, 16));
+  const { get, keep, sweep } = createPictureHashes(pool);
+  const hashes: PictureHashes = {
+    get: warnOnFailure(log, "image.hashes_failed", get),
+    keep: warnOnFailure(log, "image.hashes_failed", keep),
+  };
   return {
     reports,
     list,
+    hashes,
+    sweepHashes: sweep,
     verdicts:
       kept === undefined
         ? undefined
@@ -60,4 +70,7 @@ export async function wireHeldPictures({
   };
 }
 
-export type HeldPictures = Awaited<ReturnType<typeof wireHeldPictures>>;
+type Wired = Awaited<ReturnType<typeof wireHeldPictures>>;
+export type HeldPictures = Pick<Wired, "reports" | "list" | "verdicts"> & {
+  readonly hashes: PictureHashes | undefined;
+};

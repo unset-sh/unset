@@ -101,6 +101,9 @@ const EVENTS = [
   // Notification retention: the same housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
+  // Hashes of pictures nobody looked at for a year (libs/postgres/picture-hashes.ts), as above.
+  "image.hash_sweep_done",
+  "image.hash_sweep_failed",
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
@@ -239,6 +242,7 @@ const EVENTS = [
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",
   "image.screen_later_failed",
+  "image.hashes_failed",
   "evidence.handle_failed",
   "trust.refund_failed",
   "chat.block_sync_failed",

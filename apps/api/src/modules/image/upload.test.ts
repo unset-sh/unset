@@ -213,7 +213,7 @@ describe("createImageUploads", () => {
     expect((await send(() => Promise.resolve("refused"))).ok).toBe(false);
     expect(cleared).toEqual([]);
     expect((await send(passes)).ok).toBe(true);
-    expect(cleared).toEqual([[did, image.webp]]);
+    expect(cleared).toEqual([[image.webp, pdqs]]);
   });
 
   /** A day of `most` pictures, and what `send` answers for each picture and how often the worker had one. */

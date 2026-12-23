@@ -5,7 +5,7 @@ import { boxPublicKey, sealTo } from "@unset-sh/seal";
 import { createEvidenceStore } from "../libs/postgres/evidence-store.ts";
 import { sealedContext } from "../libs/postgres/sealed-columns.ts";
 import { createDraftStore } from "../libs/valkey/image-drafts.ts";
-import { screenedFile } from "../modules/image/found-pictures.ts";
+import { fileKey } from "../modules/image/found-pictures.ts";
 import { createEvidenceKeeper } from "../modules/image/evidence.ts";
 import { createPictureScreen } from "../modules/image/safety.ts";
 import { createImageUploads } from "../modules/image/upload.ts";
@@ -18,7 +18,7 @@ import type { Stores } from "./stores.ts";
 export function wireUploads(
   { config, log, pool, valkey, queueValkey, identity }: Stores,
   { pictureCheck, imageConverter }: Images,
-  { list, reports, verdicts }: HeldPictures,
+  { list, reports, hashes }: HeldPictures,
 ) {
   // Evidence is sealed to the offline key into the write-only evidence schema.
   const evidenceStore = createEvidenceStore(pool);
@@ -68,7 +68,7 @@ export function wireUploads(
         valkey === undefined || queueValkey === undefined
           ? undefined
           : createDraftStore({ cache: valkey, queue: queueValkey }),
-      ...(verdicts === undefined ? {} : { cleared: (did, webp) => verdicts.set(screenedFile(did, webp), "clear") }),
+      cleared: (webp, pdqs) => hashes?.keep(fileKey(webp), pdqs) ?? Promise.resolve(),
     }),
   };
 }

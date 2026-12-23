@@ -1,9 +1,12 @@
 // Pictures on cards, read from members' own servers and from communities' tabs, through GET /users/:actor/images and the
-// screening job on a real Valkey. The servers' answers and the image worker are the test's. Fails, never skips, without
-// VALKEY_URL and VALKEY_PASSWORD.
-import { afterAll, afterEach, beforeEach, expect, test } from "bun:test";
+// screening job on a real Valkey and Postgres. The servers' answers and the image worker are the test's. Fails, never
+// skips, without VALKEY_URL, VALKEY_PASSWORD, PGHOST and PGUSER.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
+import { createPictureHashes } from "../libs/postgres/picture-hashes.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createScreenVerdicts } from "../libs/valkey/image-drafts.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
@@ -17,6 +20,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { wireImages } from "./images.ts";
 import { wirePagePictures } from "./page-pictures.ts";
 import { until } from "./test-process.ts";
+import { wireUploads } from "./uploads.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -34,6 +38,16 @@ const VIEWER = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did;
 const fileOf = (rkey: string) =>
   new TextEncoder().encode(`RIFF\x20\x00\x00\x00WEBPVP8L\x13\x00\x00\x00${rkey}pixels\x00`);
 
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+}, 60_000);
+afterAll(() => postgres?.stop());
+
 let prefix: string;
 let owner: Did;
 const ends: (() => Promise<unknown>)[] = [];
@@ -47,7 +61,8 @@ const now = {
   reported: [] as unknown[],
   tabReaders: [] as (Did | undefined)[],
 };
-beforeEach(() => {
+beforeEach(async () => {
+  await postgres.sql(database, "TRUNCATE app.picture_hash");
   prefix = `page-pictures-test-${crypto.randomUUID()}`;
   const letters = Array.from(
     crypto.getRandomValues(new Uint8Array(24)),
@@ -73,7 +88,8 @@ const worker = Bun.serve({
     now.most = Math.max(now.most, now.together);
     await Bun.sleep(30);
     now.together -= 1;
-    return new Response(fileOf("made"), {
+    // An upload in WebP is answered with the same file, so each of them is a picture of its own.
+    return new Response(await request.bytes(), {
       headers: { "image-width": "1", "image-height": "1", "picture-pdq": now.hash, "picture-pdq-quality": "90" },
     });
   },
@@ -91,18 +107,21 @@ async function api({
   viewer = null,
   rkeys = RKEYS,
   limits,
+  list = LISTED,
 }: {
   store?: Store;
   viewer?: Did | null;
   rkeys?: readonly string[];
   limits?: { account: number; all: number };
+  list?: string;
 } = {}) {
   const lines: string[] = [];
   const log = createLogger({ service: "api", commit: "test", env: "test", write: (line) => void lines.push(line) });
   const held = {
-    list: parseHeldList(LISTED),
+    list: parseHeldList(list),
     reports: async (report: unknown) => (now.reported.push(report), "filed" as const),
-    verdicts: createScreenVerdicts(valkey, prefix),
+    hashes: createPictureHashes(pool),
+    verdicts: createScreenVerdicts(valkey, `${prefix}-${Bun.hash(list)}`),
   };
   const config = {
     WEB_ORIGIN: "https://unset.example",
@@ -169,7 +188,16 @@ async function api({
     const answer = await app.handle(new Request(`http://backend/users/${actor}/images/${rkey}/${VERSION}`));
     return answer.ok ? new Uint8Array(await answer.arrayBuffer()) : answer.status;
   };
-  return { get, lines, savedFrom: libraryImages.read };
+  const { images } = wireUploads(
+    { config, log, pool, valkey, queueValkey: valkey, identity: undefined } as never,
+    wired,
+    held,
+  );
+  const upload = async (rkey: string) => {
+    const done = await images.upload(owner, fileOf(rkey), { at: new Date() }, async () => true);
+    if (!done.ok) throw new Error(done.code);
+  };
+  return { get, lines, upload, savedFrom: libraryImages.read };
 }
 
 const all = (app: Awaited<ReturnType<typeof api>>, rkeys: readonly string[] = RKEYS) =>
@@ -178,8 +206,8 @@ const all = (app: Awaited<ReturnType<typeof api>>, rkeys: readonly string[] = RK
 test("a page's pictures are each screened once, one at a time, and those without a turn come at a later view", async () => {
   const app = await api();
   const first = await all(app);
-  expect(first.filter((answer) => typeof answer === "object")).toHaveLength(1);
-  expect(first.filter((answer) => answer === 503)).toHaveLength(3);
+  for (const [index, answer] of first.entries())
+    expect([503, fileOf(RKEYS[index] ?? "")] as unknown[]).toContainEqual(answer);
   await until(async () => now.conversions === RKEYS.length);
   await until(async () => (await all(app)).every((answer) => typeof answer === "object"));
   expect(await all(app)).toEqual(RKEYS.map(fileOf));
@@ -241,6 +269,46 @@ test.each([
   },
   30_000,
 );
+
+/** As after a restart of the cache, or 30 days: every verdict it held is gone. */
+const emptyCache = async () => {
+  await valkey.send("EVAL", [
+    'for _, key in ipairs(redis.call("KEYS", ARGV[1])) do redis.call("DEL", key) end',
+    "0",
+    `picture-screen:${prefix}*`,
+  ]);
+};
+const FIFTY = Array.from({ length: 50 }, (_, index) => `3jzfcijpj2z${String(index + 10)}`);
+
+test("50 pictures uploaded here are all shown at the first view after the cache was emptied", async () => {
+  const app = await api({ rkeys: FIFTY });
+  for (const rkey of FIFTY) await app.upload(rkey);
+  now.conversions = 0;
+  await emptyCache();
+  expect(await all(app, FIFTY)).toEqual(FIFTY.map(fileOf));
+  expect(now.conversions).toBe(0);
+}, 60_000);
+
+test("a picture from another server that was screened once needs no worker after the cache was emptied", async () => {
+  const [rkey = ""] = RKEYS;
+  const app = await api();
+  expect(await app.get(rkey)).toEqual(fileOf(rkey));
+  await emptyCache();
+  now.busy = true;
+  expect(await (await api()).get(rkey)).toEqual(fileOf(rkey));
+});
+
+test("a new list is asked of every picture screened before, which show without a gap unless it has them", async () => {
+  now.hash = "f".repeat(64);
+  const app = await api({ rkeys: RKEYS });
+  for (const rkey of RKEYS) await app.upload(rkey);
+  now.busy = true;
+  const other = await api({ list: `${LISTED}\n${"0".repeat(64)}` });
+  expect(await all(other)).toEqual(RKEYS.map(fileOf));
+  const matching = await api({ list: "f".repeat(64) });
+  expect(await all(matching)).toEqual([404, 404, 404, 404]);
+  expect(now.reported.length).toBeGreaterThan(0);
+});
 
 test("a save reads the picture whether or not it was screened, so a card can always be closed", async () => {
   now.busy = true;

@@ -22,6 +22,7 @@ async function listOf(config: { PICTURE_CHECK?: "skip" }, text?: string) {
       ...(text === undefined ? {} : { PICTURE_HASH_LIST: file }),
     } as never,
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+    pool: undefined as never,
     guard: undefined as never,
     valkey: undefined,
     serviceIdentity: undefined,

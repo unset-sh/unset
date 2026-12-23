@@ -40,7 +40,7 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
       pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
       valkey: undefined,
     },
-    { list: undefined, reports: undefined, verdicts: undefined },
+    { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
   );
   const image = { image: { uri: `at://${OWNER}/sh.unset.embed.image/${RKEY}`, cid: VERSION }, alt: "" };
   const base = testDeps();
@@ -177,6 +177,7 @@ describe("an avatar from the member's own server", () => {
         list: list === null ? undefined : parseHeldList(list),
         reports: async (report) => (now.reported.push(report), now.filed),
         verdicts,
+        hashes: undefined,
       },
     );
     const none = { of: async () => [] };

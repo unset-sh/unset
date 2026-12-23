@@ -7,6 +7,7 @@ import {
   bytea,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -381,6 +382,27 @@ export const workLease = app.table(
   (table) => [
     primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
     index("work_lease_expires").on(table.expiresAt),
+  ],
+);
+
+/**
+ * The PDQ hashes of picture files the known-abuse screen cleared (apps/api modules/image/found-pictures.ts), so that a
+ * file is hashed once and a new list is asked without its picture. `file` is its SHA-256; no account is named. A row goes
+ * a year after its picture was last looked at (`seen_on`).
+ */
+export const pictureHash = app.table(
+  "picture_hash",
+  {
+    file: bytea().primaryKey(),
+    pdqs: jsonb().notNull(),
+    seenOn: date("seen_on")
+      .notNull()
+      .default(sql`CURRENT_DATE`),
+  },
+  (table) => [
+    check("picture_hash_file", sql`length(${table.file}) = 32`),
+    check("picture_hash_pdqs", sql`jsonb_typeof(${table.pdqs}) = 'array'`),
+    index("picture_hash_seen").on(table.seenOn),
   ],
 );
 

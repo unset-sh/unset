@@ -1,5 +1,6 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type { Pixels } from "../../shared/records/image.ts";
+import type { Pdq } from "./safety.ts";
 
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
@@ -73,4 +74,13 @@ export type PagePictureScreen = (bytes: Uint8Array, at: PictureAt) => ReturnType
 /** One screening counted for `account` this hour, which `giveBack` takes back, or whose share of the hour is used up. */
 export type ScreenCounts = {
   readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
+};
+
+/**
+ * The hashes of files the known-abuse screen cleared, by `fileKey` (found-pictures.ts), so that no file is hashed twice:
+ * they outlast the cache's verdicts, and a new list is asked of them.
+ */
+export type PictureHashes = {
+  readonly get: (file: string) => Promise<readonly Pdq[] | undefined>;
+  readonly keep: (file: string, pdqs: readonly Pdq[]) => Promise<void>;
 };
