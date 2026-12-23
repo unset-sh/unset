@@ -10,6 +10,7 @@ import { imageUri, imageUris, namedImages, withImages } from "../../shared/docum
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
+import { PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -132,6 +133,17 @@ async function commit(repo: CardRepo, did: Did, swap: string, writes: readonly D
   const result = await repo.applyWrites(did, writes, swap);
   return result.ok ? { ok: true as const, records: result.records } : { ok: false as const, reason: result.failure };
 }
+
+/**
+ * `record` as the page of `side`. The repo's page is only ever changed here: a card's move that made one would give the
+ * member a page that no one chose the readers of. The space's is made with its first card.
+ */
+const pageWrite = (side: Pick<Side, "name" | "page">, record: Readonly<Record<string, unknown>>): DocumentWrite => ({
+  op: side.page === null && side.name === "private" ? "create" : "update",
+  collection: PAGE_COLLECTION,
+  rkey: MAIN_PAGE,
+  record,
+});
 
 type Carried =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>>; readonly creates: readonly DocumentWrite[] }
@@ -266,7 +278,7 @@ export async function sameCard(
   return isDeepStrictEqual({ ...(open.value as Entry), content }, closed.value);
 }
 
-/** Takes the card and its page entry out of `side`, and out of the repo each picture no other card there shows. */
+/** Takes the card and its entry on any page there is out of `side`, and out of the repo each picture no other card there shows. */
 async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: string) {
   const left = withEntries(
     side.page,
@@ -281,7 +293,7 @@ async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: strin
   if (!pictures.ok) return pictures;
   return commit(side.repo, did, side.head, [
     { op: "delete", collection: CARD_COLLECTION, rkey },
-    { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+    ...(side.page === null ? [] : [pageWrite(side, left)]),
     ...pictures.writes,
   ]);
 }
@@ -300,9 +312,7 @@ async function relevel(did: Did, side: Side, copy: Copy, level: Visibility | nul
   const entry = leveled(copy.entry, level);
   const record = withEntries(side.page, placedAt(side.entries, copy.at, entry), now, [entry]);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  const done = await commit(side.repo, did, side.head, [
-    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
-  ]);
+  const done = await commit(side.repo, did, side.head, [pageWrite(side, record)]);
   return done.ok ? { ok: true as const, cid: copy.cid } : done;
 }
 
@@ -333,7 +343,7 @@ async function copyInto(
   const written = await commit(to.repo, did, to.head, [
     ...carried.creates,
     { op: to.copy === undefined ? "create" : "update", collection: CARD_COLLECTION, rkey, record: carried.value },
-    { op: to.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
+    pageWrite(to, record),
   ]);
   if (!written.ok) return written;
   return {
@@ -343,12 +353,25 @@ async function copyInto(
   };
 }
 
-/** Commits the page in `side` as it is: that moves the head, so a card an older change still publishes is refused. */
+/**
+ * Commits the repo's page as it is: that moves the head, so a card an older change still publishes is refused. Without a
+ * page it is the member's profile, as it is. With neither there is nothing to commit, nor to refuse: a change publishes a
+ * card only over a page it has read, and the head moved when that page went.
+ */
 async function moveHead(did: Did, side: Side, now: string) {
+  if (side.page === null) {
+    const profile = await side.repo.listRecords(did, PROFILE_COLLECTION);
+    if (!profile.ok) return { ok: false as const, reason: profile.failure };
+    const found = profile.records.find(({ rkey }) => rkey === MAIN_PAGE);
+    if (found === undefined) return { ok: true as const };
+    const record = found.value as Readonly<Record<string, unknown>>;
+    return commit(side.repo, did, side.head, [
+      { op: "update", collection: PROFILE_COLLECTION, rkey: MAIN_PAGE, record },
+    ]);
+  }
   const record = withEntries(side.page, side.entries, now);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  const op = side.page === null ? "create" : "update";
-  return commit(side.repo, did, side.head, [{ op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }]);
+  return commit(side.repo, did, side.head, [pageWrite(side, record)]);
 }
 
 const PUT_BACK_TRIES = 3;
@@ -374,10 +397,7 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
       side.copy === undefined
         ? [{ op: "create", collection: CARD_COLLECTION, rkey, record: value as Readonly<Record<string, unknown>> }]
         : [];
-    const written = await commit(side.repo, did, side.head, [
-      ...missing,
-      { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
-    ]);
+    const written = await commit(side.repo, did, side.head, [...missing, pageWrite(side, record)]);
     if (written.ok)
       return side.copy === undefined || isDeepStrictEqual(side.copy.value, value)
         ? { ok: true as const }
@@ -442,9 +462,11 @@ export async function setCardVisibility(
     sideOf(stores, "private", did, rkey),
   ]);
   if (!openSide.ok) return unread(openSide);
-  // No page, or one that names no level, opens no card that is not in the repo already.
+  // No page, or one that names no level, opens nothing: a card in the repo may stay as it is there, but no private one,
+  // nor the private version of two, goes there.
   const { page: openPage, copy: inRepo } = openSide.side;
-  const opensNone = openPage === null || (inRepo === undefined && !namesLevel(openPage));
+  const staysOpen = inRepo !== undefined && (by !== "choice" || cid === inRepo.cid);
+  const opensNone = openPage === null || (!staysOpen && !namesLevel(openPage));
   const pageLevel = opensNone ? "only-me" : readVisibility(heldPage(did, openPage, recorded));
   const asked = cardVisibility(pageLevel, level ?? undefined);
   // A grant without the space permission has no private cards; it cannot make one either.
@@ -545,7 +567,7 @@ export async function setCardVisibility(
   if (!(await moves.withdraw(did))) return { ok: false, reason: "pds_unreachable" };
   // After the change is recorded, so the card is hidden whatever stops this, and before the first copy is written.
   const leaves = asked !== "public" && open.copy !== undefined;
-  if (leaves && closed.entries.length === 0 && open.page !== null && !namesLevel(open.page)) {
+  if (leaves && !opensNone && closed.entries.length === 0 && open.page !== null && !namesLevel(open.page)) {
     const { record: named } = withVisibility(pageLevel, open.page, now);
     const written = await commit(open.repo, did, open.head, [
       { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: named },
@@ -845,12 +867,7 @@ async function closeTogether(
     ...picked.flatMap(({ rkey, value, copied: there }): DocumentWrite[] =>
       there ? [] : [{ op: "create", collection: CARD_COLLECTION, rkey, record: value }],
     ),
-    {
-      op: closed.page === null ? "create" : "update",
-      collection: PAGE_COLLECTION,
-      rkey: MAIN_PAGE,
-      record: privatePage,
-    },
+    pageWrite({ name: "private", page: closed.page }, privatePage),
   ]);
   if (!copied.ok) return stopped(copied.reason);
   const removed = await commit(stores.public, did, open.head, [

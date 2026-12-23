@@ -9,6 +9,7 @@ import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { Narrowings } from "../shared/documents/narrowing.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
@@ -205,6 +206,31 @@ async function member(start: Place) {
       else await putRecord(client, space, at, record);
       return true;
     },
+    /** Another app deletes the repo's page, and the member has the profile `record`, if any. */
+    losePage: async (record?: { $type: string; displayName: string }) => {
+      if (record !== undefined)
+        await direct.com.atproto.repo.putRecord({
+          repo: did,
+          collection: PROFILE_COLLECTION,
+          rkey: "self",
+          record,
+          validate: false,
+        });
+      await direct.com.atproto.repo.deleteRecord({ repo: did, collection: PAGE_COLLECTION, rkey: "self" });
+    },
+    repoRecords: async (collection: string) => {
+      const read = await stores.public.listRecords(did, collection);
+      if (!read.ok) throw new Error("not read back");
+      return read.records;
+    },
+    head: async () => {
+      const read = await stores.public.latestCommit(did);
+      if (!read.ok) throw new Error("not read back");
+      return read.cid;
+    },
+    /** The card, sent to the repo by a change that read it at `head`. */
+    publishLate: (head: string) =>
+      stores.public.applyWrites(did, [{ op: "create", collection: CARD_COLLECTION, rkey: KEY, record: card }], head),
     copyIn,
     /** The words of each copy there is, how often each page names the card, and the pictures left in the repo. */
     now: async () => {
@@ -369,5 +395,29 @@ describe("a look saved on a page", () => {
     expect(aside).toBe(2);
     expect(await m.page()).toMatchObject({ style: { typography: "mono" } });
     expect(await m.now()).toMatchObject({ public: FIRST, listed: [1, 0] });
+  });
+});
+
+describe("a private card closed again while the repo has no page", () => {
+  const PROFILE = { $type: PROFILE_COLLECTION, displayName: "Owner" };
+
+  test("moves the head with the profile as it is, so a card still on its way there is refused", async () => {
+    const m = await member("private");
+    await m.losePage(PROFILE);
+    const [head, profile] = [await m.head(), await m.repoRecords(PROFILE_COLLECTION)];
+    expect(await m.move("only-me")).toMatchObject({ ok: true });
+    expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
+    expect(await m.repoRecords(PROFILE_COLLECTION)).toEqual(profile);
+    expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);
+    expect(await m.now()).toMatchObject({ public: undefined, private: FIRST, listed: [0, 1] });
+  });
+
+  test("without a profile, a change that read the page is refused since the page went", async () => {
+    const m = await member("private");
+    const head = await m.head();
+    await m.losePage();
+    expect(await m.move("only-me")).toMatchObject({ ok: true });
+    expect(await m.publishLate(head)).toEqual({ ok: false, failure: "conflict" });
+    expect(await m.repoRecords(PAGE_COLLECTION)).toEqual([]);
   });
 });

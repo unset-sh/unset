@@ -4682,4 +4682,80 @@ describe("when the member's page is not there", () => {
       expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
     }
   });
+
+  const LATE = "a save from before";
+  /** What an editor from before sends now makes no card and no page. */
+  const lateSaveIsRefused = async (w: World) => {
+    expect(w.open.records.has(PAGE)).toBe(false);
+    expect((await save(w, [{ ...NEW, text: LATE }])).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain(LATE);
+  };
+  const headOf = async (w: World) => {
+    const head = await w.open.repo.latestCommit(w.owner);
+    return head.ok ? head.cid : undefined;
+  };
+
+  test("closing a private card again moves the repo's head and makes no page there", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    deletePage(w);
+    const [head, profile] = [await headOf(w), w.open.records.get(`${PROFILE_COLLECTION}/self`)];
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    expect(await headOf(w)).not.toBe(head);
+    expect(w.open.records.get(`${PROFILE_COLLECTION}/self`)).toEqual(profile);
+    await settle(w);
+    await lateSaveIsRefused(w);
+  });
+
+  test("nor does one of a member without a profile", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    deletePage(w);
+    w.open.records.delete(`${PROFILE_COLLECTION}/self`);
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    expect(w.open.records.size).toBe(0);
+    await lateSaveIsRefused(w);
+  });
+
+  test.each(["closing it", "deleting it"])("%s takes a card's public copy away and makes no page", async (how) => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "only-me" }]);
+    const card = w.closed.records.get(`${CARD_COLLECTION}/${SECRET}`) as Record<string, unknown>;
+    w.open.put(`${CARD_COLLECTION}/${SECRET}`, structuredClone(card));
+    deletePage(w);
+    const cid = await w.closed.cid(`${CARD_COLLECTION}/${SECRET}`);
+    const change = { card: SECRET, level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: cid } as const;
+    await createPageNarrowings(pool).begin(w.owner, change);
+    if (how === "closing it") await setCard(w, "only-me", undefined, cid);
+    else await save(w, [{ rkey: SECRET, cid, delete: true }]);
+    await settle(w);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+    expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(how === "closing it");
+    await lateSaveIsRefused(w);
+  });
+
+  test.each([
+    { named: undefined, listed: true, opens: false },
+    { named: undefined, listed: false, opens: false },
+    { named: "friends", listed: true, opens: false },
+    { named: "public", listed: true, opens: true },
+  ])("the private one of two versions, chosen on a page that names $named (listed: $listed)", async (row) => {
+    const w = await world([{ rkey: SECRET, text: "what everyone read" }]);
+    const uri = `at://${w.owner}/${CARD_COLLECTION}/${SECRET}`;
+    const page = { $type: PAGE_COLLECTION, createdAt: NOW };
+    w.closed.put(`${CARD_COLLECTION}/${SECRET}`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.md.defs#document", text: "for me alone" },
+    });
+    w.closed.put(PAGE, { ...page, cards: row.listed ? [{ uri }] : [] });
+    const narrowings = createPageNarrowings(pool);
+    const ask = { card: SECRET, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+    await narrowings.update(w.owner, await narrowings.begin(w.owner, ask), { state: "conflict" });
+    w.open.put(PAGE, { ...page, cards: [{ uri }], ...(row.named === undefined ? {} : { visibility: row.named }) });
+    const chosen = await setCard(w, null, true, await w.closed.cid(`${CARD_COLLECTION}/${SECRET}`));
+    expect(chosen.status).toBe(200);
+    await settle(w);
+    expect(inRepo(w).includes("for me alone")).toBe(row.opens);
+    expect((await w.everyone()).visitor).toEqual(row.opens ? ["for me alone"] : []);
+    // Its page was not closed with it, nor given a level nobody chose.
+    expect(w.open.records.get(PAGE)?.visibility).toBe(row.named);
+    if (!row.opens) expect(JSON.stringify([...w.closed.records])).toContain("for me alone");
+  });
 });

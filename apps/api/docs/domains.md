@@ -283,7 +283,10 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   cards: the editor sends it when `GET /me/page/documents` said `noPage`, which means no page in the repo or the space and
   no unfinished change to the page's level. Any other save that finds no page is a conflict and writes nothing but its
   deletes; the member makes a page again by choosing who sees it. A private card asked to follow such a page stays private
-  (`card-visibility.ts`).
+  (`card-visibility.ts`), and so does the private one of two versions when the member keeps it.
+- Moving or deleting a card makes no page in the repo. Where a move has to move the repo's head and there is no page to
+  write again, it writes the profile again as it is (`moveHead`). The scan rule `page-made-on-purpose` keeps every other
+  write of a page to an update.
 - A new card is not made at the key of one the member deleted here, whose row in `app.page_narrowing` stays (`finished`):
   it is an earlier save sent again, and so a conflict. A card another app deleted leaves no such row.
 - That choice and the write belong to one revision of the repo. The save names the head read before the page it was
