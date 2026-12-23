@@ -78,7 +78,7 @@ card in the space. An earlier one of theirs may have, under the same key: the ca
 in this save can see it.
 
 The editor reads the page, finds
-its card by the key and saves what is left as an edit on that card's CID. A create without a key gets one from the API.
+its card by the key and saves what is left as an edit on that card's CID. A new card without a key is refused.
 
 The PDS answers a create at a taken key with a 500, as it answers its own faults. So when a commit gets no clear answer
 and it made a card under a chosen key, that key is read once more. No card there means the commit, which is all or
@@ -221,6 +221,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
   later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`). A request works on a page for
   at most five minutes. The cards it has not moved by then are left to the job in the same way, counted in `unmoved`.
+- A card only the member can settle (`conflict`) is not tried again. While the repo still has a copy of it, anyone can
+  read that copy and its pictures outside Unset, so `PATCH /me/page` and `GET /me/page` count such cards (`undecided`),
+  and Settings and the editor say so.
 - The cards of a page closed to fewer people leave the repo in one commit, so other apps stop finding them at the same
   moment. The space holds every private copy before that commit, so whatever stops it, each card is in one of the two
   (`card-visibility.ts` `closeTogether`). A card with the member's own pictures, one with two versions and one with a
@@ -296,8 +299,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   counts as unfinished, so no first page is made until they choose who sees it.
 - One limit stays: a first save (`firstPage`) says only that its editor found no page, so a tab still open from then makes
   one even if a page was made and deleted elsewhere since.
-- When a page takes its cards along, each card's own level is read again with the card, and the one for fewer people
-  counts. A change another app makes after that read and before the write to the other store is not seen: the two stores
+- When a page takes its cards along, or a move is tried again, each card's own level is read again with the card, on both
+  pages, and the one for fewer people counts. The page's level only decides where the card goes: an own level that makes
+  no difference on a closed page is kept, since the page may open again. A change another app makes after that read and before the write to the other store is not seen: the two stores
   share no commit.
 - Moving or deleting a card makes no page in the repo. Where a move has to move the repo's head and there is no page to
   write again, it writes the profile again as it is, and so does the page job for a page that has gone (`repo-head.ts`).
@@ -385,8 +389,10 @@ A picture no public card shows any more leaves the repo, whether its card moved,
 lists only the pictures its words show. One place does that, `loose-pictures.ts`, before the audiences' copies are
 published, and only after the change was recorded in `app.page_unpublished`:
 
-1. It lists the pictures and cards of the repo. The member's own address of a picture counts as shown
-   wherever it stands in a card; in a card of a kind this version does not know, any address with the picture's key does. A list that does not say
+1. It lists the pictures and cards of the repo. A picture counts as shown when a card
+   shows it at the version (CID) it has: an address in a text's words, code or links does not, nor does one the text no
+   longer shows. In a card of a kind this version does not know, or a broken one, any address with the picture's key
+   counts. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.
 2. It copies each picture the space does not have, as the stored file with its metadata, so that it keeps its CID. A
    file that comes back with another CID is not used. (Everyone else is given a picture without its metadata.) A record
@@ -434,7 +440,8 @@ cards that use it. A picture is one file (its blob CID); the same file may have 
 private picture is copied into the repo when a public card uses it. A new picture starts in the space, so it is
 private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
 already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
-card loses the picture's `![...](at://...)` from its text too; a text that still names the picture some other way is
+card loses the picture's `![...](at://...)` from its text too, exactly where the parser sees that picture start and end,
+and no other byte (`document.ts` `withoutMarkdownImages`). A text that shows it in a way that cannot be cut out alone is
 left as it is, and so is the picture (`card_kept`).
 
 The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The

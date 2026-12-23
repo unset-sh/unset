@@ -11,6 +11,7 @@ import {
   moveInside,
   pictureFiles,
   rehomeCards,
+  undecidedCards,
   chooseCardVisibility,
 } from "./card-visibility.ts";
 import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
@@ -503,15 +504,18 @@ export function plugin({
           description:
             "Read from the caller's main page, their `sh.unset.actor.page/self` record. No page, or no " +
             "`visibility` on it, is `public`; a level this version does not know is `owner-only`. While a change to " +
-            "fewer people is `unfinished`, the level it asked for.",
+            "fewer people is `unfinished`, the level it asked for. `undecided` counts the cards that wait for the " +
+            "caller's choice while the public repo still has a copy of them.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
         const result = await pages.get(session.did);
         if (result.ok) {
+          const undecided = await undecidedCards(moves, session.did);
           return {
             visibility: result.visibility,
+            ...(undecided === 0 ? {} : { undecided }),
             ...(result.chosen === undefined ? {} : { chosen: result.chosen }),
             ...(result.unfinished === undefined ? {} : { unfinished: result.unfinished }),
           };
@@ -555,7 +559,8 @@ export function plugin({
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
             "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
-            "goes on with it. It holds without waiting for another change to the page that is under way, which stops. " +
+            "goes on with it. `undecided` counts the cards the server does not go on with, as only the caller can say " +
+            "which copy to keep or who sees it: until then the public repo still has one. It holds without waiting for another change to the page that is under way, which stops. " +
             "The answer comes within about 22 seconds, however long the change takes; `outcome_unknown` when it could not be " +
             "told by then what holds. `conflict` also says that a later " +
             "choice of the caller's is what holds. One to more people is refused while the PDS does not answer (503), and " +
@@ -584,9 +589,11 @@ export function plugin({
             const late = !published && !unfinished;
             if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             if (unmoved > 0 || !published) await pageChanges.enqueue(did);
+            const undecided = await undecidedCards(moves, did);
             return {
               visibility: result.visibility,
               ...(unmoved === 0 ? {} : { unmoved }),
+              ...(undecided === 0 ? {} : { undecided }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
               ...(late ? { late } : {}),
               ...(await pictures(did)),

@@ -19,12 +19,16 @@
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import { LABELS } from "#lib/image-library/sensitive.ts";
   import { PICTURES_PUBLIC } from "#lib/page-editor/pictures-public.ts";
-  import { notOnlyYet, PAGE_MOVING } from "#lib/page-editor/still-moving.ts";
+  import { pageNotYet } from "#lib/page-editor/still-moving.ts";
   import { SEARCH_TEXT_LIMITS } from "#lib/profile/search-choices.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
+  const notYet = $derived(pageNotYet(data.visibility, data.moving, data.undecided));
+  const savedNotYet = $derived(
+    form && "saved" in form && form.saved ? pageNotYet(form.saved, form.finishing, form.undecided) : "",
+  );
   const FRIEND_REQUESTS = [
     { value: "anyone", label: "Anyone" },
     { value: "followers", label: "People who follow you" },
@@ -109,9 +113,7 @@
               </Alert.Description>
             </Alert.Root>
           {/if}
-          {#if data.moving && !(form && "saved" in form)}
-            <p role="status">Your page: {notOnlyYet(data.visibility)}. {PAGE_MOVING}</p>
-          {/if}
+          {#if notYet !== "" && !(form && "saved" in form)}<p role="status">{notYet}</p>{/if}
           {#if error !== null}<Alert.Root
               id={searchPosted ? undefined : "result"}
               variant="destructive"
@@ -121,8 +123,8 @@
               ><Alert.Description>{error}</Alert.Description></Alert.Root
             >{/if}
           {#if form && "saved" in form && form.saved}<p id="result" role="status" tabindex="-1" {@attach focus}>
-              {#if form.finishing}
-                Your page: {notOnlyYet(form.saved)}. {PAGE_MOVING}
+              {#if savedNotYet !== ""}
+                {form.saved === "public" ? "Saved. " : ""}{savedNotYet}
               {:else if form.unmoved}
                 Saved. {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs
                 a choice from you, the editor asks you.

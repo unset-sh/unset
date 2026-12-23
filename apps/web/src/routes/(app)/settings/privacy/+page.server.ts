@@ -80,6 +80,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     reopened: read.ok && read.unfinished === "conflict",
     /** A change to fewer people is not over: others may still see cards outside unset. */
     moving: read.ok && read.unfinished === "moving",
+    /** Cards whose public copy stays until the member says which to keep. */
+    undecided: read.ok ? (read.undecided ?? 0) : 0,
     lists,
     listsError,
     connections,
@@ -219,6 +221,7 @@ export const actions = {
       saved: saved.visibility,
       unmoved: saved.unmoved ?? 0,
       finishing: saved.unfinished === "moving",
+      undecided: saved.undecided ?? 0,
       late: saved.late === true,
       picturesPublic: saved.picturesPublic === true,
     };

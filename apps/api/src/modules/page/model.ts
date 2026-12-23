@@ -16,6 +16,11 @@ export const PageBody = closed({
   /** Cards not moved to match the new level yet: the PDS did not answer, or time was over. The server goes on with them. */
   unmoved: t.Optional(t.Integer({ minimum: 1 })),
   /**
+   * Cards that wait for the member's choice (`conflict` on the card) while a copy of them is still in
+   * the public repo, with its pictures. Only that choice ends it; the server does not go on with them.
+   */
+  undecided: t.Optional(t.Integer({ minimum: 1 })),
+  /**
    * A change to fewer people that others are already held to: `moving` while the server is still writing it, `conflict`
    * when only choosing again ends it.
    */

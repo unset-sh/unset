@@ -113,8 +113,8 @@
     {:else}
       <Alert.Title>{name}: two versions</Alert.Title>
       <Alert.Description>
-        It changed while it was being made private. unset shows it only to you until you choose one. The other one is
-        deleted.
+        It changed while it was being made private. unset shows it only to you until you choose one, but others may
+        still see the other version outside unset. The one you don't choose is deleted.
         {#if other.kind !== "unknown"}
           <div class="my-2 w-full max-w-sm" data-other-version>
             <ProfileCard card={other} label="The other version" size={{ w: 2, h: 2 }} {owner} editing />

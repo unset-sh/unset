@@ -1519,6 +1519,29 @@ describe("while a change to fewer people is unfinished", () => {
     },
   );
 
+  test.each(["found before", "found by it"])(
+    "a page closed over a card in two versions, %s, says that the member has to choose, and is not tried again",
+    async (when) => {
+      const w = await halfMoved();
+      rewrite(w.open, "changed elsewhere");
+      if (when === "found before") await settle(w);
+      else await sql(`DELETE FROM app.page_narrowing WHERE did = '${w.owner}'`);
+      const { status, body } = await setPage(w, "friends");
+      expect({ status, body }).toMatchObject({ status: 200, body: { visibility: "friends", undecided: 1 } });
+      expect(body).not.toHaveProperty("unfinished");
+      expect(body).not.toHaveProperty("unmoved");
+      expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+      expect(await w.finish()).toBe("done");
+      expect((await w.ask("/me/page")).body).toMatchObject({ undecided: 1 });
+      const kept = (await secretOf(w))?.cid;
+      expect((await setCard(w, "only-me", true, kept)).status).toBe(200);
+      await settle(w);
+      expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+      expect((await setPage(w, "only-me")).body).not.toHaveProperty("undecided");
+      expect((await w.ask("/me/page")).body).not.toHaveProperty("undecided");
+    },
+  );
+
   test("an audience's space, which any app may read, gives up the card before the change is answered", async () => {
     const w = await world([
       { rkey: SECRET, text: SECRET, level: "followers" },
@@ -5356,19 +5379,61 @@ describe("a card whose own level another app changes while the page job moves it
     expect((await w.everyone()).visitor).toEqual([SECRET]);
   });
 
-  test.each([1, 3])(
-    "a card that leaves with its closed page, one of %i, keeps the level it has by then",
-    async (count) => {
+  test.each([
+    [1, "friends"],
+    [3, "friends"],
+    [1, "only-me"],
+    [3, "only-me"],
+  ])(
+    "a card that leaves with its closed page, one of %i on a page for %s, keeps the level it has by then",
+    async (count, visibility) => {
       const keys = [SECRET, OTHER, "third"].slice(0, count);
       const w = await world(keys.map((rkey) => ({ rkey, text: rkey })));
-      const closedPage = { visibility: "friends" };
+      const closedPage = { visibility };
       list(w, w.open, keys, [], closedPage);
       w.closed.afterNextPage(() => list(w, w.open, keys, [SECRET], closedPage));
       await settle(w);
       expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+      expect((await w.everyone()).friend).toEqual(visibility === "friends" ? keys.slice(1).toSorted() : []);
+      expect((await setPage(w, "public")).status).toBe(200);
+      await settle(w);
       expect((await w.everyone()).friend).toEqual(keys.slice(1).toSorted());
+      expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
     },
   );
+
+  test.each([1, 3])("a move tried again, of %i, keeps it too", async (count) => {
+    const keys = [SECRET, OTHER, "third"].slice(0, count);
+    const w = await world(keys.map((rkey) => ({ rkey, text: rkey })));
+    w.closed.setDown(true);
+    expect((await setPage(w, "only-me")).body).toMatchObject({ unfinished: "moving" });
+    w.closed.setDown(false);
+    list(w, w.open, keys, [SECRET], { visibility: "only-me" });
+    await settle(w);
+    await setPage(w, "public");
+    await settle(w);
+    expect((await w.everyone()).friend).toEqual(keys.slice(1).toSorted());
+    expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+  });
+});
+
+describe("a card whose own level another app changes on the member's private page, its public copy not gone yet", () => {
+  test("keeps it when its move is tried again", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
+    ]);
+    w.open.setDown(true);
+    expect((await setCard(w, "friends")).body).toMatchObject({ unfinished: "moving" });
+    w.open.setDown(false);
+    const path = `${PAGE_COLLECTION}/self`;
+    const uri = `at://${w.owner}/${CARD_COLLECTION}/${SECRET}`;
+    w.closed.put(path, { ...w.closed.records.get(path), cards: [{ uri, visibility: "only-me" }] });
+    await settle(w);
+    expect((await secretOf(w))?.visibility).toBe("only-me");
+    expect(await w.everyone()).toEqual(onlyOther);
+    expect(await unfinished(w)).toEqual([]);
+  });
 });
 
 describe("when the member's page is not there", () => {

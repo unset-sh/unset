@@ -162,7 +162,9 @@ test("a change that is not over says so of the pictures too", async () => {
 
 test("two versions are said to be kept from others by unset, not to be unseen", () => {
   show([MINE], [THEIRS]);
-  expect(screen.getByText(/It changed while/)).toHaveTextContent("unset shows it only to you until you choose one.");
+  expect(screen.getByText(/It changed while/)).toHaveTextContent(
+    "unset shows it only to you until you choose one, but others may still see the other version outside unset. The one you don't choose is deleted.",
+  );
   expect(screen.queryByText(/Only you see it/)).toBeNull();
 });
 

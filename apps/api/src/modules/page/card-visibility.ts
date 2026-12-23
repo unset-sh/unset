@@ -28,6 +28,7 @@ import {
   type ShownLevel,
   stricter,
   withPictureKeys,
+  WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
 import {
   cardVisibility,
@@ -439,19 +440,20 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
   return { ok: false as const, reason };
 }
 
-/** The own level for the fewest people on a page at `pageLevel`: `level`, or one that `entries` name for card `rkey`. */
-function fewestOf(
-  did: Did,
-  rkey: string,
-  pageLevel: Visibility,
-  level: Visibility | null,
-  entries: readonly Entry[],
-): Visibility | null {
+/** Whether a card's own level `to` is for fewer people than `from`, whatever its page is; null is as open as any page. */
+const ownNarrows = (from: Visibility | null, to: Visibility | null): boolean =>
+  narrows(from ?? "public", to ?? "public");
+
+/**
+ * The own level for the fewest people: `level`, or one that `entries` name for card `rkey`. The page's is left out of
+ * it: one that keeps the card to as few now may be opened later.
+ */
+function fewestOf(did: Did, rkey: string, level: Visibility | null, entries: readonly Entry[]): Visibility | null {
   let fewest = level;
   for (const { uri, visibility } of entries) {
     if (visibility === undefined || typeof uri !== "string" || cardRef(did, uri)?.rkey !== rkey) continue;
     const named = readVisibility({ visibility });
-    if (narrows(cardVisibility(pageLevel, fewest ?? undefined), cardVisibility(pageLevel, named))) fewest = named;
+    if (ownNarrows(fewest, named)) fewest = named;
   }
   return fewest;
 }
@@ -566,12 +568,13 @@ export async function setCardVisibility(
     await narrowings.update(did, kept, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
   }
-  const fewest = fewestOf(did, rkey, pageLevel, level, [...open.entries, ...closed.entries]);
+  const fewest = fewestOf(did, rkey, level, [...open.entries, ...closed.entries]);
   // A card its page alone keeps from everyone goes where its page is by now.
   if (held !== undefined && (held.withPage ? by === "retry" : asOpenAsPage(held)) && narrows(asked, held.level)) {
     // Unless a page names fewer people for it. That may be from before the member's change, or another app's choice
     // since, so it is not opened without the member.
-    if (fewest !== level && (by === "page" || by === "retry")) {
+    const least = cardVisibility(pageLevel, fewest ?? undefined);
+    if (narrows(asked, least) && (by === "page" || by === "retry")) {
       await narrowings.update(did, held, { state: "conflict" });
       return { ok: false, reason: "two_versions" };
     }
@@ -600,9 +603,9 @@ export async function setCardVisibility(
   const shown = (listed ?? open.copy ?? closed.copy) as Copy;
   const own = shown.entry.visibility;
   const recordLevel = cardVisibility(pageLevel, own);
-  // Nor does it open one its record keeps to fewer people than was asked: that level stays, and the change is over.
-  if (by === "retry" && narrows(asked, recordLevel))
-    return setCardVisibility(moves, did, rkey, cid, readVisibility(shown.entry), by);
+  // Nor does it take away a level for fewer people that either page names for the card by now: that one stays, and the
+  // change is over. Where the page keeps the card for now says nothing of it.
+  if (by === "retry" && ownNarrows(level, fewest)) return setCardVisibility(moves, did, rkey, cid, fewest, by);
   const before = held === undefined ? recordLevel : stricter(recordLevel, held.level);
   // The level it already has counts too: a wider one asked for before it may still be on its way.
   const narrowing = asked !== "public" && (open.copy !== undefined || !narrows(asked, before));
@@ -864,7 +867,7 @@ function closable(
   for (const { rkey, visibility } of cards) {
     const source = open.cards.get(rkey);
     const { at } = entriesOf(did, open.page, rkey);
-    const level = fewestOf(did, rkey, pageLevel, visibility ?? null, [...open.entries, ...closed.entries]);
+    const level = fewestOf(did, rkey, visibility ?? null, [...open.entries, ...closed.entries]);
     const asked = cardVisibility(pageLevel, level ?? undefined);
     const row = recorded.find((each) => each.card === rkey);
     if (source === undefined || at === undefined || asked === "public") continue;
@@ -952,6 +955,22 @@ async function closeTogether(
     else if (change !== undefined) await narrowings.update(did, change, { state: "conflict" });
   }
   return { tried, moved: [...changes.values()], left };
+}
+
+/**
+ * How many cards wait for the member's choice while the repo still has a copy of them, which anyone can read outside
+ * Unset. Nothing tries these again. All that wait, when the repo cannot say.
+ */
+export async function undecidedCards({ stores, narrowings }: CardMoves, did: Did): Promise<number> {
+  const waiting = (await narrowings.of(did)).filter(
+    // A record key has no slash; the rows that are for no card have one (narrowing.ts).
+    ({ card, state }) => state === "conflict" && card !== WHOLE_PAGE && !card.includes("/"),
+  );
+  if (waiting.length === 0) return 0;
+  const listed = await stores.public.listRecords(did, CARD_COLLECTION);
+  if (!listed.ok) return waiting.length;
+  const inRepo = new Set(listed.records.map(({ rkey }) => rkey));
+  return waiting.filter(({ card }) => inRepo.has(card)).length;
 }
 
 /** Whether only the page keeps the card from everyone: its own level, as asked for, is the page's or everyone. */
