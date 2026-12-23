@@ -1,0 +1,164 @@
+// Deleting an account when the API is killed on the way, over real Postgres and the real sign-in, sessions and erasure:
+// after each step, what a member can still do and what another copy of the API finishes. The PDS, the chat server, the
+// communities' hosts, the plugins' store and the authorization engine stand in (test-account-api.ts).
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import type { ErasureStep } from "../modules/account/erasure.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { outside, startAccountApi } from "../wiring/test-account-api.ts";
+
+const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
+const OTHER = `did:plc:${"b".repeat(24)}` as Did;
+
+type Api = Awaited<ReturnType<typeof startAccountApi>>;
+let postgres: TestPostgres;
+let database: string;
+const running: Api[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+});
+beforeEach(async () => {
+  database = await postgres.migratedDatabase();
+  for (const known of Object.values(outside)) known.clear();
+});
+afterEach(async () => {
+  for (const api of running.splice(0)) await api.kill();
+});
+afterAll(() => postgres.stop());
+
+const admin = (sql: string) => postgres.sql(database, sql);
+async function start(stopAfter?: ErasureStep) {
+  const api = await startAccountApi(postgres, database, stopAfter);
+  running.push(api);
+  return api;
+}
+async function signedIn(api: Api, did: Did): Promise<string> {
+  const token = await api.signIn(did);
+  if (token === null) throw new Error("the sign-in was refused");
+  return token;
+}
+const userOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
+
+/** Gives `did` something in each place a deletion clears. */
+async function settle(did: Did): Promise<void> {
+  for (const known of [outside.matrix, outside.communities, outside.plugins]) known.add(did);
+  await admin(`
+    INSERT INTO app.chat_account (did, localpart, state) VALUES ('${did}', '${did.slice(-24)}', 'ready');
+    INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at) VALUES ('${did}', 'hello', true, '[]', now());
+    INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${did}', true, true, now())`);
+}
+
+/** Where the member is still named: tables of ours, without erasure's own two, and the systems outside. */
+async function namedIn(did: Did): Promise<string[]> {
+  const columns = await admin(`
+    SELECT c.table_schema || '.' || c.table_name || '|' || c.column_name
+      FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
+     WHERE t.table_type = 'BASE TABLE' AND c.table_name NOT IN ('erasure_pending', 'erased_member')
+       AND (c.table_schema IN ('app', 'appview') AND (c.domain_name = 'did' OR c.column_name = 'did')
+         OR c.table_schema = 'auth' AND c.column_name IN ('did', 'accountId'))`);
+  const found: string[] = [];
+  for (const column of columns.split("\n")) {
+    const [table, name] = column.split("|");
+    const count = await admin(`SELECT count(*) FROM ${table} WHERE "${name}"::text = '${did}'`);
+    if (count !== "0") found.push(`${table}`);
+  }
+  for (const [system, known] of Object.entries(outside)) if (known.has(did)) found.push(system);
+  return found.toSorted();
+}
+
+/** A deletion that stopped dead after `step`, with the two browsers its member had, and the copy that took over. */
+async function killedAfter(step: ErasureStep) {
+  const first = await start(step);
+  const [asking, other] = [await signedIn(first, MEMBER), await signedIn(first, MEMBER)];
+  await settle(MEMBER);
+  // Never answered: the process that would is gone.
+  void first.deleteAccount(asking).catch(() => undefined);
+  await first.stopped;
+  await first.kill();
+  running.splice(running.indexOf(first), 1);
+  return { api: await start(), asking, other };
+}
+
+const STEPS: readonly ErasureStep[] = ["start", "chat", "groups", "plugins", "rows", "grant", "facts"];
+
+describe.each(STEPS)("a deletion killed after the step %s", (step) => {
+  test("is finished by another copy, which leaves nothing of the member and all of another", async () => {
+    const { api } = await killedAfter(step);
+    await signedIn(api, OTHER);
+    await settle(OTHER);
+    const others = await namedIn(OTHER);
+    expect(await api.finishDeletions()).toBe(1);
+    expect(await namedIn(MEMBER)).toEqual([]);
+    expect(await admin(`SELECT did FROM app.erased_member`)).toBe(MEMBER);
+    expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
+    expect(await namedIn(OTHER)).toEqual(others);
+    expect(await api.finishDeletions()).toBe(0);
+  });
+
+  test("is finished by one of two copies, however they meet", async () => {
+    const { api } = await killedAfter(step);
+    const beside = await start();
+    const finished = await Promise.all([api.finishDeletions(), beside.finishDeletions()]);
+    expect(finished.toSorted()).toEqual([0, 1]);
+    expect(await namedIn(MEMBER)).toEqual([]);
+  });
+
+  // It is on record from the first step on, so a later try has no such step to stop after.
+  test.if(step !== "start")("stopped again at the same step is finished by the one after", async () => {
+    await killedAfter(step);
+    const again = await start(step);
+    void again.finishDeletions().catch(() => undefined);
+    await again.stopped;
+    await again.kill();
+    running.splice(running.indexOf(again), 1);
+    expect(await (await start()).finishDeletions()).toBe(1);
+    expect(await namedIn(MEMBER)).toEqual([]);
+  });
+
+  test("takes no more of the member's writes", async () => {
+    const { api } = await killedAfter(step);
+    const [answer] =
+      (await api.backend`SELECT app.hold_account(${MEMBER}, ${await userOf(MEMBER)}::uuid) AS state`) as {
+        state: string;
+      }[];
+    expect(["going", "gone"]).toContain(answer?.state ?? "");
+  });
+
+  test("refuses the sessions of every browser from then on, while signing out still works", async () => {
+    const { api, asking, other } = await killedAfter(step);
+    expect([await api.signedInAs(asking), await api.signedInAs(other)]).toEqual([null, null]);
+    expect(await api.signOut(other)).not.toBe("failed");
+  });
+
+  test("refuses a sign-in until it is finished, and then makes a new account", async () => {
+    const { api } = await killedAfter(step);
+    const old = await userOf(MEMBER);
+    // Past the minute in which the request itself may still be running.
+    await admin(`UPDATE app.erasure_pending SET since = since - interval '2 minutes'`);
+    expect(await api.signIn(MEMBER)).toBeNull();
+    expect(await api.finishDeletions()).toBe(1);
+    expect(await api.signedInAs(await signedIn(api, MEMBER))).toBe(MEMBER);
+    expect(await userOf(MEMBER)).not.toBe(old);
+  });
+});
+
+test("a deletion asked for twice keeps its first start", async () => {
+  const api = await start();
+  await signedIn(api, MEMBER);
+  await api.erased.begin(MEMBER);
+  await admin(`UPDATE app.erasure_pending SET since = since - interval '3 hours'`);
+  const since = () => admin(`SELECT since FROM app.erasure_pending`);
+  const first = await since();
+  await api.erased.begin(MEMBER);
+  expect(await since()).toBe(first);
+});
+
+test("a deletion that was not killed leaves nothing, and no browser signed in", async () => {
+  const api = await start();
+  const [asking, other] = [await signedIn(api, MEMBER), await signedIn(api, MEMBER)];
+  await settle(MEMBER);
+  expect(await api.deleteAccount(asking)).toBe("ok");
+  expect([await api.signedInAs(asking), await api.signedInAs(other)]).toEqual([null, null]);
+  expect(await namedIn(MEMBER)).toEqual([]);
+});
