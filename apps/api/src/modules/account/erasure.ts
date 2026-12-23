@@ -64,11 +64,11 @@ export type ErasedMembers = {
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**
-   * Runs `work` for every member erased since `since`, the earliest first, holding the DID's erasure lock and leaving
-   * out one who has come back. Answers for how many; when some failed it throws after the others. The earliest go first
-   * so that a pass `signal` cuts short leaves only members a later one still finds.
+   * Runs `work` for every erased member it has not yet succeeded for a day or more after their erasure, the earliest
+   * first, holding the DID's erasure lock and leaving out one who has come back. So each stays due however long the
+   * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others.
    */
-  again(since: Date, work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
+  again(work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };

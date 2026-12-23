@@ -709,7 +709,8 @@ A member's stored values are one object per plugin (`libs/plugin-data`). A write
 that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, asks for
 the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
 plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
-the values of every member erased in the last two days again, the earliest first.
+the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
+were erased (`app.erased_member.settled`), however long the queue or the store was away.
 
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.

@@ -154,7 +154,7 @@ const EVENTS = [
   // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
   "plugin.event_unreadable",
-  // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
+  // The stored values of erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",

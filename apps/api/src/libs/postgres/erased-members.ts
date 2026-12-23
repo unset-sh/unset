@@ -14,19 +14,22 @@ import type { Pool } from "./pool.ts";
 
 /** How long after it began an erasure may still be running in its request, so the retry leaves it. */
 const FIRST_RETRY = "15 minutes";
+/** What was on its way when a member was erased has landed by then, so nothing is left after a cleaning later than this. */
+const SETTLED_AFTER = "24 hours";
 /** Members `again` reads at a time. */
 const BATCH = 500;
 /** A failed retry waits an hour, doubling to a day. */
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
- * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: only its time moves.
+ * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: its time moves, and
+ * what their plugins left is due again.
  * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
 export const recordErased = (tx: Db | Tx, did: Did) =>
   tx.execute(sql`
   INSERT INTO app.erased_member (did) VALUES (${did})
-  ON CONFLICT (did) DO UPDATE SET erased_at = now()`);
+  ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false`);
 
 type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
 
@@ -135,23 +138,25 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         );
       });
     },
-    async again(since, work, signal) {
+    async again(work, signal) {
       const failures: unknown[] = [];
       let count = 0;
       const once = (did: Did) =>
         exclusive(did, async () => {
           // A member who came back since keeps what they stored: `returned` waits for this lock.
-          const [still] = await db.execute(sql`SELECT 1 AS erased FROM app.erased_member WHERE did = ${did}`);
+          const [still] = await db.execute<{ late: boolean }>(sql`
+            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late FROM app.erased_member WHERE did = ${did}`);
           if (still === undefined) return;
           await work(did);
+          if (still.late) await db.execute(sql`UPDATE app.erased_member SET settled = true WHERE did = ${did}`);
           count += 1;
         });
       // The time stays Postgres's own text: a Date would drop its microseconds and pass over members.
-      let after = { at: since.toISOString(), did: "\u{10FFFF}" };
+      let after = { at: "-infinity", did: "" };
       for (;;) {
         const rows = await db.execute<{ did: string; at: string }>(sql`
           SELECT did, erased_at::text AS at FROM app.erased_member
-           WHERE (erased_at, did) > (${after.at}::timestamptz, ${after.did})
+           WHERE NOT settled AND (erased_at, did) > (${after.at}::timestamptz, ${after.did})
            ORDER BY erased_at, did
            LIMIT ${BATCH}`);
         const last = rows.at(-1);

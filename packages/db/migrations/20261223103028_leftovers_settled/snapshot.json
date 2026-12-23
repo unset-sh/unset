@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "3abbc3de-aa13-452f-aef0-da24a669820f",
+  "prevIds": [
+    "828b830d-01a5-46ea-9483-9baea6931016"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "erased_member",
+        "settled"
+      ],
+      "writes": [
+        "s|col|app.erased_member.settled",
+        "n|col|app.erased_member.settled",
+        "e|col|app.erased_member.settled"
+      ],
+      "reads": [
+        "n|tbl|app.erased_member",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erased_member",
+        "name": "settled",
+        "type": "boolean",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "false",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
