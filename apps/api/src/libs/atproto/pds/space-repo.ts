@@ -687,7 +687,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
  * The spaces an erasure empties: the member's own of every type sign-in asks for. A grant that does not reach a type
  * cannot list it, and unset never made one.
  */
-const ERASED_SPACES: readonly ListedSpaceType[] = [
+export const ERASED_SPACES: readonly ListedSpaceType[] = [
   ...(Object.keys(SPACE_POLICIES) as SpaceType[]),
   ...(ASKS_FOR_PLUGIN_SPACES ? ([PLUGIN_SPACE] as const) : []),
 ];
