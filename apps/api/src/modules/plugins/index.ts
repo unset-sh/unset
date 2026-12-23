@@ -5,7 +5,7 @@ import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
 import type { Plugins, PluginsWhenOff } from "./broker.ts";
 import type { SpaceValues } from "./space-values.ts";
-import { authz } from "../../shared/http/route-guards.ts";
+import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -135,7 +135,8 @@ export function plugin({
             "operation left out is revoked. A plugin switched off for everyone is given nothing (`switched_off`). Installing, enabling, granting an " +
             "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
             "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
-            "way to confirm); revoking alone does not. When this author's plugin stored something in the caller's data server " +
+            "way to confirm); revoking alone does not. While the caller's account is inactive only revoking is allowed, and anything " +
+            "more is `forbidden`. When this author's plugin stored something in the caller's data server " +
             "before, adding it is `values_kept` until `kept` says whether it gets that or it is deleted first. " +
             "One whose removal did not finish is `removal_unfinished` unless `again` is true: what unset kept for it is then " +
             "deleted first, and it starts anew.",
@@ -152,6 +153,10 @@ export function plugin({
           plugins.install(who, params.name, operations, author, confirmed, { kept, again });
         let result = await install(false);
         if (!result.ok && result.reason === "unconfirmed") {
+          // It would give the plugin more, which someone whose account is inactive may only take back.
+          const active = await isActiveMember(authorizer, who);
+          if (active === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+          if (active === "deny") return status(403, problem(403, "forbidden"));
           const gate = await passkeys.gate(request.headers);
           if (gate === "no_session") return status(401, problem(401, "no_session"));
           if (gate !== null) return status(403, problem(403, gate));

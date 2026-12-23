@@ -50,6 +50,35 @@ describe("the caller's agents", () => {
     }
   });
 
+  test("allowing an agent takes an active member; refusing one does not", async () => {
+    const answers: boolean[] = [];
+    const base = testDeps({ sessions: { current: async () => ({ did: ME, expiresAt: new Date() }) } });
+    const answer = (accept: boolean, update: "allow" | "deny" | "unavailable") =>
+      internalApi({
+        ...base,
+        authorizer: { may: async (_principal, action) => (action === "update" ? update : "allow") },
+        agents: {
+          ...base.agents,
+          consent: async (_headers, _query, accepted) => {
+            answers.push(accepted);
+            return { ok: true, url: "https://agent.example/back" };
+          },
+        },
+      }).handle(
+        new Request("http://backend/me/agent-consents", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ oauth_query: "a=b", accept }),
+        }),
+      );
+    expect((await answer(true, "deny")).status).toBe(403);
+    expect((await answer(true, "unavailable")).status).toBe(503);
+    expect(answers).toEqual([]);
+    expect((await answer(false, "deny")).status).toBe(200);
+    expect((await answer(true, "allow")).status).toBe(200);
+    expect(answers).toEqual([false, true]);
+  });
+
   test("without a session, every route is 401 before the authorizer is asked", async () => {
     const asked: unknown[] = [];
     const app = internalApi(

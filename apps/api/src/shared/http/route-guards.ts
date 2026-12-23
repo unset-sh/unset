@@ -48,8 +48,11 @@ async function decide(authorizer: Authorizer, session: { readonly did: Did }, ne
   return decisions.every((decision) => decision === "allow") ? "allow" : "deny";
 }
 
-/** Whether a public route may answer a signed-in caller as a member; one who is inactive is a visitor there. */
-export const readsAsMember = (authorizer: Authorizer, session: { readonly did: Did }): Promise<Decision> =>
+/**
+ * Whether the caller is an active member. A public route answers one who is not as a visitor, and a route open to them
+ * asks this before the part that gives more than it takes away.
+ */
+export const isActiveMember = (authorizer: Authorizer, session: { readonly did: Did }): Promise<Decision> =>
   decide(authorizer, session, [ACTIVE]);
 
 /** The fail-closed order: no session (401), then no decision (503), then a denial (403). */
