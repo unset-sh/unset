@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
+  import SignInAgain from "#lib/components/sign-in-again/sign-in-again.svelte";
   import PageEditor from "#lib/page-editor/page-editor.svelte";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import { profileTarget } from "#lib/page-editor/target.ts";
@@ -30,6 +31,17 @@
       >
     </p>
   {/if}
+{:else if shown === null && "signInAgain" in data && data.signInAgain}
+  <Alert.Root>
+    <Alert.Title>Sign in again to edit your page</Alert.Title>
+    <Alert.Description>
+      <p>
+        This sign-in does not let unset read the cards you keep from others, so your page can't be shown whole. Sign in
+        again to edit it. Nothing was changed.
+      </p>
+      <div class="mt-2"><SignInAgain /></div>
+    </Alert.Description>
+  </Alert.Root>
 {:else if shown === null}
   <LoadProblem title="Your page's cards couldn't be loaded" />
 {:else}

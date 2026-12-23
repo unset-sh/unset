@@ -2,14 +2,14 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 const failed = { ok: false as const, code: "profile.pds_unavailable" };
 /** The reads that answer; the others fail. */
-const answers: { profile?: unknown; publicProfile?: unknown } = vi.hoisted(() => ({}));
+const answers: { profile?: unknown; publicProfile?: unknown; ownCards?: unknown } = vi.hoisted(() => ({}));
 vi.mock("#lib/server/compose.ts", () => ({
   services: () => ({
     accounts: {
       profile: async () => answers.profile ?? failed,
       publicProfile: async () => answers.publicProfile ?? failed,
       visibility: async () => failed,
-      ownCards: async () => failed,
+      ownCards: async () => answers.ownCards ?? failed,
       style: async () => failed,
     },
   }),
@@ -33,6 +33,7 @@ function event(address: string): Parameters<typeof load>[0] {
 beforeEach(() => {
   answers.profile = undefined;
   answers.publicProfile = undefined;
+  answers.ownCards = undefined;
 });
 
 test("who sees the page is unknown, never public, when that read alone fails", async () => {
@@ -41,6 +42,14 @@ test("who sees the page is unknown, never public, when that read alone fails", a
   answers.publicProfile = { ok: true, profile, cards: [], search: {}, style: {} };
   expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ profile, pageLevel: null });
   expect(await load(event("http://web/me/@ada.example?view=public"))).toMatchObject({ profile, pageLevel: null });
+});
+
+test("only a sign-in without the permission for the private cards is asked for a new one", async () => {
+  const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.example" };
+  answers.profile = { ok: true, profile };
+  expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ cards: null, signInAgain: false });
+  answers.ownCards = { ok: false, code: "profile.sign_in_again" };
+  expect(await load(event("http://web/me/@ada.example"))).toMatchObject({ cards: null, signInAgain: true });
 });
 
 test("a failed read keeps the audience preview the address asked for", async () => {

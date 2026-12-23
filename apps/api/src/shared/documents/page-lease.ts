@@ -63,7 +63,7 @@ export function createPageLease(hold: HoldLock) {
     /** For a store whose one write is several requests: asked again before each of them. */
     stillHeld,
     /** `repo`, refusing writes once the lease is lost or the work may not go on. */
-    guard: (repo: CardRepo): CardRepo => ({
+    guard: <R extends CardRepo>(repo: R): R => ({
       ...repo,
       uploadPicture: async (...args) =>
         (await stillHeld()) ? repo.uploadPicture(...args) : { ok: false, failure: "pds_unreachable" },
