@@ -238,7 +238,7 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
     /** What the PDS answers anyone, signed in to nothing, who asks for the picture's file: null when it has none. */
     fileForAnyone: async () => {
       const query = new URLSearchParams({ did, cid: uploaded.file.ref.$link });
-      const answer = await fetch(`${PDS}/xrpc/com.atproto.sync.getBlob?${query}`);
+      const answer = await fetch(`${PDS}/xrpc/com.atproto.sync.getBlob?${query.toString()}`);
       if (answer.ok) return new Uint8Array(await answer.arrayBuffer());
       const { error } = (await answer.json()) as { error?: string };
       if (error !== "BlobNotFound") throw new Error(`getBlob answered ${answer.status} ${error}`);
