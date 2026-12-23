@@ -10,6 +10,7 @@ import { didDocument } from "../libs/atproto/identity.fake.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createMemberGrants } from "./atproto-runtime.ts";
 import { sealer, signInOver, silent } from "./test-member-grants.ts";
@@ -78,13 +79,11 @@ async function member() {
   const account = await newAccount();
   const { did, handle } = account;
   members.set(did, { did, handle, didDoc: didDocument(did, issuer, [handle]) });
-  const email = `${new Bun.CryptoHasher("sha256").update(did).digest("hex")}@did.invalid`;
   const sql = (text: string) => postgres.sql(database, text);
-  await sql(`INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${email}', false)`);
+  const [userId] = await signUp(sql, did);
   const addBrowser = (browser: string) =>
     sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-      SELECT now() + interval '7 days', '${browser} ${did}', now(), id, '${did}'
-      FROM auth."user" WHERE email = '${email}'`);
+      VALUES (now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}')`);
   return {
     did,
     addBrowser,

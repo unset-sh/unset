@@ -51,7 +51,9 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
 4. A record deleted from a space is gone for every reader.
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.
-6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
+6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named. What unset asks for is in
+   [`scopes.ts`](../../apps/api/src/libs/atproto/oauth/scopes.ts), including a few grants for features still to come
+   (`COMING_SPACE_SCOPES`), so that a member agrees once.
 7. A space address is made once. A second `createSpace` for it answers `SpaceAlreadyExists`, so first writes at the same moment end up in one space. Without a key in the request, the PDS picks a new one each time.
 
 Members' records are read and written with the official client, `@atproto/lex-space` ([the API's libraries](../../apps/api/docs/libs.md)). It checks that a record read from someone's space is the one its writer's host vouches for (a MAC on the answer), and one that fails is unavailable. The protocol gives a listing no such proof, so what a listing says rests on the writer's host.

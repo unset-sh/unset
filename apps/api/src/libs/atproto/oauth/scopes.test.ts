@@ -7,6 +7,8 @@ import {
   allowsFence,
   allowsKeyCopy,
   COMING_PRIVATE_COLLECTIONS,
+  COMING_SPACE_SCOPES,
+  UNDECIDED_SCOPES,
   GRAPH_DECLARATION_SCOPE,
   PRIVATE_SPACE,
   REPORT_SCOPE,
@@ -126,12 +128,72 @@ describe("scopes", () => {
     }
   });
 
+  describe("what is asked for before anything uses it", () => {
+    const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    type Nsid = `${string}.${string}.${string}`;
+    /** The actions these grants allow on `collection`, in a space of the member's own and of someone else's. */
+    const allowed = (spaceType: Nsid, collection: Nsid, skey = "self") => {
+      const permissions = new ScopePermissions(
+        COMING_SPACE_SCOPES.map((scope) => {
+          const grant = SpacePermission.fromString(scope);
+          if (!grant) throw new Error("Invalid space scope");
+          return grant.withResolvedAuthority(self).toString();
+        }),
+      );
+      const may = (authority: typeof self | typeof other) => [
+        ...(permissions.allowsSpace({ authority, spaceType, skey }, { action: "read" }) ? ["read"] : []),
+        ...(["create", "update", "delete"] as const).filter((action) =>
+          permissions.allowsSpace({ authority, spaceType, skey }, { action, collection }),
+        ),
+      ];
+      return { own: may(self), others: may(other) };
+    };
+
+    test("friend requests and their answers: left in others' inboxes, read in one's own", () => {
+      const inbox = "sh.unset.space.inbox";
+      // The grant for others' inboxes names no owner, so it counts for the member's own too.
+      expect(allowed(inbox, "sh.unset.friendship.request")).toEqual({
+        own: ["read", "create", "delete"],
+        others: ["create", "delete"],
+      });
+      expect(allowed(inbox, "sh.unset.friendship.response")).toEqual({
+        own: ["read", "create", "update", "delete"],
+        others: ["create", "update", "delete"],
+      });
+      expect(allowed(inbox, "sh.unset.card").others).toEqual([]);
+    });
+
+    test("a plugin's values: in the member's own space for that plugin, whatever its key", () => {
+      const key = "notes:did:plc:cccccccccccccccccccccccc";
+      for (const collection of ["sh.unset.plugin.value", "sh.unset.fence"] as const)
+        expect(allowed("sh.unset.space.plugin", collection, key)).toEqual({
+          own: ["read", "create", "update", "delete"],
+          others: [],
+        });
+      expect(allowed("sh.unset.space.plugin", "sh.unset.card", key).own).toEqual(["read"]);
+    });
+
+    test("what is not decided yet can be granted, and is not asked for", () => {
+      expect(UNDECIDED_SCOPES.filter((token) => !isAtprotoOauthScope(token))).toEqual([]);
+      const asked = SCOPE.split(" ");
+      expect(UNDECIDED_SCOPES.filter((token) => asked.includes(token))).toEqual([]);
+      const permissions = new ScopePermissions(asked);
+      expect(permissions.allowsRpc({ aud: "did:web:host.example", lxm: "org.atgrp.listJoinRequests" })).toBe(false);
+      const list = { authority: other, spaceType: "org.atgrp.members", skey: "self" } as const;
+      expect(permissions.allowsSpace(list, { action: "create", collection: "org.atgrp.confirmation" })).toBe(false);
+      const inbox = { authority: other, spaceType: "sh.unset.space.inbox", skey: "self" } as const;
+      expect(permissions.allowsSpace(inbox, { action: "read_self" })).toBe(false);
+    });
+  });
+
   test("only_the_collections_written_today_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
-        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
+        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${COMING_SPACE_SCOPES.join(" ")} ` +
+        `${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);

@@ -1,6 +1,7 @@
 // The scope the OAuth client asks for: `atproto` plus each record it writes (`repo:sh.unset.actor.profile` and the
 // rest), written out, since a permission set must resolve on the network and our lexicons are not published yet. Only
-// collections the code writes today are asked for, and the two in COMING_PRIVATE_COLLECTIONS.
+// collections the code writes today are asked for, and those in COMING_PRIVATE_COLLECTIONS and COMING_SPACE_SCOPES.
+// UNDECIDED_SCOPES are not asked for.
 //
 // A sign-in needs `atproto` (the library's check) and private spaces (pds/private-space-check.ts). Any other scope a
 // member leaves out, or signed in before, stops only what needs it, with `scope_missing` until they sign in again.
@@ -100,6 +101,35 @@ export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
   .join(" ");
 
 /**
+ * Spaces nothing uses yet, asked for early for the same reason. A grant leaves this list when the permission set
+ * (packages/lexicons, sh.unset.authSpaces) names it. The PDS grants only what is written here, so each names its
+ * collections and the fewest actions that do, in the order the PDS writes them back.
+ */
+export const COMING_SPACE_SCOPES = [
+  // Friend requests and answers other apps can read too: read where they reach the member, left in others' inboxes, and
+  // taken back there. A request never changes; an answer can.
+  "space:sh.unset.space.inbox?collection=sh.unset.friendship.request&collection=sh.unset.friendship.response&action=read",
+  "space:sh.unset.space.inbox?authority=*&collection=sh.unset.friendship.request&action=create&action=delete",
+  "space:sh.unset.space.inbox?authority=*&collection=sh.unset.friendship.response&action=create&action=update&action=delete",
+  // What a plugin keeps for the member: one space of their own for each plugin and author.
+  "space:sh.unset.space.plugin?collection=sh.unset.fence&collection=sh.unset.plugin.value&manage=create",
+] as const;
+
+/**
+ * Waiting for a decision, and not asked for: to switch one on, move it to the list it belongs to. Doing that after
+ * members signed in means each has to agree once more.
+ */
+export const UNDECIDED_SCOPES = [
+  // Every waiting request to join a community; the call used today gives the first hundred.
+  "rpc:org.atgrp.listJoinRequests?aud=*",
+  // The member's own word, in a community's member list, that they are in it: other apps look for it.
+  "space:org.atgrp.members?authority=*&collection=org.atgrp.confirmation&action=create&action=delete",
+  // Lists the inboxes the member left something in, so that deleting the account finds every notice, also for someone our
+  // lists no longer name.
+  "space:sh.unset.space.inbox?authority=*&collection=sh.unset.graph.notice&action=read_self",
+] as const;
+
+/**
  * Whether the member's email is confirmed (shared/identity/email.ts, pds/email-check.ts). The PDS leaves `email` and
  * `emailConfirmed` out of com.atproto.server.getSession unless the grant allows `account:email` read. The
  * address itself is never kept or logged.
@@ -145,6 +175,7 @@ export const SCOPE = [
   GRAPH_DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
+  ...COMING_SPACE_SCOPES,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
   ...GROUP_FOUNDING_SCOPES,
