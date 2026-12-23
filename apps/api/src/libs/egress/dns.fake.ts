@@ -78,7 +78,12 @@ export async function dnsServer(reply: (query: Query, before: number) => Reply, 
     queries.push(query);
     const answer = reply(query, before);
     if (answer === "silent") return;
-    const send = () => socket.send(answerTo(packet, answer), from.port, from.address);
+    // Linux reports an answer refused by a port that has closed (a question given up on) on the next send, which is then
+    // not sent: ask for that one again.
+    const send = (): void =>
+      socket.send(answerTo(packet, answer), from.port, from.address, (error) => {
+        if (error && "code" in error && error.code === "ECONNREFUSED") send();
+      });
     if (typeof answer === "object" && "addresses" in answer && answer.afterMs) setTimeout(send, answer.afterMs);
     else send();
   });

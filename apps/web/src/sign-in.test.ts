@@ -9,9 +9,10 @@ import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
 import { manifest } from "#kit/manifest";
-import { needsItsMember, openedForOf } from "#lib/server/http/policy.ts";
+import { policies } from "#lib/server/http/limits/policies.ts";
+import { limitFor, needsItsMember, openedForOf } from "#lib/server/http/policy.ts";
 import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
-import { naming } from "#lib/shell/opened-for.ts";
+import { naming, OPENED_FOR_HEADER, VISITOR } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -498,13 +499,15 @@ class Browser {
       headers["content-type"] = options.raw?.type ?? "application/x-www-form-urlencoded";
       headers["content-length"] = String(Buffer.byteLength(body));
     }
+    const method = options.method ?? (body === undefined ? "GET" : "POST");
+    if (this.jar.has("__Host-sid")) spend(method, path);
     const answer = await new Promise<Answer>((done, fail) => {
       const req = httpRequest(
         {
           host: "127.0.0.1",
           port,
           path,
-          method: options.method ?? (body === undefined ? "GET" : "POST"),
+          method,
           headers,
           setHost: false,
         },
@@ -625,6 +628,28 @@ afterAll(() => {
 
 beforeEach(() => {
   Object.assign(state, freshState(), { issued: state.issued, tokens: state.tokens });
+});
+
+/** How many requests each member made under each rate limit, as `<limit> <did>`. */
+const spent = new Map<string, number>();
+function spend(method: string, path: string): void {
+  const url = new URL(path, ORIGIN);
+  const pathname = url.pathname.replace(/\/__data\.json$/, "") || "/";
+  const policy = policyOf(manifest?.routes?.find(({ pattern }) => pattern.test(pathname))?.id ?? null);
+  if (policy?.session === undefined) return;
+  const key = `${limitFor(method, url, policy)} ${state.sessionDid}`;
+  spent.set(key, (spent.get(key) ?? 0) + 1);
+}
+
+// A limit refills with time, so a member who asks for more than it holds at once is refused only when the tests run
+// fast. A block that asks for much signs in as a member of its own (`state.sessionDid`).
+afterAll(() => {
+  const over = [...spent].filter(([key, count]) => {
+    const [name = ""] = key.split(" ");
+    const limit = policies[name as keyof typeof policies].find(({ scope }) => scope === "did");
+    return limit !== undefined && count > limit.capacity;
+  });
+  expect(over, "members who asked for more than their limit holds at once").toEqual([]);
 });
 
 /** A browser that has signed in through the form and the callback. */
@@ -1122,6 +1147,10 @@ describe("signing in", () => {
 });
 
 describe("the profile", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
+  });
+
   test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
     expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
@@ -2189,6 +2218,36 @@ describe("rejected profile drafts", () => {
 describe("a window opened for one member, after another signed in", () => {
   const SECOND = "did:plc:cccccccccccccccccccccccc";
   const writes = () => state.calls.filter((call) => call.method !== "GET");
+
+  test("a page read by script is refused before any of it is read for the member signed in now", async () => {
+    // Members of their own, for the per-member limits; signing in again gives the browser a new session, as a tab does.
+    const [ADA, BEN] = ["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"];
+    const PAGES = ["/settings/profile/__data.json", "/home/__data.json", "/setup/__data.json", "/search/people?q=ali"];
+    const read = async (openedFor: string) => {
+      const browser = await signedIn();
+      return async (path: string) => {
+        state.calls = [];
+        const answer = await browser.call(path, { headers: { accept: "*/*", [OPENED_FOR_HEADER]: openedFor } });
+        const asked = state.calls.filter((call) => call.path !== "/me/session").length;
+        return [path, answer.status, answer.status === 409 ? answer.body.trim() : "", asked > 0];
+      };
+    };
+    // Ada's window: hers, then Ben's session, then hers again. Then a visitor's window, with Ben signed in.
+    for (const [did, openedFor] of [
+      [ADA, ADA],
+      [BEN, ADA],
+      [ADA, ADA],
+      [BEN, VISITOR],
+    ] as const) {
+      state.sessionDid = did;
+      const answer = await read(openedFor);
+      for (const path of PAGES) {
+        expect(await answer(path)).toEqual(
+          did === openedFor ? [path, 200, "", true] : [path, 409, "account.changed", false],
+        );
+      }
+    }
+  });
 
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
     const browser = await signedIn();

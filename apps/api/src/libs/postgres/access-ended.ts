@@ -1,0 +1,306 @@
+// What members ended and is not finished (modules/graph/contracts.ts), in app.access_ended as `backend`. An ask, the graph
+// job's visit that finishes it and the new version of each page it closes for someone are one transaction: none of them
+// is there without the others. Every later change names the version it read, so one that comes late touches no newer ask.
+import {
+  type AccessEnded,
+  type AdmittingList,
+  type Closing,
+  closesTheirs,
+  type Ended,
+  type EndedAction,
+  GIVES_UP,
+  type Seen,
+} from "../../modules/graph/contracts.ts";
+import { ENDED, REOPENED } from "../../shared/documents/narrowing.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { askAhead, createGraphDue } from "./graph-due.ts";
+import { LockNamespace } from "./lock.ts";
+import type { Pool } from "./pool.ts";
+
+type Row = Omit<Ended, "askedAt" | "record"> & { readonly askedAt: Date; readonly record: string | null };
+const endedOf = ({ askedAt, record, ...row }: Row): Ended => ({
+  ...row,
+  askedAt: askedAt.toISOString(),
+  record: record === null ? undefined : (JSON.parse(record) as Seen),
+});
+/** A stale admission has an ending's columns, and only its action and the two people mean anything. */
+const closingOf = (row: Row): Closing => endedOf(row);
+
+/** `record` as it is kept; another app may write a time or an id of any length, and then only its time counts. */
+const recordText = (seen: Seen | undefined): string | null => {
+  const text = seen === undefined ? null : JSON.stringify(seen);
+  return text !== null && text.length <= 512 ? text : null;
+};
+
+const ADMIT = {
+  "sh.unset.space.followers": "admit_followers",
+  "sh.unset.space.friends": "admit_friends",
+  "sh.unset.space.chosen": "admit_chosen",
+} as const satisfies Record<AdmittingList, string>;
+const listOf = (action: string): AdmittingList =>
+  (Object.keys(ADMIT) as AdmittingList[]).find((list) => ADMIT[list] === action) ?? "sh.unset.space.followers";
+
+/**
+ * How old a note is when its list is looked at again, and after the last of these forgotten. A PDS finishes a write
+ * whose sender is gone (@atproto/xrpc-server `createHandlerInternal`), so nothing here says when one has landed. The first
+ * is past our own call (15 seconds, ../atproto/pds/space-client.ts `context`). The second is past the 5 minutes Node gives
+ * a request to arrive (`requestTimeout`) and the 5 seconds the PDS tries a busy database for. The last is for a server
+ * that stood still in the middle of it.
+ */
+const LOOKS_S = [45, 10 * 60, 24 * 60 * 60];
+/** Until a note of `ageS` is looked at again; null when it is old enough to be forgotten. */
+const nextLookMs = (ageS: number): number | null => {
+  const at = LOOKS_S.find((look) => ageS < look);
+  return at === undefined ? null : Math.ceil((at - ageS) * 1000);
+};
+
+export function createAccessEnded(pool: Pool): AccessEnded & {
+  /**
+   * Has the graph job visit each signed-in member whom an unfinished ask waits for and who is not due: who asked, or
+   * once their part is done the other one.
+   */
+  wake(): Promise<void>;
+} {
+  const due = createGraphDue(pool);
+  return {
+    async between(one, other) {
+      const rows = (await pool`
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt, record FROM app.access_ended a
+         WHERE ((actor = ${one} AND other = ${other}) OR (actor = ${other} AND other = ${one}))
+           AND (action NOT LIKE 'admit%' OR state = 'stale')`) as Row[];
+      return rows.map(closingOf);
+    },
+    async of(did) {
+      const rows = (await pool`
+        SELECT actor, other, action, version, asked_at AS "askedAt", state, attempt, record FROM app.access_ended a
+         WHERE (actor = ${did} OR other = ${did})
+           AND (action NOT LIKE 'admit%' OR state = 'stale')
+         ORDER BY asked_at`) as Row[];
+      return rows.map(closingOf);
+    },
+    async begin({ actor, other, actions, askedAt, records = {} }) {
+      const { rows, kept, asked } = await pool.begin(async (tx) => {
+        await holdAccounts(tx, [actor, other]);
+        for (const action of actions) {
+          await outdated(tx, actor, other, GIVES_UP[action].own);
+          await outdated(tx, other, actor, GIVES_UP[action].theirs);
+        }
+        const gone = { actor: await isErased(tx, [actor]), other: await isErased(tx, [other]) };
+        if (!gone.actor) await versionChanged(tx, actor);
+        if (gone.actor || gone.other) {
+          const unkept = (action: EndedAction): Ended => ({
+            actor,
+            other,
+            action,
+            version: crypto.randomUUID(),
+            askedAt,
+            state: "pending",
+            attempt: null,
+            record: records[action],
+          });
+          return { rows: actions.map(unkept), kept: false, asked: null };
+        }
+        const rows: Ended[] = [];
+        for (const action of actions) {
+          const [row] = (await tx`
+            INSERT INTO app.access_ended AS held (actor, other, action, asked_at, record)
+            VALUES (${actor}, ${other}, ${action}, ${askedAt}::timestamptz, ${recordText(records[action])}::text)
+            ON CONFLICT (actor, other, action) DO UPDATE
+            SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
+              attempt = NULL,
+              -- Nothing there any more: what was meant before may still be on the other person's list.
+              record = CASE WHEN EXCLUDED.record = 'null' THEN held.record ELSE EXCLUDED.record END
+            RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt, record`) as Row[];
+          if (row === undefined) throw new Error("access end not recorded");
+          rows.push(endedOf(row));
+        }
+        if (actions.some(closesTheirs)) await pageChanged(tx, other);
+        return { rows, kept: true, asked: await askAhead(tx, actor) };
+      });
+      return {
+        ended: rows,
+        kept,
+        finished: async () => {
+          if (asked !== null) await due.finished(asked);
+        },
+      };
+    },
+    async versions(one, other) {
+      const { since, erased } = await standing(pool, one, other);
+      return erased ? `${since} erased` : since;
+    },
+    async admitting({ owner, person, list, since, made }) {
+      const action = ADMIT[list];
+      const asked = await pool.begin(async (tx) => {
+        await holdAccounts(tx, [owner, person]);
+        const now = await standing(tx, owner, person);
+        if (now.erased || now.since !== since) return null;
+        const [row] = (await tx`
+          INSERT INTO app.access_ended AS held (actor, other, action, asked_at, attempt)
+          VALUES (${owner}, ${person}, ${action}, clock_timestamp(), ${made})
+          ON CONFLICT (actor, other, action) DO UPDATE
+          -- Another write to the list may still be on its way, so this one's end is not the end of both.
+          SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
+            attempt = EXCLUDED.attempt
+          RETURNING version, old.version IS NULL AS alone`) as { version: string; alone: boolean }[];
+        if (row === undefined) throw new Error("admission not recorded");
+        return { ...row, visit: await askAhead(tx, owner) };
+      });
+      if (asked === null) return null;
+      const forget = (sql: Pool) =>
+        sql`
+        DELETE FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${action}
+          AND version = ${asked.version}::uuid RETURNING 1` as Promise<unknown[]>;
+      const unasked = async () => {
+        if (asked.visit !== null) await due.finished(asked.visit);
+      };
+      return {
+        takenOff: async () => {
+          if (asked.alone && (await forget(pool)).length > 0) await unasked();
+        },
+        stands: async (settled) => {
+          const found = await pool.begin(async (tx) => {
+            await holdAccounts(tx, [owner, person]);
+            const now = await standing(tx, owner, person, { action, version: asked.version });
+            if (now.erased) return "ended";
+            // Another attempt took its place, or it was checked already.
+            if (now.note === null) return now.since === since ? "left" : "ended";
+            if (now.note === "stale") return "ended";
+            if (!asked.alone || !settled) return "left";
+            await forget(tx);
+            return "checked";
+          });
+          if (found === "checked") await unasked();
+          return found !== "ended";
+        },
+      };
+    },
+    async admissions(owner) {
+      const rows = (await pool`
+        SELECT other, action, version, state, attempt,
+          extract(epoch FROM clock_timestamp() - asked_at)::float8 AS "ageS"
+          FROM app.access_ended WHERE actor = ${owner} AND action LIKE 'admit%' ORDER BY asked_at`) as {
+        other: Did;
+        action: string;
+        version: string;
+        state: string;
+        attempt: string | null;
+        ageS: number;
+      }[];
+      return rows.map(({ other, action, version, state, attempt, ageS }) => ({
+        owner,
+        person: other,
+        list: listOf(action),
+        version,
+        made: attempt,
+        stale: state === "stale",
+        againMs: nextLookMs(ageS),
+      }));
+    },
+    async forget({ owner, person, list, version, stale }) {
+      const gone = (await pool`
+        DELETE FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${ADMIT[list]}
+          AND version = ${version}::uuid AND (state = 'stale') = ${stale} RETURNING 1`) as unknown[];
+      return gone.length > 0;
+    },
+    async update({ actor, other, action, version }, { state, attempt }) {
+      const moved = (await pool`
+        UPDATE app.access_ended SET state = ${state}, attempt = ${attempt}
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND version = ${version}::uuid
+        RETURNING 1`) as unknown[];
+      return moved.length > 0;
+    },
+    async clear({ actor, other, action, version }) {
+      const gone = (await pool`
+        DELETE FROM app.access_ended
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND version = ${version}::uuid
+        RETURNING 1`) as unknown[];
+      return gone.length > 0;
+    },
+    async wake() {
+      await pool`
+        INSERT INTO app.graph_due (did)
+        SELECT DISTINCT a.did
+          FROM (SELECT CASE WHEN state = 'pending' OR action LIKE 'admit%' THEN actor ELSE other END AS did FROM app.access_ended
+                 WHERE state <> 'conflict') a
+         WHERE EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = a.did)
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = a.did)
+        ON CONFLICT (did) DO NOTHING`;
+    },
+  };
+}
+
+/**
+ * Until the transaction ends, nothing is recorded about `dids`, or erased of them, elsewhere. In one order, so two that
+ * name the same two people never wait for each other.
+ */
+export async function holdAccounts(sql: Pool, dids: readonly Did[]): Promise<void> {
+  const ordered = [...new Set(dids)].sort();
+  // Taken as the inner query hands them out, which is in order.
+  await sql`
+    SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(did))
+      FROM (SELECT did FROM unnest(${ordered}::text[]) WITH ORDINALITY AS held (did, place) ORDER BY place OFFSET 0) AS held`;
+}
+
+/** What puts `person` on `lists` of `owner` and is not checked yet lets them in no more. */
+async function outdated(sql: Pool, owner: Did, person: Did, lists: readonly AdmittingList[]): Promise<void> {
+  if (lists.length === 0) return;
+  await sql`
+    UPDATE app.access_ended SET state = 'stale'
+     WHERE actor = ${owner} AND other = ${person} AND action = ANY(${lists.map((list) => ADMIT[list])}::text[])`;
+}
+
+/**
+ * How things stand between two people: what they had ended by now, as `/ended` versions, whether either account is
+ * erased or being erased, and the state of `note` about them, null when it is not there.
+ */
+async function standing(
+  sql: Pool,
+  one: Did,
+  other: Did,
+  note?: { readonly action: string; readonly version: string },
+): Promise<{ readonly since: string; readonly erased: boolean; readonly note: string | null }> {
+  const dids = [one, other];
+  const [row] = (await sql`
+    SELECT
+      (SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') FROM app.page_narrowing
+        WHERE did = ANY(${dids}::text[]) AND card = ${ENDED}) AS since,
+      EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased,
+      (SELECT state FROM app.access_ended WHERE actor = ${one} AND other = ${other}
+          AND action = ${note?.action ?? null}::text AND version = ${note?.version ?? null}::uuid) AS note`) as {
+    since: string;
+    erased: boolean;
+    note: string | null;
+  }[];
+  if (row === undefined) throw new Error("standing not read");
+  return row;
+}
+
+/** Whether the account of any of `dids` is erased, or being erased. */
+async function isErased(sql: Pool, dids: readonly Did[]): Promise<boolean> {
+  const [row] = (await sql`
+    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased`) as {
+    erased: boolean;
+  }[];
+  return row?.erased !== false;
+}
+
+/** Gives the member who ended something a new version (`versions`), which their page's readers see too. */
+async function versionChanged(sql: Pool, did: Did): Promise<void> {
+  await sql`
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES (${did}, ${ENDED}, 'public', 'finished', now())
+    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`;
+}
+
+/**
+ * Gives `did`'s page a new version, the one a change to fewer people leaves (page-narrowings.ts), so that an answer read
+ * before now is read again. It says nothing of who or why. Someone who is no member has no page here.
+ */
+async function pageChanged(sql: Pool, did: Did): Promise<void> {
+  await sql`
+    INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+    SELECT ${did}, ${REOPENED}, 'public', 'finished', now() WHERE EXISTS (SELECT 1 FROM app.member WHERE did = ${did})
+    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`;
+}

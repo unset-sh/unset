@@ -105,7 +105,7 @@ function edited<T extends Record<string, string>>(form: FormData, fields: T): Pa
 async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boolean) {
   const saved = await services().accounts.setChosen(memberOf(locals).token, did, on, locals.deadline);
   if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
-  return { chosenSaved: true };
+  return { chosenSaved: true, chosenWaiting: saved.waiting === true };
 }
 
 export const actions = {
