@@ -3,7 +3,18 @@ import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
-import { askedBy, mineIn, type Ref, refOf, refTo, requestRef, requestsOf, resting } from "./handshake.ts";
+import {
+  askedBy,
+  isAsSent,
+  keyOf,
+  mineIn,
+  type Ref,
+  refOf,
+  refTo,
+  requestRef,
+  requestsOf,
+  resting,
+} from "./handshake.ts";
 import { DONE, type Finished, friendEndedBy, isAnswered, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
 import {
   ANSWER,
@@ -371,6 +382,7 @@ export function createFriendships({
     if (!held.ok) return fail(held.failure);
     const waits = field(held.value?.value, "state") === "pending" && idOf(held.value?.value) === request;
     if (!waits || !(await watching.unchanged())) return { ok: true, value: false };
+    for (const ref of refs) if (!(await isAsSent(ref, held.value?.value, me, other))) return { ok: true, value: false };
     return applyFriend(me, other, "friend-accepted", at, accepted, request, refs, watching);
   }
 
@@ -419,17 +431,20 @@ export function createFriendships({
 
   /**
    * What a response other apps read says of `me`'s record, as the notice it stands for: an acceptance of the request `me`
-   * waits on names the friendship as both do where two requests crossed, and a no to it ends no friendship.
+   * waits on names the friendship as both do where two requests crossed, and a no to it ends no friendship. Null when it
+   * accepts another version of the request than `me` sent. A no to one counts: it only ever takes access away.
    */
   async function noticeOf(
     me: Did,
     other: Did,
     kind: "friend-accepted" | "friend-ended",
     id: string,
-  ): Promise<Outcome<{ kind: string; requestId: string }>> {
+    ref: Ref,
+  ): Promise<Outcome<{ kind: string; requestId: string } | null>> {
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
+    if (kind === "friend-accepted" && !(await isAsSent(ref, current, me, other))) return { ok: true, value: null };
     const waits = field(current, "state") === "pending" && idOf(current) === id;
     if (!waits) return { ok: true, value: { kind, requestId: id } };
     if (kind === "friend-ended") return { ok: true, value: { kind: DECLINED, requestId: id } };
@@ -437,6 +452,27 @@ export function createFriendships({
     const asked = await readRequest(reader, me, other);
     if (!asked.ok && asked.reason === "unavailable") return fail("pds_unreachable");
     return { ok: true, value: { kind, requestId: (await canonicalPending(me, other, current, asked)) ?? id } };
+  }
+
+  /**
+   * The ids of the requests that `me`'s side with `other` stands on now: what a notice has to name to change it. Where
+   * there is no record yet, those of an acceptance that has begun.
+   */
+  async function attemptsWith(me: Did, other: Did): Promise<Outcome<ReadonlySet<string>>> {
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    let standing: readonly unknown[] = [held.value?.value];
+    if (held.value === null) {
+      const jobs = await own.list(me, DELIVERY);
+      if (!jobs.ok) return fail(jobs.failure);
+      standing = jobs.value.map(({ value }) => value).filter((job) => field(job, "subject") === other);
+    }
+    const ids = standing.flatMap((record) => [
+      idOf(record),
+      field(record, "peerRequestId"),
+      ...requestsOf(record).map(keyOf),
+    ]);
+    return { ok: true, value: new Set(ids.filter((id) => typeof id === "string")) };
   }
 
   /**
@@ -726,6 +762,26 @@ export function createFriendships({
     return answeredWith(await settle(me, job.key, job.value, watching));
   }
 
+  /**
+   * The requests an accepted friendship notes. One that is accepted in the earlier record names none; the member's own
+   * is sent once more then, while `current` still says when it was made, and stays as it is where it lies already.
+   */
+  async function restingOn(
+    me: Did,
+    other: Did,
+    current: unknown,
+    refs: readonly Ref[],
+  ): Promise<Outcome<readonly Ref[]>> {
+    const noted = [...requestsOf(current), ...refs];
+    const [id, createdAt] = [idOf(current), field(current, "createdAt")];
+    const waits = field(current, "state") === "pending" && id !== undefined && typeof createdAt === "string";
+    if (!handshake.portable || noted.length > 0 || !waits) return { ok: true, value: noted };
+    const asked = await handshake.ask(me, other, id, createdAt);
+    if (asked.ok) return { ok: true, value: [await requestRef(me, other, id, createdAt)] };
+    // Without the permission, or where the data server will not take it, the friendship stands on the earlier records.
+    return asked.failure === "scope_missing" || asked.failure === "failed" ? { ok: true, value: [] } : asked;
+  }
+
   async function applyFriend(
     me: Did,
     from: Did,
@@ -798,6 +854,8 @@ export function createFriendships({
     const blocked = await hasBlocked(me, from);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return { ok: true, value: false };
+    const asRecorded = await restingOn(me, from, current, refs);
+    if (!asRecorded.ok) return asRecorded;
     const accepted = await own.put(me, FRIEND, from, {
       $type: FRIEND,
       subject: from,
@@ -805,7 +863,7 @@ export function createFriendships({
       createdAt: at,
       ...version(requestId),
       ...peerOf(current),
-      ...resting(...requestsOf(current), ...refs),
+      ...resting(...asRecorded.value),
     });
     if (!accepted.ok) return fail(accepted.failure);
     const added = await admit(me, from, "sh.unset.space.friends", watching);
@@ -825,6 +883,7 @@ export function createFriendships({
     endBlocked,
     deliver,
     noticeOf,
+    attemptsWith,
     carryResponse,
     carryOver,
     sendRequest,

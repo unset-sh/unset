@@ -123,8 +123,11 @@ function readPlace(text: string | undefined): Place {
   }
 }
 
-/** The notices of one writer worth applying, in the order they were left but endings first. */
-function newest<T extends Stored>(records: readonly T[]): T[] {
+/**
+ * The notices of one writer worth applying, in the order they were left but endings first: the newest few of each kind,
+ * and the newest of each that names one of `attempts`, so that no number of others keeps it from being read.
+ */
+function newest<T extends Stored>(records: readonly T[], attempts: ReadonlySet<string>): T[] {
   const at = ({ value }: T) => String(field(value, "createdAt"));
   const latestFirst = [...records].sort((a, b) => (at(a) < at(b) ? 1 : -1));
   const kept = new Set(
@@ -132,6 +135,13 @@ function newest<T extends Stored>(records: readonly T[]): T[] {
       latestFirst.filter(({ value }) => field(value, "kind") === kind).slice(0, NOTICES_OF_A_KIND),
     ),
   );
+  for (const kind of NOTICE_KINDS)
+    for (const attempt of attempts) {
+      const naming = latestFirst.find(
+        ({ value }) => field(value, "kind") === kind && [idOf(value), field(value, "peerRequestId")].includes(attempt),
+      );
+      if (naming !== undefined) kept.add(naming);
+    }
   return endingsFirst(records.filter((record) => kept.has(record)));
 }
 
@@ -186,8 +196,9 @@ export function createInbox(
     ref?: Ref,
   ): Promise<Outcome<boolean | "later" | "quiet">> {
     if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
-      const notice = await friendships.noticeOf(me, from, kind, requestId);
+      const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
       if (!notice.ok) return notice;
+      if (notice.value === null) return { ok: true, value: false };
       const applied = await applyFriend(me, from, notice.value.kind, at, notice.value.requestId, requestId, [ref]);
       return applied.ok && applied.value && notice.value.kind === DECLINED ? { ok: true, value: "quiet" } : applied;
     }
@@ -324,6 +335,16 @@ export function createInbox(
     return made.ok ? { ok: true, value: spaceOf(me, INBOX) } : fail(made.failure);
   }
 
+  /**
+   * The `newest` of what `writer` left. Of the records other apps read there is one for each request there ever was, and a
+   * no to any of them is of one kind, so where there are more than a few it matters which the member's side stands on.
+   */
+  async function worthApplying(me: Did, writer: Did, left: readonly Stored[]): Promise<Outcome<readonly Stored[]>> {
+    if (!handshake.portable || left.length <= NOTICES_OF_A_KIND) return { ok: true, value: newest(left, new Set()) };
+    const attempts = await friendships.attemptsWith(me, writer);
+    return attempts.ok ? { ok: true, value: newest(left, attempts.value) } : attempts;
+  }
+
   /** What `writer` left in `space`. A host that fails, or takes longer than `patience`, costs only its own writer. */
   async function readWriter(
     from: SpaceReading,
@@ -433,7 +454,9 @@ export function createInbox(
           if (!named.ok) return fail(named.failure);
         }
       }
-      for (const record of newest(left)) {
+      const worth = await worthApplying(me, writer, left);
+      if (!worth.ok) return worth;
+      for (const record of worth.value) {
         const kind = field(record.value, "kind");
         const createdAt = field(record.value, "createdAt");
         if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
@@ -661,7 +684,9 @@ export function createInbox(
     if (blocked.value) return OK;
     // An ended follow changes the member's followers, not this side, and takes a read of `other`'s own records to apply.
     const mine = notices.filter(({ value }) => field(value, "kind") !== "follow-ended");
-    for (const record of newest(mine)) {
+    const worth = await worthApplying(me, other, mine);
+    if (!worth.ok) return worth;
+    for (const record of worth.value) {
       const createdAt = field(record.value, "createdAt");
       if (field(record.value, "subject") === me && typeof createdAt === "string") {
         const applied = await apply(

@@ -219,6 +219,63 @@ describe("saying no, and ending", () => {
     expect(Object.values(said).some((each) => field(each, "status") === "declined")).toBe(true);
   });
 
+  describe("a no that counts is read, however many newer ones about other requests lie beside it", () => {
+    /** Newer refusals by `from` of requests that `to` made and are long over. */
+    const more = async (w: World, from: Did, to: Did) => {
+      for (let n = 0; n < 12; n += 1) {
+        const createdAt = `2026-12-03T00:00:${String(n).padStart(2, "0")}Z`;
+        const request = {
+          uri: `${inboxOf(from)}/${to}/${REQUEST}/old${n}`,
+          cid: await recordCid({ $type: REQUEST, createdAt }),
+        };
+        const response = { $type: RESPONSE, request, status: "declined", createdAt };
+        w.spaces.set(`${inboxOf(to)} ${from} ${RESPONSE} old${n}`, response);
+      }
+    };
+    /** `me` ends the friendship with another app: all there is of it is what they leave in the inbox. */
+    const says = async (w: World, me: Did, other: Did, collection: string) => {
+      const [[id = "", sent]] = Object.entries(left(w, A, B, REQUEST)) as [[string, unknown]];
+      const request = { uri: `${inboxOf(B)}/${A}/${REQUEST}/${id}`, cid: await recordCid(sent) };
+      const createdAt = "2026-12-02T12:00:00Z";
+      const record =
+        collection === RESPONSE
+          ? { $type: RESPONSE, request, status: "declined", createdAt }
+          : { $type: OLD_NOTICE, subject: other, kind: "friend-ended", requestId: id, createdAt };
+      w.spaces.set(`${inboxOf(other)} ${me} ${collection} ${id}`, record);
+    };
+    const reads = [
+      ["on a visit", (w: World, me: Did) => visit(w, me)],
+      ["as the member looks at that person", (w: World, me: Did, other: Did) => w.graph.sync(me, other)],
+    ] as const;
+    for (const [how, read] of reads)
+      test.each([
+        ["the one asked", B, A, RESPONSE],
+        ["the asker", A, B, RESPONSE],
+        ["the one asked, in the record before these", B, A, OLD_NOTICE],
+      ] as const)(`${how}, by %s`, async (_name, me, other, collection) => {
+        const w = world();
+        await befriend(w);
+        await says(w, me, other, collection);
+        await more(w, me, other);
+        onlyTheInbox(w, me);
+        await read(w, other, me);
+        expect(await state(w, other, me)).toBe("none");
+      });
+
+    test("also while their acceptance has begun and is not in their own record yet", async () => {
+      const w = world();
+      await asks(w, A, B);
+      const [id = ""] = Object.keys(left(w, A, B, REQUEST));
+      const delivery = "sh.unset.graph.delivery";
+      const job = { $type: delivery, subject: A, kind: "friend-accepted", requestId: id, createdAt: w.ports.now() };
+      w.own.set(`${B} ${delivery} begun`, job);
+      await w.graph.end(A, B, "friend");
+      await more(w, A, B);
+      await w.graph.sync(B, A);
+      expect(w.own.get(`${B} sh.unset.graph.friend ${A}`)).toMatchObject({ state: "ended", requestId: id });
+    });
+  });
+
   test("a request or response that is only missing ends nothing", async () => {
     const w = world();
     await befriend(w);
@@ -242,6 +299,43 @@ describe("saying no, and ending", () => {
     await asks(w, A, B);
     expect(await requests(w, B)).toEqual([A]);
   });
+});
+
+// Deleting everything unset saved finds the inboxes by these records alone (libs/atproto/pds/space-repo.ts `clearInboxes`).
+test("whoever left something in an inbox has a record of their own that names that person, whatever became of it", async () => {
+  const named = (w: World, me: Did, other: Did) =>
+    [...w.own].some(
+      ([at, value]) =>
+        at.startsWith(`${me} sh.unset.graph.`) && (at.endsWith(`${other}`) || field(value, "subject") === other),
+    );
+  const stories: readonly (readonly [string, (w: World) => Promise<unknown>])[] = [
+    ["asked", (w) => asks(w, A, B)],
+    ["withdrawn", async (w) => (await asks(w, A, B), w.graph.end(A, B, "friend"))],
+    ["declined", async (w) => (await asks(w, A, B), w.graph.answer(B, A, false))],
+    ["declined and asked again", async (w) => (await asks(w, A, B), await w.graph.answer(B, A, false), asks(w, A, B))],
+    ["friends", befriend],
+    ["ended by the asker", async (w) => (await befriend(w), w.graph.end(A, B, "friend"))],
+    ["ended by the one asked", async (w) => (await befriend(w), w.graph.end(B, A, "friend"))],
+    ["blocked and lifted", async (w) => (await befriend(w), await w.graph.block(A, B), w.graph.unblock(A, B))],
+    ["crossed", async (w) => (await asks(w, A, B), await asks(w, B, A), w.graph.answer(A, B, true))],
+  ];
+  let checked = 0;
+  for (const [name, run] of stories) {
+    const w = world();
+    await run(w);
+    for (const later of [false, true]) {
+      if (later) await visit(w, A, B, A, B);
+      for (const [me, other] of [
+        [A, B],
+        [B, A],
+      ] as const) {
+        if (![...w.spaces.keys()].some((at) => at.startsWith(`${inboxOf(other)} ${me} `))) continue;
+        checked += 1;
+        expect(`${name}: ${named(w, me, other)}`).toBe(`${name}: true`);
+      }
+    }
+  }
+  expect(checked).toBeGreaterThan(20);
 });
 
 describe("next to the records before them", () => {
@@ -311,6 +405,17 @@ describe("next to the records before them", () => {
     }
   });
 
+  test("one accepted in the earlier record notes the request as it was sent", async () => {
+    const w = world();
+    w.earlier.add(B);
+    await befriend(w);
+    await visit(w, A, B, A);
+    const [[id = "", sent]] = Object.entries(left(w, A, B, REQUEST)) as [[string, unknown]];
+    expect(field(w.own.get(`${A} sh.unset.graph.friend ${B}`), "requests")).toEqual([
+      { uri: `${inboxOf(B)}/${A}/${REQUEST}/${id}`, cid: await recordCid(sent) },
+    ]);
+  });
+
   test("one the data server will not take holds up no other", async () => {
     const w = await before();
     await asks(w, A, C);
@@ -376,6 +481,8 @@ describe("what someone else may write", () => {
     createdAt: "2026-12-02T00:00:30Z",
   });
   const uriOf = (asker: Did, asked: Did, id: string) => `${inboxOf(asked)}/${asker}/${REQUEST}/${id}`;
+  /** Names A's request `id` rightly, in a version that A never sent. */
+  const accepts = (id: string) => response(uriOf(A, B, id), "accepted");
 
   test.each([
     ["accepts a request the member never made", (_id: string) => response(uriOf(A, B, "never"), "accepted"), "never"],
@@ -391,6 +498,43 @@ describe("what someone else may write", () => {
     w.spaces.set(`${inboxOf(A)} ${B} ${RESPONSE} ${key ?? id}`, made(id));
     await visit(w, A);
     expect(await state(w, A, B)).toBe("pending");
+  });
+
+  test.each([
+    ["in the inbox", (w: World, id: string) => w.spaces.set(`${inboxOf(A)} ${B} ${RESPONSE} ${id}`, accepts(id))],
+    [
+      "in their own records",
+      (w: World, id: string) =>
+        w.own.set(`${B} sh.unset.graph.friend ${A}`, {
+          $type: "sh.unset.graph.friend",
+          subject: A,
+          state: "accepted",
+          requestId: id,
+          createdAt: "2026-12-02T00:00:30Z",
+          requests: [accepts(id).request],
+        }),
+    ],
+  ] as const)(
+    "an acceptance of another version of the request than the one sent lets nobody in: %s",
+    async (_name, put) => {
+      const w = world();
+      await asks(w, A, B);
+      put(w, String(Object.keys(left(w, A, B, REQUEST))[0]));
+      await visit(w, A, A);
+      expect(await state(w, A, B)).toBe("pending");
+    },
+  );
+
+  test("an acceptance of another version changes no address a friendship notes", async () => {
+    const w = world();
+    await befriend(w);
+    const noted = () => field(w.own.get(`${A} sh.unset.graph.friend ${B}`), "requests");
+    const before = noted();
+    const id = String(Object.keys(left(w, A, B, REQUEST))[0]);
+    w.spaces.set(`${inboxOf(A)} ${B} ${RESPONSE} ${id}`, accepts(id));
+    await visit(w, A);
+    expect(noted()).toEqual(before);
+    expect(await states(w)).toEqual(FRIENDLY);
   });
 
   test("a third person's refusal ends nobody else's friendship", async () => {

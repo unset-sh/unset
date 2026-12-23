@@ -30,7 +30,8 @@ export const requestRef = async (asker: Did, asked: Did, id: string, createdAt: 
   uri: requestUri(asker, asked, id),
   cid: await recordCid(requestRecord(createdAt)),
 });
-const keyOf = ({ uri }: Ref) => uri.slice(uri.lastIndexOf("/") + 1);
+/** A request's own key, which is the id of the friendship it asks for. */
+export const keyOf = ({ uri }: Ref) => uri.slice(uri.lastIndexOf("/") + 1);
 
 /** The requests a member's own record of a friendship rests on. */
 export const requestsOf = (record: unknown): readonly Ref[] => {
@@ -45,6 +46,16 @@ export const requestsOf = (record: unknown): readonly Ref[] => {
 /** `me`'s own request `id` to `other` among `refs`, as the other person names it. */
 export const mineIn = (refs: readonly Ref[], me: Did, other: Did, id: string | undefined): readonly Ref[] =>
   id === undefined ? [] : refs.filter(({ uri }) => uri === requestUri(me, other, id));
+
+/**
+ * Whether `ref` is the very request `me`'s `record` of a friendship with `other` is about, in the version `me` sent: the
+ * one noted there, or the one `me` waits on, which the record says all of. An acceptance of any other lets nobody in.
+ */
+export async function isAsSent(ref: Ref, record: unknown, me: Did, other: Did): Promise<boolean> {
+  const id = keyOf(ref);
+  const sent = refTo(requestsOf(record), id) ?? (await requestRef(me, other, id, String(field(record, "createdAt"))));
+  return ref.uri === sent.uri && ref.cid === sent.cid;
+}
 
 /** `refs` for a record, each once; nothing when there are none. */
 export const resting = (...refs: readonly (Ref | undefined)[]): { requests?: readonly Ref[] } => {
