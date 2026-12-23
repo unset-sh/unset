@@ -53,7 +53,7 @@ export type TestPostgres = {
   readonly stop: () => Promise<void>;
 };
 
-export type RuntimeRole = "backend" | "backend_auth" | "door" | "indexer";
+export type RuntimeRole = "backend" | "backend_auth" | "door" | "indexer" | "plugin_operator";
 
 /** Connects as the superuser, (re)creates `migrator` with a fresh password, and tracks the databases it makes. */
 export async function startTestPostgres(): Promise<TestPostgres> {

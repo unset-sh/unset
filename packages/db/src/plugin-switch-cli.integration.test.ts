@@ -101,44 +101,80 @@ test("the API's role reads the switches and can neither add, change nor delete o
   }
 });
 
-test("the command switches with the migrator's credentials, and says how it ended", async () => {
-  const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
-  writeFileSync(join(folder, "password"), postgres.migratorPassword);
-  const run = async (...args: string[]) => {
-    const child = Bun.spawn(
-      [process.execPath, "--no-env-file", join(import.meta.dir, "plugin-switch-cli.ts"), ...args],
-      {
-        env: {
-          UNSET_ENV: "test",
-          UNSET_COMMIT: "0".repeat(40),
-          PG_HOST: postgres.host,
-          PG_PORT: String(postgres.port),
-          PG_DATABASE: database,
-          PG_USER: "migrator",
-          PG_PASSWORD_FILE: join(folder, "password"),
-          PG_SSLMODE: "disable",
-        },
-        stdout: "pipe",
-        stderr: "pipe",
-      },
+test("the switch's own login adds a change as itself, and can neither read who made one nor do anything else", async () => {
+  const connection = await postgres.connectionAs(database, "plugin_operator");
+  const operator = new SQL({ adapter: "postgres", ...connection, max: 1 });
+  const answer = (statement: string) =>
+    operator.unsafe(statement).then(
+      () => "done",
+      (e: { errno?: string }) => e.errno,
     );
-    const said = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
-    return `${await child.exited} ${said.trim()}`;
-  };
-  const why = ["--by", "an operator", "--reason", "it answers wrongly"];
   try {
-    expect(await run("off", AUTHOR, "command")).toStartWith("2 usage:");
-    expect(await run("off", AUTHOR, "command", ...why)).toBe("0 off, change 1");
-    expect(await run("off", AUTHOR, "command", ...why)).toBe("0 already off");
-    expect(await run("on", AUTHOR, "command", ...why)).toBe("0 on, change 2");
-    expect(await run("off", "not a did", "command", ...why)).toStartWith("1 plugin-switch: not switched");
-    expect(
-      await postgres.sql(database, "SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = 'command'"),
-    ).toBe("migrator");
+    expect(await switchPlugin(operator, change("own", true))).toBe(1);
+    expect(await postgres.sql(database, "SELECT db_user FROM app.plugin_switch WHERE plugin = 'own'")).toBe(
+      "plugin_operator",
+    );
+    for (const refused of [
+      "SELECT operator FROM app.plugin_switch",
+      "SELECT reason FROM app.plugin_switch",
+      "INSERT INTO app.plugin_switch (author, plugin, change, off, reason, operator, db_user) VALUES ('did:web:a', 'own', 9, false, 'r', 'o', 'migrator')",
+      "INSERT INTO app.plugin_switch (author, plugin, change, off, reason, operator, at) VALUES ('did:web:a', 'own', 9, false, 'r', 'o', now())",
+      "UPDATE app.plugin_switch SET off = false",
+      "DELETE FROM app.plugin_switch",
+      "SELECT 1 FROM app.plugin_installation",
+      "SELECT 1 FROM auth.user",
+    ])
+      expect([refused, await answer(refused)]).toEqual([refused, "42501"]);
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    await operator.close();
   }
-}, 30_000);
+});
+
+test.each([
+  ["its own login", undefined],
+  ["the migrator's", "migrator"],
+] as const)(
+  "the command switches with %s, and says how it ended",
+  async (_what, user) => {
+    const plugin = user ?? "command";
+    const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
+    const { password } = await postgres.connectionAs(database, "plugin_operator");
+    writeFileSync(join(folder, "password"), user === undefined ? String(password) : postgres.migratorPassword);
+    const run = async (...args: string[]) => {
+      const child = Bun.spawn(
+        [process.execPath, "--no-env-file", join(import.meta.dir, "plugin-switch-cli.ts"), ...args],
+        {
+          env: {
+            PG_HOST: postgres.host,
+            PG_PORT: String(postgres.port),
+            PG_DATABASE: database,
+            ...(user === undefined ? {} : { PG_USER: user }),
+            PG_PASSWORD_FILE: join(folder, "password"),
+            PG_SSLMODE: "disable",
+          },
+          stdout: "pipe",
+          stderr: "pipe",
+        },
+      );
+      const said = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
+      return `${await child.exited} ${said.trim()}`;
+    };
+    const why = ["--by", "an operator", "--reason", "it answers wrongly"];
+    try {
+      expect(await run("off", AUTHOR, plugin)).toStartWith("2 usage:");
+      expect(await run("off", AUTHOR, plugin, ...why)).toBe("0 off, change 1");
+      expect(await run("off", AUTHOR, plugin, ...why)).toBe("0 already off");
+      expect(await run("on", AUTHOR, plugin, ...why)).toBe("0 on, change 2");
+      expect(await run("off", "not a did", plugin, ...why)).toStartWith("1 plugin-switch: not switched");
+      expect(
+        await postgres.sql(database, `SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = '${plugin}'`),
+      ).toBe(user ?? "plugin_operator");
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+  30_000,
+);
 
 test.each([
   [["off", AUTHOR, "notes", "--by", "me", "--reason", "why"], true],

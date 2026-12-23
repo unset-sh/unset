@@ -443,7 +443,7 @@ export const pluginInstallation = app.table(
 /**
  * Every time a plugin was switched off for everyone, or on again (ADR 0014): the row with the highest `change` is how it
  * stands, no row means it was never off, and the rows together are the audit. An operator adds rows
- * (src/plugin-switch-cli.ts); no runtime role may, and none is changed or deleted. The key makes `change` count one by
+ * (src/plugin-switch-cli.ts) as `plugin_operator`; no running service may, and none is changed or deleted. The key makes `change` count one by
  * one, so of two operators at once one is refused, never lost.
  */
 export const pluginSwitch = app.table(

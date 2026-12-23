@@ -233,9 +233,10 @@ it, nothing is requested from that site.
 
 ## Switching a plugin off for everyone
 
-`bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>`, run with the
-migrator's credentials as the migrations are, switches one author's plugin off everywhere; `on` in place of `off` ends
-it. Each change is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit:
+`bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>`, run with
+the database login `plugin_operator`, which can add these rows and nothing else, switches one author's plugin off everywhere; `on` in place of `off` ends
+it. Where that login has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does
+it too. Each change is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit:
 the API's own login can only read them. Every API process reads the switch at each check, so nothing is restarted:
 
 - No run starts, no page opens and no option is saved. The plugin is listed as switched off and cannot be added or
