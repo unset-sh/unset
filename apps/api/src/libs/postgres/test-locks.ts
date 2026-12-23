@@ -1,5 +1,6 @@
 // Takes locks away from their holders in a test, as when a holder's connection went or it slept for longer than a lease.
-import type { LockNamespace } from "./lock.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { LockNamespace } from "./lock.ts";
 
 /** SQL, for a superuser, that ends the connections holding a lock of `namespace` in this database. */
 export const endHolders = (namespace: LockNamespace) => `
@@ -9,3 +10,34 @@ export const endHolders = (namespace: LockNamespace) => `
 
 /** SQL that ends every lease held now. */
 export const END_LEASES = "UPDATE app.work_lease SET expires_at = now() WHERE expires_at > now()";
+
+/**
+ * What `late` answers when the member's deletion starts (erased-members.ts `begin`) between its last question and its
+ * write to `table`: the write is made to wait there until the start is committed. `admin` runs SQL as a superuser.
+ */
+export async function deletionStartsFirst<T>(
+  admin: (sql: string) => Promise<string>,
+  { did, table }: { readonly did: Did; readonly table: string },
+  late: () => Promise<T>,
+): Promise<T> {
+  const starting = admin(`
+    BEGIN;
+    LOCK TABLE ${table} IN SHARE ROW EXCLUSIVE MODE;
+    DO $$ BEGIN
+      FOR waited IN 1..1000 LOOP
+        IF EXISTS (SELECT 1 FROM pg_locks WHERE relation = '${table}'::regclass AND NOT granted) THEN
+          PERFORM pg_advisory_xact_lock(${LockNamespace.memberRows}, hashtext('${did}'));
+          INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${did}', now(), 'deletion');
+          RETURN;
+        END IF;
+        PERFORM pg_sleep(0.01);
+      END LOOP;
+      RAISE EXCEPTION 'nothing was written to ${table}';
+    END $$;
+    COMMIT`);
+  const held = `SELECT count(*) FROM pg_locks
+    WHERE relation = '${table}'::regclass AND mode = 'ShareRowExclusiveLock' AND granted`;
+  while ((await admin(held)) === "0") await Bun.sleep(5);
+  const [answer] = await Promise.all([late(), starting]);
+  return answer;
+}

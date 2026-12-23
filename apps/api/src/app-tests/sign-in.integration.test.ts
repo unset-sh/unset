@@ -25,7 +25,7 @@ import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
-import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { END_LEASES, endHolders, deletionStartsFirst } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -97,6 +97,8 @@ let engineDown = false;
 let beforeForgetting: () => Promise<void> = async () => undefined;
 /** Awaited between a deletion's last look at its lock and the end of the user. */
 let beforeUserGoes: () => Promise<void> = async () => undefined;
+/** Awaited while an export reads the member's spaces. */
+let whileExporting: () => Promise<unknown> = async () => undefined;
 /** What ending the grants on a member's communities does, midway through an erasure. */
 let endingGroups: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
@@ -329,8 +331,9 @@ beforeAll(async () => {
               },
             ],
             // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
-            spaces: (member) =>
-              spacesOf(
+            spaces: async (member) => {
+              await whileExporting();
+              return spacesOf(
                 async (did, type) => {
                   if (type === "sh.unset.space.chosen") return null;
                   return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
@@ -340,7 +343,8 @@ beforeAll(async () => {
                     ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
                     : { ok: false, reason: "not_found" },
                 member,
-              ),
+              );
+            },
             chatServer: async () => ({ devices: [{ name: "unset chat", lastSeenAt: null }], joinedRooms: 2 }),
           },
           did,
@@ -842,6 +846,50 @@ describe("passkey step-up", () => {
     await tidy();
   });
 
+  describe("as the member's deletion starts", () => {
+    /** The session of the member who left reaches nothing, and no other one was made. */
+    async function nothingOpens(token: string) {
+      expect(await whoami(token)).toBe(401);
+      expect((await ticket(token)).status).toBe(401);
+      expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(401);
+      expect((await call("DELETE", "/me/account", { headers: bearer(token) })).status).toBe(401);
+      expect((await startAssertion(token)).status).toBe(401);
+      expect(await sessionsOf(DID_A)).toBe("0");
+    }
+    const finished = async () => {
+      expect(await retryErasures()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth.passkey`)).toBe("0");
+    };
+
+    test("a passkey confirmed too late opens nothing, for the old session or the account signed up for after", async () => {
+      const { token, credential } = await withPasskey(DID_A);
+      const { body } = await startAssertion(token);
+      const answer = await assertionAnswer(body.options, credential);
+      await deletionStartsFirst(admin, { did: DID_A, table: "auth.verification" }, () =>
+        finishAssertion(token, body, answer),
+      );
+      await nothingOpens(token);
+      await finished();
+      await nothingOpens(token);
+      const again = await signIn(DID_A);
+      expect(await code(await ticket(again))).toEqual([403, "passkey_missing"]);
+      await tidy();
+    });
+
+    test("a passkey added too late is not kept", async () => {
+      const token = await signIn(DID_A);
+      const { body: started } = await startRegistration(token);
+      const answer = await authenticatorAnswer(started.options);
+      const added = await deletionStartsFirst(admin, { did: DID_A, table: "auth.passkey" }, () =>
+        addPasskey(token, started, answer),
+      );
+      expect(added.ok).toBe(false);
+      expect(await admin(`SELECT count(*) FROM auth.passkey`)).toBe("0");
+      await nothingOpens(token);
+      await finished();
+    });
+  });
+
   test("an assertion counts only for the session that made it", async () => {
     const { token: first } = await withPasskey(DID_A);
     const second = await signIn(DID_A);
@@ -1157,6 +1205,19 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
+  test("a member whose account is deleted while their copy is gathered gets none of it", async () => {
+    const [asking, deleting] = [await signIn(DID_A), await signIn(DID_A)];
+    whileExporting = async () => {
+      expect((await call("DELETE", "/me/account", { headers: bearer(deleting) })).status).toBe(204);
+    };
+    try {
+      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      expect(await code(answer)).toEqual([401, "no_session"]);
+    } finally {
+      whileExporting = async () => undefined;
+    }
+  });
+
   test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
     const token = await signIn(DID_A);
     const other = await signIn(DID_A);
@@ -1349,6 +1410,13 @@ describe("deleting the account", () => {
     const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
     expect(asked.status).toBe(201);
     expect(announced).toEqual([userId]);
+    const cancel = async (id: string) =>
+      (await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(token) })).status;
+    const { id } = (await asked.json()) as { id: string };
+    expect(await cancel(id)).toBe(204);
+    // Asked again: a page that still shows the first one cannot cancel this one.
+    expect((await call("POST", "/me/account/deletion-request", { headers: bearer(token) })).status).toBe(201);
+    expect(await cancel(id)).toBe(404);
     expect(await remove(token)).toEqual([403, "deletion_waiting"]);
     await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
@@ -1626,6 +1694,25 @@ describe("deleting the account", () => {
     expect(await sweepSignUps()).toBe(0);
     await erasedMembers.returned(DID_C, false);
     await signOutEverywhere(AGREED);
+  });
+
+  test("backend learns whether a sign-up is abandoned, and cannot choose the time to find its last sign-in", async () => {
+    await signIn(DID_C);
+    const signedInAgo = (days: number) =>
+      admin(`UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "accountId" = '${DID_C}'`);
+    const abandoned = async () => {
+      const [row] = (await backend`SELECT app.sign_up_abandoned(${DID_C}) AS abandoned`) as { abandoned: boolean }[];
+      return row?.abandoned;
+    };
+    await signedInAgo(29);
+    expect(await abandoned()).toBe(false);
+    await signedInAgo(31);
+    expect(await abandoned()).toBe(true);
+    expect(
+      await admin(`SELECT count(*) FROM pg_proc p WHERE has_function_privilege('backend', p.oid, 'EXECUTE')
+        AND p.pronamespace = 'app'::regnamespace AND 'interval'::regtype = ANY(p.proargtypes::oid[])`),
+    ).toBe("0");
+    await signOutEverywhere(DID_C);
   });
 
   test("a sign-up queued by the sweep who signs in before the retry is not erased", async () => {

@@ -547,12 +547,12 @@ process's memory, so a long list of followers is not read again from its start.
 
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
-`account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
+`account-delete-request:<userId>`, holding when it was made and an id of its own. It can be used by `DELETE /me/account` from a session
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
 and stays until the erasure deletes it with the account, so a deletion that fails can be tried again. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
-be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it; a cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.
@@ -580,7 +580,11 @@ Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
 the member. The write that records a member's own deletion also deletes every session and every agent's tokens and
 consents of theirs (a trigger, migration `deletion_start`), in one transaction: from then on no browser or agent acts as
-them, exports included, and a browser that signs out finds its session gone. When a later step does not finish,
+them, and a browser that signs out finds its session gone. A request that found its session just before may still be at
+work: an export asks for the session and the user once more right before it answers, in one body, and the database refuses
+a late session, passkey, authenticator app, agent consent or agent token (triggers `not_while_deleted`, migration
+`late_access`; `late-access.integration.test.ts` tries each and names the tables left out). A passkey confirmed too late
+leaves a row under the ended session, which confirms nothing and lapses within five minutes. When a later step does not finish,
 `DELETE /me/account` answers 202 and the retry does the rest without them. The start is recorded once: asking again does
 not move it. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
 answer others as if they were gone, and people search and the index leave them out. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
@@ -594,7 +598,7 @@ Sign-ups abandoned before the terms were accepted (no agreement, created over 30
 queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
-one may be a member from before the terms step. The sweep reads them first and asks again as it queues each (`app.sign_up_abandoned`), alone
+one may be a member from before the terms step. The sweep reads them first and asks again as it queues each (`app.sign_up_abandoned`, which fixes the 30 days itself), alone
 with the member's rows as the agreement is, so someone who agrees in between is not queued. Queuing a DID already queued changes nothing, so a failing
 erasure keeps its spacing between tries; a member's own deletion of a queued sign-up starts then. Agreeing to the terms (`PUT /me/legal`) takes the DID's
 erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
