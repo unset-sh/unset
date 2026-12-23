@@ -148,7 +148,7 @@ The API's two copies are replaced one after the other, except when the commit ta
 way than the running API does ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)): two such copies do not
 see each other's turns. The API's manifest names its way (`unset.sh/member-locks`). When the running one has another name,
 or none, `deploy.sh` stops both copies, waits until they are gone and only then starts the new ones, so the site answers
-with errors for a minute or so. The first commit with migration `20261222205907_work_lease` is such a change, and so is
+with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
 going back to one from before it. Use this `deploy.sh` for going back too: that commit's own does not stop them.
 
 ## Check it
