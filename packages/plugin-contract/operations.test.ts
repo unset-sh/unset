@@ -58,7 +58,7 @@ test("a plugin saves a record, a page or card some may read, or a link, and has 
     `at://${did}/app.bsky.feed.post/3l2b`,
     `at:space/${did}/sh.unset.space.friends/self/${did}/sh.unset.card/a`,
     "https://example.com/a?b=c",
-  ])
+  ] as const)
     expect(parseInput(ADD, { subject })).toEqual({ subject });
   for (const bad of [
     {},

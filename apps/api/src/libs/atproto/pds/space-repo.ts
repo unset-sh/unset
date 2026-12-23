@@ -81,6 +81,10 @@ export {
 /** A new record key (a TID), for writers outside this file that name their own records. */
 export const newRecordKey = (): string => TID.nextStr();
 
+/** The record key (a TID) of one moment and clock id, 0 to 1023: the same for the same two. */
+export const recordKeyAt = (microseconds: number, clockId: number): string =>
+  TID.fromTime(microseconds, clockId).toString();
+
 function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
   switch (result.kind) {
     case "transient":

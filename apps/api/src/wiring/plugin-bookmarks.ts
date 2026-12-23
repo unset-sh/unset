@@ -1,7 +1,7 @@
 // A plugin's bookmark, as its one bookmark operation (sh.unset.plugin.bookmark.add) saves it: Core reads the address,
 // and the member's bookmarks (modules/bookmarks/service.ts) decide the rest.
 import { createHash } from "node:crypto";
-import { TID } from "@atproto/common-web";
+import { recordKeyAt } from "../libs/atproto/pds/space-repo.ts";
 import type { NoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import type { BookmarkPorts, Bookmarks } from "../modules/bookmarks/service.ts";
 import { parseTarget } from "../modules/bookmarks/targets.ts";
@@ -19,7 +19,7 @@ export function bookmarkKey(member: Did, plugin: string, subject: string, { id, 
     .update(JSON.stringify([member, plugin, id, subject]))
     .digest();
   const microseconds = Math.floor(at / 1000) * 1_000_000 + (digest.readUInt32BE(0) % 1_000_000);
-  return TID.fromTime(microseconds, digest.readUInt32BE(4) % 1024).toString();
+  return recordKeyAt(microseconds, digest.readUInt32BE(4) % 1024);
 }
 
 export function pluginBookmarks(bookmarks: Pick<Bookmarks, "addFor">): CoreOperations["saveBookmark"] {
