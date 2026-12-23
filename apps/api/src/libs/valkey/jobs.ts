@@ -1,7 +1,7 @@
 // Background jobs on BullMQ: its connections, defaults and lifecycle. What a job does stays with its feature. Postgres
 // holds what must happen; the queue says "look now" and may lose everything, so a job carries an identifier only and
 // `run` reads the current rows. BullMQ needs ioredis: Bun's own client gives up for good after about 30 s of outage.
-import { DelayedError, Queue, Worker } from "bullmq";
+import { DelayedError, Queue, UnrecoverableError, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import type { Logger } from "../../shared/log/index.ts";
 import type { ValkeyOptions } from "./client.ts";
@@ -13,9 +13,10 @@ export type Job = {
    * The work for `id`: safe to repeat, and ends when `signal` aborts (its time is up, the process stops, or another
    * worker took the job over). Runs for one id never overlap while Valkey can be reached. `elsewhere`: this copy of the
    * API cannot do it and another may, as while a new image is rolled out. It then waits, longer each time, for any copy
-   * to take it again, and each start counts as one of its `attempts`.
+   * to take it again, and each start counts as one of its `attempts`. `busy`: its turn has not come. It is asked again
+   * every BUSY_MS and holds no worker meanwhile, which uses up no attempt until it has waited as long as `elsewhere` may.
    */
-  readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere">;
+  readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere" | "busy">;
   /**
    * Runs that find what Postgres still holds: each at start, soon after a request was refused or the queue lost its
    * data, and on its `cron` in UTC, whose first field may be seconds.
@@ -76,6 +77,8 @@ type Options = {
 
 const ATTEMPTS = 5;
 const FIRST_RETRY_MS = 1_000;
+/** How soon a job whose turn had not come asks again. */
+const BUSY_MS = 1_000;
 const KEEP_COMPLETED = 120_000;
 const KEEP_FAILED = 100;
 const STOP_WITHIN_MS = 5_000;
@@ -84,11 +87,16 @@ const SILENT_MS = 15_000;
 /** The name of the jobs a scheduler makes. */
 const TICK = "tick";
 
-type Data = { readonly id: string };
+/** `waited`: how many of the job's starts found that its turn had not come. */
+type Data = { readonly id: string; readonly waited?: number };
 
 /** Every start of a job was by a copy of the API that could not do it. */
 class NoCopyCould extends Error {
   override readonly name = "NoCopyCould";
+}
+/** The job waited for its turn as long as it may. */
+class NoTurnCame extends Error {
+  override readonly name = "NoTurnCame";
 }
 /** What ended a run early: this process stops, its time was up, or another worker took it over. `error`: none of them. */
 type Reason = "stopping" | "timeout" | "lost" | "error";
@@ -102,10 +110,11 @@ const kindOf = (error: unknown) => (error instanceof Error ? error.name : typeof
 class JobFailure extends Error {
   readonly kind: string;
   readonly reason: Reason;
-  constructor(phase: "run" | "schedule", error: unknown, reason: Reason) {
+  /** `last`: the job has no attempt left. BullMQ tries no error of this name again (Job.shouldRetryJob, 6.9.0). */
+  constructor(phase: "run" | "schedule", error: unknown, reason: Reason, last: boolean) {
     const kind = kindOf(error);
     super(`${phase}: ${kind}`);
-    this.name = "JobFailure";
+    this.name = last ? "UnrecoverableError" : "JobFailure";
     this.stack = "";
     this.kind = kind;
     this.reason = reason;
@@ -242,13 +251,22 @@ export function createJobs(options: Options): Jobs {
       }
     };
 
+    // BullMQ's own `maxStartedAttempts` would count the starts that only found the job's turn had not come.
+    const attemptOf = (job: { readonly attemptsStarted: number; readonly data: Data }) =>
+      job.attemptsStarted - (job.data.waited ?? 0);
+    const busyForMs = elsewhereMs * (2 ** (attempts - 1) - 1);
+
     const worker = new Worker<Data>(
       name,
       async (job, token, lost) => {
+        const attempt = attemptOf(job);
+        // As when each start before this one killed its process.
+        if (attempt > attempts) throw new UnrecoverableError("started more often than it may");
+        const last = attempt === attempts;
         const scheduled = job.name === TICK;
         const late = AbortSignal.timeout(timeoutMs);
         const signals = [stopping.signal, late, ...(lost === undefined ? [] : [lost])];
-        let done: void | "elsewhere";
+        let done: void | "elsewhere" | "busy";
         try {
           // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
           done = await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
@@ -260,11 +278,17 @@ export function createJobs(options: Options): Jobs {
               : lost?.aborted === true
                 ? "lost"
                 : "error";
-          throw new JobFailure(scheduled ? "schedule" : "run", error, reason);
+          throw new JobFailure(scheduled ? "schedule" : "run", error, reason, last);
+        }
+        if (done === "busy") {
+          if (Date.now() - job.timestamp >= busyForMs) throw new JobFailure("run", new NoTurnCame(), "error", last);
+          // Counted before it is put back: a process that dies in between leaves the job one attempt more, not less.
+          await job.updateData({ ...job.data, waited: (job.data.waited ?? 0) + 1 });
+          await job.moveToDelayed(Date.now() + BUSY_MS, token);
+          throw new DelayedError();
         }
         if (done !== "elsewhere") return;
-        const attempt = job.attemptsStarted;
-        if (attempt >= attempts) throw new JobFailure("run", new NoCopyCould(), "error");
+        if (last) throw new JobFailure("run", new NoCopyCould(), "error", last);
         // A job put back this way keeps its place under its id (docs.bullmq.io/patterns/process-step-jobs, BullMQ 6.9.0).
         await job.moveToDelayed(Date.now() + elsewhereMs * 2 ** (attempt - 1), token);
         log.warn("jobs.failed", { job: name, phase: "elsewhere", attempt });
@@ -278,7 +302,6 @@ export function createJobs(options: Options): Jobs {
         stalledInterval: lockMs,
         // Stalls count as starts: a scheduler's job has no limit of its own, and would kill its worker for ever.
         maxStalledCount: attempts,
-        maxStartedAttempts: attempts,
       },
     );
     worker.on("error", failed("worker"));
@@ -287,8 +310,8 @@ export function createJobs(options: Options): Jobs {
     });
     worker.on("failed", (job, error) => {
       if (job === undefined) return;
-      const attempt = job.attemptsStarted;
-      // BullMQ itself ends a job that stalled or started too often.
+      const attempt = attemptOf(job);
+      // A job that stalled or started too often is ended without a run.
       const { kind, reason } = error instanceof JobFailure ? error : { kind: error.name, reason: "queue" };
       // Only a job with no attempt left has an end time.
       if (job.finishedOn === undefined) log.warn("jobs.failed", { job: name, phase: "run", attempt, kind, reason });
