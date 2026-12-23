@@ -2,11 +2,29 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "d1b62e96-1e2b-4bbd-b68f-09559b2665ff",
+  "id": "856390d9-4368-443c-ad12-153cd2d9a107",
   "prevIds": [
     "e367a226-7d36-4116-893e-b93d8717de26"
   ],
   "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant",
+        "leaving_since"
+      ],
+      "writes": [
+        "s|col|app.group_grant.leaving_since",
+        "n|col|app.group_grant.leaving_since",
+        "e|col|app.group_grant.leaving_since"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant",
+        "n|sch|app"
+      ]
+    },
     {
       "statementType": "add_column",
       "statementTarget": [
@@ -45,6 +63,22 @@
     }
   ],
   "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant",
+        "name": "leaving_since",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
     {
       "op": "create",
       "row": {

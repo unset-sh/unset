@@ -51,8 +51,8 @@ export const oauthSession = app.table("oauth_session", {
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
  * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
- * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to. `leave_check_at` is
- * set while the member is leaving: when to ask the host next whether they have left.
+ * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to. Both
+ * times are set while the member is leaving: since when, and when to ask the host next whether they have left.
  */
 export const groupGrant = app.table(
   "group_grant",
@@ -66,6 +66,7 @@ export const groupGrant = app.table(
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    leavingSince: timestamp("leaving_since", { withTimezone: true, mode: "date" }),
     leaveCheckAt: timestamp("leave_check_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [

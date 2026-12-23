@@ -349,7 +349,7 @@ test("a grant whose member may not have left stays until their host says so", as
 
 test("a grant whose member is still in the community stays, and is not asked about again", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
-  await leavesUnmoved({ ok: false, failure: "last_admin" });
+  await leavesUnmoved({ ok: false, failure: "failed" });
   const { asked, pass } = await servers();
   const checked: string[] = [];
   for (const minutes of [3, 30, 90]) await pass(minutes, endsUnder(), stands("member", checked));
@@ -357,6 +357,50 @@ test("a grant whose member is still in the community stays, and is not asked abo
   expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-one");
   expect(asked).toEqual([]);
 });
+
+test("a grant whose host never says whether its member left is ended seven days after they asked to", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await grantsOf(OTHER).set(GROUP, grantAt("https://one.test", "rt-other"));
+  await leavesUnmoved();
+  const { asked, pass } = await servers();
+  const signedOut: Standing = async () => ({ ok: false, failure: "session_ended" });
+  await pass(3, endsUnder(), signedOut);
+  // Asking to leave again does not start the time over.
+  await leavesUnmoved({ ok: false, failure: "host_unreachable" });
+  await pass(7 * DAY - 1, endsUnder(), signedOut);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeDefined();
+  // The rows are moved back in time from here, so that the grant is not also kept past its 24 hours.
+  await admin(`UPDATE app.group_grant
+    SET leaving_since = leaving_since - interval '7 days', leave_check_at = now() - interval '1 minute'
+    WHERE leaving_since IS NOT NULL`);
+  await pass(0, endsUnder(), signedOut);
+  expect(await admin("SELECT string_agg(key, ',') FROM app.group_grant")).toBe(`${GROUP} ${OTHER}`);
+  expect(asked).toEqual(["rt-one"]);
+});
+
+test("that end comes also where no group host is set any more", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await leavesUnmoved();
+  const { pass } = await servers();
+  await pass(3);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeDefined();
+  await pass(7 * DAY + 15);
+  expect(await admin("SELECT count(*) FROM app.group_grant")).toBe("0");
+});
+
+test.each(["last_admin", "session_ended", "scope_missing"] as const)(
+  "one who surely did not leave (%s) keeps the grant, however long they are away after",
+  async (failure) => {
+    await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+    await leavesUnmoved({ ok: false, failure });
+    const { asked, pass } = await servers();
+    const checked: string[] = [];
+    for (const minutes of [3, 7 * DAY + 15]) await pass(minutes, endsUnder(), stands("none", checked));
+    expect(checked).toEqual([]);
+    expect(await grantsOf(MEMBER).get(GROUP)).toBeDefined();
+    expect(asked).toEqual([]);
+  },
+);
 
 test("nobody leaves while what is left to do could not be noted", async () => {
   let asked = 0;

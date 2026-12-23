@@ -29,7 +29,10 @@ const ASK_AGAIN_MS = 15 * MINUTE_MS;
 /** One to revoke now, or why it can't be yet. */
 export type GrantEnd<E> = { readonly id: string } & OpenedGrant<E>;
 
-/** Someone who was leaving a community and still has a grant on it; `turn` names this check of it. */
+/** The longest a host is asked whether someone left; then their grant is ended without its word. */
+export const LEAVING_KEPT_MS = 7 * KEPT_MS;
+
+/** Someone who is leaving a community and has a grant on it; `turn` names this look at it. */
 export type Leaving = { readonly member: Did; readonly group: Did; readonly turn: string };
 
 export type GroupGrantEnds<E> = {
@@ -41,9 +44,12 @@ export type GroupGrantEnds<E> = {
   /** Moves the member's grant on `group` here, if they hold one. */
   retireOne(member: Did, group: Did): Promise<void>;
   /** Notes on the member's grant on `group`, if they hold one, that they are leaving. Before the host is asked. */
-  leaving(member: Did, group: Did): Promise<void>;
-  /** Up to `limit` whose leaving must be over by `now`, though their grant did not move. Each is given again later. */
-  takeLeaving(now: Date, limit: number): Promise<Leaving[]>;
+  leaving(member: Did, group: Did): Promise<Leaving | undefined>;
+  /**
+   * Up to `limit` whose leaving must be over by `now`, though their grant did not move. Each is given again later;
+   * `overdue` once they began to leave LEAVING_KEPT_MS ago.
+   */
+  takeLeaving(now: Date, limit: number): Promise<(Leaving & { readonly overdue: boolean })[]>;
   /** The member did not leave. Nothing changes when they have been leaving again since. */
   stays(leaving: Leaving): Promise<void>;
   /** Keeps a grant that no row holds, to be tried no sooner than `notBefore`. */
@@ -124,24 +130,29 @@ export function createGroupGrantEnds<V, E>({
       });
     },
     async leaving(member, group) {
-      await db.execute(sql`
-        UPDATE app.group_grant SET leave_check_at = now() + ${LEAVING_MS} * interval '1 millisecond'
-         WHERE member_did = ${member} AND group_did = ${group}`);
+      const [row] = await db.execute<{ turn: string }>(sql`
+        UPDATE app.group_grant
+           SET leaving_since = coalesce(leaving_since, now()),
+             leave_check_at = now() + ${LEAVING_MS} * interval '1 millisecond'
+         WHERE member_did = ${member} AND group_did = ${group}
+        RETURNING leave_check_at::text AS turn`);
+      return row === undefined ? undefined : { member, group, turn: row.turn };
     },
     async takeLeaving(now, limit) {
-      const rows = await db.execute<{ member: Did; group: Did; turn: string }>(sql`
+      const rows = await db.execute<{ member: Did; group: Did; turn: string; overdue: boolean }>(sql`
         UPDATE app.group_grant AS held
            SET leave_check_at = ${now}::timestamptz + ${ASK_AGAIN_MS} * interval '1 millisecond'
           FROM (SELECT key FROM app.group_grant WHERE leave_check_at <= ${now}::timestamptz
                  ORDER BY leave_check_at, key LIMIT ${limit}
                  FOR UPDATE SKIP LOCKED) AS due
          WHERE held.key = due.key
-        RETURNING held.member_did AS member, held.group_did AS "group", held.leave_check_at::text AS turn`);
+        RETURNING held.member_did AS member, held.group_did AS "group", held.leave_check_at::text AS turn,
+          held.leaving_since <= ${now}::timestamptz - ${LEAVING_KEPT_MS} * interval '1 millisecond' AS overdue`);
       return [...rows];
     },
     async stays({ member, group, turn }) {
       await db.execute(sql`
-        UPDATE app.group_grant SET leave_check_at = NULL
+        UPDATE app.group_grant SET leaving_since = NULL, leave_check_at = NULL
          WHERE member_did = ${member} AND group_did = ${group} AND leave_check_at = ${turn}::timestamptz`);
     },
     add: (grant, notBefore) => insert(db, grant, notBefore),

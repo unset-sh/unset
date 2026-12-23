@@ -3,7 +3,7 @@
 // (libs/postgres/group-grant-ends.ts). A grant that did not move as its member left moves once the host says they have.
 import type { EndedGrant, Revocation } from "../libs/atproto/group-host/revoke.ts";
 import type { GrantEnd, GroupGrantEnds, Leaving } from "../libs/postgres/group-grant-ends.ts";
-import type { MembershipPort } from "../modules/communities/contracts.ts";
+import type { MemberFailure, MembershipPort } from "../modules/communities/contracts.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";
 import { StoreError } from "../shared/store-error.ts";
 import type { JobsWiring } from "./jobs.ts";
@@ -22,10 +22,13 @@ type Deps = {
   readonly log: Logger;
   readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "leaving" | "add" | "overdue">;
   readonly revoke: (grant: EndedGrant, signal: AbortSignal) => Promise<Revocation>;
-  /** Where someone stands with a community, by its host. Without it nobody's leaving is looked at again. */
+  /** Where someone stands with a community, by its host. Absent without a group host. */
   readonly standing?: NonNullable<MembershipPort>["standing"] | undefined;
   readonly now?: () => Date;
 };
+
+/** Failures after which the member is surely still in: the host was not asked, or keeps its only admin. */
+const DID_NOT_LEAVE: readonly MemberFailure[] = ["last_admin", "session_ended", "scope_missing"];
 
 /** How long a founding waits for the host to take back a grant that could not be saved. */
 const UNSAVED_MS = 5_000;
@@ -53,31 +56,48 @@ export function createUnsavedGrantEnd({ log, ends, revoke }: UnsavedDeps) {
 /** `membership` whose `leave` also takes unset's grant for that member on the community out of use. */
 export function endingGrants<M extends Pick<NonNullable<MembershipPort>, "leave">>(
   membership: M,
-  { log, ends }: { readonly log: Logger; readonly ends: Pick<GroupGrantEnds<EndedGrant>, "leaving" | "retireOne"> },
+  {
+    log,
+    ends,
+  }: { readonly log: Logger; readonly ends: Pick<GroupGrantEnds<EndedGrant>, "leaving" | "stays" | "retireOne"> },
 ): M {
   return {
     ...membership,
     leave: async (member, group) => {
       // First, while nothing has changed: once they have left, Postgres may be away.
-      await ends.leaving(member, group).catch((error: unknown) => {
+      const leaving = await ends.leaving(member, group).catch((error: unknown) => {
         throw new StoreError("store.unavailable", { cause: error });
       });
       const left = await membership.leave(member, group);
       // They have left either way; the host ends the grant itself as they do.
       if (left.ok) await ends.retireOne(member, group).catch(warnOf(log, "community.grant_kept"));
+      else if (leaving !== undefined && DID_NOT_LEAVE.includes(left.failure)) {
+        // Otherwise the pass clears it, once the host says so.
+        await ends.stays(leaving).catch(warnOf(log, "community.grant_kept"));
+      }
       return left;
     },
   };
 }
 
 export function createGrantEndPass({ log, ends, revoke, standing, now = () => new Date() }: Deps) {
-  /** Moves the grants of members who have left since; of one whose host does not say, nothing changes. */
-  const endLeft = async (ask: NonNullable<Deps["standing"]>) => {
-    const check = async (leaving: Leaving) => {
-      const stands = await ask(leaving.member, leaving.group);
-      if (!stands.ok) return;
-      if (stands.value.status === "member") await ends.stays(leaving);
-      else await ends.retireOne(leaving.member, leaving.group);
+  /** Whether the host has them in the community; undefined while it does not say, as for one who is signed out. */
+  const isMember = async ({ member, group }: Leaving): Promise<boolean | undefined> => {
+    const stands = await standing?.(member, group);
+    return stands?.ok === true ? stands.value.status === "member" : undefined;
+  };
+  /**
+   * Moves the grants of members who have left since. One the host says nothing of waits, but not for ever: its row names
+   * the member and the community, and they asked for its end.
+   */
+  const endLeft = async () => {
+    const check = async (leaving: Leaving & { readonly overdue: boolean }) => {
+      const member = await isMember(leaving).catch((error: unknown) => {
+        if (!leaving.overdue) throw error;
+        return undefined;
+      });
+      if (member === true) await ends.stays(leaving);
+      else if (member === false || leaving.overdue) await ends.retireOne(leaving.member, leaving.group);
     };
     const leavers = await ends.takeLeaving(now(), BATCH);
     await Promise.all(leavers.map((leaving) => check(leaving).catch(warnOf(log, "community.grant_kept"))));
@@ -92,7 +112,7 @@ export function createGrantEndPass({ log, ends, revoke, standing, now = () => ne
     return answer.outcome;
   };
   return async (signal: AbortSignal): Promise<void> => {
-    if (standing !== undefined) await endLeft(standing);
+    await endLeft();
     // Those that would outstay their time before the next pass go now.
     const { count, untried } = await ends.dropExpired(new Date(now().getTime() + EVERY_MS));
     if (count > untried) log.warn("community.grant_unrevoked", { count: count - untried, reason: "expired" });
