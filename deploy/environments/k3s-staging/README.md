@@ -268,7 +268,8 @@ record straight to the PDS until it shows on the page. The search asks real engi
 engine may refuse this address. It also sends the one picture on staging's list of known abuse, which is synthetic, and
 a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers.
 It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
-Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
+Many runs close together meet the app's own sign-in limit and the edge's limit on reports, which each node counts alone,
+and more than two pictures at once are told to try again.
 
 ## Open it
 
@@ -398,7 +399,7 @@ commands below run as `migrator`. To give that login a password, put one of at l
 ([why empty and not gone](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)).
 
 The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
-database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
+database, so on a new cluster, in a new database, and after a deployment with another version of one, it is off until this is done. The id is
 its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
 This runs one of them as the `migrate` Job runs, with its image and login; for `off`, leave out the id:
 
@@ -499,7 +500,12 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
 
+5. Approve the plugins again ([how](#approve-a-plugin-or-switch-it-off)): approvals are kept in the database. `smoke.ts` needs Hello.
+
 The template takes advisory locks from every login that needs none, and large objects from all.
+
+No key is added for a new database or a new sign-in: what the API seals, community grants included, is sealed with the
+`seal_keyring` that `secrets.sh` made with the cluster. It has to stay, or nothing sealed before opens again.
 
 **Once, for a cluster made before 2026-12-24, right before the first deployment with this in it.** Its manifest had no
 `postInitTemplateSQL`, and the operator runs that only for a new cluster. This cluster has a known-abuse list, so the API
@@ -509,8 +515,10 @@ lock it uses.
 
 1. Find the primary: `./cluster.sh kubectl -n unset get cluster postgres -o jsonpath='{.status.currentPrimary}'`.
 2. From a checkout of the commit to deploy, run the script on the database in use (`PG_DATABASE` in the ConfigMap `ids`,
-   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to. Each
-   answers `COMMIT`, and running it again changes nothing:
+   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to whose
+   release has the migration `20261223011248_account_leaving`. An earlier release takes a shared lock as `backend`, which
+   the script leaves to `migrator` alone, so it could no longer write notifications. Each answers `COMMIT`, and running
+   it again changes nothing:
 
    ```sh
    for database in <the database in use> template1; do
