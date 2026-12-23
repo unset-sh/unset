@@ -1,7 +1,8 @@
 // SvelteKit environment variables (src/env.ts) from server-kit fields: each field becomes a validator for one variable,
 // and a secret file is read from the path its `<KEY>_FILE` variable names. A validator's error message is a reason,
-// never a value, because SvelteKit prints it when the app refuses to start.
-import { ConfigError, type Field, fieldValue, type Fields, type Reason, readSecretFile } from "@unset-sh/server-kit";
+// never a value, because SvelteKit prints it when the app refuses to start. server.ts reads the same fields first, with
+// server-kit's loader, so a refusal here is one only `vite dev` shows.
+import { type Field, fieldValue, type Fields, readSecretFile } from "@unset-sh/server-kit";
 
 type Value<F> = F extends Field<infer T> ? T : never;
 type SecretFileKey<F extends Fields> = {
@@ -26,8 +27,6 @@ function fromFile<T>(field: Field<T>, path: string | undefined): T | undefined {
   if ("problem" in read) throw new Error(read.problem);
   return valueOf(field, read.text);
 }
-
-const REASONS: readonly Reason[] = ["missing", "invalid", "unreadable", "forbidden_in_env"];
 
 const whileBuilding = (): undefined => undefined;
 
@@ -62,28 +61,4 @@ export function fieldValues<F extends Fields>(
   return Object.fromEntries(
     Object.entries(fields).map(([key, field]) => [key, values[field.kind === "secretFile" ? `${key}_FILE` : key]]),
   );
-}
-
-/**
- * Runs the variables over `env` as SvelteKit does when the app starts, for code outside the app (server.ts, tests):
- * every refused variable is a problem at once, named with its reason, never its value.
- */
-export function readVariables<F extends Fields>(
-  fields: F,
-  env: Readonly<Record<string, string | undefined>>,
-): Record<string, unknown> {
-  const values: Record<string, unknown> = {};
-  const problems: { key: string; reason: Reason }[] = [];
-  const variables: Record<string, Variable<unknown>> = envVars(fields, { building: false });
-  for (const [key, { schema }] of Object.entries(variables)) {
-    try {
-      values[key] = schema(Object.hasOwn(env, key) ? env[key] : undefined);
-    } catch (error) {
-      const reason = error instanceof Error ? REASONS.find((known) => known === error.message) : undefined;
-      if (reason === undefined) throw error;
-      problems.push({ key, reason });
-    }
-  }
-  if (problems.length > 0) throw new ConfigError(problems);
-  return values;
 }

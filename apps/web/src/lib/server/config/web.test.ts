@@ -1,11 +1,10 @@
 // web.ts: backend over https takes web's three TLS files; plain http takes none, and only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
 import { describe, expect, test } from "vitest";
-import { schema, webConfig } from "./web.ts";
-import { ConfigError } from "@unset-sh/server-kit";
-import { readVariables } from "./env-vars.ts";
+import { ConfigError, loadConfig } from "@unset-sh/server-kit";
+import { schema } from "./web.ts";
 
-const load = (env: Record<string, string>) => webConfig(readVariables(schema.fields, env));
+const load = (env: Record<string, string>) => loadConfig(schema, env);
 
 const TLS = ["BACKEND_TLS_CERT", "BACKEND_TLS_KEY", "BACKEND_TLS_CA"] as const;
 const KEYS = ["BACKEND_URL", ...TLS];
