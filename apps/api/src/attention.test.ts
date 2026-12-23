@@ -9,6 +9,7 @@ const WELL = {
 };
 const READS = { status: "ok", indexReader: 1, indexSilentS: 3, indexFailing: 0 };
 const [ONE, TWO, READER] = ["api:api:1", "api:api:2", "indexer:indexer:1"].map(askedIn) as [Asked, Asked, Asked];
+const READING_API = askedIn("api:reading-api:2");
 const names = (body: Record<string, unknown>, status = 200) => [...signsIn({ status, body }).keys()];
 
 describe("signs", () => {
@@ -106,6 +107,33 @@ describe("copies in other pods", () => {
     const ask = answers({ "10.0.0.1": WELL, "10.0.0.2": { ...WELL, queueAway: 1 }, "10.0.0.3": READS });
     const told = await lastingAt([TWO, READER], 8081, none, (name) => Promise.resolve(copies[name] ?? []), ask);
     expect(told).toEqual(["api: queueAway: 1, the queue does not answer: no uploads and no background jobs"]);
+  });
+
+  test("where_the_api_reads_the_public_records_one_of_its_copies_must", async () => {
+    const waits = { ...WELL, indexReader: 0, indexSilentS: 0, indexFailing: 0 };
+    const told = (one: Record<string, unknown>, two: Record<string, unknown>) =>
+      lastingAt(
+        [READING_API],
+        8081,
+        none,
+        () => Promise.resolve(["10.0.0.1", "10.0.0.2"]),
+        answers({ "10.0.0.1": one, "10.0.0.2": two }),
+        none,
+      );
+    expect(await told(waits, { ...WELL, ...READS })).toEqual([]);
+    expect(await told(waits, waits)).toEqual(["api: indexReader: 0, no copy reads the public records"]);
+    expect(await told(waits, { ...WELL, ...READS, indexSilentS: 900 })).toEqual([
+      "api: indexSilentS: 900, the reader of public records has not answered for 15 minutes",
+    ]);
+    // One that was given neither Tap nor its password says nothing of the index.
+    expect((await told(WELL, { ...WELL, ...READS })).join()).toContain("indexSilentS, indexFailing not in the health");
+  });
+
+  test("an_indexer_that_only_waits_for_its_turn_is_a_sign", async () => {
+    const ask = answers({ "10.0.0.3": { ...READS, indexReader: 0, indexSilentS: 0 } });
+    expect(await lastingAt([READER], 8081, none, () => Promise.resolve(["10.0.0.3"]), ask, none)).toEqual([
+      "indexer: indexReader: 0, no copy reads the public records",
+    ]);
   });
 
   test("a_pod_whose_way_is_not_open_yet_still_sees_the_sign_at_its_first_look", async () => {
