@@ -266,6 +266,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   member removes them again.
 - A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
   so an old event delivered again stays hidden whichever version it carries, and content published later shows.
+- A page or card the index has not got, or doubts, is read from the member's server, and only while that server's
+  revision is not behind the index's doubt or the finished change (`public-profile.ts` `recordReader`). From a server that
+  is behind, a card is left out and a page is 503, since an older state may have had it open.
 - A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
   the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
   `conflict`. One that cannot be read leaves the change `settling` for the next turn.

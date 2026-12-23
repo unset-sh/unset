@@ -6,6 +6,7 @@ import {
   heldLevels,
   holds,
   type Narrowing,
+  oldUpTo,
   outsideRead,
   pictureFile,
   WHOLE_PAGE,
@@ -96,18 +97,22 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   /**
    * One visit's reader of `did`'s records at `standing`: the index, then the PDS `service` finds for a record the index
    * has not got. `known` is what the index already said of some of them. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
-   * once any answer said the account is hidden, whatever the reads before it gave. A main page that waits to be confirmed
-   * is read only from a PDS that is not behind what the index knows: an older state may have none, which reads as
-   * public, or one for more people.
+   * once any answer said the account is hidden, whatever the reads before it gave. A main page or a card is taken only
+   * from a PDS that is not behind what is known of it: the index, where it waits to be confirmed, and the member's
+   * finished changes, `narrowings`. An older state may have a card that was closed or deleted since, which is then left
+   * out, and a page for more people or none, which reads as public: that one is unavailable.
    */
   function recordReader(
     did: string,
     standing: Standing,
     service: () => Promise<URL>,
+    narrowings: readonly Narrowing[],
     known: ReadonlyMap<string, IndexRead> = new Map(),
   ) {
     let hidden = standing === "erased" || standing === "inactive";
     let status: ReturnType<typeof readHostStatus> | undefined;
+    /** Asked for once a visit, and before the records it is for: they are never older than it. */
+    let revision: ReturnType<typeof readRevision> | undefined;
     const fromPds = async (collection: string, rkey: string, since?: string): Promise<PublicRecordRead> => {
       let host: URL;
       try {
@@ -123,9 +128,15 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           return { ok: false, reason: "not_found" };
         }
       }
-      if (since !== undefined && collection === PAGE_COLLECTION && rkey === MAIN_PAGE) {
-        const rev = await readRevision(fetch, host, did);
-        if (rev === undefined || rev < since) return { ok: false, reason: "unavailable" };
+      const page = collection === PAGE_COLLECTION && rkey === MAIN_PAGE;
+      if (page || collection === CARD_COLLECTION) {
+        const closed = oldUpTo(narrowings, page ? WHOLE_PAGE : rkey);
+        const least = since === undefined || (closed !== undefined && closed > since) ? closed : since;
+        if (least !== undefined) {
+          const rev = await (revision ??= readRevision(fetch, host, did));
+          if (rev === undefined) return { ok: false, reason: "unavailable" };
+          if (rev < least) return { ok: false, reason: page ? "unavailable" : "not_found" };
+        }
       }
       return readPublicRecord(fetch, host, did, collection, rkey);
     };
@@ -177,7 +188,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
       if (standing === "erased" || standing === "inactive" || standing === "unavailable") return undefined;
       const narrowings = await narrowingsOf(did);
       if (narrowings === undefined) return undefined;
-      const records = recordReader(did, standing, () => options.identity.pdsOf(did));
+      const records = recordReader(did, standing, () => options.identity.pdsOf(did), narrowings);
       const page = await publicPage(did, outsideRead(did, narrowings, records.read), () => false);
       return page.ok && !records.hidden() ? page.visibility : undefined;
     },
@@ -189,7 +200,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
     async shownLevel(did: Did, card: string): Promise<Visibility | undefined> {
       const narrowings = await narrowingsOf(did);
       if (narrowings === undefined) return undefined;
-      const records = recordReader(did, await standingOf(did), () => options.identity.pdsOf(did));
+      const records = recordReader(did, await standingOf(did), () => options.identity.pdsOf(did), narrowings);
       const read = outsideRead(did, narrowings, records.read);
       const page = await read(PAGE_COLLECTION, MAIN_PAGE);
       if (records.hidden() || (!page.ok && page.reason !== "not_found")) return undefined;
@@ -242,6 +253,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         resolved.did,
         own && standing === "unrecorded" ? "active" : standing,
         () => Promise.resolve(service),
+        narrowings,
         new Map(
           indexed.map((record, place) => [
             MAIN_RECORDS[place] as string,

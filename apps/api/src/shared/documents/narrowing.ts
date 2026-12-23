@@ -264,6 +264,10 @@ export function heldPage(did: string, page: unknown, narrowings: readonly Narrow
   };
 }
 
+/** The revision up to which every version of a card, or with WHOLE_PAGE of the page, is an old one; undefined for none. */
+export const oldUpTo = (narrowings: readonly Narrowing[], card: string): string | undefined =>
+  narrowings.find((each) => each.card === card && !holds(each))?.rev ?? undefined;
+
 type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
 
 /**
