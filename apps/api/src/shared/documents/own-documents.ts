@@ -919,9 +919,9 @@ export async function saveOwnedPages(
       none: space.at !== undefined && hasNoPage(read.at.page, space.at.page, recorded),
     };
   };
-  // Read only when a draft may be for the repo or writes what others may read. Without the level nothing says who may
-  // see the card, so nothing is saved.
-  let repo = drafts.some((draft) => !inSpace.has(draft.rkey) || writesContent(draft)) ? await readRepo() : undefined;
+  // Not read when the save only deletes private cards. Without it nothing says that there is a page, nor who may see a
+  // card, so nothing is saved.
+  let repo = drafts.some((draft) => !inSpace.has(draft.rkey) || !("delete" in draft)) ? await readRepo() : undefined;
   if (repo?.ok === false) return nothingSaved(repo.failure);
   const conflicts: DraftRef[] = [];
   const refused: Refusal[] = [];

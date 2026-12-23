@@ -4732,6 +4732,21 @@ describe("when the member's page is not there", () => {
   });
 
   test.each([
+    { name: "a place", what: { place: true, layout: { x: 0, y: 2, w: 2, h: 2 } } },
+    { name: "a surface", what: { restyle: true, surface: "outlined" } },
+  ])("$name for a private card is a conflict, and the space stays as it was", async ({ what }) => {
+    const w = await world([{ rkey: OTHER, text: OTHER, level: "only-me" }]);
+    const cid = await w.closed.cid(`${CARD_COLLECTION}/${OTHER}`);
+    deletePage(w);
+    const before = JSON.stringify([...w.closed.records]);
+    expect((await save(w, [{ rkey: OTHER, cid, ...what }])).body).toMatchObject({
+      saved: [],
+      conflicts: [{ rkey: OTHER, index: 0 }],
+    });
+    expect(JSON.stringify([...w.closed.records])).toBe(before);
+  });
+
+  test.each([
     { named: undefined, listed: true, opens: false },
     { named: undefined, listed: false, opens: false },
     { named: "friends", listed: true, opens: false },
