@@ -59,11 +59,14 @@ const freshState = () => ({
   started: [] as { handle: string; nonce: string }[],
   tokens: new Set<string>(),
   displayName: undefined as string | undefined,
+  /** The version of the profile record; empty before the first save. */
+  profileCid: "",
   avatar: undefined as string | undefined,
   description: undefined as string | undefined,
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
-  style: { accent: "default", typography: "default" } as Record<string, string>,
+  /** The page's look; its `cid` is its version, empty before the first save. */
+  style: { accent: "default", typography: "default", cid: "" } as Record<string, string>,
   /** Why the next style save is refused, as the API answers it; null to take it. */
   styleRefusal: null as { status: number; code: string; reads: boolean } | null,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
@@ -279,6 +282,7 @@ function answer(
   }
   const profile = () => ({
     did: DID,
+    cid: state.profileCid,
     handle: "alice.example.com",
     ...(state.displayName ? { displayName: state.displayName } : {}),
     ...(state.description ? { description: state.description } : {}),
@@ -294,6 +298,8 @@ function answer(
       const refused = problem(400, "text_too_long");
       return { ...refused, body: { ...refused.body, field: "description" } };
     }
+    if (body.cid !== state.profileCid) return problem(409, "conflict");
+    state.profileCid += "+";
     if (body.displayName !== undefined) state.displayName = body.displayName || undefined;
     if (body.description !== undefined) state.description = body.description || undefined;
     if (body.avatar !== undefined) state.avatar = body.avatar === null ? undefined : CHOSEN;
@@ -401,7 +407,8 @@ function answer(
   }
   if (method === "PATCH" && path === "/me/style") {
     if (state.styleRefusal !== null) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
-    state.style = { ...state.style, ...body };
+    if (body?.["cid"] !== state.style["cid"]) return json(409, { code: "conflict" });
+    state.style = { ...state.style, ...body, cid: `${state.style["cid"]}+` };
     return json(200, state.style);
   }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
@@ -1563,6 +1570,7 @@ describe("the app shell", () => {
     expect(saved.status).toBe(200);
     expect(state.calls.filter((call) => call.path === "/me/style").map((call) => call.body)).toContainEqual({
       accent: "violet",
+      cid: "",
     });
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
@@ -1590,7 +1598,7 @@ describe("the app shell", () => {
       expect(away.body).toMatch(checked("accent-orange"));
       expect(away.body).toMatch(/name="was-accent" value="default"/);
       // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
-      state.style = { accent: "green", typography: "classic" };
+      state.style = { accent: "green", typography: "classic", cid: "newer" };
       state.styleRefusal = { status: 409, code: "conflict", reads: true };
       const conflict = await browser.send("/settings/appearance", { form: chosen });
       expect(conflict.status).toBe(409);
@@ -1598,10 +1606,33 @@ describe("the app shell", () => {
       expect(conflict.body).toMatch(checked("type-classic"));
       expect(conflict.body).toContain("Your page now has the colour Green and the typeface Classic.");
       expect(conflict.body).toMatch(/name="was-accent" value="green"/);
-      expect(state.style).toEqual({ accent: "green", typography: "classic" });
+      expect(state.style).toEqual({ accent: "green", typography: "classic", cid: "newer" });
     } finally {
       state.styleRefusal = null;
-      state.style = { accent: "default", typography: "default" };
+      state.style = { accent: "default", typography: "default", cid: "" };
+    }
+  });
+
+  test("a_page_look_saved_from_a_page_opened_before_another_save_says_so_and_only_a_second_save_replaces_it", async () => {
+    const browser = await signedIn();
+    const FIELD = /<input type="hidden" name="(was-[a-z]+)" value="([^"]*)"/g;
+    const opened = (page: { body: string }): Record<string, string> =>
+      Object.fromEntries([...page.body.matchAll(FIELD)].map(([, name = "", value = ""]) => [name, value]));
+    const save = (from: { body: string }, choice: object) =>
+      browser.send("/settings/appearance", {
+        form: { accent: "default", typography: "default", ...opened(from), ...choice },
+      });
+    try {
+      const [first, second] = [await browser.call("/settings/appearance"), await browser.call("/settings/appearance")];
+      expect((await save(first, { accent: "violet" })).status).toBe(200);
+      const late = await save(second, { accent: "rose" });
+      expect(late.status).toBe(409);
+      expect(late.body).toContain("Your page now has the colour Violet and the typeface Grotesk.");
+      expect(state.style["accent"]).toBe("violet");
+      expect((await save(late, { accent: "rose" })).status).toBe(200);
+      expect(state.style["accent"]).toBe("rose");
+    } finally {
+      state.style = { accent: "default", typography: "default", cid: "" };
     }
   });
 
@@ -1927,6 +1958,74 @@ describe("appearance POST responses", () => {
   });
 });
 
+describe("a profile changed since the form was opened", () => {
+  // Many forms are posted here, so the block has a write limit of its own.
+  beforeEach(() => {
+    state.sessionDid = "did:plc:ffffffffffffffffffffffff";
+  });
+  type Shown = { body: string };
+  const hidden = (page: Shown): Record<string, string> =>
+    Object.fromEntries(
+      [...page.body.matchAll(/<input type="hidden" name="([a-zA-Z]+Was)" value="([^"]*)"/g)].map(
+        ([, name = "", value = ""]) => [name, value],
+      ),
+    );
+  /** Sends the form a page showed, with what the member typed over its two fields. */
+  const save = (browser: Browser, path: string, from: Shown, typed: { displayName?: string; description?: string }) => {
+    const { displayNameWas = "", descriptionWas = "", ...rest } = hidden(from);
+    const form = { displayName: displayNameWas, description: descriptionWas, displayNameWas, descriptionWas };
+    return browser.send(path, { form: { ...form, ...rest, ...typed } });
+  };
+
+  test.each(["/settings/profile", "/setup/profile"])(
+    "two_tabs_one_after_the_other_on_%s: the later save shows the first, and only a second save replaces it",
+    async (path) => {
+      state.displayName = "Alice";
+      state.profileCid = "first";
+      const browser = await signedIn();
+      const [one, two] = [await browser.call(path), await browser.call(path)];
+      const done = path === "/setup/profile" ? 303 : 200;
+      expect((await save(browser, path, one, { displayName: "Bea" })).status).toBe(done);
+      const late = await save(browser, path, two, { displayName: "Cleo" });
+      expect(late.status).toBe(409);
+      expect(late.body).toContain("Your profile changed somewhere else since you opened it, so nothing was saved.");
+      expect(late.body).toContain("It now has the name Bea");
+      expect(late.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Cleo"');
+      expect(state.displayName).toBe("Bea");
+      expect((await save(browser, path, late, { displayName: "Cleo" })).status).toBe(done);
+      expect(state.displayName).toBe("Cleo");
+    },
+  );
+
+  test("another_app's_change_is_kept: a field the member left alone takes its new value", async () => {
+    Object.assign(state, { displayName: "Alice", description: "Old", profileCid: "first" });
+    const browser = await signedIn();
+    const opened = await browser.call("/settings/profile");
+    Object.assign(state, { displayName: "Theirs", profileCid: "theirs" });
+    const late = await save(browser, "/settings/profile", opened, { description: "Mine" });
+    expect(late.status).toBe(409);
+    expect(late.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Theirs"');
+    expect(late.body).toMatch(/<textarea[^>]*name="description"[^>]*>Mine<\/textarea>/);
+    expect(state.description).toBe("Old");
+    const again = await save(browser, "/settings/profile", late, { description: "Mine" });
+    expect(again.status).toBe(200);
+    expect([state.displayName, state.description]).toEqual(["Theirs", "Mine"]);
+  });
+
+  test("a_save_that_failed_keeps_the_version_it_was_opened_on, so a change made meanwhile is still shown", async () => {
+    Object.assign(state, { displayName: "Alice", profileCid: "first", profileWriteBroken: true });
+    const browser = await signedIn();
+    const failed = await save(browser, "/settings/profile", await browser.call("/settings/profile"), {
+      displayName: "Mine",
+    });
+    expect(failed.status).toBe(503);
+    Object.assign(state, { profileWriteBroken: false, displayName: "Theirs", profileCid: "theirs" });
+    const again = await save(browser, "/settings/profile", failed, { displayName: "Mine" });
+    expect(again.status).toBe(409);
+    expect(again.body).toContain("It now has the name Theirs");
+  });
+});
+
 describe("rejected profile drafts", () => {
   beforeEach(() => {
     state.displayName = "Original name";
@@ -2123,11 +2222,15 @@ describe("the owner's page", () => {
     const browser = await signedIn();
     const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
     expect((await browser.send("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
-    expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
+    expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT, cid: "" });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
     expect(settings.body).toContain("Remove picture");
-    expect((await browser.send("/me/avatar", { form: {} })).status).toBe(204);
+    // A page that showed the profile before that save is refused, and the picture stays.
+    const late = await browser.send("/me/avatar", { form: { cid: "" } });
+    expect({ status: late.status, body: late.body.trim() }).toEqual({ status: 409, body: "profile.conflict" });
+    expect(state.avatar).toBe(CHOSEN);
+    expect((await browser.send("/me/avatar", { form: { cid: state.profileCid } })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
     const refused = await browser.send("/me/avatar", { form: { draft: "../../me/page" } });
     expect({ status: refused.status, body: refused.body.trim() }).toEqual({ status: 400, body: "profile.invalid" });

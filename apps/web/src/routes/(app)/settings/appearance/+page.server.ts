@@ -36,24 +36,24 @@ export const actions = {
     if (!isAccent(accent) || !isTypography(typography)) {
       return fail(400, { styleError: messageOf("prefs.invalid") });
     }
+    // The version the choice was made over; a form that names none can only make the first look.
+    const cid = single(form, "was-cid") ?? "";
     const edit: Partial<{ -readonly [K in keyof PageStyle]: PageStyle[K] }> = {};
     const was = { accent: single(form, "was-accent"), typography: single(form, "was-typography") };
     if (accent !== was.accent) edit.accent = accent;
     if (typography !== was.typography) edit.typography = typography;
-    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography }, unchanged: true };
-    const saved = await services().accounts.setStyle(memberOf(locals).token, edit, locals.deadline);
+    if (Object.keys(edit).length === 0) return { styleSaved: { accent, typography, cid }, unchanged: true };
+    const saved = await services().accounts.setStyle(memberOf(locals).token, { ...edit, cid }, locals.deadline);
     if (!saved.ok) {
       const refused = { styleError: messageOf(saved.code), attempted: edit };
-      if (saved.code === "style.conflict") {
-        const now = await services().accounts.style(memberOf(locals).token, locals.deadline);
-        return fail(409, { ...refused, ...(now.ok ? { current: now.style } : {}) });
-      }
-      // What the form was opened on, for a page whose own read of the look fails as well.
+      // What the form was opened on, so the page never takes a newer look for it unsaid.
       const opened =
         isAccent(was.accent) && isTypography(was.typography)
-          ? { accent: was.accent, typography: was.typography }
-          : null;
-      return fail(400, { ...refused, ...(opened === null ? {} : { opened }) });
+          ? { opened: { accent: was.accent, typography: was.typography, cid } }
+          : {};
+      if (saved.code !== "style.conflict") return fail(400, { ...refused, ...opened });
+      const now = await services().accounts.style(memberOf(locals).token, locals.deadline);
+      return fail(409, { ...refused, ...(now.ok ? { current: now.style } : opened) });
     }
     return { styleSaved: saved.style };
   },

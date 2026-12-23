@@ -114,7 +114,7 @@ describe("a record of the member's own", () => {
     });
     expect(await save({ $type: AT.collection, avatar })).toEqual({
       kind: "ok",
-      value: { kind: "saved", rev: "3jzfcijpj2z2a" },
+      value: { kind: "saved", cid: CID, rev: "3jzfcijpj2z2a" },
     });
     expect(JSON.parse(String(sentTo(PUT)[0]?.body))).toEqual({
       repo: DID,

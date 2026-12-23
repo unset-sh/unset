@@ -27,13 +27,16 @@ function api(styles: StylesPort, signedIn = true, decision: "allow" | "deny" = "
 
 function stored(record: unknown) {
   let value = record;
+  let cid = record === null ? null : "cid";
   const styles = createStyles(
     {
-      load: async () => ({ ok: true, value }),
+      load: async () => ({ ok: true, value, cid }),
       save: async (_did, build) => {
-        const built = build(value);
-        if (built.ok) value = built.record;
-        return { ok: true };
+        const built = build(value, cid);
+        if (!built.ok) return built;
+        value = built.record;
+        cid = `${cid ?? "cid"}+`;
+        return { ok: true, cid };
       },
     },
     () => "2026-12-09T00:00:00.000Z",
@@ -45,22 +48,37 @@ describe("/me/style", () => {
   test("a member with no record reads the default look", async () => {
     const response = await api(stored(null).styles).handle(new Request("http://backend/me/style"));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual(DEFAULT_STYLE);
+    expect(await response.json()).toEqual({ ...DEFAULT_STYLE, cid: "" });
   });
 
   test("a partial edit sets that field, keeps the other and answers the saved look", async () => {
     const { styles, value } = stored({ typography: "mono" });
-    const response = await api(styles).handle(patch({ accent: "violet" }));
+    const response = await api(styles).handle(patch({ accent: "violet", cid: "cid" }));
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ accent: "violet", typography: "mono" });
+    expect(await response.json()).toEqual({ accent: "violet", typography: "mono", cid: "cid+" });
     expect(value()).toMatchObject({ accent: "violet", typography: "mono" });
   });
 
   test("a value outside the lists, an unknown field or an empty edit is refused", async () => {
     const { styles, value } = stored(null);
-    for (const body of [{ accent: "teal" }, { typography: "comic" }, { colour: "blue" }, {}])
+    for (const body of [{ accent: "teal" }, { typography: "comic" }, { colour: "blue" }, {}].map((edit) => ({
+      ...edit,
+      cid: "",
+    })))
       expect((await api(styles).handle(patch(body))).status).toBe(422);
     expect(value()).toBeNull();
+  });
+
+  test("an edit names the version it was chosen over: without one it is refused, with an old one it conflicts", async () => {
+    const { styles, value } = stored({ accent: "rose" });
+    const app = api(styles);
+    expect((await app.handle(patch({ accent: "blue" }))).status).toBe(422);
+    const { cid } = (await (await app.handle(new Request("http://backend/me/style"))).json()) as { cid: string };
+    expect((await app.handle(patch({ accent: "blue", cid }))).status).toBe(200);
+    const late = await app.handle(patch({ accent: "green", cid }));
+    expect(late.status).toBe(409);
+    expect(await late.json()).toMatchObject({ code: "conflict" });
+    expect(value()).toMatchObject({ accent: "blue" });
   });
 
   test("anonymous and denied callers never reach the style operations", async () => {
@@ -68,15 +86,15 @@ describe("/me/style", () => {
     const styles: StylesPort = {
       get: async () => {
         calls++;
-        return { ok: true, style: DEFAULT_STYLE };
+        return { ok: true, style: { ...DEFAULT_STYLE, cid: "" } };
       },
       edit: async () => {
         calls++;
-        return { ok: true, style: DEFAULT_STYLE };
+        return { ok: true, style: { ...DEFAULT_STYLE, cid: "" } };
       },
     };
     for (const signedIn of [false, true])
-      for (const request of [new Request("http://backend/me/style"), patch({ accent: "blue" })])
+      for (const request of [new Request("http://backend/me/style"), patch({ accent: "blue", cid: "" })])
         expect((await api(styles, signedIn, "deny").handle(request)).status).toBe(signedIn ? 403 : 401);
     expect(calls).toBe(0);
   });
@@ -101,7 +119,7 @@ describe("/me/style", () => {
       ["pds_unreachable", 503],
     ] as const) {
       const app = api({ get: async () => ({ ok: false, reason }), edit: async () => ({ ok: false, reason }) });
-      for (const request of [new Request("http://backend/me/style"), patch({ accent: "blue" })]) {
+      for (const request of [new Request("http://backend/me/style"), patch({ accent: "blue", cid: "" })]) {
         const response = await app.handle(request);
         expect(response.status).toBe(status);
         expect(await response.json()).toMatchObject({ code: reason });
@@ -111,10 +129,10 @@ describe("/me/style", () => {
 
   test("a save that lost the race answers conflict", async () => {
     const app = api({
-      get: async () => ({ ok: true, style: DEFAULT_STYLE }),
+      get: async () => ({ ok: true, style: { ...DEFAULT_STYLE, cid: "" } }),
       edit: async () => ({ ok: false, reason: "conflict" }),
     });
-    const response = await app.handle(patch({ typography: "classic" }));
+    const response = await app.handle(patch({ typography: "classic", cid: "" }));
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ code: "conflict" });
   });

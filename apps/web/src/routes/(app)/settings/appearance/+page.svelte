@@ -15,6 +15,7 @@
   import { enhance, type SubmitFunction } from "$app/forms";
   import { resolve } from "$app/paths";
   import { focus } from "#lib/components/keep-focus.ts";
+  import { openedVersion } from "#lib/opened-version.svelte.ts";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { type Theme, THEMES, wearTheme } from "#lib/theme.ts";
   import { ACCENTS, DEFAULT_STYLE, type PageStyle, TYPOGRAPHY } from "#lib/page-style/choices.ts";
@@ -22,16 +23,18 @@
 
   let { data, form }: PageProps = $props();
 
+  /** The look and the version of it, which its save names. */
+  type OwnStyle = PageStyle & { readonly cid: string };
   /** The answers' fields, whichever of them the last save gave. */
   type Answer = {
     saved?: Theme;
     unchanged?: boolean;
     error?: string;
-    styleSaved?: PageStyle;
+    styleSaved?: OwnStyle;
     styleError?: string;
     attempted?: Partial<PageStyle>;
-    current?: PageStyle;
-    opened?: PageStyle;
+    current?: OwnStyle;
+    opened?: OwnStyle;
   };
   /** What a form says of its last save. A page that loaded with it moves focus there; one said in place does not. */
   type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; loaded?: boolean };
@@ -56,10 +59,15 @@
   let theme = $derived<Theme>(data.theme);
   let themeChosen = $state<Theme | null>(null);
   let themeNote = $state.raw<Said>({ ...themeSaid(loaded), loaded: true });
-  /** The look as last read or saved: a read that fails later keeps the form. */
-  let lastLook = loaded.current ?? loaded.styleSaved ?? untrack(() => data.pageStyle) ?? loaded.opened ?? null;
-  let look = $derived.by<PageStyle | null>(() => (lastLook = data.pageStyle ?? lastLook));
   let lookChosen = $state.raw<Partial<PageStyle>>(loaded.attempted ?? {});
+  /** The look as last read or saved: a read that fails later keeps the form. */
+  const openedLook = openedVersion<OwnStyle>({
+    read: () => data.pageStyle,
+    first: loaded.current ?? loaded.styleSaved ?? loaded.opened ?? null,
+    unsaved: () => Object.keys(lookChosen).length > 0,
+    same: (one, other) => one.accent === other.accent && one.typography === other.typography,
+  });
+  const look = $derived(openedLook.current);
   let lookNote = $state.raw<Said>({ ...lookSaid(loaded), loaded: true });
   const shown = $derived<PageStyle>({ ...(look ?? DEFAULT_STYLE), ...lookChosen });
   /** The form whose save is out: a second submit of it waits for the answer. */
@@ -104,9 +112,9 @@
         return;
       }
       const answer = answerOf(result);
-      if (answer.current !== undefined) look = lastLook = answer.current;
+      if (answer.current !== undefined) openedLook.current = answer.current;
       if (answer.styleSaved !== undefined) {
-        look = lastLook = answer.styleSaved;
+        openedLook.current = answer.styleSaved;
         // A choice made since the submit is not saved yet.
         if (lookChosen !== sent) return;
         lookChosen = {};
@@ -224,6 +232,7 @@
       >
         <input type="hidden" name="was-accent" value={look.accent} />
         <input type="hidden" name="was-typography" value={look.typography} />
+        <input type="hidden" name="was-cid" value={look.cid} />
         <Field.Set>
           <Field.Legend>Colour</Field.Legend>
           <NativeRadioGroup.Root

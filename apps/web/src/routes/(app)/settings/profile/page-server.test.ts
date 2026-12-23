@@ -21,9 +21,9 @@ describe("a profile save sends only the fields the member changed", () => {
   });
 
   test("a changed description leaves the display name as another tab set it", async () => {
-    const shown = { displayName: "Alice", displayNameWas: "Alice", descriptionWas: "Old" };
+    const shown = { cidWas: "opened", displayName: "Alice", displayNameWas: "Alice", descriptionWas: "Old" };
     expect(await actions.default?.(event({ ...shown, description: " New " }))).toEqual({ saved: true });
-    expect(edits()).toEqual([{ description: "New" }]);
+    expect(edits()).toEqual([{ description: "New", cid: "opened" }]);
   });
 
   test("an unchanged form sends nothing, and a field with no rendered value is sent", async () => {
@@ -31,13 +31,13 @@ describe("a profile save sends only the fields the member changed", () => {
     expect(await actions.default?.(event(same))).toEqual({ saved: true });
     expect(edits()).toEqual([]);
     await actions.default?.(event({ displayName: "Bea" }));
-    expect(edits()).toEqual([{ displayName: "Bea" }]);
+    expect(edits()).toEqual([{ displayName: "Bea", cid: "" }]);
   });
 
   test("an unchanged field is not judged, a changed one is", async () => {
     const long = "a".repeat(65);
     await actions.default?.(event({ displayName: long, displayNameWas: long, description: "Hi", descriptionWas: "" }));
-    expect(edits()).toEqual([{ description: "Hi" }]);
+    expect(edits()).toEqual([{ description: "Hi", cid: "" }]);
     expect(await actions.default?.(event({ displayName: long, displayNameWas: "Alice" }))).toMatchObject({
       status: 400,
     });
