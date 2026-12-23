@@ -9,6 +9,7 @@ const EVENTS = [
   "index.event_refused",
   "index.store_failed",
   "index.channel_open",
+  "index.channel_silent",
   "index.channel_closed",
   // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
   "graph.look_failed",

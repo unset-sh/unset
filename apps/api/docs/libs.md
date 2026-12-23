@@ -726,6 +726,11 @@ signatures and structure, backfills a repo when it is added and resends each eve
   public and its `visibility` must apply.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
   indexers may share the channel.
+- A connection is given up when Tap does not open it, or does not answer a ping, within 30 seconds: a frozen Tap keeps
+  its connections open. The health check fails 3 minutes after Tap last answered or an event was last stored.
+- Nothing more is stored from a connection once it ended, since Tap sends what was not acknowledged again, in order. A
+  stop, or a new connection, first waits for the event in hand. While 100 messages wait for the store, the rest stay with
+  Tap.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
   answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the

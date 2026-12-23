@@ -1,6 +1,6 @@
 // Black-box health checks against compose.yaml here, with Docker: the indexer turns healthy after
 // start-up and unhealthy when what it depends on stops answering, and OpenFGA's metrics answer only on its network.
-// The stuck case waits out a 3-minute heartbeat, so the file takes about 5 minutes. HEALTH_STACK=1 turns it on.
+// The two cases without Tap each wait out a 3-minute heartbeat, so the file takes about 10 minutes. HEALTH_STACK=1 turns it on.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 
@@ -56,14 +56,18 @@ describe("the indexer's health check", () => {
     await becomes("indexer", "healthy", 60_000);
   }, 150_000);
 
-  test(
-    "a lost Tap turns the indexer unhealthy, and its return healthy again",
-    async () => {
-      run([...COMPOSE, "stop", "tap"]);
+  // A frozen Tap keeps its connections open, so only its silence shows it.
+  test.each([
+    ["lost", "stop", "start"],
+    ["frozen", "pause", "unpause"],
+  ])(
+    "a %s Tap turns the indexer unhealthy, and its return healthy again",
+    async (_what, lose, back) => {
+      run([...COMPOSE, lose, "tap"]);
       try {
         expect(await becomes("indexer", "unhealthy", STUCK_MS)).toBeLessThan(4.5 * 60_000);
       } finally {
-        run([...COMPOSE, "start", "tap"]);
+        run([...COMPOSE, back, "tap"]);
       }
       await becomes("indexer", "healthy", 120_000);
     },

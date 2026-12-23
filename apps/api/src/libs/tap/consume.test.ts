@@ -62,7 +62,7 @@ test("consume beats on open, after each event and while the channel is idle, and
     log: () => {},
     signal: stop.signal,
     beat: () => void beats.push(Date.now()),
-    idleBeatMs: 20,
+    pingMs: 20,
   });
   const until = async (done: () => boolean) => {
     for (let tries = 0; tries < 100 && !done(); tries++) await Bun.sleep(10);
@@ -122,3 +122,187 @@ test("a step that throws is logged and the messages behind it are still handled"
   await tap.stop(true);
   await running;
 });
+
+/** What a stuck Tap looks like: the kernel takes the connection, and this answers with `reply` and then nothing. */
+function silentTap(reply: (key: string) => string | undefined) {
+  let connections = 0;
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: {
+      open: () => void (connections += 1),
+      data: (socket, data) => {
+        const key = /sec-websocket-key: (.+)\r\n/i.exec(data.toString())?.[1];
+        const answer = key === undefined ? undefined : reply(key);
+        if (answer !== undefined) socket.write(answer);
+      },
+    },
+  });
+  return {
+    url: new URL(`http://127.0.0.1:${server.port}`),
+    connections: () => connections,
+    stop: () => server.stop(true),
+  };
+}
+const upgraded = (key: string) => {
+  const accept = new Bun.CryptoHasher("sha1").update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest("base64");
+  return `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`;
+};
+async function until(done: () => boolean, withinMs = 3_000) {
+  const end = Date.now() + withinMs;
+  while (!done() && Date.now() < end) await Bun.sleep(5);
+}
+const event = (id: number) => JSON.stringify({ ...(JSON.parse(raw) as object), id });
+
+test.each([
+  ["stays open and says nothing", upgraded, 1],
+  ["takes a connection and never answers it", () => undefined, 0],
+])("a Tap that %s is given up and tried again, and no beat hides it", async (_what, reply, opened) => {
+  const tap = silentTap(reply);
+  const stop = new AbortController();
+  const logs: string[] = [];
+  let beats = 0;
+  const running = consume({
+    url: tap.url,
+    store: { apply: async () => {} },
+    log: (name) => void logs.push(name),
+    signal: stop.signal,
+    beat: () => void (beats += 1),
+    pingMs: 30,
+  });
+  await until(() => tap.connections() > 1);
+  expect(tap.connections()).toBeGreaterThan(1);
+  // The first connection's opening is all there was to beat for.
+  expect(beats).toBeLessThanOrEqual(2 * opened);
+  expect(logs).toContain("channel_closed");
+  stop.abort();
+  await running;
+  tap.stop();
+});
+
+/** A Tap that hands each connection its messages, and what it was told is stored. */
+function tapWith(messages: (connection: number) => readonly string[]) {
+  const acks: number[] = [];
+  const open: Bun.ServerWebSocket<undefined>[] = [];
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request, at) => (at.upgrade(request) ? undefined : new Response(null, { status: 400 })),
+    websocket: {
+      open: (socket: Bun.ServerWebSocket<undefined>) => {
+        open.push(socket);
+        for (const message of messages(open.length)) socket.send(message);
+      },
+      message: (_socket, message) => void acks.push((JSON.parse(String(message)) as { id: number }).id),
+    },
+  });
+  return { url: new URL(`http://127.0.0.1:${server.port}`), acks, open, stop: () => server.stop(true) };
+}
+
+test("what a dropped connection left waiting is not stored: Tap sends it again, in its order", async () => {
+  const tap = tapWith((connection) => (connection === 1 ? [event(1), event(2)] : [event(3)]));
+  const stop = new AbortController();
+  const first = Promise.withResolvers<void>();
+  const stored: number[] = [];
+  const running = consume({
+    url: tap.url,
+    store: {
+      apply: async ({ id }) => {
+        if (id === 1) await first.promise;
+        stored.push(id);
+      },
+    },
+    log: () => {},
+    signal: stop.signal,
+  });
+  await until(() => tap.open.length === 1);
+  await Bun.sleep(50);
+  tap.open[0]?.close();
+  await Bun.sleep(50);
+  first.resolve();
+  await until(() => tap.acks.includes(3));
+  expect(stored).toEqual([1, 3]);
+  stop.abort();
+  await running;
+  await tap.stop();
+});
+
+test("a stop finishes the event in hand and says so to Tap, and begins no other", async () => {
+  const tap = tapWith(() => [event(1), event(2)]);
+  const stop = new AbortController();
+  const [began, first] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const stored: number[] = [];
+  let ended = false;
+  const running = consume({
+    url: tap.url,
+    store: {
+      apply: async ({ id }) => {
+        began.resolve();
+        await first.promise;
+        stored.push(id);
+      },
+    },
+    log: () => {},
+    signal: stop.signal,
+  }).then(() => {
+    ended = true;
+  });
+  await began.promise;
+  stop.abort();
+  await Bun.sleep(50);
+  expect(ended).toBe(false);
+  first.resolve();
+  await running;
+  await until(() => tap.acks.length > 0);
+  expect({ stored, acks: tap.acks }).toEqual({ stored: [1], acks: [1] });
+  await tap.stop();
+});
+
+test("a long backlog stays with Tap while the store is slow, and all of it is stored", async () => {
+  const COUNT = 1_500;
+  const big = (id: number) =>
+    JSON.stringify({
+      id,
+      type: "identity",
+      identity: { ...(JSON.parse(raw) as { identity: object }).identity, pad: "x".repeat(20_000) },
+    });
+  let sent = 0;
+  const server = Bun.serve({
+    port: 0,
+    fetch: (request, at) => (at.upgrade(request) ? undefined : new Response(null, { status: 400 })),
+    websocket: {
+      open: (socket) => more(socket),
+      drain: (socket) => more(socket),
+      message: () => {},
+    },
+  });
+  // Sends until the connection is full, as a server that heeds a slow reader does.
+  function more(socket: Bun.ServerWebSocket<undefined>) {
+    while (sent < COUNT) {
+      sent += 1;
+      if (socket.send(big(sent)) <= 0) return;
+    }
+  }
+  const stop = new AbortController();
+  const first = Promise.withResolvers<void>();
+  let stored = 0;
+  const running = consume({
+    url: new URL(`http://127.0.0.1:${server.port}`),
+    store: {
+      apply: async () => {
+        await first.promise;
+        stored += 1;
+      },
+    },
+    log: () => {},
+    signal: stop.signal,
+  });
+  await until(() => sent > 100);
+  await Bun.sleep(300);
+  expect(sent).toBeLessThan(COUNT);
+  first.resolve();
+  await until(() => stored === COUNT, 8_000);
+  expect(stored).toBe(COUNT);
+  stop.abort();
+  await running;
+  await server.stop(true);
+}, 15_000);

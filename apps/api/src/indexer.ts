@@ -11,8 +11,10 @@ import { consume } from "./libs/tap/consume.ts";
 import { createLogger } from "./shared/log/index.ts";
 
 const EVENTS = {
+  store_failed: "index.store_failed",
   event_refused: "index.event_refused",
   channel_open: "index.channel_open",
+  channel_silent: "index.channel_silent",
   channel_closed: "index.channel_closed",
 } as const;
 
@@ -49,7 +51,9 @@ const running = (async () => {
       url: new URL(config.TAP_URL),
       store: createIndexWriter(pool),
       log: (event, fields) =>
-        event === "store_failed" ? log.warn("index.store_failed", fields) : log.info(EVENTS[event], fields),
+        event === "store_failed" || event === "channel_silent"
+          ? log.warn(EVENTS[event], fields)
+          : log.info(EVENTS[event], fields),
       authorization: `Basic ${btoa(`admin:${config.TAP_ADMIN_PASSWORD.reveal()}`)}`,
       signal: shutdown.signal,
       beat: pulse.beat,
