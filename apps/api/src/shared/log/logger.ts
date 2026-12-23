@@ -74,13 +74,14 @@ const EVENTS = [
   "lease.lost",
   // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
   "lease.sweep_done",
-  // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
-  // damaged); the row is deleted. The kind is `state` or `session`, never the key.
+  // The OAuth stores: a stored value whose seal did not open (moved to another row, damaged, or under another key of the
+  // same id). The kind is `state` or `session`, whose row is deleted, or `group_grant` or `group_grant_end`, whose row is
+  // kept; never the key.
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
   // Community grants of deleted accounts (wiring/group-grant-ends.ts): how many their communities' servers took back, and
-  // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
+  // how many were dropped without that, by reason: refused, expired or never_tried. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
   // The health answer could not count the grants kept past their time.

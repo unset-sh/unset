@@ -204,21 +204,29 @@ test("someone who comes back never gets an old grant, and keeps the one they mad
   expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-new");
 });
 
-test("a grant under a key this copy lacks waits for one that has it; one that can't be opened goes", async () => {
+test("a grant that does not open waits for the key that opens it, also when a key id was used again", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
   await leaves(MEMBER);
   const { asked, pass } = await servers();
   await pass(0, endsUnder(sealerWith("k2", 8)));
+  await pass(16, endsUnder(sealerWith("k1", 8)));
   expect(asked).toEqual([]);
   expect(await kept()).toBe("1");
-  await pass(20);
+  expect(logged).toEqual([
+    ["oauth.unseal_key_missing", { kind: "group_grant_end" }],
+    ["oauth.unseal_failed", { kind: "group_grant_end" }],
+  ]);
+  await pass(80);
   expect(asked).toEqual(["rt-one"]);
   expect(await kept()).toBe("0");
   const moved = sealer.sealJson({}, sealContext("app.group_grant_end.sealed", "another-row"));
   await admin(`INSERT INTO app.group_grant_end (id, sealed, expires_at)
     VALUES (gen_random_uuid(), '${moved}', now() + interval '1 day')`);
   await pass();
+  expect(await kept()).toBe("1");
+  await pass(DAY);
   expect(await kept()).toBe("0");
+  expect(logged.at(-1)).toEqual(["community.grant_unrevoked", { count: 1, reason: "expired" }]);
 });
 
 test("one the queue was away for past its 24 hours is counted, and goes once the queue is back", async () => {

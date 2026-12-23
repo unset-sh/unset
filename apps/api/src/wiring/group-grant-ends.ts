@@ -19,10 +19,8 @@ type Deps = {
 export function createGrantEndPass({ log, ends, revoke, now = () => new Date() }: Deps) {
   const end = async (grant: GrantEnd<EndedGrant>, signal: AbortSignal) => {
     const { id } = grant;
-    if ("closed" in grant) {
-      if (grant.closed === "unreadable") await ends.drop(id);
-      return grant.closed;
-    }
+    // Kept for its next try, until its time is over.
+    if ("closed" in grant) return grant.closed;
     const answer = await revoke(grant.value, signal);
     if (answer.outcome !== "later") await ends.drop(id);
     else if (answer.notBefore !== undefined) await ends.notBefore(id, answer.notBefore);
@@ -40,10 +38,8 @@ export function createGrantEndPass({ log, ends, revoke, now = () => new Date() }
       const ended = await Promise.all(due.map((grant) => end(grant, signal)));
       const revoked = ended.filter((outcome) => outcome === "revoked").length;
       if (revoked > 0) log.info("community.grant_revoked", { count: revoked });
-      for (const reason of ["refused", "unreadable"] as const) {
-        const dropped = ended.filter((outcome) => outcome === reason).length;
-        if (dropped > 0) log.warn("community.grant_unrevoked", { count: dropped, reason });
-      }
+      const refused = ended.filter((outcome) => outcome === "refused").length;
+      if (refused > 0) log.warn("community.grant_unrevoked", { count: refused, reason: "refused" });
     }
   };
 }
