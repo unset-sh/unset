@@ -81,7 +81,7 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: apps/web
         run: bun run prerequisites && bun run build && bun run e2e:built-web
-      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race)
+      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -91,7 +91,8 @@ jobs:
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
               ./apps/api/src/libs/atproto/space-reader.check.ts \
-              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
+              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
+              ./apps/api/src/wiring/bookmarks.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser

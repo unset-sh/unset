@@ -61,7 +61,7 @@
     "check:relationships": "bun test ./apps/api/src/wiring/relationships.check.ts",
     "check:audiences": "bun test --timeout 60000 ./apps/api/src/wiring/audience-table.check.ts",
     "check:communities": "bun test ./apps/api/src/wiring/community-rights.check.ts",
-    "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts",
+    "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts ./apps/api/src/wiring/bookmarks.check.ts",
     "format": "bun fmt",
     "boundaries": "bun --bun depcruise packages scripts deploy apps/chat-server-policy/test --config .dependency-cruiser.cjs",
     "generate": "bun run --filter '*' generate",
