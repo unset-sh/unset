@@ -1,8 +1,8 @@
-// The job for one event about a member and one of their plugins (domains/plugins/events.ts). It carries identifiers
+// The job for one event about a member and one of their plugins (modules/plugins/events.ts). It carries identifiers
 // only: whether the plugin may run is read when it starts, and again for every call it makes. A run that could not be
 // made or was cut off fails its job, which the queue tries again; what the plugin itself does wrong is logged and over.
-import { type Occurrence, parseOccurrence } from "../../domains/plugins/events.ts";
-import type { RunOutcome } from "../../domains/plugins/index.ts";
+import { type Occurrence, parseOccurrence } from "./events.ts";
+import type { RunOutcome } from "./broker.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 export type PluginEventPorts = {

@@ -8,7 +8,7 @@ import {
   RUN_GRACE_MS,
   type RunCall,
   type RunOutcome,
-} from "../../domains/plugins/index.ts";
+} from "../../modules/plugins/broker.ts";
 
 /** How long Core takes over one call before it answers `unavailable`. */
 export const CALL_TIMEOUT_MS = 5_000;

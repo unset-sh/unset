@@ -13,7 +13,7 @@ import {
 } from "../libs/postgres/chat-account-store.ts";
 import { createChatJtiStore } from "../libs/postgres/chat-jti-store.ts";
 import { createChatNotice } from "../domains/chat/notice.ts";
-import { areFriends } from "../domains/graph/friendships.ts";
+import { areFriends } from "../modules/graph/friendships.ts";
 import { chatNoticeMail } from "../modules/chat/notices.ts";
 import { createChat } from "../modules/chat/service.ts";
 import { warnOnFailure } from "../shared/log/index.ts";

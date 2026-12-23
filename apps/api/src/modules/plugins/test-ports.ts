@@ -1,5 +1,5 @@
 // Test support: installations and stored values kept in memory, as the real stores answer them.
-import type { HeldInstallation, InstallationState, PluginData } from "./index.ts";
+import type { HeldInstallation, InstallationState, PluginData } from "./broker.ts";
 
 /** A record as the store reads it. What was saved stands for its version here, so another object is another version. */
 const versions = new WeakMap<InstallationState, string>();

@@ -2,7 +2,7 @@
 // ended. Sessions, permissions, locks and rows are real, in Postgres; the caller brings the members' data servers, in
 // memory (access-removal.integration.test.ts) or real (access-removal.check.ts).
 import { createPublicPages } from "../shared/authz/public-page.ts";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { didDocument, online, plcAnswering } from "../libs/atproto/identity.fake.ts";

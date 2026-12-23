@@ -17,7 +17,7 @@ import type { Secret } from "@unset-sh/server-kit";
 import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type Grant } from "@unset-sh/plugin-contract";
-import type { InstallationProjection } from "../../domains/plugins/index.ts";
+import type { InstallationProjection } from "../../modules/plugins/broker.ts";
 
 // The domain's port (shared/authz) and packages/authz each spell out the resources, actions and decisions, since the
 // domain imports no package. These lines fail the type check when the two differ.

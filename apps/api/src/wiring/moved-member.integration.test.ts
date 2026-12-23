@@ -4,7 +4,7 @@
 // which runs what it is asked to at once.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
-import { world } from "../domains/graph/test-world.ts";
+import { world } from "../modules/graph/test-world.ts";
 import { WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import { didDocument, identityOver, plcAnswering, TEST_PLC } from "../libs/atproto/identity.fake.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";

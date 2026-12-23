@@ -7,7 +7,7 @@ import {
   type PackageStore,
   type PluginCatalog,
   parsePackageIndex,
-} from "../../domains/plugins/index.ts";
+} from "../../modules/plugins/broker.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 /** How long a package that could not be read is left before it is tried again. */

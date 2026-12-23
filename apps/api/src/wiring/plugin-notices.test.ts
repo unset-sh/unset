@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../shared/identity/index.ts";
-import type { Notification } from "../../shared/notifications.ts";
-import type { Choice } from "../../modules/preferences/notification-settings/settings.ts";
+import type { Did } from "../shared/identity/index.ts";
+import type { Notification } from "../shared/notifications.ts";
+import type { Choice } from "../modules/preferences/notification-settings/settings.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 
 const member = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

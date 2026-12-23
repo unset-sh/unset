@@ -15,7 +15,7 @@ export const WHOLE_PAGE = "";
  */
 export const REOPENED = "/";
 /**
- * The `card` of the row that is new each time the member ends something with someone (domains/graph/ended.ts), kept as
+ * The `card` of the row that is new each time the member ends something with someone (modules/graph/ended.ts), kept as
  * REOPENED is: their page may show someone less, and whatever they began before that is older than it.
  */
 export const ENDED = "/ended";

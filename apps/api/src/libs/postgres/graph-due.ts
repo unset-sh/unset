@@ -1,6 +1,6 @@
 // The members whose follows, friendships and inbox something must still be done for, in app.graph_due as `backend`: one
 // row per member. The records in the members' own spaces say what; the row says that, when, and where the last visit
-// stopped. The queue only says when to look (server/jobs/graph-visit.ts). A visit is counted before it starts and leaves
+// stopped. The queue only says when to look (modules/graph/graph-visit.ts). A visit is counted before it starts and leaves
 // the row due again, so a process that dies loses neither row nor place.
 //
 // `version` changes with every ask and every visit. The place column holds `visit|place`: the version of the visit under

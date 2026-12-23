@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { UNREAD } from "../../domains/graph/graph.ts";
+import { UNREAD } from "./graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { type GraphVisitPorts, NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "./graph-visit.ts";
 

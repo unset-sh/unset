@@ -284,7 +284,7 @@ export const pageUnpublished = app.table("page_unpublished", {
 });
 
 /**
- * Access a member has taken back and whose records may still say otherwise (apps/api domains/graph/ended.ts): written
+ * Access a member has taken back and whose records may still say otherwise (apps/api modules/graph/ended.ts): written
  * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
  * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
  * friendship it ends, once that is known, and `record` names the record they meant, by its time and request.
@@ -331,7 +331,7 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
-  // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
+  // Where the last visit stopped in the member's inbox (apps/api modules/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
   /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
   owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
@@ -394,7 +394,7 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * A member's installation of a plugin (apps/api modules/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
  * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
  * revocation or a failed write never grants more than this row.

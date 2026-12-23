@@ -1,7 +1,7 @@
 // One visit to one member's follows, friendships and inbox, the graph job's work (wiring/graph-job.ts): counted in
 // Postgres before it starts, and the member leaves the queue only when the visit found nothing left to do. When the
 // next one is stays in Postgres (libs/postgres/graph-due.ts), so losing the job queue or the process costs time only.
-import { UNREAD } from "../../domains/graph/graph.ts";
+import { UNREAD } from "./graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
 /**

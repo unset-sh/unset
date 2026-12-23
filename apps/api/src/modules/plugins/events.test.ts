@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { parseOccurrence, raiseFor } from "./events.ts";
-import type { HeldInstallation } from "./index.ts";
+import type { HeldInstallation } from "./broker.ts";
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const PROFILE = "sh.unset.plugin.event.profileChanged";

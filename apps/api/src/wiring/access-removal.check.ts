@@ -4,8 +4,8 @@
 //   bun run check:removals
 // It starts its own containers and removes them. It fails, not skips, without Docker and the Postgres PGHOST names.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { AccessEnded } from "../domains/graph/ended.ts";
-import { spaceOf } from "../domains/graph/graph.ts";
+import type { AccessEnded } from "../modules/graph/ended.ts";
+import { spaceOf } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";

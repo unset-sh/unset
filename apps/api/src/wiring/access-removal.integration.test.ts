@@ -1,10 +1,10 @@
 // Someone taken off a relationship gets nothing more through it from that moment, over HTTP: with the data server of the
 // member who ended it away, with an answer already on its way, on another copy of the API, and whatever is asked in
 // between. Sessions, locks, permissions and what was ended are real, in Postgres. The members' data servers are in memory
-// (domains/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
+// (modules/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
-import { A as OWNER, B as READER, world } from "../domains/graph/test-world.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import { A as OWNER, B as READER, world } from "../modules/graph/test-world.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";

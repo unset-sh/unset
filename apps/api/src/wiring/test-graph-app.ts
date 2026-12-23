@@ -1,8 +1,8 @@
 // The API's graph job (graph-job.ts) as a process of its own, for graph-job.integration.test.ts: its queue, locks and
-// Postgres are the real ones. The members' spaces, inboxes and lists are the test's (domains/graph/test-world.ts), asked
+// Postgres are the real ones. The members' spaces, inboxes and lists are the test's (modules/graph/test-world.ts), asked
 // over HTTP, so processes share them and the test can hold a call or take their hosts away.
 import type { Connection } from "@unset-sh/server-kit";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";

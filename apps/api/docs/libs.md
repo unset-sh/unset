@@ -557,7 +557,7 @@ flowchart TD
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
-- **A request asks first** (`domains/graph/publish.ts`): before it changes a relationship or the public copies, it asks
+- **A request asks first** (`modules/graph/publish.ts`): before it changes a relationship or the public copies, it asks
   for a visit in a minute, and takes that back once everything is done. A request that is cut off is therefore finished
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
@@ -570,8 +570,8 @@ flowchart TD
 
 Taking someone off the people chosen or the followers, unfollowing, withdrawing or ending a friendship, and
 blocking is recorded in `app.access_ended` before anything else
-([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `domains/graph/ended.ts` says who
-is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
+([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `modules/graph/ended.ts` says who
+is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
 
 - The row, a visit in a minute and a new version of the page are one transaction, made before the lock is asked for.
 - The request then changes the records under the member's lock. When that fails it answers `waiting`, and the visit goes on.
@@ -581,7 +581,7 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
   gone. A step that lets someone in reads both people's versions before it waits for the lock and compares them inside
   it. So what was asked for last holds even when it is finished by then. An unrelated end by one of the two in that moment
   stops the step as well, and the member tries again.
-- `admit` (`domains/graph/context.ts`) is the only way onto a list; the type of `members` has no `add` for anything else.
+- `admit` (`modules/graph/context.ts`) is the only way onto a list; the type of `members` has no `add` for anything else.
   In one transaction it compares the versions once more, sees that neither account is erased, and writes a row
   `admit_followers`, `admit_friends` or `admit_chosen` with the list's owner as `actor`. After the write to the list it
   forgets the row, or takes the person off again when the row is `stale`.
@@ -626,7 +626,7 @@ queue, takes the other member's host away and shifts the clock.
 ## Plugin events
 
 When a member saves their profile, each of their plugins that asked for the event runs, by the job `plugin-event`
-(`wiring/plugin-events.ts`, `server/jobs/plugin-events.ts`, `domains/plugins/events.ts`).
+(`wiring/plugin-events.ts`, `modules/plugins/plugin-events.ts`, `modules/plugins/events.ts`).
 
 ```mermaid
 flowchart LR

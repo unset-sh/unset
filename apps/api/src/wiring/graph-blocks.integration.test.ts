@@ -2,7 +2,7 @@
 // The members' personal data servers, their handles and their notification settings stand in, and a request can be held
 // while it is announced. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
