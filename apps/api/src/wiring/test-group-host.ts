@@ -7,7 +7,6 @@ import { Secret } from "@unset-sh/server-kit";
 import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
 import { MEMBER_METHODS, membersSpace } from "../libs/atproto/group-host/membership.ts";
 import { testClient, testMembers } from "../libs/atproto/group-host/test-members.ts";
-import { xrpc } from "../libs/atproto/pds/space-client.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
 import type { Fetch } from "../libs/egress/index.ts";
@@ -125,18 +124,24 @@ export async function startGroupHost() {
     if (!response.ok) throw new Error(`${method}: ${JSON.stringify(answer)}`);
     return answer;
   };
-  /** The same as the group, in `space`, for `member`. */
-  const askAsGroup = async (member: Did, group: Did, space: string, method: string, body: Record<string, unknown>) => {
+  /** The same as the group, in `space`, for `member`: a procedure with `body`, else a query for the space. */
+  const askAsGroup = async (member: Did, group: Did, space: string, method: string, body?: Record<string, unknown>) => {
     const session = await asGroup(through())(member, group, space);
     if (!session.ok) throw new Error(`as the group: ${session.failure}`);
-    return xrpc(session.value, method, { body });
+    const response = await (body === undefined
+      ? session.value.fetchHandler(`/xrpc/${method}?${new URLSearchParams({ space }).toString()}`, { method: "GET" })
+      : session.value.fetchHandler(`/xrpc/${method}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        }));
+    const answer = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!response.ok) throw new Error(`${method}: ${JSON.stringify(answer)}`);
+    return answer;
   };
   /** What the host says the policy of `space` is now. */
-  const policyOf = async (admin: Did, group: Did, space: string) => {
-    const session = await asGroup(through())(admin, group, space);
-    if (!session.ok) throw new Error(`as the group: ${session.failure}`);
-    return (await xrpc(session.value, "com.atproto.space.getSpace", { query: { space } })).policy;
-  };
+  const policyOf = async (admin: Did, group: Did, space: string) =>
+    (await askAsGroup(admin, group, space, "com.atproto.space.getSpace")).policy;
   const newPerson = async (): Promise<Did> => {
     const { did, publicKey } = await members.make();
     await loopbackFetch(`http://127.0.0.1:${directory.port}/${did}`, {

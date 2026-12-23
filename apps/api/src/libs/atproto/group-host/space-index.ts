@@ -1,11 +1,11 @@
 // The group host's index of one of a group's spaces (org.atgrp.internal.listSpaceRecords), read whole. The host asks the
 // space's policy again for every page. A page it cannot give, or gives in a shape its lexicon does not have, fails the
 // read: taken for the end, it would show a tab without some of its cards, and save the page over without them.
-import { BodyTooLargeError } from "@unset-sh/server-kit";
 import type { MemberFailure } from "../../../modules/communities/contracts.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Fetch } from "../../egress/index.ts";
-import { pagesOf } from "../listing.ts";
+import type { Json } from "../as-sent.ts";
+import { charge, isTooLarge, listingAllowance, type PageQuery, pagesOf } from "../listing.ts";
 
 export const LIST_RECORDS = "org.atgrp.internal.listSpaceRecords";
 /** How long the host has for one answer to a member, every page of it and their PDS's signature included. */
@@ -32,18 +32,8 @@ class NoPage extends Error {
   }
 }
 
-const isIndexed = (entry: unknown): boolean => {
-  const { uri, repo, cid } = (entry ?? {}) as Record<string, unknown>;
-  return typeof uri === "string" && typeof repo === "string" && typeof cid === "string";
-};
-
-/** `text` when it is a page as the lexicon has it. listing.ts takes a cursor that is no text for the last page. */
-function page(text: string): string {
-  const { records, cursor } = JSON.parse(text) as { records?: unknown; cursor?: unknown };
-  if (!Array.isArray(records) || !records.every(isIndexed)) throw new Error("The host answered no list of records");
-  if (cursor !== undefined && typeof cursor !== "string") throw new Error("The host answered a cursor that is none");
-  return text;
-}
+const isIndexed = ({ uri, repo, cid }: Json): boolean =>
+  typeof uri === "string" && typeof repo === "string" && typeof cid === "string";
 
 const refusal = (status: number, error: unknown): MemberFailure => {
   if (status >= 500) return "host_unreachable";
@@ -77,8 +67,8 @@ export async function readIndex(
   at: { readonly group: Did; readonly space: string; readonly collection: string },
   take: (records: readonly IndexedRecord[]) => boolean | void,
 ): Promise<MemberFailure | "no_space" | undefined> {
-  const ask = async (query: { readonly limit: number; readonly cursor?: string }) => {
-    const { limit, ...cursor } = query;
+  const left = listingAllowance();
+  const ask = async ({ limit, ...cursor }: PageQuery) => {
     const params = new URLSearchParams({ ...at, limit: String(limit), ...cursor });
     let response: Response;
     let text: string;
@@ -90,15 +80,18 @@ export async function readIndex(
       text = await response.text();
     } catch (error) {
       // listing.ts asks for fewer records after an answer that was too large.
-      if (error instanceof BodyTooLargeError) throw error;
+      if (isTooLarge(error)) throw error;
       throw new NoPage("host_unreachable");
     }
-    if (response.ok) return page(text);
-    const error = errorOf(text);
-    throw new NoPage(refusal(response.status, error), error);
+    if (!response.ok) {
+      const error = errorOf(text);
+      throw new NoPage(refusal(response.status, error), error);
+    }
+    const { records, cursor: next } = (await (await charge(new Response(text), left)).json()) as Json;
+    return { entries: records, cursor: next };
   };
   try {
-    for await (const records of pagesOf("records", ask))
+    for await (const records of pagesOf(ask, isIndexed, left))
       if (take(records as unknown as readonly IndexedRecord[]) === false) return undefined;
     return undefined;
   } catch (error) {

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
+import { sessionOver } from "../pds/test-session.ts";
 import { createGroupMembership } from "./membership.ts";
 
 const HOST = "did:web:groups.unset.test";
@@ -52,13 +53,11 @@ function membership(
       expect([member, group]).toEqual([as, GROUP]);
       return {
         ok: true,
-        value: {
-          fetchHandler: async (path: string, init: RequestInit) => {
-            const body = typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
-            wrote.push({ space, path, body });
-            return asTheGroup(path, body);
-          },
-        },
+        value: sessionOver(async ({ pathname: path }, init) => {
+          const body = typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : undefined;
+          wrote.push({ space, path, body });
+          return asTheGroup(path, body);
+        }),
       };
     },
     fetch: async (input, init) => {

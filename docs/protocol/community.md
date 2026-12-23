@@ -167,8 +167,9 @@ gives read to each role that reads the tab; a fresh token then holds those write
 `forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under the
 Postgres lock a member's own page takes, named by the group and the tab: the host takes no swap, so each save reads the
 tab after the one before it is written, and two admins' new cards both stay on its page. A save asks whether it still
-holds that lock before each write to the host (a picture, the space, its policy and the cards), so one that lost it while
-waiting for a new token writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
+holds that lock as each write leaves for the host (a picture, the space, its policy and the cards), also when the write
+is sent again with a new nonce. So one that lost it writes nothing more and reports its cards as unsaved. Only a write
+already sent can still land.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an

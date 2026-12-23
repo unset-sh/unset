@@ -1,6 +1,7 @@
 // Who may read and write a community tab's space, as its org.atgrp.policy says it: the one unset makes a tab with, and
 // the one change unset makes to it later. A community's admins may change it with any app that manages groups, and what
 // they changed stays: a save never puts the first policy back.
+import type { Client } from "@atproto/lex-client";
 import { JOIN_FORM_COLLECTION } from "../../../modules/communities/join-form.ts";
 import type { CommunityTab } from "../../../modules/communities/contracts.ts";
 import { EDITOR_ROLE, readersOf } from "../../../modules/communities/tabs.ts";
@@ -8,8 +9,7 @@ import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { xrpc } from "../pds/space-client.ts";
-import type { GroupSession } from "./as-group.ts";
+import { spacePolicy } from "../pds/space-client.ts";
 import { TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
@@ -62,11 +62,11 @@ const earlierEdits = (group: Did, tab: Tab): readonly string[] =>
  * widen: an admin took them away or drew them up differently.
  */
 export async function widerPolicy(
-  session: GroupSession,
+  asGroup: Client,
   group: Did,
   tab: Tab,
-): Promise<Readonly<Record<string, unknown>> | undefined> {
-  const { policy } = await xrpc(session, "com.atproto.space.getSpace", { query: { space: tabSpace(group, tab) } });
+): Promise<{ readonly $type: string; readonly [field: string]: unknown } | undefined> {
+  const policy = await spacePolicy(asGroup, tabSpace(group, tab));
   const { $type, grants } = (policy ?? {}) as { readonly $type?: unknown; readonly grants?: unknown };
   if ($type !== "org.atgrp.policy" || !Array.isArray(grants)) return undefined;
   const earlier = earlierEdits(group, tab);
@@ -83,5 +83,5 @@ export async function widerPolicy(
       }),
     };
   });
-  return widened ? { ...(policy as object), grants: next } : undefined;
+  return widened ? { ...(policy as object), $type, grants: next } : undefined;
 }

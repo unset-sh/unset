@@ -11,6 +11,7 @@ import { tabPolicy } from "../libs/atproto/group-host/tab-policy.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -107,7 +108,7 @@ function groupHost(
       asGroup: async () => {
         const token = (tokens += 1);
         if (token > 1) await host.renewing?.();
-        return { ok: true, value: { fetchHandler: (path, init) => write(token, path, init ?? {}) } };
+        return { ok: true, value: sessionOver(({ pathname }, init) => write(token, pathname, init)) };
       },
       stillHeld: lease.stillHeld,
     }),
@@ -183,7 +184,8 @@ test.each([
   {
     name: "while the host refuses the commit",
     host: { answer: async (nsid: string) => (nsid === "applyWrites" ? (await cutTurns(), refused()) : undefined) },
-    sent: ["applyWrites"],
+    // It still reads the policy, which needs no turn, and changes nothing.
+    sent: ["applyWrites", "getSpace"],
   },
   {
     name: "while a new token is asked for, after the tab's policy changed",

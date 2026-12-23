@@ -12,7 +12,8 @@ import {
 import type { Did } from "../../../shared/identity/index.ts";
 import type { MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
-import { xrpc } from "../pds/space-client.ts";
+import { createSpace, putRecord, updateSpace } from "../pds/space-client.ts";
+import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
@@ -71,9 +72,12 @@ export function createJoinForms(options: JoinFormsOptions) {
       if (!listed.ok) return listed;
       if (!first.ok) return first;
       const put = (session: GroupSession) =>
-        xrpc(session, "com.atproto.space.putRecord", {
-          body: { space, repo: group, collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY, record },
-        });
+        putRecord(
+          memberClient(session, group),
+          space,
+          { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY },
+          record,
+        );
       /** A fresh token, after the space or its policy changed, with the writes the policy now gives. */
       const again = async () => {
         const next = await options.asGroup(member, group, space);
@@ -83,8 +87,10 @@ export function createJoinForms(options: JoinFormsOptions) {
       };
       try {
         if (!listed.exists) {
-          await xrpc(first.value, "com.atproto.space.createSpace", {
-            body: { spaceType: TAB_SPACE_TYPE, skey: "public", policy: tabPolicy(group, "public") },
+          await createSpace(memberClient(first.value, group), {
+            spaceType: TAB_SPACE_TYPE,
+            skey: "public",
+            policy: tabPolicy(group, "public"),
           });
           return await again();
         }
@@ -93,9 +99,9 @@ export function createJoinForms(options: JoinFormsOptions) {
           return { ok: true, value: null };
         } catch (error) {
           if (failureOf(error) !== "forbidden") throw error;
-          const policy = await widerPolicy(first.value, group, "public");
+          const policy = await widerPolicy(memberClient(first.value, group), group, "public");
           if (policy === undefined) throw error;
-          await xrpc(first.value, "com.atproto.space.updateSpace", { body: { space, policy } });
+          await updateSpace(memberClient(first.value, group), space, policy);
           return await again();
         }
       } catch (error) {
