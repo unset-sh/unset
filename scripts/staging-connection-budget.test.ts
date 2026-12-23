@@ -24,6 +24,8 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
   return value;
 }
 
+/** Only a superuser gets the last ones (superuser_reserved_connections, whose default in PostgreSQL 18 is 3). */
+const RESERVED = 3;
 /** API copies at once in the middle of a restart, one of them still ending its work. */
 const COPIES = 3;
 const FIXED = await fixedPools();
@@ -45,9 +47,9 @@ test("every pool, of three APIs mid-restart, and the superuser slots fit under m
   const max = Number(flag?.split("=")[1]);
   const used = Object.fromEntries(Object.entries(POOLS).map(([service, pools]) => [service, pools()]));
   expect(Object.values(used).every((count) => Number.isInteger(count) && count > 0)).toBe(true);
-  // superuser_reserved_connections defaults to 3 (PostgreSQL 18, runtime-config-connection).
-  const total = Object.values(used).reduce((sum, count) => sum + count, 0) + (COPIES - 1) * (used.api ?? 0) + 3;
-  expect(total).toBeLessThanOrEqual(max);
+  const total = Object.values(used).reduce((sum, count) => sum + count, 0) + (COPIES - 1) * (used.api ?? 0);
+  // The nightly dump, one database at a time (backup.sh), and the health check are the superuser's: two of the reserved.
+  expect(total).toBeLessThanOrEqual(max - RESERVED);
 });
 
 test("each login admits every pool that uses it, of three APIs mid-restart", async () => {
@@ -70,17 +72,16 @@ test("every service that reaches the app Postgres is counted", () => {
   expect(onPostgres.filter((name) => !(name in POOLS))).toEqual([]);
 });
 
-test("on K3s the pools of three APIs, one still stopping, fit what their logins and Postgres admit", async () => {
+test("on K3s the pools of two APIs and two still stopping fit what their logins and Postgres admit", async () => {
   const root = join(import.meta.dir, "..", "deploy");
   type Workload = {
     kind: string;
     metadata: { name: string };
     spec: {
       replicas?: number;
-      minReadySeconds?: number;
       strategy?: { rollingUpdate?: { maxSurge?: number; maxUnavailable?: number } };
       template?: {
-        spec: { terminationGracePeriodSeconds?: number; containers: { env?: { name: string; value?: string }[] }[] };
+        spec: { containers: { env?: { name: string; value?: string }[] }[] };
       };
     };
   };
@@ -106,14 +107,14 @@ test("on K3s the pools of three APIs, one still stopping, fit what their logins 
     declarations(schema).find((declaration) => declaration.key === key)?.default;
   const ofApi = (key: string) => set("api", key, shared, defaultOf(backendConfig, key));
 
-  const { replicas = 1, strategy, minReadySeconds = 0, template } = named("api");
+  const { replicas = 1, strategy } = named("api");
   const { maxSurge, maxUnavailable } = strategy?.rollingUpdate ?? {};
   if (maxSurge === undefined || maxUnavailable === undefined) throw new Error("the API's rollout is not set");
-  // A copy that is stopping no longer counts for Kubernetes, and may live for its grace period more. Unless a new copy
-  // has to be ready for longer than that, the ones stopped before are still there when the next are stopped.
-  const waits = minReadySeconds > (template?.spec.terminationGracePeriodSeconds ?? 30);
-  const copies = replicas + maxSurge + (waits ? maxUnavailable : replicas);
-  expect(copies).toBe(3);
+  expect(maxUnavailable + maxSurge).toBeGreaterThan(0);
+  // A copy that is stopping no longer counts for Kubernetes, which promises no time by which it has gone. So every
+  // earlier copy may still be there beside every new one. `minReadySeconds` makes that rare; nothing here relies on it.
+  const copies = 2 * replicas + maxSurge;
+  expect(copies).toBe(4);
   const asBackend = copies * (ofApi("PG_POOL_MAX") + ofApi("LOCK_POOL_MAX") + FIXED);
   const asAuth = copies * ofApi("PG_AUTH_POOL_MAX");
   const limits = await loginLimits();
@@ -123,8 +124,16 @@ test("on K3s the pools of three APIs, one still stopping, fit what their logins 
   // This environment has no chat door.
   expect(workloads.map(({ metadata }) => metadata.name)).not.toContain("chat-door");
   const indexer = set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX"));
-  const [MIGRATE, SUPERUSER] = [2, 3];
+  const MIGRATE = 2;
   const postgres = await Bun.file(join(root, "services", "postgres", "kubernetes.yaml")).text();
   const most = Number(/max_connections: "(\d+)"/.exec(postgres)?.[1]);
-  expect(asBackend + asAuth + indexer + MIGRATE + SUPERUSER).toBeLessThanOrEqual(most);
+  const standbys = Number(/^ {2}instances: (\d+)$/m.exec(postgres)?.[1]) - 1;
+  // CloudNativePG 1.31.0 opens at most three connections for each login and database (pkg/management/postgres/pool/
+  // pool.go). On the primary: its metrics login on `postgres` and `unset`, each standby's slot upkeep on `postgres`, and
+  // the superuser on both. Replication itself has slots of its own (PostgreSQL 12's release notes, max_wal_senders).
+  const OPERATOR = 3;
+  const ordinary = asBackend + asAuth + indexer + MIGRATE + OPERATOR * 2 + OPERATOR * standbys;
+  // This environment has no backup yet; one adds its connections here.
+  expect(ordinary).toBeLessThanOrEqual(most - RESERVED);
+  expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most);
 });
