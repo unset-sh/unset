@@ -169,7 +169,7 @@ export function createIndexWriter(pool: Pool) {
     /**
      * Has the page job look at the main page of `did` at once, also when a try at it is running or it waits for a later
      * one: an event of that account cannot be stored, and what comes after it, a page made private included, waits with
-     * Tap. The tries so far still count.
+     * Tap. The tries so far still count. The caller spaces its doubts (wiring/index-reader.ts), which bounds the looks.
      */
     async doubt(did: string): Promise<void> {
       await db.execute(sql`
