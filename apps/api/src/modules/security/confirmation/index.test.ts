@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { internalApi } from "../../app.ts";
-import { testDeps } from "../../app-tests/test-deps/index.ts";
-import { requestBody } from "../../app-tests/test-deps/requests.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import { internalApi } from "../../../app.ts";
+import { testDeps } from "../../../app-tests/test-deps/index.ts";
+import { requestBody } from "../../../app-tests/test-deps/requests.ts";
 
 describe("sending an email code", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;

@@ -16,7 +16,7 @@ import type { UploadContext } from "../../domains/image/safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
 import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import {
   AvatarParams,
   AvatarQuery,

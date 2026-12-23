@@ -27,8 +27,8 @@ import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
-import { eraseMember } from "../domains/account/erasure.ts";
-import { exportMember, spacesOf } from "../domains/account/export.ts";
+import { eraseMember } from "../modules/account/erasure.ts";
+import { exportMember, spacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { INBOX } from "../domains/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
@@ -73,7 +73,7 @@ export function wireAuth(
     log,
   });
   const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
-  // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped
+  // A member who deletes their account (modules/account/erasure.ts), and the hourly retry of one that stopped
   // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(

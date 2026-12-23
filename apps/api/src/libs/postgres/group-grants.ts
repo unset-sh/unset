@@ -30,7 +30,7 @@ export type GroupGrantStores<V> = {
    */
   forMember(member: string): GroupGrantStore<V>;
   /**
-   * The member's grants as `erasure` (domains/account/erasure.ts) finds them, for revoking them: its store hands out and
+   * The member's grants as `erasure` (modules/account/erasure.ts) finds them, for revoking them: its store hands out and
    * deletes only those. Throws when that erasure is not the one on record.
    */
   toEnd(member: string, erasure: string): Promise<{ groups: readonly string[]; store: GroupGrantStore<V> }>;

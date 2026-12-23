@@ -21,7 +21,7 @@ import { createGraph } from "../domains/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
-import { createPreferences, lockedPreferences } from "../domains/profile/preferences.ts";
+import { createPreferences, lockedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";

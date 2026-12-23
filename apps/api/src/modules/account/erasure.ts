@@ -2,8 +2,8 @@
 // account ends. The account stays on their PDS, and so do its records unless the member asks for ?records=delete,
 // which deletes every record unset.sh wrote there first. Step order and retry rules are in docs/domains.md.
 import type { AuthzFacts } from "../../shared/authz/index.ts";
-import type { ChatAccountStore } from "../chat/account.ts";
-import type { ChatAccountLifecycle } from "../chat/lifecycle.ts";
+import type { ChatAccountStore } from "../../domains/chat/account.ts";
+import type { ChatAccountLifecycle } from "../../domains/chat/lifecycle.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
 /** The member being erased. The user and session ids are Better Auth's and never leave the API. */

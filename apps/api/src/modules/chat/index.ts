@@ -50,7 +50,7 @@ import {
 } from "./model.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { ReportPort } from "../reports/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import type { ChatPort } from "./contracts.ts";
 
 export type ChatDeps = {

@@ -4,7 +4,7 @@
 // shortcut: a host that can't be reached keeps the token alive until it expires, since the library deletes the
 // stored set even when the revocation failed; keep the row and retry if a group host ever needs that guarantee.
 import type { OAuthClient } from "@atproto/oauth-client";
-import type { ErasureId } from "../../../domains/account/erasure.ts";
+import type { ErasureId } from "../../../modules/account/erasure.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { GroupGrantStores } from "../../postgres/group-grants.ts";
 import type { SavedSession, SavedStore } from "../oauth/oauth-client.ts";

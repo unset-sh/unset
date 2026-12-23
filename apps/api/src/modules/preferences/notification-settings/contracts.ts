@@ -1,7 +1,7 @@
 // What the notification settings routes call: the caller's sh.unset.notification.settings record in their private
-// space (domains/notifications/settings.ts), and the senders that may notify them. No Elysia here.
-import type { Did } from "../../shared/identity/index.ts";
-import type { Change, Choice, Source } from "../../domains/notifications/settings.ts";
+// space (modules/preferences/notification-settings/settings.ts), and the senders that may notify them. No Elysia here.
+import type { Did } from "../../../shared/identity/index.ts";
+import type { Change, Choice, Source } from "./settings.ts";
 
 type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
 

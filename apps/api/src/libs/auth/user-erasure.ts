@@ -1,10 +1,10 @@
 // A member's erasure as one unit over Better Auth's tables: the member found from their user, everything else erased
-// (domains/account/erasure.ts), then their verification rows. Account deletion runs it in `deleteUser`'s
+// (modules/account/erasure.ts), then their verification rows. Account deletion runs it in `deleteUser`'s
 // `beforeDelete` (better-auth.ts); the hourly retry runs it for an erasure that stopped part-way, then deletes the user,
 // whose foreign keys take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents.
 import { and, asc, eq, gte, isNull, lt, sql } from "drizzle-orm";
-import type { ErasedMember, ErasedMembers, ErasureId, ErasureKind } from "../../domains/account/erasure.ts";
-import { ErasureIncomplete } from "../../domains/account/erasure.ts";
+import type { ErasedMember, ErasedMembers, ErasureId, ErasureKind } from "../../modules/account/erasure.ts";
+import { ErasureIncomplete } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import {

@@ -600,7 +600,7 @@ the member is back and both rows go; no user at all means the erasure finished a
 
 ## Data export
 
-`GET /me/export` (`domains/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
+`GET /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
 in within the day: the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
 (Better Auth's `oauthConsent`: client, scopes and times), notifications, Search and AI choices, new member limits, the
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
@@ -609,7 +609,7 @@ marked `available: false` rather than failing the export. The chat server is ask
 many rooms they are in; their messages are encrypted on their devices and are only listed as held.
 
 `sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table
-(`domains/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
+(`modules/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
 Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
 So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.
 

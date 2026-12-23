@@ -6,7 +6,7 @@
 // ROUNDS repeats each case. It fails, not skips, without the PDS.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { Agent } from "@atproto/api";
-import { spacesOf } from "../../domains/account/export.ts";
+import { spacesOf } from "../../modules/account/export.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { type CardMoves, setCardVisibility } from "../../domains/page/card-visibility.ts";
 import { saveOwnedDocuments } from "../../shared/documents/own-documents.ts";

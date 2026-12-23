@@ -21,7 +21,7 @@ import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
 import { checkFounding } from "../../domains/communities/founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import type { CommunityNotices } from "../../domains/communities/notices.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
