@@ -311,14 +311,15 @@ describe("storage", () => {
   }) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const removed: string[] = [];
+    let enabled = true;
     const catalog = { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] };
     const plugins = createPlugins({
       catalog,
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1", author: AUTHOR }),
-        save: async () => "2",
+        get: async () => ({ enabled, operations: options.granted ?? both, version: "1", author: AUTHOR }),
+        save: async (_who, _name, state) => ((enabled = state.enabled), "1"),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -438,7 +439,7 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
+    const down = setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } });
     expect(await down.plugins.settings(ALICE, "notes")).toBe("unavailable");
     expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect(objects.size).toBe(0);
@@ -452,15 +453,18 @@ describe("storage", () => {
       await run.call(WRITE, { key: "k", value: {} });
       await run.end();
     }
-    await storedValues.forget(ALICE);
+    await storedValues.forget(ALICE, async () => true);
     expect([...objects.keys()]).toEqual([`${BOB}/notes`]);
     const fail = async () => {
       throw new Error("down");
     };
     await expect(
-      setup({ data: { read: fail, create: fail, write: fail, remove: fail } }).storedValues.forget(ALICE),
+      setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } }).storedValues.forget(
+        ALICE,
+        async () => true,
+      ),
     ).rejects.toThrow();
-    await setup({}).storedValues.forget(ALICE);
+    await setup({}).storedValues.forget(ALICE, async () => true);
   });
 
   test("a member's export holds each plugin they installed and what it stored for them, never another's", async () => {
@@ -554,7 +558,7 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
+    const down = setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } });
     const run = await down.start(ALICE);
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
@@ -802,18 +806,19 @@ describe("bookmarks", () => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
     const removed: string[] = [];
+    let enabled = true;
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
         get: async () => ({
-          enabled: true,
+          enabled,
           operations: granted as InstallationState["operations"],
           version: "1",
           author: AUTHOR,
         }),
-        save: async () => "2",
+        save: async (_who, _name, state) => ((enabled = state.enabled), "1"),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,

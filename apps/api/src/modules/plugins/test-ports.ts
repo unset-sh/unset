@@ -42,9 +42,12 @@ export function memoryData(
       marks.set(key, crypto.randomUUID());
       return Promise.resolve();
     },
-    remove: (member, plugin) => {
-      values.delete(keyOf(member, plugin));
-      return Promise.resolve();
+    version: (member, plugin) => Promise.resolve(versionOf(keyOf(member, plugin))),
+    remove: (member, plugin, version) => {
+      const key = keyOf(member, plugin);
+      if (versionOf(key) !== version) return Promise.resolve(false);
+      marks.delete(key);
+      return Promise.resolve(values.delete(key));
     },
   };
 }

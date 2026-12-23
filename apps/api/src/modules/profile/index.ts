@@ -223,7 +223,7 @@ export function plugin({
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
             "A page or card the member closes for the caller meanwhile is not in the answer; when that cannot be told, or " +
             "the page changed twice, it is pds_unreachable. " +
-            "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
+            "`style` is their page's look, else their earlier `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
             "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
         },

@@ -710,7 +710,15 @@ that reaches the store after the plugin was removed is refused. The first write 
 the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
 plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
 the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
-were erased (`app.erased_member.settled`), however long the queue or the store was away.
+were erased (`app.erased_member.settled`), however long the queue or the store was away. The erasure deletes the
+installations, so it keeps their plugins' names with the member (`app.erased_member.plugins`) until then: the catalogue
+lists only the packages it can read now.
+
+A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
+cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the
+erasure (or the removal of the plugin) it works for still stands, then deletes with `If-Match`. An account can store
+nothing before its DID is off `app.erased_member` and `app.erasure_pending`, so a copy read before that answer is the
+old account's, and one stored since has another ETag and stays: the store answers 412 (measured on RustFS 1.0.7).
 
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.
@@ -752,6 +760,16 @@ signatures and structure, backfills a repo when it is added and resends each eve
   after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
   SQLSTATE). Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
   and again for as long as the event fails, however often Tap sends it.
+- Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
+  transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
+  (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next
+  write to its PDS, in any app. The index stores nothing of it, and Tap is told again at the next look.
+- Once the member is back, and their row in `app.erased_member` gone, Tap is told to remove the repo and to follow it from
+  the start. Tap may carry out a removal long after the reader gave up on its answer, so the reader goes on asking Tap
+  about the repo (`/info/<did>`) and adds it again if it is gone. It stops ten minutes after the repo was added, and not
+  before Tap has read it whole and something of it has come in. A removal Tap carries out later than that is not noticed:
+  Tap then follows the repo again only at the member's next write. One account Tap refuses or does not answer for holds up
+  nobody else, and a round of asking ends after ten seconds; the next goes on from there.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not

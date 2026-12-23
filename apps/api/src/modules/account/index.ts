@@ -37,6 +37,7 @@ const timesOf = (request: DeletionRequest) => ({
   requestedAt: request.requestedAt.toISOString(),
   deletableFrom: request.deletableFrom.toISOString(),
   expiresAt: request.expiresAt.toISOString(),
+  begun: request.begun,
 });
 
 const exportBody = (held: MemberExport) => ({
@@ -186,7 +187,9 @@ export function plugin({
             "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. A member who cannot use " +
             "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
-            "until the deletion has begun, so a try that never began can be repeated. " +
+            "until the deletion has begun, so a try that never began can be repeated. With `records=delete` it begins " +
+            "before the first record goes: from then on the request cannot be cancelled and does not lapse, and the " +
+            "next try finishes it. " +
             "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
             "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
             "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
@@ -253,7 +256,8 @@ export function plugin({
           summary: "The caller's pending deletion request, and what deletion removes",
           description:
             "`request` is null when none is pending. `waitS` and `windowS`: how long a new request waits before it " +
-            "can be used, and how long it stays usable after. `deleted` and `kept`: what deleting the account removes " +
+            "can be used, and how long it stays usable after. `begun`: a deletion with it started and stopped part-way; " +
+            "it can be finished, not cancelled. `deleted` and `kept`: what deleting the account removes " +
             "and what stays with the member's account provider. Readable from any of the member's sessions.",
           tags: ["account"],
         },

@@ -47,6 +47,7 @@ function ports(
         if (options.fail === "start") throw new Error("start down");
         return "first";
       },
+      onRecord: async () => true,
     },
   };
   return { given, calls };
@@ -85,7 +86,7 @@ describe("eraseMember", () => {
   test("one that no longer keeps sign-ins out does not go on record", async () => {
     const { given } = ports(null, { lostAt: 0 });
     const begun: Did[] = [];
-    const erased = { begin: async (did: Did) => String(begun.push(did)) };
+    const erased = { ...given.erased, begin: async (did: Did) => String(begun.push(did)) };
     expect(await stepOf(eraseMember({ ...given, erased }, MEMBER, deadline()))).toBe("start");
     expect(begun).toEqual([]);
   });

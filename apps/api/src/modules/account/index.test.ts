@@ -200,7 +200,14 @@ describe("deleting the caller's account", () => {
             ...testDeps().deletionRequests,
             deleteWith: async (_headers, work) =>
               taken.ok
-                ? { ...taken, result: await work({ request: "asked", lost: new AbortController().signal }) }
+                ? {
+                    ...taken,
+                    result: await work({
+                      request: "asked",
+                      lost: new AbortController().signal,
+                      commit: async () => "asked",
+                    }),
+                  }
                 : taken,
             tellDeleted: async (email) => void told.push(email),
           },
@@ -231,7 +238,7 @@ describe("deleting the caller's account", () => {
             deleteWith: async (_headers, work) => ({
               ok: true,
               email: "me@example.com",
-              result: await work({ request: "asked", lost: new AbortController().signal }),
+              result: await work({ request: "asked", lost: new AbortController().signal, commit: async () => "asked" }),
             }),
             tellDeleted: async (email) => void told.push(email),
           },
@@ -249,12 +256,14 @@ describe("deleting the caller's account", () => {
       requestedAt: new Date("2026-12-14T23:00:00Z"),
       deletableFrom: new Date("2026-12-17T23:00:00Z"),
       expiresAt: new Date("2026-12-24T23:00:00Z"),
+      begun: false,
     };
     const iso = {
       id: "r1",
       requestedAt: "2026-12-14T23:00:00.000Z",
       deletableFrom: "2026-12-17T23:00:00.000Z",
       expiresAt: "2026-12-24T23:00:00.000Z",
+      begun: false,
     };
     const asked: unknown[] = [];
     let pending: typeof times | null = null;

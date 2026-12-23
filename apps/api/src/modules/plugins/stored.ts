@@ -48,11 +48,15 @@ export function createStoredValues(ports: StoredPorts) {
 
     /**
      * Deletes what every plugin stored for the member. Throws while any of it may be left, so it goes before the
-     * installations, which name it; repeating is harmless.
+     * installations, which name it; repeating is harmless. `still` says whether what is stored now is the erased
+     * account's; once it is not, this deletes nothing more and throws. `had`: plugins they had installed, for when the
+     * installations are gone and the catalogue may not list each of them.
      */
-    async forget(did: Did): Promise<void> {
+    async forget(did: Did, still: () => Promise<boolean>, had: readonly string[] = []): Promise<void> {
       const { names } = await named(did);
-      if (data !== undefined) await Promise.all(names.map((name) => data.clear(did, name)));
+      if (data === undefined && had.length > 0) throw new Error("plugin data: no key to values that may be stored");
+      if (data !== undefined)
+        await Promise.all([...new Set([...names, ...had])].map((name) => data.clear(did, name, still)));
     },
   };
 }

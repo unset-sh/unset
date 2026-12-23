@@ -238,8 +238,14 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         () => Promise.resolve(service),
         new Map(indexed.map((record, place) => [MAIN_RECORDS[place] as string, record])),
       );
-      const [record, ahead] =
+      const [stored, ahead] =
         standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
+      // The page's record is asked for once: its cards and its look come from the same version of it.
+      let page: Promise<PublicRecordRead> | undefined;
+      const record: typeof stored = (collection, rkey) =>
+        collection === PAGE_COLLECTION && rkey === MAIN_PAGE
+          ? (page ??= stored(collection, rkey))
+          : stored(collection, rkey);
       const gone = gonePictures(resolved.did, narrowings);
       const outside = outsideRead(resolved.did, narrowings, record);
       const [member, style] = await Promise.all([
