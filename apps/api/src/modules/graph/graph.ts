@@ -106,36 +106,45 @@ export function createGraph(ports: GraphPorts) {
       read(me, ...args).catch(() => fail("failed"));
   const unchoose = removals.remove(["remove_chosen"], locked);
   /** Ends a relationship, and brings the public copies in line. */
-  const removing = (...actions: readonly EndedAction[]) =>
-    removals.remove(actions, (work) =>
-      locked(async (me: Did) => {
-        const done = await work(me);
-        return done.ok ? publish(me) : done;
-      }),
-    );
+  const ending = (work: (me: Did) => Promise<Outcome>) =>
+    locked(async (me: Did) => {
+      const done = await work(me);
+      return done.ok ? publish(me) : done;
+    });
+  const removing = (...actions: readonly EndedAction[]) => removals.remove(actions, ending);
   const ends = { follow: removing("unfollow"), friend: removing("end_friendship") } as const;
   /**
    * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished. What was asked for last
    * holds: nobody is let in when either ended something after this was asked and while it waited for the lock, finished
-   * or not. `admit` asks again around the write, which the lock does not cover on the other person's side.
+   * or not. `admit` asks again around the write, which the lock does not cover on the other person's side. `watching` is
+   * from when it was asked for: a step that took the lock before, and may have lost it, hands on the watch of its start.
    */
-  const lettingIn =
+  const lettingInSince =
     <Args extends readonly unknown[], T>(
       action: EndedAction,
       operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
     ) =>
-    async (me: Did, other: Did, ...args: Args): Promise<Outcome<T>> => {
-      const watching = await ctx.watch(me, other).catch(() => null);
-      if (watching === null) return fail("failed");
-      return locked(async () => {
-        if (!(await watching.unchanged())) return fail("failed");
+    (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> =>
+      locked(async () => {
         const first = await removals.finishFirst(me, other, action);
-        return first.ok ? operation(me, other, watching, ...args) : first;
+        if (!first.ok) return first;
+        // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
+        return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
       })(me);
+  const lettingIn = <Args extends readonly unknown[], T>(
+    action: EndedAction,
+    operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+  ) => {
+    const letIn = lettingInSince(action, operation);
+    return async (me: Did, other: Did, ...args: Args): Promise<Outcome<T>> => {
+      const watching = await ctx.watch(me, other).catch(() => null);
+      return watching === null ? fail("failed") : letIn(me, other, watching, ...args);
     };
+  };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
-  const shutOut = removing("block", "unfollow", "end_friendship");
-  const lift = lettingIn("block", graph.unblock);
+  const SHUT_OUT = ["block", "unfollow", "end_friendship"] as const;
+  const shutOut = removing(...SHUT_OUT);
+  const lift = lettingInSince("block", graph.unblock);
   const pick = lettingIn("remove_chosen", graph.choose);
   const asks = {
     follow: lettingIn("unfollow", publishing(graph.ask)),
@@ -196,17 +205,21 @@ export function createGraph(ports: GraphPorts) {
     }),
     /**
      * Lifts a block. First it is finished, whoever made it: what it ends would come back with the next visit. The block
-     * stays when that does not work.
+     * stays when that does not work, and when either ended anything after this was asked: these are several turns with the
+     * lock, so a newer block may come between them.
      */
     unblock: async (me: Did, other: Did): Promise<Outcome> => {
+      const watching = await ctx.watch(me, other).catch(() => null);
+      if (watching === null) return fail("failed");
       const left = await locked(graph.unfinished)(me, other);
       if (!left.ok) return left;
-      if (left.value) {
-        const over = await shutOut(me, other);
-        if (!over.ok) return over;
-        if (over.value.waiting) return fail("pds_unreachable");
-      }
-      return lift(me, other);
+      if (!left.value) return lift(me, other, watching);
+      const begun = await removals.begin(SHUT_OUT, me, other, watching.since);
+      if (begun === null) return fail("failed");
+      const over = await removals.complete(begun, me, ending);
+      if (!over.ok) return over;
+      if (over.value.waiting) return fail("pds_unreachable");
+      return lift(me, other, ctx.watchFrom(me, other, begun.since));
     },
     mute: locked(graph.mute),
     chosen: reading(graph.chosen),
