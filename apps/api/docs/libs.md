@@ -806,7 +806,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   record still deletes its earlier copy, one too large to parse too: Tap writes which record it is before the record
   itself. A refused main page is stored as written, since a missing page reads as public and its `visibility` must
   apply. One that cannot be read, being too large or without a record or CID, is stored without a CID and with a
-  level nobody knows, so only its owner sees it until its next write or the next comparison.
+  level nobody knows, so only its owner sees it until its next write or the next comparison. Limit: which record a too
+  large one is about is read from the order Tap's pinned version writes its fields in, so look at `event.ts` when Tap
+  is updated: in another order such an event is acknowledged and its earlier copy stays until the next comparison.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
   after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
   SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
