@@ -10,7 +10,7 @@ import type { SQL } from "bun";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
 
-type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type">;
+type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type" | "reread">;
 
 /** A record as the member's PDS lists it. */
 export type ListedRecord = Pick<RecordEvent, "collection" | "rkey"> & { readonly cid: string; readonly value: unknown };
@@ -47,6 +47,8 @@ async function writeMainPage(tx: SQL, event: RecordEvent): Promise<void> {
       ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
 }
 
+export type IndexWriter = ReturnType<typeof createIndexWriter>;
+
 export function createIndexWriter(pool: SQL) {
   return {
     async apply(event: TapEvent): Promise<void> {
@@ -67,6 +69,15 @@ export function createIndexWriter(pool: SQL) {
       }
       if (isMainPage(event.collection, event.rkey)) await pool.begin((tx) => writeMainPage(tx, event));
       else await writeRecord(pool, event);
+    },
+
+    /** The next `limit` accounts after `after` with records here, but for those whose host does not serve them. */
+    async accounts(after: string, limit: number): Promise<readonly string[]> {
+      const rows = (await pool`
+        SELECT DISTINCT r.did FROM appview.record r
+        WHERE r.did > ${after} AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = r.did AND NOT a.active)
+        ORDER BY r.did LIMIT ${limit}`) as { did: string }[];
+      return rows.map(({ did }) => did);
     },
 
     /** The collections `did` has records of here: what a comparison has to list. */

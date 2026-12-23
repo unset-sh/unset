@@ -708,7 +708,7 @@ work](#page-work)). There is no outbox or event bus. A new queue follows the sam
 
 ## AppView indexer (`libs/tap`)
 
-This process stays until N34 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
+The process stays until N34 has landed ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
 `src/indexer.ts` runs from the API image as its own service, with its own configuration (`indexerConfig`) and
 Postgres role `indexer`. It reads Tap's channel (Bluesky's `indigo/cmd/tap`: it follows members' repos, checks
@@ -727,8 +727,11 @@ signatures and structure, backfills a repo when it is added and resends each eve
   lexicon, or a collection that is not public) is acknowledged and logged by reason, never by content. A record refused by its
   lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
   public and its `visibility` must apply.
-- Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
-  indexers may share the channel.
+- Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
+- One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
+  reads, and asks for it again before each write. Any other one waits for the lock and takes over when the reader stops
+  or its connection ends; what was not acknowledged comes again. A process that is frozen but still connected keeps the
+  lock until it is killed.
 - A connection is given up when Tap does not open it, or does not answer a ping, within 30 seconds: a frozen Tap keeps
   its connections open. The health check fails 3 minutes after Tap last answered or an event was last stored.
 - Nothing more is stored from a connection once it ended, since Tap sends what was not acknowledged again, in order. A
@@ -743,6 +746,23 @@ signatures and structure, backfills a repo when it is added and resends each eve
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
+
+### Reading the channel in the API
+
+The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TAP_ADMIN_PASSWORD` and
+`PG_INDEXER_PASSWORD`. It is off by default and the indexer process does the work. **The API refuses to start with
+`TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
+(`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
+
+- It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
+  Each copy of the API uses three of that role's ten connections.
+- The health answer gains `indexReader` (1 for the copy that reads) and `indexSilentS`, for how many seconds Tap has not
+  answered it. Neither makes the API unready: it serves what the index has.
+- A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
+  some deletes and cannot know what it lost while it was away. Everyone is compared daily, when a process begins to read
+  and once Tap was silent for a minute; one account after Tap read its whole repo again. It removes and corrects rows no
+  newer than what it read, and adds none. A PDS that does not answer, or a repo written to three times while it is read,
+  leaves the rows until the next time (`index.compare_failed`).
 
 ## Chat media bucket (`libs/media-bucket`)
 
