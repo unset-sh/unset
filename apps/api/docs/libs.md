@@ -572,7 +572,8 @@ flowchart TD
 - **A page with only pictures left** to take out of the public repo ([Pictures of a moved
   card](domains.md#pictures-of-a-moved-card)) is tried like any other for a day, as the cause may pass. From the 30th try
   it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
-  `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay. A save or anything
+  `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
+  `page.sync_failed` for how long. A save or anything
   else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,

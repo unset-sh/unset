@@ -73,7 +73,7 @@ test("the log says a page needs someone once it was tried often enough, by count
   report("cards", 8);
   report("closed", 30);
   report("waits", 30);
-  report("pictures", 30);
+  report("pictures", 30, 40 * 86_400);
   expect(records.map(({ level, event, reason, attempt }) => [level, event, reason, attempt])).toEqual([
     ["info", "page.sync_done", undefined, 9],
     ["warn", "page.sync_failed", "cards", 7],
@@ -85,6 +85,7 @@ test("the log says a page needs someone once it was tried often enough, by count
     ["info", "page.sync_waits", undefined, 30],
     ["warn", "page.sync_failed", "pictures", 30],
   ]);
+  expect(records.at(-1)).toMatchObject({ reason: "pictures", ms: 40 * 86_400_000 });
   expect(JSON.stringify(records)).not.toContain("did:");
 });
 

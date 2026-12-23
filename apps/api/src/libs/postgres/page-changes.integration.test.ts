@@ -44,6 +44,12 @@ const byOlderRelease = {
 };
 
 describe("a try at a queued page", () => {
+  test("says how long the page has been owed its work", async () => {
+    await queue.enqueue(DID);
+    await sql("UPDATE appview.page_change SET owed_since = now() - interval '40 days'");
+    expect((await begin()).owedSeconds).toBe(40 * 86_400);
+  });
+
   test("counts before it starts, keeps others away, and takes the page off once it is done", async () => {
     await queue.enqueue(DID);
     expect(await queue.due(10)).toEqual([DID]);

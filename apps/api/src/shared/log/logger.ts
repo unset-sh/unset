@@ -30,7 +30,7 @@ const EVENTS = [
   "account.checked",
   "account.check_failed",
   // One try of the page job (modules/page/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
-  // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
+  // closed, unsettled or pictures, with how long it has been owed its work as ms. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
   // pages that are due could not be read; the next look is seconds away. No DID.
   "page.look_failed",
   "page.sync_done",

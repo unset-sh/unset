@@ -16,7 +16,7 @@ export type PageSync = "done" | "cards" | "pictures" | "unread" | "closed" | "un
 
 export type PageTryPorts<Change> = {
   /** Counts the try and sets the time of the next one; null when the page is not due. */
-  readonly begin: (did: Did) => Promise<(Change & { readonly tries: number }) | null>;
+  readonly begin: (did: Did) => Promise<(Change & { readonly tries: number; readonly owedSeconds?: number }) | null>;
   /** Takes the page off the queue, unless something asked for it since `begin`. */
   readonly done: (change: Change) => Promise<void>;
   /** Notes that the page needs only its member back, unless something asked for it since `begin`. */
@@ -25,7 +25,7 @@ export type PageTryPorts<Change> = {
   readonly rarely: (change: Change & { readonly tries: number }) => Promise<void>;
   /** Never throws. */
   readonly sync: (did: Did, signal: AbortSignal) => Promise<PageSync>;
-  readonly report: (ended: PageSync, tries: number) => void;
+  readonly report: (ended: PageSync, tries: number, owedSeconds?: number) => void;
 };
 
 export const tryPage =
@@ -38,19 +38,20 @@ export const tryPage =
     if (ended === "done") await done(change);
     if (ended === "waits") await waits(change);
     if (ended === "pictures") await rarely(change);
-    report(ended, change.tries);
+    report(ended, change.tries, change.owedSeconds);
   };
 
 /**
- * By count of tries only, never whose page. From `stuckTries` on, someone has to look at it, unless it waits or has only
+ * By count of tries and how long the page has been owed its work, never whose page. From `stuckTries` on, someone has to look at it, unless it waits or has only
  * pictures left: those are logged on their own, and it is often nobody here who can do something about them.
  */
 export const reportPageTry =
   (log: Logger, stuckTries: number) =>
-  (ended: PageSync, tries: number): void => {
+  (ended: PageSync, tries: number, owedSeconds?: number): void => {
     if (ended === "done") return log.info("page.sync_done", { attempt: tries });
     if (ended === "waits") return log.info("page.sync_waits", { attempt: tries });
-    log.warn("page.sync_failed", { reason: ended, attempt: tries });
+    const age = owedSeconds === undefined ? {} : { ms: owedSeconds * 1000 };
+    log.warn("page.sync_failed", { reason: ended, attempt: tries, ...age });
     if (ended === "closed") log.error("page.closed_unread", { attempt: tries });
     if (tries >= stuckTries && ended !== "pictures") log.error("page.stuck", { reason: ended, attempt: tries });
   };

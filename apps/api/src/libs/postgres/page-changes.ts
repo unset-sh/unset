@@ -11,10 +11,11 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Pool } from "./pool.ts";
 
-/** One try at a page. `tries` counts it. */
+/** One try at a page. `tries` counts it, and `owedSeconds` is how long the page has been owed its work. */
 export type PageChange = {
   readonly did: Did;
   readonly tries: number;
+  readonly owedSeconds: number;
   readonly version: string;
   readonly dueAt: string;
 };
@@ -59,7 +60,8 @@ export function createPageChanges(pool: Pool) {
             ELSE interval '30 seconds' * power(2, least(attempts, ${DOUBLINGS}::int)) END
         WHERE did = ${did} AND due_at <= now()
           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
-        RETURNING attempts AS tries, version, due_at::text AS "dueAt"`);
+        RETURNING attempts AS tries, version,
+          extract(epoch FROM now() - owed_since)::int AS "owedSeconds", due_at::text AS "dueAt"`);
       return row === undefined ? null : { did, ...row };
     },
     /** Ends the change `begin` gave. A page queued or tried again since stays, owed something only from now on. */
