@@ -68,6 +68,12 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   return [...ids];
 }
 
+/**
+ * Which notices about someone to take back: every one, or what was sent up to `until`, when whoever takes it back asked
+ * to. With `event`, the notice's `sourceKey`, that one goes whenever it arrives, and no other that has a key.
+ */
+export type TakenBack = "all" | { readonly event?: string | undefined; readonly until: string };
+
 /** What a source sends. The screens draw the words from the reason; only a plugin's notice carries its own text. */
 export type Notification = {
   readonly reason: Reason;

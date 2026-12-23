@@ -150,31 +150,34 @@ describe("a request taken back", () => {
     const { store, tell, untell } = senders();
     await tell(ME, "friend_request", ASKER);
     expect(await unseen()).toBe(1);
-    await untell(ME, "friend_request", ASKER);
+    await untell(ME, "friend_request", ASKER, "all");
     expect(await list()).toEqual({ entries: [], unseen: 0 });
     await tell(ME, "friend_request", ASKER);
     const [entry] = (await list()).entries;
     if (entry === undefined) throw new Error("no entry");
     await store.markSeen(viewer, entry.id);
-    await untell(ME, "friend_request", ASKER);
+    await untell(ME, "friend_request", ASKER, "all");
     expect(await reasons()).toEqual([]);
   });
 
-  test("late, takes the entry of the next request by the same member too", async () => {
+  test("late and without a key, leaves the next request by the same member", async () => {
     const { tell, untell } = senders();
     await tell(ME, "friend_request", ASKER);
-    await untell(ME, "friend_request", ASKER);
+    await later(1);
+    const first = { until: new Date(Date.now() - 60_000).toISOString() };
+    await untell(ME, "friend_request", ASKER, first);
+    expect(await reasons()).toEqual([]);
     // A second request, then the first one's withdrawal delivered again.
     await tell(ME, "friend_request", ASKER);
-    await untell(ME, "friend_request", ASKER);
-    expect(await reasons()).toEqual([]);
+    await untell(ME, "friend_request", ASKER, first);
+    expect(await reasons()).toEqual(["friend_request"]);
   });
 
   test("leaves what else the same member did", async () => {
     const { tell, untell } = senders();
     await tell(ME, "new_follower", ASKER);
     await tell(ME, "friend_request", ASKER);
-    await untell(ME, "friend_request", ASKER);
+    await untell(ME, "friend_request", ASKER, "all");
     expect(await reasons()).toEqual(["new_follower"]);
   });
 });
@@ -195,10 +198,11 @@ describe("an event sent with its key", () => {
 
   test("withdrawn late leaves the next request by the same member", async () => {
     const { tell, untell } = senders();
-    await tell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
-    await untell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
+    const first = { event: "at://asker/ask/1#cid", until: new Date().toISOString() };
+    await tell(ME, "friend_request", ASKER, first.event);
+    await untell(ME, "friend_request", ASKER, first);
     await tell(ME, "friend_request", ASKER, "at://asker/ask/2#cid");
-    await untell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
+    await untell(ME, "friend_request", ASKER, first);
     expect(await reasons()).toEqual(["friend_request"]);
     expect(await unseen()).toBe(1);
   });

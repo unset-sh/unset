@@ -405,28 +405,31 @@ export function createNotificationStore(pool: Pool) {
       );
     },
 
-    async retract(userId, reason, about, topics, sourceKey?: string): Promise<void> {
+    async retract(userId, reason, about, topics, what): Promise<void> {
+      const { event, until } = what === "all" ? { event: undefined, until: "infinity" } : what;
       await db.transaction(async (tx) => {
         // An erasure of `about` deletes what is recorded here, so nothing is once it has begun.
         const leaving = await isLeaving(tx, [about]);
         await alikeInTurn(tx, userId, reason, about);
-        if (sourceKey === undefined)
+        if (event === undefined)
           await tx.execute(sql`
             UPDATE app.notification_event SET withdrawn = true
-             WHERE user_id = ${userId}::uuid AND reason = ${reason} AND about = ${about} AND NOT withdrawn`);
+             WHERE user_id = ${userId}::uuid AND reason = ${reason} AND about = ${about} AND NOT withdrawn
+               AND handled_at <= ${until}::timestamptz`);
         else if (!leaving)
           // Recorded also when it never arrived, so it stays out if it still does.
           await tx.execute(sql`
             INSERT INTO app.notification_event (user_id, event, reason, about, withdrawn)
-            SELECT ${userId}::uuid, ${eventOf(reason, sourceKey)}::text, ${reason}::text, ${about}::text, true
+            SELECT ${userId}::uuid, ${eventOf(reason, event)}::text, ${reason}::text, ${about}::text, true
              WHERE app.hold_user(${userId}::uuid) = 'here'
             ON CONFLICT (user_id, event) DO UPDATE SET withdrawn = true`);
         await tx.execute(sql`
           DELETE FROM app.notification n
            WHERE n.user_id = ${userId}::uuid AND n.reason = ${reason}
              AND (n.about = ${about} OR (n.about IS NULL AND n.topic = ANY(${sql.param(topics)}::text[])))
-             AND NOT EXISTS (SELECT 1 FROM app.notification_event e
-                              WHERE e.user_id = n.user_id AND e.notification_id = n.id AND NOT e.withdrawn)`);
+             AND coalesce((SELECT bool_and(e.withdrawn) FROM app.notification_event e
+                            WHERE e.user_id = n.user_id AND e.notification_id = n.id),
+                          n.created_at <= ${until}::timestamptz)`);
       });
     },
 

@@ -88,9 +88,9 @@ test("a request taken back takes only that member's entry, whoever has the handl
   names.set(first, "moved.test").set(second, "shared.test");
   await tell(reader, "friend_request", second);
   expect(await about()).toEqual([first, second]);
-  await untell(reader, "friend_request", second);
+  await untell(reader, "friend_request", second, "all");
   expect(await about()).toEqual([first]);
-  await untell(reader, "friend_request", first);
+  await untell(reader, "friend_request", first, "all");
   expect(await about()).toEqual([]);
 });
 
@@ -107,7 +107,7 @@ test("a request taken back takes an entry from before entries named their member
     settings: { wants: async () => true },
     store,
   });
-  await untell(reader, "friend_request", asking);
+  await untell(reader, "friend_request", asking, "all");
   const left = (await backend`SELECT topic FROM app.notification WHERE user_id = ${userId}`) as { topic: string }[];
   expect(left).toEqual([{ topic: "someone.test" }]);
 });

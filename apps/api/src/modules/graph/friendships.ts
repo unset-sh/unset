@@ -457,7 +457,7 @@ export function createFriendships({
     }
     const done = await endFriend(me, other, record);
     if (!done.ok) return done;
-    if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)));
+    if (state === "pending") await untell(other, me, requestEvent(other, me, idOf(record)), ended.askedAt);
     const attempt = idOf(record);
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await own.get(other, FRIEND, me);
@@ -517,6 +517,8 @@ export function createFriendships({
     if (blocked.value) return fail("blocked");
     const synced = await sync(me, other);
     if (!synced.ok) return synced;
+    // Before it is read: a request that comes later is not the one answered.
+    const answeredAt = now();
     const incoming = await reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self");
     if (!incoming.ok) return fail(incoming.reason === "unavailable" ? "pds_unreachable" : "failed");
     const at = field(incoming.value, "createdAt");
@@ -548,7 +550,7 @@ export function createFriendships({
         sameAttempt(record.value, approved ? requestId : incomingId),
     );
     const answeredWith = async (outcome: Outcome): Promise<Outcome> => {
-      if (outcome.ok) await untell(me, other, requestEvent(me, other, incomingId));
+      if (outcome.ok) await untell(me, other, requestEvent(me, other, incomingId), answeredAt);
       return outcome;
     };
     if (existing) return answeredWith(await settle(me, existing.rkey, existing.value, watching));

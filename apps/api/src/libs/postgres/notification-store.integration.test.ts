@@ -405,7 +405,7 @@ describe("notification store", () => {
     await store.insert(alice.userId, { reason: "friend_request", topic: "dave.test" }, at(2));
     await store.insert(alice.userId, { reason: "new_follower", topic: "carol.test" }, at(3));
     await store.insert(bob.userId, { reason: "friend_request", topic: "carol.test" }, at(4));
-    await store.retract(alice.userId, "friend_request", "did:plc:carol" as Did, ["carol.test"]);
+    await store.retract(alice.userId, "friend_request", "did:plc:carol" as Did, ["carol.test"], "all");
     expect((await store.list(alice, 10)).map((e) => [e.reason, e.topic])).toEqual([
       ["new_follower", "carol.test"],
       ["friend_request", "dave.test"],

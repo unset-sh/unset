@@ -1,6 +1,6 @@
 // The inbox's store port, implemented by the postgres adapter.
 import type { Did } from "../../shared/identity/index.ts";
-import type { Entry, Notification, NotificationId, Reason } from "../../shared/notifications.ts";
+import type { Entry, Notification, NotificationId, Reason, TakenBack } from "../../shared/notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
 export type NotificationViewer = {
@@ -68,10 +68,10 @@ export type NotificationStore = {
   /**
    * Deletes the member's entries with `reason` that are about `about`. One from before entries named their member is
    * matched by its topic, one of `topics`: a handle can have moved to someone else since, so it decides nothing more.
-   * With `sourceKey` only that event is taken back, whether it arrived yet or not: an entry that stands for another one
-   * too stays. Without it every event of theirs is.
+   * An event named in `what` is taken back whether it arrived yet or not. An entry that stands for another event too
+   * stays, and so does one that names none and came after `until`.
    */
-  retract(userId: string, reason: Reason, about: Did, topics: readonly string[], sourceKey?: string): Promise<void>;
+  retract(userId: string, reason: Reason, about: Did, topics: readonly string[], what: TakenBack): Promise<void>;
   /** Deletes entries older than `keepDays` (the domain's KEEP_DAYS when omitted). */
   sweep(options?: { readonly signal?: AbortSignal; readonly keepDays?: number }): Promise<number>;
 };

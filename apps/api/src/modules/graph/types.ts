@@ -1,6 +1,7 @@
 // What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
+import type { TakenBack } from "../../shared/notifications.ts";
 import type { Audience } from "../../shared/records/audience.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import type { AccessEnded } from "./contracts.ts";
@@ -67,7 +68,8 @@ export const NOTICE_KINDS: readonly (NoticeKind | typeof DECLINED)[] = [
   DECLINED,
 ];
 /** What the other account hears about. An unfollow, an unfriend or a removal changes their side quietly. */
-export type TellReason = "new_follower" | "friend_request" | "friend_accepted";
+export const TELL_REASONS = ["new_follower", "friend_request", "friend_accepted"] as const;
+export type TellReason = (typeof TELL_REASONS)[number];
 
 export type Done<T> = Promise<
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
@@ -176,11 +178,8 @@ export type GraphPorts = {
    * so `to` is told of it once.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did, event?: string) => Promise<void>;
-  /**
-   * Takes back the pointer `tell` left `to` for `about`'s friend request `event`, once withdrawn or answered; without
-   * `event`, for every request of theirs, once blocked.
-   */
-  readonly untell?: (to: Did, reason: "friend_request", about: Did, event?: string) => Promise<void>;
+  /** Takes back what `tell` left `to` about `about`: a request withdrawn or answered, or `all` once one blocked the other. */
+  readonly untell?: (to: Did, reason: TellReason, about: Did, what: TakenBack) => Promise<void>;
   /** Keeps a block (`on`) or its end on the chat side (domains/chat createChatBlocks); absent, chat has none. */
   readonly chat?: (me: Did, other: Did, on: boolean) => Promise<boolean>;
   /** Has `did` visited by the graph job now, so a delivery left in its journal is retried soon. */

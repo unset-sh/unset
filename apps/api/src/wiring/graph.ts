@@ -183,12 +183,12 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
         log.warn("graph.tell_failed", { reason });
       }
     },
-    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, sourceKey) => {
+    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, what) => {
       const userId = await memberUser(to);
       if (userId === null) return;
       const verdict = await identity.handleOf(about);
       const topics = verdict.status === "verified" ? [verdict.handle, about] : [about];
-      await store.retract(userId, reason, about, topics, sourceKey);
+      await store.retract(userId, reason, about, topics, what);
     }),
   };
 }

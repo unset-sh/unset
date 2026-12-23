@@ -61,8 +61,10 @@ function inbox(viewer = me) {
     tell: (notice: Notification) =>
       store.insertUnder(viewer.userId, notice, 1, 24, notice.about === undefined ? [ME] : [ME, notice.about]),
     send: (notice: Notification) => store.insert(viewer.userId, notice, undefined),
-    withdraw: (sourceKey?: string, about = ASKER) =>
-      store.retract(viewer.userId, "friend_request", about, [about], sourceKey),
+    /** What was asked for `hours` ago, or a moment from now: the two clocks may differ a little. */
+    withdraw: (event?: string, hours = 0) =>
+      store.retract(viewer.userId, "friend_request", ASKER, [ASKER], { event, until: hoursAgo(hours) }),
+    withdrawAll: () => store.retract(viewer.userId, "friend_request", ASKER, [ASKER], "all"),
     dismissAll: async () => {
       const { entries } = await list();
       await store.dismiss(
@@ -72,6 +74,7 @@ function inbox(viewer = me) {
     },
   };
 }
+const hoursAgo = (hours: number) => new Date(Date.now() - hours * 3_600_000 + 1_000).toISOString();
 /** Makes everything kept of members' notices `hours` older. */
 const later = (hours: number) =>
   admin(`UPDATE app.notification SET created_at = created_at - interval '${hours} hours';
@@ -198,7 +201,10 @@ describe("a request taken back", () => {
         }),
     } as unknown as Pool;
     const takeBack = (over: Pool, key: string) =>
-      createNotificationStore(over).retract(me.userId, "friend_request", ASKER, [ASKER], key);
+      createNotificationStore(over).retract(me.userId, "friend_request", ASKER, [ASKER], {
+        event: key,
+        until: hoursAgo(0),
+      });
     const first = takeBack(slow, "one");
     await looked.promise;
     let over = false;
@@ -210,11 +216,11 @@ describe("a request taken back", () => {
   });
 
   test("by nothing but who asked takes them all, and none comes back", async () => {
-    const { tell, withdraw, list } = inbox();
+    const { tell, withdrawAll, list } = inbox();
     await tell(request("one"));
     await tell(request("two"));
     await tell(request("three", OTHER));
-    await withdraw();
+    await withdrawAll();
     await tell(request("one"));
     await tell(request("two"));
     expect((await list()).entries.map(({ about }) => about)).toEqual([OTHER]);
@@ -224,6 +230,29 @@ describe("a request taken back", () => {
     const { tell, withdraw, list } = inbox();
     await tell({ reason: "friend_request", about: ASKER });
     await withdraw("one");
+    expect((await list()).entries).toEqual([]);
+  });
+
+  test("late, leaves one that came after it was asked for without its event", async () => {
+    const { tell, withdraw, list } = inbox();
+    await tell({ reason: "friend_request", about: ASKER });
+    await withdraw("one", 1);
+    expect((await list()).entries).toHaveLength(1);
+  });
+
+  test("without its event, takes what came before it was asked for and nothing later", async () => {
+    const { send, withdraw, list } = inbox();
+    await send(request("one"));
+    await send({ reason: "friend_request", about: ASKER });
+    await later(3);
+    await send(request("two"));
+    await send({ reason: "friend_request", about: ASKER });
+    await withdraw(undefined, 2);
+    expect((await list()).entries).toHaveLength(2);
+    // The first one was taken back for good.
+    await send(request("one"));
+    expect((await list()).entries).toHaveLength(2);
+    await withdraw(undefined);
     expect((await list()).entries).toEqual([]);
   });
 

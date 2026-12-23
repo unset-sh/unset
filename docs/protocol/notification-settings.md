@@ -114,11 +114,16 @@ A plugin's notice for an event is known by its place among that run's notices, s
 Its own `dedupeKey` still replaces an earlier entry when a new event says something new.
 
 Follows, friend requests and their acceptance are named that way (`modules/graph/types.ts`). Withdrawing or answering a
-request takes back that one; a block takes back all of theirs.
+request takes back that one. A block takes back every follow, request and acceptance that either of the two was told of
+the other, and one that was on its way meanwhile is taken back once it arrived. The same goes for one from someone the
+member muted meanwhile.
+
+Another app can write a request without an id, or with one that can't be a key. Withdrawing or answering that one takes
+back what they were told of that person's requests up to the moment of the withdrawal or answer, and nothing later.
 
 A notice without a `sourceKey` keeps only the limits: one entry a day for each person or community, and taking it back
-takes every entry of that kind by that person. Community notices are sent that way, each once, straight from the request
-it tells of.
+takes the entries of that kind by that person up to then. Community notices are sent that way, each once, straight from
+the request it tells of.
 
 ## Routes
 
