@@ -294,10 +294,13 @@ describe("an agent's authorization", () => {
     "http://127.0.0.1:3334/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
     "com.agent.app:/callback?code=c0de-of-the-agent&state=st4te-of-the-agent",
     "https://agent.example/callback?error=access_denied&error_description=User+denied+access&state=st",
+    // Characters no header may hold, as an address writes them: raw, they would cost the answer its headers.
+    "https://agent.example/callback%01?code=c0de-of-the-agent&state=%01%0D%0Aset-cookie:%20a=b%7F",
   ])("the browser goes back to the agent at %s, unchanged and in no log", async (location) => {
     const answer = await sentTo(location);
     expect({ status: answer.status, location: answer.headers.location }).toEqual({ status: 302, location });
     expect(answer.headers["cache-control"]).toBe("private, no-store");
+    expect(answer.headers["content-security-policy"]).toBeDefined();
     expect(sessionCookies(answer)).toHaveLength(1);
   });
 
