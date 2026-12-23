@@ -169,7 +169,7 @@ export const CommunityAvatarRead = closed({ cid: t.String(), avatar: t.Optional(
 /** The community's new avatar: a picture draft of the caller's (POST /me/images), chosen over the version `cid`. */
 export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }), cid: CidOrNew });
 
-/** The version an avatar is taken away from; one left out is no version, which every about record is newer than. */
+/** The version an avatar is taken away from; one left out is a conflict. */
 export const CommunityAvatarVersion = t.Object({ cid: t.Optional(CidOrNew) });
 
 export const CommunityAvatarRefused = {

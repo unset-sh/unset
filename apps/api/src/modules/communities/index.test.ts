@@ -712,6 +712,8 @@ describe("a member and their communities", () => {
     answer = { ok: false, code: "conflict" };
     for (const late of [await put(DRAFT_ID), await remove("?cid=about-1")])
       expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "conflict"]);
+    // One that names no version changes nothing, whatever the group would answer.
+    answer = { ok: true, value: null };
     expect((await remove("")).status).toBe(409);
     expect(set).toEqual([
       [ME, GROUP, WEBP, "about-1"],
@@ -720,7 +722,6 @@ describe("a member and their communities", () => {
       [ME, GROUP, null, "about-1"],
       [ME, GROUP, WEBP, "about-1"],
       [ME, GROUP, null, "about-1"],
-      [ME, GROUP, null, ""],
     ]);
   });
 

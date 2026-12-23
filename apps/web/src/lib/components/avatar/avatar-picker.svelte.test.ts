@@ -47,18 +47,26 @@ async function pick(): Promise<HTMLElement> {
   return within(await screen.findByRole("dialog")).getByRole("button", { name: "Save" });
 }
 
-test("a picture is saved over the version it was chosen on, and over a newer one only once that was shown", async () => {
-  const view = render(AvatarPicker, { props: { chosen: true, version: "opened" } });
-  answers = [new Response("profile.conflict", { status: 409 }), new Response(null, { status: 204 })];
-  refreshAll.mockImplementation(() => view.rerender({ version: "newest" }));
-  const save = await pick();
-  // The page reads the profile again while the picture is being placed, and another file is tried.
-  await view.rerender({ version: "newer" });
-  await pick();
-  await fireEvent.click(save);
-  await screen.findByText(/changed somewhere else, so/);
-  await waitFor(() => expect(save).toBeEnabled());
-  await fireEvent.click(save);
-  await waitFor(() => expect(asked).toEqual(["opened", "newest"]));
-  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-});
+test.each([
+  ["the member's", undefined],
+  ["a community's", { handle: "riders.c.unset.test", name: "Riders" }],
+])(
+  "%s picture is saved over the version it was chosen on, and over a newer one only once that was shown",
+  async (_, community) => {
+    const view = render(AvatarPicker, {
+      props: { chosen: true, version: "opened", ...(community === undefined ? {} : { community }) },
+    });
+    answers = [new Response("profile.conflict", { status: 409 }), new Response(null, { status: 204 })];
+    refreshAll.mockImplementation(() => view.rerender({ version: "newest" }));
+    const save = await pick();
+    // The page reads it again while the picture is being placed, and another file is tried.
+    await view.rerender({ version: "newer" });
+    await pick();
+    await fireEvent.click(save);
+    await screen.findByText(/changed somewhere else, so/);
+    await waitFor(() => expect(save).toBeEnabled());
+    await fireEvent.click(save);
+    await waitFor(() => expect(asked).toEqual(["opened", "newest"]));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  },
+);

@@ -1,6 +1,7 @@
 // POST /communities/<actor>/avatar: the picture draft (`draft`, from POST /me/images) to show as the community's avatar,
 // or no `draft` to take it away (lib/components/avatar/avatar-picker.svelte on its settings page), over the version the
-// page showed (`cid`). Answers 204, or a catalog code as plain text, as POST /me/avatar does.
+// page showed (`cid`, empty for no record yet; none, or two, is a conflict). Answers 204, or a catalog code as plain text,
+// as POST /me/avatar does.
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
@@ -14,8 +15,8 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
   const form = await request.formData().catch(() => null);
   const draft = form?.get("draft") ?? null;
   if (draft !== null && (typeof draft !== "string" || !DRAFT.test(draft))) return refused("picture.unavailable");
-  const named = form?.get("cid");
-  const cid = typeof named === "string" ? named : "";
+  const [cid, another] = form?.getAll("cid") ?? [];
+  if (typeof cid !== "string" || another !== undefined) return refused("profile.conflict");
   const saved = await services()
     .accounts.setCommunityAvatar(member.token, params.actor, { draft, cid }, locals.deadline)
     .catch((cause: unknown) => {

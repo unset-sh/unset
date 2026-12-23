@@ -440,18 +440,20 @@ export function plugin({
           summary: "Take a community's avatar away",
           description:
             "Writes the community's about record without its avatar, as the caller, whose roles must let them change " +
-            "it; `forbidden` when they may not. The host then drops the file. `cid` and `conflict` are as for a new one.",
+            "it; `forbidden` when they may not. The host then drops the file. `cid` and `conflict` are as for a new " +
+            "one; left out, it is a `conflict`.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, query, status }) => {
+      async ({ session, params, query: { cid }, status }) => {
+        if (cid === undefined) return status(409, problem(409, "conflict"));
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const set = await tabLease.run(aboutTurn(group.did), () =>
-          group.membership.setAvatar(session.did, group.did, null, query.cid ?? ""),
+          group.membership.setAvatar(session.did, group.did, null, cid),
         );
         if (set.ok) return status(204, undefined);
         if ("code" in set && set.code === "conflict") return status(409, problem(409, "conflict"));
