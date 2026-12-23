@@ -117,6 +117,16 @@ describe("the build context", () => {
     }
   });
 
+  test("holds no test, check or fake of any folder the Dockerfile copies", () => {
+    const folders = ignore.filter((line) => /^!.*\/src\/$/.test(line)).map((line) => line.slice(1));
+    const files = folders.flatMap((folder) =>
+      (readdirSync(join(CONTEXT, folder), { recursive: true }) as string[]).map((file) => `${folder}${file}`),
+    );
+    const helpers = files.filter((file) => /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$/.test(file));
+    expect(helpers).toContain("packages/server-kit/src/test-net.ts");
+    expect(helpers.filter(included)).toEqual([]);
+  });
+
   // From each source in the image, follows the imports Bun keeps at run time (type-only ones are dropped) into this
   // repository's files, workspace packages included, so a package whose manifest is copied but not its sources fails here.
   const copies = instructions
