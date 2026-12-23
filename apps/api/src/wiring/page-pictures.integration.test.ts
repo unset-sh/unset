@@ -17,6 +17,7 @@ import { parseHeldList } from "../modules/image/safety.ts";
 import { DEFAULT_STYLE } from "../shared/documents/style.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
+import type { CommunityImagesPort } from "../modules/image/contracts.ts";
 import { wireImages } from "./images.ts";
 import { wirePagePictures } from "./page-pictures.ts";
 import { until } from "./test-process.ts";
@@ -145,9 +146,9 @@ async function api({
     ({ ok: true, bytes: fileOf(rkey), pixels: { width: 1, height: 1 } }) as const;
   const libraryImages = { ...wired.libraryImages, read: store === "repo" ? read : missing };
   const privateImages = { read: store === "space" ? read : missing };
-  const communityImages = async (_group: Did, rkey: string, _cid: string, reader: Did | undefined) => {
+  const communityImages: CommunityImagesPort = async (_group, rkey, _cid, reader, screen) => {
     now.tabReaders.push(reader);
-    return reader === undefined ? missing() : read(GROUP, rkey);
+    return reader === undefined ? missing() : screen(await read(GROUP, rkey));
   };
   const jobs = createJobs({ valkey: VALKEY, log, prefix });
   ends.push(() => jobs.stop());

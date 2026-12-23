@@ -468,7 +468,9 @@ screened yet takes its turn in the avatars' line. Without a turn it is answered 
 placeholder, and the job `picture-screen` screens it, so a later view has it. The job reads the picture again from where
 it was, a tab as the reader who asked. It takes one at a time, only while no upload is there, and tries a picture eight
 times in about two minutes; then the next view asks again. It takes at most 300 an hour for one account and 3,000 in all.
-A match is answered as no picture and reported once, as an avatar's is, also without an evidence package. A save, a move
+A match is answered as no picture and reported once, as an avatar's is, also without an evidence package. For a picture
+on a community's tab the group host is asked whether the reader may have it before the file is read, and again after the
+label check and the screen, so someone who lost their role meanwhile is not given it. A save, a move
 and closing a card read the file without this screen, so a picture that waits, or was refused, never keeps a card open.
 
 ### The known-abuse screen
@@ -519,8 +521,8 @@ never notified) write their line together with the change. The name in every lin
 gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
 line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 
-Card pictures read back from a PDS or a community's space, and search results' thumbnails, do not pass this screen when
-another app put them there; they pass the label check, or in search none.
+Card pictures read back from a PDS or a community's space pass this screen too, whichever app put them there
+([above](#pictures-and-uploads)). Search results' thumbnails do not, and no label check sees them.
 
 Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
 hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one

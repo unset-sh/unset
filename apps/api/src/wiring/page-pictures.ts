@@ -33,7 +33,12 @@ export function wirePagePictures(
             limited: (kind) => log.warn("picture.screen_limited", { kind }),
             read: async (at) => {
               if (at.store === "tab")
-                return communityImages?.(at.owner, at.rkey, at.cid, at.viewer) ?? { ok: false, reason: "not_found" };
+                return (
+                  communityImages?.(at.owner, at.rkey, at.cid, at.viewer, (file) => Promise.resolve(file)) ?? {
+                    ok: false,
+                    reason: "not_found",
+                  }
+                );
               return at.store === "repo"
                 ? libraryImages.read(at.owner, at.rkey, at.cid)
                 : privateImages.read(at.owner, at.rkey, at.cid, at.owner);

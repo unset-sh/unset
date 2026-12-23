@@ -50,15 +50,22 @@ export type PrivateImagesPort = {
   >;
 };
 
+/** What is still asked of a file that was read before anyone is given it: the checks, which may take a while. */
+export type ReadPicture = (
+  file: Extract<Awaited<ReturnType<LibraryImagesPort["read"]>>, { readonly ok: true }>,
+) => ReturnType<LibraryImagesPort["read"]>;
+
 /**
  * A picture on a community tab unset's group host keeps (libs/atproto/group-host/tab-images.ts): from the Public
- * tab for anyone, from another tab for a `viewer` the host lets read it.
+ * tab for anyone, from another tab for a `viewer` the host lets read it. The host is asked whether they may once more
+ * after `screen` answered, and until then nothing of its answer is told.
  */
 export type CommunityImagesPort = (
   group: Did,
   rkey: string,
   cid: string,
   viewer: Did | undefined,
+  screen: ReadPicture,
 ) => ReturnType<LibraryImagesPort["read"]>;
 
 /**
