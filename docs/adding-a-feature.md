@@ -9,7 +9,9 @@ how it is done today; [what changes, and when](current-status.md#rules-that-are-
    `packages/lexicons/lexicons/sh/unset/<area>/<name>.json`. A breaking change to a released schema is a new
    NSID (`packages/lexicons/AGENTS.md`). A record kept in a member's private space must also be listed in that space type's
    `collections` (mute and block are in `packages/lexicons/lexicons/sh/unset/space/private.json`), and in `UNSET_RECORD_COLLECTIONS` in
-   `apps/api/src/libs/atproto/pds/space-repo.ts`, whose test fails when the two lists differ.
+   `apps/api/src/libs/atproto/pds/space-repo.ts`, whose test fails when the two lists differ. Every record type and space,
+   whoever's lexicon it is, also needs its line in the [table of records](../apps/api/docs/domains.md#records-in-the-members-own-account),
+   which says what the export gives and what a deletion does; its test compares the lines with both.
 2. **Generate.** `bun run generate` in `packages/lexicons`. `src/gen/` and `types/` are git-ignored output: the root
    `bun run generate`, the package's `check` and `build`, and the app images write them.
 3. **Rule** (until N17). The behaviour goes in `apps/api/src/domains/<area>/` with its test (`graph.ts`, `graph.test.ts`). An

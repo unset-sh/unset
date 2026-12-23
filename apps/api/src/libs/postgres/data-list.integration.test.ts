@@ -1,24 +1,32 @@
 // The Data list (apps/api/docs/domains.md) says for every store what the data export gives, what account deletion does
-// and when it expires. A new table, Valkey key or job queue fails here until it has its line. Needs a real Postgres
+// and when it expires. A new table, Valkey key, job queue, record type or space fails here until it has its line. Needs a real Postgres
 // (PGHOST, PGUSER) and fails, never skips, without one.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { SPACE_COLLECTIONS } from "../../modules/account/export.ts";
+import { SCOPE } from "../atproto/oauth/scopes.ts";
+import { SPACE_POLICIES } from "../atproto/pds/space-client.ts";
+import { UNSET_RECORD_COLLECTIONS } from "../atproto/pds/space-repo.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const src = new URL("../../", import.meta.url).pathname;
 const docs = await Bun.file(new URL("../../../docs/domains.md", import.meta.url)).text();
 
+/** The part of the page under the heading `title`. */
+const section = (title: string) => (docs.split(`\n## ${title}\n`)[1] ?? "").split("\n## ")[0] ?? "";
+const lines = (table: string) =>
+  table.split("\n").filter((line) => line.startsWith("| ") && !/^\| (Store |Place |---)/.test(line));
+const cellsOf = (line: string) =>
+  line
+    .slice(1)
+    .split("|")
+    .map((cell) => cell.trim());
+const quoted = (cell: string) => [...cell.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? "");
+
 /** The list's rows whose store starts with `kind`: every name in backticks there, and whether each cell is filled in. */
-const rows = docs
-  .slice(docs.indexOf("\n## Data list\n"))
-  .split("\n")
-  .filter((line) => line.startsWith("| ") && !line.startsWith("| Store ") && !line.startsWith("| ---"))
-  .map((line) => {
-    const [store = "", exported, erased, expiry] = line
-      .slice(1)
-      .split("|")
-      .map((cell) => cell.trim());
-    return { store, names: [...store.matchAll(/`([^`]+)`/g)].map((match) => match[1] ?? ""), exported, erased, expiry };
-  });
+const rows = lines(section("Data list")).map((line) => {
+  const [store = "", exported, erased, expiry] = cellsOf(line);
+  return { store, names: quoted(store), exported, erased, expiry };
+});
 const named = (kind: string) => rows.filter((row) => row.store.startsWith(kind)).flatMap((row) => row.names);
 
 /** Table names, where one without a schema has that of the name before it: "`auth.user`, `account`". */
@@ -83,4 +91,58 @@ test("every job queue has a line, and every line's queue exists", async () => {
     queues.push(...names);
   }
   expect(named("Jobs").toSorted()).toEqual(queues.toSorted());
+});
+
+/** Each record type in each place it is kept: a space's type, or "repo" for a public one. */
+const placed = lines(section("Records in the member's own account")).flatMap((line) => {
+  const [place = "", types = "", exported = "", erased = ""] = cellsOf(line);
+  const spaces = quoted(place);
+  return (spaces.length === 0 ? ["repo"] : spaces).flatMap((where) =>
+    quoted(types).map((type) => ({ type, at: `${where} ${type}`, exported, erased })),
+  );
+});
+const unique = (names: readonly string[]) => [...new Set(names)].toSorted();
+
+type Lexicon = { id: string; defs: { main?: { type?: string; collections?: string[] } } };
+async function lexicons(type: string): Promise<Lexicon[]> {
+  const folder = new URL("../../../../../packages/lexicons/lexicons/", import.meta.url).pathname;
+  const files = [...new Bun.Glob("**/*.json").scanSync(folder)];
+  const all = await Promise.all(files.map(async (file) => (await Bun.file(folder + file).json()) as Lexicon));
+  return all.filter((lexicon) => lexicon.defs.main?.type === type);
+}
+
+test("every record type of any lexicon has a line, in every space that takes it, and every line's exists", async () => {
+  expect(unique(placed.map(({ type }) => type))).toEqual(unique((await lexicons("record")).map(({ id }) => id)));
+  const taken = (await lexicons("space")).flatMap(({ id, defs }) =>
+    (defs.main?.collections ?? []).map((collection) => `${id} ${collection}`),
+  );
+  expect(unique(placed.map(({ at }) => at).filter((at) => !at.startsWith("repo ")))).toEqual(unique(taken));
+});
+
+test("every record type a sign-in may write in the public repo has a line there", () => {
+  const written = SCOPE.split(" ").flatMap((scope) => (scope.startsWith("repo:") ? [scope.slice("repo:".length)] : []));
+  expect(written.length).toBeGreaterThan(0);
+  const listed = placed.map(({ at }) => at);
+  expect(written.filter((type) => !listed.includes(`repo ${type}`))).toEqual([]);
+});
+
+test("the export reads exactly the record types whose line says so", () => {
+  const read = Object.entries(SPACE_COLLECTIONS).flatMap(([space, types]) => types.map((type) => `${space} ${type}`));
+  const said = placed.filter(({ exported }) => !exported.startsWith("Not exported (")).map(({ at }) => at);
+  expect(unique(said)).toEqual(unique(read));
+});
+
+test("a deletion with the records goes through every space and record type whose line says so", () => {
+  const goes = placed.filter(({ erased }) => erased.startsWith("With the records"));
+  const spaces = goes.flatMap(({ at }) => (at.startsWith("repo ") ? [] : [at.split(" ")[0] ?? ""]));
+  expect(unique(spaces)).toEqual(unique(Object.keys(SPACE_POLICIES)));
+  // What stays is a named exception, with the reason in its line.
+  const stays = placed.filter((each) => !goes.includes(each));
+  expect(stays.filter(({ erased }) => !erased.startsWith("Not deleted: "))).toEqual([]);
+  const gone = new Set(goes.map(({ type }) => type));
+  expect([...gone].filter((type) => !UNSET_RECORD_COLLECTIONS.includes(type))).toEqual([]);
+  const unsaid = UNSET_RECORD_COLLECTIONS.filter(
+    (type) => !gone.has(type) && !stays.some((each) => each.type === type),
+  );
+  expect(unsaid).toEqual([]);
 });
