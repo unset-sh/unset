@@ -16,6 +16,8 @@ const friendOf = (own: Map<string, unknown>, me: Did, other: Did) =>
   object(own.get(`${me} sh.unset.graph.friend ${other}`));
 
 type World = ReturnType<typeof world>;
+/** Whether a record in an inbox tells the other person of an answer, in either form. */
+const isAnswer = (key: string) => key.includes("graph.notice") || key.includes("friendship.response");
 
 describe("shared friendship conformance fixtures", () => {
   for (const fixture of friendshipFixtures.cases) {
@@ -335,7 +337,7 @@ describe("friendships", () => {
     const w = world();
     await w.graph.ask(A, B, "friend");
     await w.graph.answer(B, A, true);
-    for (const key of [...w.spaces.keys()]) if (key.includes("graph.notice")) w.spaces.delete(key);
+    for (const key of [...w.spaces.keys()]) if (isAnswer(key)) w.spaces.delete(key);
     const members = w.ports.members as { add: GraphPorts["members"]["add"] };
     const add = members.add;
     members.add = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
@@ -440,7 +442,7 @@ describe("friendships", () => {
     });
     await w.graph.ask(A, B, "friend");
     await w.graph.answer(B, A, true);
-    for (const key of [...w.spaces.keys()]) if (key.includes("graph.notice")) w.spaces.delete(key);
+    for (const key of [...w.spaces.keys()]) if (isAnswer(key)) w.spaces.delete(key);
     const visit = graph.reconcile(A);
     await reached;
     // Of someone else: ending what is between A and B asks B's server itself.
@@ -459,7 +461,7 @@ describe("friendships", () => {
       const { graph, list, spaces } = world();
       await graph.ask(A, B, "friend");
       expect((await graph.answer(B, A, true)).ok).toBe(true);
-      for (const key of [...spaces.keys()]) if (key.includes("graph.notice")) spaces.delete(key);
+      for (const key of [...spaces.keys()]) if (isAnswer(key)) spaces.delete(key);
       expect(await graph.side(A, B, "friend")).toEqual({ ok: true, value: "pending" });
       if (by === "asking again") expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "accepted" });
       else await graph.reconcile(A);
@@ -474,7 +476,7 @@ describe("friendships", () => {
       const { graph, list, spaces, ports } = world();
       await graph.ask(A, B, "friend");
       await graph.answer(B, A, true);
-      for (const key of [...spaces.keys()]) if (key.includes("graph.notice")) spaces.delete(key);
+      for (const key of [...spaces.keys()]) if (isAnswer(key)) spaces.delete(key);
       const own = ports.own as { get: GraphPorts["own"]["get"] };
       const get = own.get;
       own.get = async (did, collection, rkey) => {
@@ -752,7 +754,8 @@ describe("blocks and mutes", () => {
   });
 
   test("inbox records that break their lexicon are read as absent, and never copied into the member's side", async () => {
-    const { graph, own, spaces } = world();
+    const { graph, own, spaces, earlier } = world();
+    earlier.add(A);
     await graph.ask(A, B, "friend");
     const asked = `${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`;
     spaces.set(asked, { ...object(spaces.get(asked)), createdAt: "not a date" });
@@ -770,7 +773,7 @@ describe("blocks and mutes", () => {
   });
 
   test("the friendRequests preference refuses senders up front and hides their requests in the inbox", async () => {
-    const { graph, own, spaces, gone } = world();
+    const { graph, own, spaces, gone, earlier } = world();
     const prefer = (friendRequests: string) =>
       own.set(`${A} sh.unset.actor.preferences self`, { $type: "sh.unset.actor.preferences", friendRequests });
     prefer("nobody");
@@ -781,6 +784,7 @@ describe("blocks and mutes", () => {
     expect(await graph.ask(B, A, "friend")).toEqual({ ok: true, value: "pending" });
     // A request written while A's grant was unreadable, or by another app, is hidden by A's own inbox.
     gone.add(A);
+    earlier.add(C);
     expect(await graph.ask(C, A, "friend")).toEqual({ ok: true, value: "pending" });
     gone.delete(A);
     expect(spaces.has(`${inboxOf(A)} ${C} sh.unset.graph.friendRequest self`)).toBe(true);
@@ -1185,8 +1189,9 @@ describe("telling the other member", () => {
 
 describe("portable friendship lifecycle", () => {
   test("a compatible account outside Unset can receive a request", async () => {
-    const { graph, localMembers, spaces } = world();
+    const { graph, localMembers, spaces, earlier } = world();
     localMembers.delete(B);
+    earlier.add(A);
     expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
     expect(spaces.has(`${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`)).toBe(true);
   });
@@ -1203,7 +1208,8 @@ describe("portable friendship lifecycle", () => {
   });
 
   test("repeating a pending request preserves its identity and original creation time", async () => {
-    const { graph, own, spaces } = world();
+    const { graph, own, spaces, earlier } = world();
+    earlier.add(A);
     await graph.ask(A, B, "friend");
     const first = friendOf(own, A, B);
     expect(typeof first.requestId).toBe("string");
@@ -1503,11 +1509,12 @@ describe("portable friendship lifecycle", () => {
   test("acceptance delivery survives a restart without another answer", async () => {
     const { graph, ports, list, own } = world();
     await graph.ask(A, B, "friend");
-    const put = ports.foreign.put.bind(ports.foreign);
+    const working = { ...ports.foreign };
     ports.foreign.put = async () => ({ ok: false, failure: "pds_unreachable" });
+    ports.foreign.create = async () => ({ ok: false, failure: "pds_unreachable" });
     await graph.answer(B, A, true);
     expect([...own.keys()].some((key) => key.startsWith(`${B} sh.unset.graph.delivery `))).toBe(true);
-    ports.foreign.put = put;
+    Object.assign(ports.foreign, working);
     const restarted = createGraph(ports);
     await restarted.reconcile(B);
     await restarted.reconcile(A);
@@ -1992,7 +1999,8 @@ describe("bringing a relationship up to date from what the other account left", 
     const { requestId } = friendOf(w.own, A, B);
     const reader = w.ports.reader as { list: GraphPorts["reader"]["list"] };
     const list = reader.list;
-    reader.list = async () => ({ ok: false, reason: "not_found" });
+    reader.list = async (...args) =>
+      args[3] === "sh.unset.friendship.request" ? list(...args) : { ok: false, reason: "not_found" };
     expect(await w.graph.inbox(B)).toMatchObject({ ok: true, value: { requests: [{ did: A }] } });
     w.spaces.set(`${inboxOf(B)} ${A} sh.unset.graph.notice k1`, notice("friend-ended", requestId));
     reader.list = async () => ({ ok: false, reason: "unavailable" });
@@ -2250,7 +2258,8 @@ describe("reading the inbox from other people's hosts", () => {
       reader: {
         ...w.ports.reader,
         writers: inPages(writers),
-        list: async (_viewer, _space, repo) => {
+        list: async (_viewer, _space, repo, collection) => {
+          if (collection !== "sh.unset.graph.notice") return { ok: true, records: [] };
           seen.push(repo);
           setSystemTime(Date.now() + 60_000);
           return { ok: true, records: [] };
@@ -2371,7 +2380,9 @@ describe("reading the inbox from other people's hosts", () => {
         reader: {
           ...w.ports.reader,
           writers: inPages([...strangers, A]),
+          // A writer's records are listed at the same time, so one of the lists takes the time of all.
           list: async (...args) => {
+            if (args[3] !== "sh.unset.graph.notice") return w.ports.reader.list(...args);
             asked.set(args[2], (asked.get(args[2]) ?? 0) + 1);
             setSystemTime(Date.now() + 25);
             return w.ports.reader.list(...args);

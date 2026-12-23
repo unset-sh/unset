@@ -34,6 +34,12 @@ import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { Stores } from "./stores.ts";
 
+/**
+ * Whether friendships are also kept in the records other apps read. Off until docs/decisions/0034 is accepted, because
+ * records in members' repos are a promise to other apps. Once it was on it stays on: off, what they say is not read.
+ */
+const PORTABLE_FRIENDSHIPS = false;
+
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
   own: createFencedRecords(pdsCall, log),
@@ -108,6 +114,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
+    portable: PORTABLE_FRIENDSHIPS,
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };

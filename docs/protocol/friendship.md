@@ -21,11 +21,12 @@ sequenceDiagram
     participant B as Bob's app
     A->>BP: Discover public graph declaration
     A->>AP: Save private pending friendship
-    A->>BP: Write request in Alice's repo within Bob's inbox
+    A->>AP: Write request in Alice's repo within Bob's inbox
     B->>BP: Read request and explicitly accept
     B->>BP: Journal decision, save answer and friendship, grant content read
-    B->>AP: Write acceptance notice in Bob's repo within Alice's inbox
-    A->>AP: Synchronize matching notice, save friendship, grant content read
+    B->>BP: Write acceptance notice in Bob's repo within Alice's inbox
+    A->>BP: Read the matching notice
+    A->>AP: Save friendship, grant content read
 ```
 
 A private accepted record is local state, not publicly verifiable proof of mutual friendship. Native membership controls access; the application implements consent and synchronization. The public declaration reveals support and an inbox address, not friends or private audiences.
@@ -50,12 +51,49 @@ Replace the illustrative DID with the owner's real DID. Version 1 accepts only t
 | -------------------------------- | ------------------------------------ | ---------------------------------------------------- |
 | `graph.declaration/self`         | Owner's public repo                  | Version and inbox discovery                          |
 | `graph.friend/<peer DID>`        | Owner's private space                | `pending`, `accepted`, or `ended` state              |
+| `friendship.request/<TID>`       | Asker's repo inside recipient inbox  | Not in use yet: one request; its key is its identity |
+| `friendship.response/<TID>`      | Writer's repo inside the other inbox | Not in use yet: accepted or declined; the same key   |
 | `graph.friendRequest/self`       | Sender's repo inside recipient inbox | Explicit request; subject is recipient               |
 | `graph.answer/friend:<peer DID>` | Owner's private space                | Approved/denied decision about incoming request      |
 | `graph.notice/<TID>`             | Sender's repo inside recipient inbox | Acceptance, decline, or ending; subject is recipient |
 | `graph.delivery/<TID>`           | Sender's private space               | Durable decision/notice awaiting completion          |
 
-All names above have the `sh.unset.` prefix. The [source Lexicons](../../packages/lexicons/lexicons/sh/unset/graph/) define exact validation. Use authenticated writer identity from the space repository to identify the sender; the notice's `subject` is not its author.
+All names above have the `sh.unset.` prefix. The source Lexicons for [friendships](../../packages/lexicons/lexicons/sh/unset/friendship/) and the [graph](../../packages/lexicons/lexicons/sh/unset/graph/) define exact validation. Use authenticated writer identity from the space repository to identify the sender; the notice's `subject` is not its author.
+
+## The request and the response
+
+**Not in use yet.** These two records are proposed in [0034](../decisions/0034-friendships-other-apps-can-read.md). unset
+has the code and keeps it switched off: it neither writes nor reads them until that record is accepted. Until then a
+friendship is made with `graph.friendRequest` and `graph.notice`, as the rest of this page describes. The section below
+says how the new records work once they are on.
+
+Two people are friends while a request and an accepted response to exactly that request exist, and neither of them has
+declined it. An app needs only its own member's permission for its part: it reads what lies in that member's inbox and
+writes in that member's own repository. The private `graph.friend` record is what unset keeps for itself beside this.
+
+- **A request** is created once under a new key and never changed. Sending it again uses the same key and content.
+- **A response** has the request's key and names it by address and version. The person asked accepts or declines. The
+  asker withdraws, or ends the friendship, with a declined response that names their own request, and then deletes the
+  request. So either of them can end it, whatever the other's app does.
+- **An acceptance is only created**, never written over a response that is there, so a late retry cannot undo a no. A
+  no is written over an acceptance.
+- **A record that is missing ends nothing.** A repository can lose records when it moves. Only a declined response ends
+  a friendship.
+- **A response is ignored** when its key is not the request's, when it names a request that is not between the two, when
+  someone accepts their own request, or when its `status` is unknown.
+- **Only the newest request** someone left counts, in either form.
+
+Each visit leaves up to three of the member's acceptances again, others each time, in case one was lost.
+
+### Next to the earlier records
+
+These records need permissions of their own. A member who has not agreed to them yet goes on writing
+`graph.friendRequest` and `graph.notice`, and everyone reads both forms.
+
+A friendship that only the earlier records hold is carried over when both have agreed: on a visit, the one who asked
+creates the request, for up to ten friends at a time, and the other accepts it on their next visit. The friendship holds
+throughout, and ending it works at every point. **Known limit:** where both of two crossed requests were accepted, neither
+side can tell who asked, so that friendship stays on the earlier records.
 
 ## Identity and lifecycle rules
 
@@ -99,7 +137,8 @@ A request that has already left cannot be called back. What each kind does when 
 
 In the records, unset leaves a `graph.answer` for them that is `denied` and says `until` when everything they asked is
 answered, also what arrives later, because the asker's app sends a waiting request again on each visit. It names the
-waiting request in `requestId` too, as a clock that is ahead dates it later than that. If their server was away at the
+waiting request in `requestId` too, as a clock that is ahead dates it later than that; one without an identity is named by
+its version (CID). If their server was away at the
 unblock, the first request read with a date still ahead is taken for the old one, and named then. **Known limit:** when
 that date has passed before anyone reads the request, it is shown as a new one. It lets nobody in by itself.
 

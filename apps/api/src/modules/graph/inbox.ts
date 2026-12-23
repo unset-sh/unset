@@ -5,7 +5,8 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
-import { isAnswered, ofAttempt, unnamed } from "./ended.ts";
+import { type Ref, refOf } from "./handshake.ts";
+import { isAnswered, nameOf, ofAttempt, unnamed } from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -13,9 +14,7 @@ import {
   DELIVERY,
   FOLLOW,
   FRIEND,
-  FRIEND_REQUEST,
   INBOX,
-  NOTICE,
   NOTICE_KINDS,
   OK,
   UNREAD,
@@ -89,7 +88,7 @@ type Fetched = {
 
 /** The fields the inbox uses, so a record's other content is not held while the rest is read. */
 function used(value: unknown): Readonly<Record<string, unknown>> {
-  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId"];
+  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId", "portable", "ref", "cid"];
   return Object.fromEntries(fields.map((name) => [name, field(value, name)]));
 }
 const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
@@ -152,11 +151,24 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, visit, ended, blocked: hasBlocked, followers: followersOf, watch, admit }: Context,
+  {
+    own,
+    members,
+    now,
+    reader,
+    visit,
+    ended,
+    blocked: hasBlocked,
+    followers: followersOf,
+    watch,
+    admit,
+    handshake,
+  }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
   const { hidden } = blocks;
+  const { readNotices, readRequest } = handshake;
   const { applyFriend, deliver, endBlocked, sendRequest } = friendships;
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
@@ -171,7 +183,14 @@ export function createInbox(
     at: string,
     requestId?: string,
     peerRequestId?: string,
-  ): Promise<Outcome<boolean | "later">> {
+    ref?: Ref,
+  ): Promise<Outcome<boolean | "later" | "quiet">> {
+    if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
+      const notice = await friendships.noticeOf(me, from, kind, requestId);
+      if (!notice.ok) return notice;
+      const applied = await applyFriend(me, from, notice.value.kind, at, notice.value.requestId, requestId, [ref]);
+      return applied.ok && applied.value && notice.value.kind === DECLINED ? { ok: true, value: "quiet" } : applied;
+    }
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
@@ -316,8 +335,8 @@ export function createInbox(
     const share = writerShare();
     const unreadable = { ok: false as const, reason: "unavailable" as const };
     const ask = async () => {
-      const request = await from.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
-      const left = await from.list(me, space, writer, NOTICE, share).catch(() => unreadable);
+      const request = await readRequest(from, me, writer, share).catch(() => unreadable);
+      const left = await readNotices(from, me, writer, share).catch(() => unreadable);
       return {
         writer,
         // One of the notices may withdraw the request, so it waits until they can be read.
@@ -407,7 +426,10 @@ export function createInbox(
         const [answer, today] = [answered.value?.value, now()];
         if (!isAnswered(answer, request.value, today)) asked = { createdAt: sentAt, requestId };
         else if (unnamed(answer, request.value, today)) {
-          const named = await own.put(me, ANSWER, `friend:${writer}`, { ...(answer as object), requestId });
+          const named = await own.put(me, ANSWER, `friend:${writer}`, {
+            ...(answer as object),
+            requestId: nameOf(request.value),
+          });
           if (!named.ok) return fail(named.failure);
         }
       }
@@ -424,11 +446,17 @@ export function createInbox(
           typeof field(record.value, "peerRequestId") === "string"
             ? String(field(record.value, "peerRequestId"))
             : undefined,
+          field(record.value, "portable") === true ? refOf(record.value) : undefined,
         );
         if (!applied.ok) return applied;
         if (applied.value === "later") later = true;
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
+      }
+      if (request.ok && !withdrawn(left, me, idOf(request.value))) {
+        const carried = await friendships.carryResponse(me, writer, request.value);
+        if (!carried.ok) return carried;
+        if (carried.value) return OK;
       }
       if (asked === undefined || withdrawn(left, me, asked.requestId)) return OK;
       const held = await own.get(me, FRIEND, writer);
@@ -597,8 +625,11 @@ export function createInbox(
     if (!accepted.ok) return accepted;
     const mended = await friendships.mendFriends(me);
     if (!mended.ok) return mended;
+    const carried = await friendships.carryOver(me);
+    if (!carried.ok) return carried;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value || mended.value) return { ok: true, value: null };
+    if (sent.delivered || repaired.value || accepted.value || mended.value || carried.value)
+      return { ok: true, value: null };
     if (unread) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
@@ -614,7 +645,7 @@ export function createInbox(
     const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return { ok: true, value: [] };
-    const asked = reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
+    const asked = readNotices(reader, me, other, writerShare());
     const left = await within(asked, patience, { ok: false, reason: "unavailable" });
     if (left.ok) return { ok: true, value: left.records };
     return left.reason === "unavailable" ? fail("pds_unreachable") : { ok: true, value: [] };
@@ -642,6 +673,7 @@ export function createInbox(
           typeof field(record.value, "peerRequestId") === "string"
             ? String(field(record.value, "peerRequestId"))
             : undefined,
+          field(record.value, "portable") === true ? refOf(record.value) : undefined,
         );
         if (!applied.ok) return applied;
       }

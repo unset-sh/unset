@@ -38,19 +38,21 @@ afterAll(async () => {
 
 type List = "followers" | "friends";
 
-async function pair() {
+/** `portable`: whether friendships are also kept in the records other apps read; `portably` changes it for the same two. */
+async function pair(portable = false) {
   const placed = [await servers.owner.newMember(), await servers.reader.newMember()] as const;
   const [ana, ben] = placed.map(({ did }) => did) as [Did, Did];
   const tokens = new Map<Did, string>();
   for (const did of [ana, ben]) tokens.set(did, await sessions.signIn(did));
   const real = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
-  const { ports, pdsCall } = real;
+  const { pdsCall } = real;
+  const ports = { ...real.ports, portable };
   for (const did of [ana, ben])
     for (const type of [INBOX, "sh.unset.space.followers", "sh.unset.space.friends"] as const)
       expect((await ports.members.ensure(did, type)).ok).toBe(true);
-  const copy = (at: 0 | 1) =>
+  const copy = (at: 0 | 1, on = portable) =>
     removalApi({
-      ports,
+      ports: { ...ports, portable: on },
       pool,
       lockPool: lockPools[at],
       sessions: sessions.sessions,
@@ -76,6 +78,7 @@ async function pair() {
     over: (send: typeof keptLoopbackFetch) => realPorts(placed, servers.directory, pool, send).ports,
     one,
     two,
+    portably: () => copy(0, true),
     set: (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) =>
       api.send(me, yes ? "PUT" : "DELETE", `/users/${other(me)}/${what}`),
     answer: (me: Did, approve: boolean, api = one) =>
@@ -458,4 +461,55 @@ test("a block cut off after its first write ends the friendship in both people's
   await visits(p);
   expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
   expect([await published(p.ana), await published(p.ben)]).toEqual([[], []]);
+}, 300_000);
+
+const REQUEST = "sh.unset.friendship.request";
+const RESPONSE = "sh.unset.friendship.response";
+type Left = { readonly rkey: string; readonly cid?: string; readonly value: { readonly request?: object } };
+
+test("in the records other apps read: asked, accepted, left again when lost, and ended for good by either", async () => {
+  for (const ender of ["ana", "ben"] as const) {
+    const p = await pair(true);
+    await p.set(p.ben, "friend");
+    const [request] = (await p.left(p.ben, REQUEST)) as readonly Left[];
+    if (request === undefined) throw new Error("no request was left");
+    expect((await p.answer(p.ana, true)).status).toBe(200);
+    const said = { request: { cid: request.cid }, status: "accepted" };
+    expect(await p.left(p.ana, RESPONSE)).toMatchObject([{ rkey: request.rkey, value: said }]);
+    await p.lose(p.ana, RESPONSE);
+    await p.visit(p.ana);
+    expect(await p.left(p.ana, RESPONSE)).toMatchObject([{ rkey: request.rkey, value: said }]);
+    await visits(p);
+    expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+    expect([await p.left(p.ben, FRIEND_REQUEST), await p.left(p.ana, NOTICE)]).toEqual([[], []]);
+
+    expect((await p.set(p[ender], "friend", false)).status).toBe(200);
+    await visits(p);
+    expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
+    const [no] = (await p.left(p[ender], RESPONSE)) as readonly Left[];
+    // The version the asker names was worked out before the request was sent.
+    expect(no).toMatchObject({ rkey: request.rkey, value: { request: { cid: request.cid }, status: "declined" } });
+    // An acceptance sent late finds the key taken: no failure, and the no stays.
+    const other = ender === "ana" ? p.ben : p.ana;
+    const late = { ...no?.value, status: "accepted" };
+    const sent = await p.ports.foreign.create(p[ender], spaceOf(other, INBOX), RESPONSE, request.rkey, late);
+    expect(sent).toMatchObject({ ok: true });
+    expect(await p.left(p[ender], RESPONSE)).toMatchObject([{ value: { status: "declined" } }]);
+  }
+}, 600_000);
+
+test("friends by the records before them are carried over on their own visits, and stay friends", async () => {
+  const p = await pair();
+  await befriend(p);
+  expect([await p.left(p.ben, REQUEST), await p.left(p.ana, RESPONSE)]).toEqual([[], []]);
+  const { graph } = p.portably();
+  for (const did of [p.ana, p.ben, p.ana, p.ben]) expect(await graph.reconcile(did)).toMatchObject({ ok: true });
+  const [request] = (await p.left(p.ben, REQUEST)) as readonly Left[];
+  expect(await p.left(p.ana, RESPONSE)).toMatchObject([
+    { rkey: request?.rkey, value: { request: { cid: request?.cid }, status: "accepted" } },
+  ]);
+  expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });
+  expect(await graph.end(p.ben, p.ana, "friend")).toMatchObject({ ok: true });
+  for (const did of [p.ana, p.ben, p.ana]) expect(await graph.reconcile(did)).toMatchObject({ ok: true });
+  expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
