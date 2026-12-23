@@ -113,6 +113,28 @@ describe("a member's first write to a space", () => {
     expect(await own.get(DID, NOTE, "a")).toMatchObject({ ok: true, value: { value: { text: "a" } } });
   });
 
+  test("a second space another app made never takes the place of unset's own", async () => {
+    // Both sort before `self`, as a PDS lists them.
+    const others = [spaceAt(PRIVATE, "3n3nuu23k2l2d"), spaceAt(FRIENDS, "3n3nuu23k2l2d")];
+    const { spaces, own, lists } = pds([spaceAt(PRIVATE, "self"), spaceAt(FRIENDS, "self")]);
+    expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
+    spaces.push(...others);
+    expect(await own.get(DID, NOTE, "a")).toMatchObject({ ok: true, value: { value: { text: "a" } } });
+    expect(await lists.ensure(DID, FRIENDS)).toEqual({ ok: true, value: spaceAt(FRIENDS, "self") });
+  });
+
+  test("unset's own space is found behind another app's on an earlier page", async () => {
+    const other = { spaces: [{ space: spaceAt(PRIVATE, "3n3nuu23k2l2d") }], cursor: "more" };
+    let removed = false;
+    const { own } = pds([spaceAt(PRIVATE, "self")], (usual, cursor) =>
+      cursor === undefined && !removed ? Response.json(other) : usual(),
+    );
+    expect((await own.put(DID, NOTE, "a", note("a"))).ok).toBe(true);
+    // Only a record written to `self` is still there once the other space is gone.
+    removed = true;
+    expect(await own.get(DID, NOTE, "a")).toMatchObject({ ok: true, value: { value: { text: "a" } } });
+  });
+
   test.each([
     ["no list", {}],
     ["an entry without an address", { spaces: [{}] }],
