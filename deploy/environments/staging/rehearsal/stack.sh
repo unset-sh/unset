@@ -84,6 +84,9 @@ fill() {
     SPACES_HANDLE_DOMAIN=.rehearsal.test SPACES_ADMIN_PASSWORD=$(cat "$work/secrets/pds-admin-password") \
     bun "$root/apps/api/src/libs/atproto/rehearsal-members.check.ts" > "$work/members.sql"
   in_unset < "$work/members.sql"
+  # Two who never set chat up, to leave later: deleting anybody else needs the chat server, which is not here.
+  in_unset -c "DELETE FROM app.chat_account WHERE did IN (SELECT did FROM app.chat_account ORDER BY did LIMIT 2)
+    RETURNING did" > "$work/leavers"
   is "the queue takes a value" "$(queue SET rehearsal kept)" OK
 }
 
@@ -97,7 +100,7 @@ check_new() {
   is "migrations" "$(in_unset -c 'SELECT count(*) FROM drizzle.__drizzle_migrations')" \
     "$(find "$root/packages/db/migrations" -mindepth 1 -maxdepth 1 -type d | wc -l)"
   is "members" "$(in_unset -c 'SELECT count(*) FROM auth."user"')" 0
-  is "chat accounts" "$(in_unset -c 'SELECT count(*) FROM app.chat_account')" 20
+  is "chat accounts" "$(in_unset -c 'SELECT count(*) FROM app.chat_account')" 18
   local proxy tap
   proxy=$(docker inspect -f '{{.State.StartedAt}}' "$(containers "$project" smokescreen-tap)")
   tap=$(docker inspect -f '{{.State.StartedAt}}' "$(containers "$project" tap)")
@@ -124,8 +127,8 @@ docker network rm "${project}_images" "${project}_tap-egress" > /dev/null
 timed "15. Start the new release" compose new up -d "${both[@]}" smokescreen-tap
 timed "15. Until all is healthy" check_new
 # Two leave after the backup: one is deleted, one has asked for it and waits.
-in_unset -c "INSERT INTO app.erased_member (did) SELECT did FROM app.chat_account ORDER BY did LIMIT 1;
-  INSERT INTO app.erasure_pending (did, next_at) SELECT did, now() + interval '1 hour' FROM app.chat_account ORDER BY did OFFSET 1 LIMIT 1"
+in_unset -c "INSERT INTO app.erased_member (did) VALUES ('$(sed -n 1p "$work/leavers")');
+  INSERT INTO app.erasure_pending (did, next_at) VALUES ('$(sed -n 2p "$work/leavers")', now() + interval '1 hour')"
 
 note "**Back**"
 timed "Close the new release" only "$project" databases

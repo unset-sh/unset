@@ -35,7 +35,7 @@ this_machine
 [[ ! -e $kept ]] || fail "the new release was kept on $(cat "$kept"): going back would lose what members wrote since"
 
 if [[ $step == keep ]]; then
-    [[ ! -e $going_back ]] || fail "going back has begun; finish that first"
+  [[ ! -e $going_back ]] || fail "going back has begun; finish that first"
   date -u +%Y-%m-%dT%H:%M:%SZ > "$kept"
   echo "restore: the new release stays, and this command no longer goes back. The site may open"
   exit 0
