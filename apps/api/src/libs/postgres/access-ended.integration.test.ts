@@ -109,7 +109,7 @@ test("a write to a list is noted before it and forgotten after, and leaves no vi
   const ended = createAccessEnded(pool);
   const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
   expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
-  expect(await asked?.stands()).toBe(true);
+  expect(await asked?.stands(true)).toBe(true);
   expect([await rows(), await sql("SELECT count(*) FROM app.graph_due")]).toEqual([0, "0"]);
 });
 
@@ -118,8 +118,8 @@ test("one that overlaps another leaves the list to be looked at, and what ended 
   const first = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
   await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
   const second = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
-  expect([await first?.stands(), await second?.stands()]).toEqual([false, true]);
-  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: false, recent: true }]);
+  expect([await first?.stands(true), await second?.stands(true)]).toEqual([false, true]);
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: false }]);
 });
 
 test("a visit that read a note before it was ended does not forget it", async () => {
@@ -132,4 +132,25 @@ test("a visit that read a note before it was ended does not forget it", async ()
   expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: true }]);
   const [stale] = await ended.admissions(OTHER);
   expect(stale !== undefined && (await ended.forget(stale))).toBe(true);
+});
+
+test("a list is looked at again after a minute, ten minutes and a day, and then the note may go", async () => {
+  const ended = createAccessEnded(pool);
+  await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  const againS = async (age: string) => {
+    await sql(`UPDATE app.access_ended SET asked_at = now() - interval '${age}'`);
+    const [note] = await ended.admissions(OTHER);
+    return note?.againMs === null ? null : Math.round((note?.againMs ?? NaN) / 1000);
+  };
+  expect(await againS("0 seconds")).toBe(45);
+  expect(await againS("1 minute")).toBe(9 * 60);
+  expect(await againS("10 minutes")).toBe(86_400 - 600);
+  expect(await againS("1 day")).toBe(null);
+});
+
+test("a write that was sent twice leaves its note, although the list is right", async () => {
+  const ended = createAccessEnded(pool);
+  const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect(await asked?.stands(false)).toBe(true);
+  expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
 });

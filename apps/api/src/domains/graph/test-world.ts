@@ -47,7 +47,11 @@ export function world(chatKeeps = true) {
     },
     members: {
       ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
-      add: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).add(d)))),
+      add: (did, type, dids) => {
+        if (gone.has(did)) return ended;
+        dids.forEach((d) => list(did, type).add(d));
+        return ok({ repeated: false });
+      },
       remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
@@ -187,16 +191,16 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       if (since !== versionsOf(ask.owner, ask.person)) return Promise.resolve(null);
       const key = `${ask.owner} ${ask.person} ${ask.list}`;
       const version = crypto.randomUUID();
-      admissions.set(key, { ...ask, version, stale: false, recent: false });
+      admissions.set(key, { ...ask, version, stale: false, againMs: null });
       return Promise.resolve({
         takenOff: () => {
           if (admissions.get(key)?.version === version) admissions.delete(key);
           return Promise.resolve();
         },
-        stands: () => {
+        stands: (settled) => {
           const held = admissions.get(key);
           const stands = held?.version === version && !held.stale;
-          if (stands) admissions.delete(key);
+          if (stands && settled) admissions.delete(key);
           return Promise.resolve(stands);
         },
       });

@@ -716,8 +716,7 @@ describe("what was asked last holds, however long the other took", () => {
 describe("someone let in by a process that stopped before it checked", () => {
   const follow = (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`);
   const record = `${READER} sh.unset.graph.follow ${OWNER}`;
-  /** A minute on, when a write to a list has landed or never will. */
-  const minutePasses = () => sql("UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute'");
+  const passes = (time: string) => sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '${time}'`);
   /** `letIn`, whose write to the owner's list lands, and which then hears and does nothing more. */
   const dieAfterAdding = async (letIn: (api: Copy) => Promise<unknown>) => {
     const { members: lists } = servers.ports;
@@ -748,11 +747,36 @@ describe("someone let in by a process that stopped before it checked", () => {
     servers.world.own.set(record, { subject: OWNER, state: "accepted", createdAt: new Date().toISOString() });
     expect({ unfinished: await unfinished(), unchecked: await unchecked() }).toEqual({ unfinished: 0, unchecked: 1 });
     expect(await api.shown()).toEqual([]);
-    expect(await api.graph.reconcile(OWNER)).toMatchObject({ ok: true, value: null });
+    expect((await api.graph.reconcile(OWNER)).againMs).toBeWithin(1, 45_001);
     expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 1 });
-    await minutePasses();
+    await passes("1 day");
     await api.graph.reconcile(OWNER);
     expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
+  });
+
+  test("is still shown nothing when the write lands after each look, until a day has passed", async () => {
+    const { members: lists } = servers.ports;
+    // Their host says nothing in time, and goes on with it all the same.
+    (servers.ports as { members: typeof lists }).members = {
+      ...lists,
+      add: () => Promise.resolve({ ok: false, failure: "pds_unreachable" }),
+    };
+    expect((await follow(copy())).status).not.toBe(200);
+    (servers.ports as { members: typeof lists }).members = lists;
+    const api = copy(1);
+    await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
+    for (const [time, left] of [
+      ["1 minute", 1],
+      ["10 minutes", 1],
+      ["1 day", 0],
+    ] as const) {
+      await passes(time);
+      servers.world.list(OWNER, listOf("followers")).add(READER);
+      servers.world.own.set(record, { subject: OWNER, state: "accepted", createdAt: new Date().toISOString() });
+      expect(await api.shown()).toEqual([]);
+      expect((await api.graph.reconcile(OWNER)).ok).toBe(true);
+      expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: left });
+    }
   });
 
   test("stays when nobody ended anything, whoever else the owner removed", async () => {
@@ -760,7 +784,7 @@ describe("someone let in by a process that stopped before it checked", () => {
     const api = copy(1);
     await api.send(OWNER, "DELETE", `/me/followers/did:plc:${"c".repeat(24)}`);
     expect(await api.shown()).toEqual(["followers"]);
-    await minutePasses();
+    await passes("1 day");
     await api.graph.reconcile(OWNER);
     expect({ shown: await api.shown(), unchecked: await unchecked() }).toEqual({ shown: ["followers"], unchecked: 0 });
   });
@@ -768,12 +792,12 @@ describe("someone let in by a process that stopped before it checked", () => {
   test("is taken off when their follow is gone by then, and is never put on", async () => {
     await dieAfterAdding(follow);
     servers.world.own.delete(record);
-    await minutePasses();
+    await passes("1 day");
     await copy(1).graph.reconcile(OWNER);
     expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
     await dieAfterAdding(follow);
     servers.world.list(OWNER, listOf("followers")).delete(READER);
-    await minutePasses();
+    await passes("1 day");
     await copy(1).graph.reconcile(OWNER);
     expect({ listed: listed("followers"), unchecked: await unchecked() }).toEqual({ listed: false, unchecked: 0 });
   });
@@ -784,7 +808,7 @@ describe("someone let in by a process that stopped before it checked", () => {
     await api.send(OWNER, "DELETE", `/me/followers/${READER}`);
     expect((await follow(api)).body).toEqual({ state: "accepted" });
     expect(await api.shown()).toEqual(["followers"]);
-    await minutePasses();
+    await passes("1 day");
     await visits(api);
     expect({ shown: await api.shown(), unchecked: await unchecked() }).toEqual({ shown: ["followers"], unchecked: 0 });
   });

@@ -797,3 +797,27 @@ test("the inbox's barred accounts are those listed with neither read nor write, 
   expect(await members.barred(DID)).toEqual({ ok: true, value: [BOB] });
   expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
 });
+
+test("a list says when someone was put on it by more than one request, as the first may still land", async () => {
+  const listed = async (...statuses: number[]) => {
+    const fetchHandler = async (path: string) => {
+      const url = new URL(path, "https://pds.example");
+      if (url.pathname.endsWith("listSpaces"))
+        return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
+      const status = statuses.shift() ?? 200;
+      return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
+    };
+    const { pdsCall } = createPdsCall({
+      client: { restore: async () => ({ did: DID, fetchHandler }) },
+      attempt: (use) => use(),
+      endSessions: async () => undefined,
+      tokenSetRemains: async () => true,
+      log: { warn: () => undefined } as never,
+    });
+    return createMemberLists(pdsCall, { warn: () => undefined }).add(DID, "sh.unset.space.followers", [
+      "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+    ]);
+  };
+  expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
+  expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+});

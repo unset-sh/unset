@@ -236,6 +236,9 @@ export async function startTwoPds() {
         await docker(["start", name]);
         await answering(pds);
       },
+      /** The PDS stands still with whatever it has open. */
+      pause: () => docker(["pause", name]),
+      unpause: () => docker(["unpause", name]),
       stop,
     };
   };

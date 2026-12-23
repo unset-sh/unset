@@ -133,8 +133,11 @@ function newest<T extends Stored>(records: readonly T[]): T[] {
   return endingsFirst(records.filter((record) => kept.has(record)));
 }
 
-/** What `reconcile` answers; `place` is where the next one goes on, when writers are left. */
-export type Visit = Outcome<string | null> & { readonly place?: string };
+/**
+ * What `reconcile` answers; `place` is where the next one goes on, when writers are left, and `againMs` when a list has
+ * to be looked at once more.
+ */
+export type Visit = Outcome<string | null> & { readonly place?: string; readonly againMs?: number };
 
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
@@ -258,9 +261,9 @@ export function createInbox(
     return removed.ok || removed.failure !== "pds_unreachable" ? OK : fail(removed.failure);
   }
 
-  /** Takes whoever is not wanted off the list `admission` is about, and forgets it. False while that is too early. */
-  async function settleAdmission(admission: LeftAdmission): Promise<Outcome<boolean>> {
-    const { owner, person, list, stale, recent } = admission;
+  /** Takes whoever is not wanted off the list `admission` is about. When to look again; null once it is forgotten. */
+  async function settleAdmission(admission: LeftAdmission): Promise<Outcome<number | null>> {
+    const { owner, person, list, stale, againMs } = admission;
     const keep = await wanted(admission);
     if (!keep.ok) return keep;
     if (!keep.value) {
@@ -272,21 +275,22 @@ export function createInbox(
       const dropped = stale ? await dropFollow(admission) : OK;
       if (!dropped.ok) return dropped;
     }
-    // The write may still be on its way, so the list is looked at once more.
+    if (againMs !== null) return { ok: true, value: againMs };
     // One that was ended meanwhile is looked at again.
-    return { ok: true, value: !recent && (await ended.forget(admission)) };
+    return { ok: true, value: (await ended.forget(admission)) ? null : 0 };
   }
 
   /**
    * Checks the member's lists for whoever was being let in when the process died, and takes off who is not wanted
-   * there. Nobody is ever added. False when there is more to do soon; one that fails does not hold up the others.
+   * there. Nobody is ever added. When to look again; one that fails does not hold up the others.
    */
-  async function settleAdmissions(me: Did): Promise<Outcome<boolean>> {
-    let result: Outcome<boolean> = { ok: true, value: true };
+  async function settleAdmissions(me: Did): Promise<Outcome<number | null>> {
+    let result: Outcome<number | null> = { ok: true, value: null };
     for (const admission of await ended.admissions(me)) {
       const done = await settleAdmission(admission);
       if (!done.ok) result = done;
-      else if (result.ok && !done.value) result = done;
+      else if (result.ok && done.value !== null)
+        result = { ok: true, value: Math.min(done.value, result.value ?? done.value) };
     }
     return result;
   }

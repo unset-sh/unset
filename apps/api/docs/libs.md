@@ -585,9 +585,10 @@ is kept out by a row, `domains/graph/removals.ts` finishes it, and `libs/postgre
   forgets the row, or takes the person off again when the row is `stale`.
 - Each ending makes the rows it contradicts `stale`, in its own transaction (`GIVES_UP` in `ended.ts`). A `stale` row
   closes that list to that person like an ending. One that is not stale changes nothing for readers.
-- A row that stays was left by a process that died, or by an answer that never came. The owner's next visit reads the
-  list and both people's records and takes off who is not wanted. It keeps the row for 45 seconds after the write began,
-  since a request may still land, and looks once more.
+- A row that stays was left by a process that died, by an answer that never came or by a write that was sent twice. The
+  owner's next visit reads the list and both people's records and takes off who is not wanted. The write may still land,
+  as a PDS goes on with one whose sender is gone. So the row stays, and the list is looked at again 45 seconds, ten minutes
+  and a day after the write began (`LOOKS_S`). The last of these forgets the row, unless it was ended meanwhile.
 - Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
   other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
   another.

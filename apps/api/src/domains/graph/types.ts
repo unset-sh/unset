@@ -76,7 +76,12 @@ export type GraphPorts = {
   /** The member's list spaces, with their own grant. */
   readonly members: {
     ensure(did: Did, type: ListSpace): Done<string>;
-    add(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    /** `repeated`: it was sent more than once, so an earlier one may still land. */
+    add(
+      did: Did,
+      type: Exclude<ListSpace, typeof INBOX>,
+      dids: readonly string[],
+    ): Done<{ readonly repeated: boolean }>;
     remove(did: Did, type: ListSpace, dids: readonly string[]): Done<unknown>;
     /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
     bar(did: Did, dids: readonly string[]): Done<unknown>;

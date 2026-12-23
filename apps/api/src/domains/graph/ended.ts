@@ -61,13 +61,13 @@ export type Admission = {
   readonly made: string | null;
 };
 /**
- * One whose list is not checked yet: `stale` once either ended what it gives, `recent` while the write may still be on
- * its way.
+ * One whose list is not checked yet: `stale` once either ended what it gives. The write may still be on its way, so the
+ * list is looked at again in `againMs`; null when this look is the last.
  */
 export type LeftAdmission = Admission & {
   readonly version: string;
   readonly stale: boolean;
-  readonly recent: boolean;
+  readonly againMs: number | null;
 };
 /** A list that may still name someone who was let in before that was ended, so it counts for nothing. */
 export type StaleGrant = {
@@ -126,11 +126,13 @@ export type AccessEnded = {
    * cut off; null, and nothing recorded, when either ended something since `since` (`versions`) or their account is
    * being erased. `stands`, asked once the list was written, is whether neither ended it meanwhile. If so it is
    * forgotten, as it is by `takenOff`, once the person is off the list again. Where another attempt at the same is under
-   * way or was left behind it stays, and the graph job looks at the list.
+   * way or was left behind, or this one is not `settled` because a write of it may still land, it stays, and the graph
+   * job looks at the list.
    */
-  readonly admitting: (
-    ask: Admission & { readonly since: string },
-  ) => Promise<{ readonly stands: () => Promise<boolean>; readonly takenOff: () => Promise<void> } | null>;
+  readonly admitting: (ask: Admission & { readonly since: string }) => Promise<{
+    readonly stands: (settled: boolean) => Promise<boolean>;
+    readonly takenOff: () => Promise<void>;
+  } | null>;
   /** What was left behind of the lists of `owner`. */
   readonly admissions: (owner: Did) => Promise<readonly LeftAdmission[]>;
   /** Forgets `admission`; false when it is gone, was made anew, or has become `stale` since it was read. */

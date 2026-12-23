@@ -42,7 +42,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
     foreign: { put: done, remove: done },
     members: {
       ensure: async () => ok(""),
-      add: done,
+      add: async () => ok({ repeated: false }),
       remove: done,
       list: async () => ok([]),
       bar: done,

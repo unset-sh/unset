@@ -209,7 +209,7 @@ export function createGraph(ports: GraphPorts) {
      * Finishes what the member ended and what others ended with them, checks the lists someone was put on, retries
      * portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists: one visit of the
      * graph job. It takes the inbox writers it has time for and answers the `place` the next one goes on from; the
-     * caller keeps it. As in `inbox`, the lock is free while other people's hosts are read.
+     * caller keeps it. `againMs` is when a list has to be looked at once more. As in `inbox`, the lock is free while other people's hosts are read.
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
@@ -217,6 +217,7 @@ export function createGraph(ports: GraphPorts) {
       const sent = await locked(graph.sendPending)(me);
       const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
       let next = place;
+      let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
         if (!sent.ok) return sent;
         if (!fetched.ok) {
@@ -233,14 +234,13 @@ export function createGraph(ports: GraphPorts) {
         const over = await removals.settleAll(me);
         const lists = await inbox.settleAdmissions(me);
         const failed = [visited, over, lists].find(({ ok }) => !ok);
-        // Null has the next visit come soon.
-        const soon = lists.ok && !lists.value ? { ok: true as const, value: null } : visited;
-        const settled = failed !== undefined && !failed.ok ? failed : soon;
+        if (lists.ok) againMs = lists.value;
+        const settled = failed !== undefined && !failed.ok ? failed : visited;
         const published = await publish(me, true);
         return settled.ok && !published.ok ? published : settled;
       })(me);
       const all = result.ok && !removed.ok ? removed : result;
-      return next === undefined ? all : { ...all, place: next };
+      return { ...all, ...(next === undefined ? {} : { place: next }), ...(againMs === null ? {} : { againMs }) };
     },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

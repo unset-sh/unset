@@ -41,10 +41,18 @@ const listOf = (action: string): AdmittingList =>
   (Object.keys(ADMIT) as AdmittingList[]).find((list) => ADMIT[list] === action) ?? "sh.unset.space.followers";
 
 /**
- * How long a write to a list may still be on its way after the process that sent it died: a call to a data server ends
- * after 15 seconds (../atproto/pds/space-client.ts `context`).
+ * How old a note is when its list is looked at again, and after the last of these forgotten. A PDS finishes a write
+ * whose sender is gone (@atproto/xrpc-server `createHandlerInternal`), so nothing here says when one has landed. The first
+ * is past our own call (15 seconds, ../atproto/pds/space-client.ts `context`). The second is past the 5 minutes Node gives
+ * a request to arrive (`requestTimeout`) and the 5 seconds the PDS tries a busy database for. The last is for a server
+ * that stood still in the middle of it.
  */
-const LANDS_S = 45;
+const LOOKS_S = [45, 10 * 60, 24 * 60 * 60];
+/** Until a note of `ageS` is looked at again; null when it is old enough to be forgotten. */
+const nextLookMs = (ageS: number): number | null => {
+  const at = LOOKS_S.find((look) => ageS < look);
+  return at === undefined ? null : Math.ceil((at - ageS) * 1000);
+};
 
 export function createAccessEnded(pool: Pool): AccessEnded & {
   /**
@@ -150,7 +158,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         takenOff: async () => {
           if (asked.alone && (await forget(pool)).length > 0) await unasked();
         },
-        stands: async () => {
+        stands: async (settled) => {
           const found = await pool.begin(async (tx) => {
             await holdAccounts(tx, [owner, person]);
             if (await isErased(tx, [owner, person])) return "ended";
@@ -160,7 +168,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
             // Another attempt took its place, or it was checked already.
             if (row === undefined) return (await endedVersions(tx, owner, person)) === since ? "left" : "ended";
             if (row.state === "stale") return "ended";
-            if (!asked.alone) return "left";
+            if (!asked.alone || !settled) return "left";
             await forget(tx);
             return "checked";
           });
@@ -172,23 +180,23 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
     async admissions(owner) {
       const rows = (await pool`
         SELECT other, action, version, state, attempt,
-          asked_at > clock_timestamp() - make_interval(secs => ${LANDS_S}) AS recent
+          extract(epoch FROM clock_timestamp() - asked_at)::float8 AS "ageS"
           FROM app.access_ended WHERE actor = ${owner} AND action LIKE 'admit%' ORDER BY asked_at`) as {
         other: Did;
         action: string;
         version: string;
         state: string;
         attempt: string | null;
-        recent: boolean;
+        ageS: number;
       }[];
-      return rows.map(({ other, action, version, state, attempt, recent }) => ({
+      return rows.map(({ other, action, version, state, attempt, ageS }) => ({
         owner,
         person: other,
         list: listOf(action),
         version,
         made: attempt,
         stale: state === "stale",
-        recent,
+        againMs: nextLookMs(ageS),
       }));
     },
     async forget({ owner, person, list, version, stale }) {

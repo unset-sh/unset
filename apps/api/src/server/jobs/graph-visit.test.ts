@@ -96,6 +96,16 @@ describe("one visit of the graph job", () => {
     expect(polled.ended).toEqual([{ tries: 0, delayMs: UNNOTIFIED_SWEEP_MS }]);
   });
 
+  test("a member whose list has to be looked at again comes back then, and sooner when something else is left", async () => {
+    const found = (value: string | null) => async () => ({ ok: true, value, againMs: 540_000 });
+    for (const [value, next] of [
+      ["", { tries: 0, delayMs: 540_000 }],
+      [UNREAD, { tries: 0, delayMs: 540_000 }],
+      [null, { tries: 2, delayMs: 30_000 }],
+    ] as const)
+      expect((await visited({ tries: 3 }, { reconcile: found(value) })).ended).toEqual([next]);
+  });
+
   test("a member whose grant is gone is left alone, and one it cannot be asked about is not", async () => {
     const reconcile = () => Promise.reject(new Error("not asked for"));
     expect((await visited({ tries: 1 }, { reconcile, authorized: async () => false })).ended).toEqual(["done"]);

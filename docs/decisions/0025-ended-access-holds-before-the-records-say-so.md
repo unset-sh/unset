@@ -24,7 +24,7 @@ someone is being put on a list which has not been checked since.
   ([0023](0023-a-pending-change-only-removes-access.md)), and stays when the row is gone. A page or picture read before
   it is read once more.
 - **A credential serves one page.** Unset asks the space host anew for each page someone else shares.
-- **A row ends on evidence, never on age.** It goes once the records are seen to say the same.
+- **An ending ends on evidence, never on age.** Its row goes once the records are seen to say the same.
 - **The newest ask wins, also when it is finished.** Letting someone in again first finishes what was ended before. The
   order of two asks does not rest on the row, which goes: each ask gives the member who made it a new version that stays.
   When it changed after someone was to be let in, nobody is. An erasure of either account counts as well, and so does
@@ -36,6 +36,10 @@ someone is being put on a list which has not been checked since.
   meanwhile. An ending marks the note of the same two people, and from then on that list counts for nothing. A process
   that dies in between leaves the note, and the graph job looks at the list: it takes off someone who is not wanted there
   by both people's records, and never adds anyone.
+- **A write that was not answered may still land.** A PDS goes on with a write whose sender is gone, and tells nobody. So
+  the note of a write that got no answer, or was sent twice, stays, and an ending of it keeps that person out, while the
+  list is looked at after 45 seconds, ten minutes and a day. After the look at a day the note is forgotten, once that
+  look has succeeded.
 - **Another app may have changed it.** Which record the member means is read before the row is written, for at most two
   seconds, and kept in it. When any try finds another one, whatever its date, that record stays, the row is marked as a
   conflict and keeps the person out, and only the member's next choice ends it. When it could not be read in time, a
@@ -77,6 +81,13 @@ itself asks only the space host. When the process died just then, that app can b
 about a minute, and longer while the owner's data server is away or the owner has to sign in again. A
 credential it got by then works until it expires, ten minutes after it was given on PDS 0.6.0.
 
+A note does end on age, after its last look. On PDS 0.6.0 a write has its sign-in checked first, Node then waits five minutes at
+most for the rest of the request, and a busy database is tried for five seconds. Ten minutes covers all of that; the day is
+for a server that stood still in the middle of a write. One that stands still for longer, and then finishes it, puts the
+person back on the list, and here too they are let in if the records say so as well: always for the people chosen, which
+have no other record. Until a look has found a write that landed late, another app that reads the space can be let in, so
+at most about a day.
+
 One gap is left. A space's `deleteRecord`, `putRecord` and `applyWrites` take no condition on PDS 0.6.0, so a follow that
 another app makes between our last read and our delete is deleted with the old one. The member then does not follow, and
 can again. A friendship replaced in that moment is written over in the same way.
@@ -96,6 +107,9 @@ Space hosts can withdraw a credential they gave out, or a space's writes take a 
 ## Sources
 
 - [AT Protocol spaces](https://atproto.com/guides/spaces) and [what unset depends on](../protocol/spaces.md).
+- `@atproto/pds` 0.6.0 and its `@atproto/xrpc-server`: `createHandlerInternal` ends only reads when the caller is gone, and
+  `retrySqlite` gives up after five seconds. Node.js:
+  [`server.requestTimeout`](https://nodejs.org/docs/latest-v24.x/api/http.html#serverrequesttimeout), five minutes.
 - [`access-removal.check.ts`](../../apps/api/src/wiring/access-removal.check.ts), which shows this on two real PDS, with a
   stopped server and a killed process, and each case without its protection.
 - PostgreSQL: [transaction isolation](https://www.postgresql.org/docs/18/transaction-iso.html), for the row, the visit

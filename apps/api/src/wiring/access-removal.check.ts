@@ -120,8 +120,16 @@ async function pair() {
 }
 const rows = async (did: Did) =>
   Number(await sql(`SELECT count(*) FROM app.access_ended WHERE '${did}' IN (actor, other)`));
-/** A minute on, when a write to a list has landed or never will. */
-const minutePasses = () => sql("UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute'");
+/** A day on, when a list is looked at for the last time. */
+const dayPasses = () => sql("UPDATE app.access_ended SET asked_at = asked_at - interval '1 day'");
+
+const landed = async (two: Awaited<ReturnType<typeof pair>>) => {
+  const end = performance.now() + 20_000;
+  while (!(await two.listed())) {
+    if (performance.now() > end) throw new Error("the write never landed");
+    await Bun.sleep(50);
+  }
+};
 
 describe.each([
   { guarded: true, title: "", left: { listed: false, shown: [] as string[] } },
@@ -241,14 +249,6 @@ describe("a process killed between the write to the list and its check", () => {
     await held.reached;
     return { held, app };
   };
-  const landed = async (two: Awaited<ReturnType<typeof pair>>) => {
-    const end = performance.now() + 20_000;
-    while (!(await two.listed())) {
-      if (performance.now() > end) throw new Error("the write never landed");
-      await Bun.sleep(50);
-    }
-  };
-
   test("the list counts for nothing at once, and the next visit puts it right", async () => {
     const two = await pair();
     const { held, app } = await killed(two, true);
@@ -265,7 +265,7 @@ describe("a process killed between the write to the list and its check", () => {
       listed: false,
       elsewhere: false,
     });
-    await minutePasses();
+    await dayPasses();
     await two.visits(api);
     expect({ listed: await two.listed(), rows: await rows(two.owner) }).toEqual({ listed: false, rows: 0 });
   }, 60_000);
@@ -290,7 +290,7 @@ describe("a process killed between the write to the list and its check", () => {
     held.release();
     await landed(two);
     const api = two.copy(1);
-    await minutePasses();
+    await dayPasses();
     await two.visits(api);
     expect({ listed: await two.listed(), shown: await api.shown(), rows: await rows(two.owner) }).toEqual({
       listed: true,
@@ -299,6 +299,31 @@ describe("a process killed between the write to the list and its check", () => {
     });
   }, 60_000);
 });
+
+test("a write whose sender gave up still lands, and nothing is shown for it", async () => {
+  const two = await pair();
+  const [one, other] = [two.copy(0), two.copy(1)];
+  const held = two.holdAdding();
+  const following = two.follow(one);
+  await held.reached;
+  await servers.owner.pause();
+  try {
+    held.release();
+    expect((await following).status).not.toBe(200);
+    expect((await two.removeFollower(other)).body).toMatchObject({ waiting: true });
+  } finally {
+    await servers.owner.unpause();
+  }
+  await landed(two);
+  expect(await other.shown()).toEqual([]);
+  // What the space host itself still gives until the list was looked at.
+  expect(await two.elsewhere()).toBe(true);
+  await two.visits(other);
+  expect({ listed: await two.listed(), rows: await rows(two.owner) }).toEqual({ listed: false, rows: 1 });
+  await dayPasses();
+  await two.visits(other);
+  expect({ listed: await two.listed(), rows: await rows(two.owner) }).toEqual({ listed: false, rows: 0 });
+}, 90_000);
 
 test("a space deletes a record whatever condition the request names, which is the gap 0025 leaves", async () => {
   const two = await pair();

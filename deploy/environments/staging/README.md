@@ -722,7 +722,8 @@ dc exec postgres psql -U postgres -d unset -c "SELECT action LIKE 'admit%' AS ad
 | `settling` | The same of the other person: their own list or record still says otherwise                                                       |
 | `conflict` | The member who asked. No visit ends it: another app made the relationship anew, and they have to end it again or make it in unset |
 
-A row that `admits` is a list to look at once more, whatever its state: its visit ends it within two minutes.
+A row that `admits` is a list to look at again, whatever its state, because a write to it may still land. Its visits come
+45 seconds, ten minutes and a day after that write, and the last one ends it. So a rollback may have to wait a day.
 
 Do not delete rows, and do not roll back while any is left: fix forward instead.
 

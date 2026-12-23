@@ -102,10 +102,11 @@ export function createContext(ports: GraphPorts): Context {
     const added = await members.add(owner, list, [person]);
     // It may have landed all the same, so the graph job looks at the list.
     if (!added.ok) return fail(added.failure);
-    if (await admission.stands()) return OK;
+    const settled = !added.value.repeated;
+    if (await admission.stands(settled)) return OK;
     const off = await members.remove(owner, list, [person]);
     if (!off.ok) return fail(off.failure);
-    await admission.takenOff();
+    if (settled) await admission.takenOff();
     return fail("failed");
   };
 

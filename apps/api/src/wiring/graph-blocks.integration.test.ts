@@ -64,7 +64,10 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
     },
     members: {
       ensure: () => ok(""),
-      add: (did, type, dids) => ok(dids.forEach((one) => list(did, type).add(one))),
+      add: (did, type, dids) => {
+        dids.forEach((one) => list(did, type).add(one));
+        return ok({ repeated: false });
+      },
       remove: (did, type, dids) => ok(dids.forEach((one) => list(did, type).delete(one))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((one) => list(did, "barred").add(one))),

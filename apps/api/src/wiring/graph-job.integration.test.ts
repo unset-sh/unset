@@ -279,10 +279,10 @@ test.each([
       const closed = await graph.closed(A, B);
       expect(closed.ok ? [...closed.value].map(String) : closed).toEqual(ending ? [...kept] : []);
       const job = start("job");
-      // Finishing the acceptance adds her once more, and that is checked as well; a minute passes each time.
+      // Finishing the acceptance adds her once more, and that is checked as well; a day passes each time.
       await until(async () => {
-        await sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '1 minute';
-        UPDATE app.graph_due SET due_at = now() WHERE due_at BETWEEN now() AND now() + interval '1 minute'`);
+        await sql(`UPDATE app.access_ended SET asked_at = asked_at - interval '1 day';
+        UPDATE app.graph_due SET due_at = now() WHERE due_at > now() AND coalesce(split_part(place, '|', 1), '') = ''`);
         return (await unfinished()) === 0;
       });
       expect(lists(B)).toEqual(ending ? [] : [...kept]);
