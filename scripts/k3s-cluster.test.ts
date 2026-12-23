@@ -241,7 +241,7 @@ test("deploy.sh takes the database and the OpenFGA store the cluster names, and 
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
-test("deploy.sh changes nothing when it cannot read the ids it kept", async () => {
+test("deploy.sh changes nothing when it cannot read ids", async () => {
   release(git("rev-parse", "HEAD"), digests());
   const { code, err } = await run(script("deploy.sh"), { FAKE_UNREAD: "ids" });
   expect(code).not.toBe(0);
@@ -263,4 +263,18 @@ test("deploy.sh applies nothing when the manifests name an image the release doe
   release(git("rev-parse", "HEAD"), digests());
   expect((await run(script("deploy.sh"))).err).toContain("Not named by digest");
   expect(calls().some((call) => call.includes("apply"))).toBe(false);
+});
+
+test("deploy.sh changes nothing for a commit that still runs a plugin worker, whose keys it no longer makes", async () => {
+  const kubectl = join(repo, "bin/kubectl");
+  const rendered = '*"kustomize "*) echo "  name: plugin-worker";';
+  writeFileSync(
+    kubectl,
+    readFileSync(kubectl, "utf8").replace('*"kustomize "*)', () => rendered),
+  );
+  release(git("rev-parse", "HEAD"), digests());
+  const { code, err } = await run(script("deploy.sh"));
+  expect(code).not.toBe(0);
+  expect(err).toContain("runs a plugin worker");
+  expect(calls().filter((call) => / (apply|create|patch|delete) /.test(call))).toEqual([]);
 });
