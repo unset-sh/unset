@@ -17,7 +17,7 @@ import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { endHolders } from "../libs/postgres/test-locks.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
@@ -268,4 +268,26 @@ test("a page save that finds its lock gone while it looks at the space writes no
   loses = true;
   expect((await save()).ok).toBe(false);
   expect(writes).toHaveLength(1);
+}, 15_000);
+
+test("a change to fewer people is not recorded by a save that slept after its last question", async () => {
+  const pools = database(4);
+  const did = members[1] as Did;
+  const { pageLease, narrowings } = wirePageCards(
+    { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall: undefined, facts: {} } as never,
+    { libraryImages: {}, privateImages: {} } as never,
+  );
+  const narrow = (asked: () => Promise<unknown>) =>
+    pageLease.run(
+      did,
+      () => narrowings.begin(did, { card: "self", level: "friends", ownLevel: null, withPage: false, sourceCid: null }),
+      async () => {
+        await asked();
+        return true;
+      },
+    );
+  await expect(narrow(() => postgres.sql(name, END_LEASES))).rejects.toMatchObject({ code: "lease.lost" });
+  expect(await narrowings.of(did)).toEqual([]);
+  await narrow(async () => undefined);
+  expect((await narrowings.of(did)).map(({ level }) => level)).toEqual(["friends"]);
 }, 15_000);

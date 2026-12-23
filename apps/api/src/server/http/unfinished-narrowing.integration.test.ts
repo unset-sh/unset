@@ -417,7 +417,8 @@ function memoryStore(gate: Faults, name: string) {
       return { kind: "transient", code: "pds_unavailable" };
     }
   };
-  const space = createSpaceCardRepo(call);
+  // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
+  const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
   const inSpace: CardRepo = {
     ...repo,
     latestCommit: (did) => space.latestCommit(did),
