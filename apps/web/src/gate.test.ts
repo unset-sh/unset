@@ -457,6 +457,27 @@ describe("requests", () => {
     },
   );
 
+  test.each([
+    // An RSA passkey's answer (2048 bits), with an id of 128 bytes.
+    ["/settings/account?/delete", { answer: "A".repeat(1_400) }],
+    // All the characters the fields let someone type, in a script of three bytes each: the page then says what is too long.
+    ["/settings/profile", { displayName: "界".repeat(640), description: "界".repeat(2_560) }],
+    ["/setup/profile", { displayName: "界".repeat(640), description: "界".repeat(2_560) }],
+  ])("the_longest_form_a_member_can_send_to_%s_is_not_too_large", async (path, fields) => {
+    const body = new URLSearchParams(fields).toString();
+    const answer = await call(path, {
+      method: "POST",
+      headers: {
+        origin: ORIGIN,
+        accept: "text/html",
+        "content-type": "application/x-www-form-urlencoded",
+        "content-length": String(Buffer.byteLength(body)),
+      },
+      body,
+    });
+    expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
+  });
+
   test("a_form_post_from_another_origin_is_refused_before_the_hook", async () => {
     const answer = await call("/", {
       method: "POST",
