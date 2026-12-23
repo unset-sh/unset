@@ -318,7 +318,22 @@ const dismissing = (viewer: NotificationViewer, chosen: ReturnType<typeof sql>) 
   SELECT id, reason, topic, about, text, plugin, plugin_place, created_at, false AS own, false AS seen
     FROM (SELECT * FROM kept UNION ALL SELECT * FROM gone) AS dismissed`;
 
-export function createNotificationStore(pool: Pool) {
+/**
+ * `at`, a moment by this process's clock (`now`), as Postgres's clock has it: the two may be seconds apart, and entries
+ * carry Postgres's. Right to within half the round trip. All of the millisecond `at` names counts as before it.
+ */
+async function onPostgresClock(tx: Tx, at: string, now: () => number): Promise<string> {
+  const sent = now();
+  const [row] = await tx.execute<{ ms: number }>(
+    sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms`,
+  );
+  if (row === undefined) throw new Error("clock not read");
+  const ahead = (sent + now()) / 2 - row.ms;
+  return new Date(Math.ceil(Date.parse(at) + 1 - ahead)).toISOString();
+}
+
+/** `now`: this process's clock, which `retract` is given its times by. */
+export function createNotificationStore(pool: Pool, now: () => number = Date.now) {
   const db = createDb(pool);
   return {
     /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
@@ -424,8 +439,9 @@ export function createNotificationStore(pool: Pool) {
     },
 
     async retract(userId, reason, about, topics, what): Promise<void> {
-      const { event, until } = what === "all" ? { event: undefined, until: "infinity" } : what;
+      const event = what === "all" ? undefined : what.event;
       await db.transaction(async (tx) => {
+        const until = what === "all" ? "infinity" : await onPostgresClock(tx, what.until, now);
         // An erasure of `about` deletes what is recorded here, so nothing is once it has begun.
         const leaving = await isLeaving(tx, [about]);
         await alikeInTurn(tx, userId, reason, about);

@@ -106,7 +106,7 @@ export type NotificationStore = {
    * Deletes the member's entries with `reason` that are about `about`. One from before entries named their member is
    * matched by its topic, one of `topics`: a handle can have moved to someone else since, so it decides nothing more.
    * An event named in `what` is taken back whether it arrived yet or not. An entry that stands for another event too
-   * stays, and so does one that names none and came after `until`.
+   * stays, and so does one that names none and came after `until`, a moment by the caller's clock.
    */
   retract(userId: string, reason: Reason, about: Did, topics: readonly string[], what: TakenBack): Promise<void>;
   /** Deletes entries older than `keepDays` (the domain's KEEP_DAYS when omitted). */
