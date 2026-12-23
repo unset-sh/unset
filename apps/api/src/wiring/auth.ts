@@ -1,7 +1,6 @@
 // Accounts and sign-in: Better Auth over its own database role, the member's AT Protocol grant, passkeys and
 // confirmations, account deletion and export, agents, and what a sign-in sets going for the member.
 import { isDevOrTest } from "@unset-sh/server-kit";
-import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
@@ -63,7 +62,7 @@ export function wireAuth(
     identity,
     memberUser,
   } = stores;
-  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { client, sessionStore, signInLock, groupGrantEnds, publicGuard } = stores;
   const grant = createGrant({
     client,
     dropTokenSet: (did) => signInLock.tokenSets.del(did),
@@ -86,10 +85,7 @@ export function wireAuth(
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
+        endGroupGrants: (did, erasure) => groupGrantEnds.retire(did, erasure),
         facts,
         forgetCaches: identity.forget,
       },

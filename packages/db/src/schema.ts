@@ -71,6 +71,25 @@ export const groupGrant = app.table(
 );
 
 /**
+ * What is left to revoke of the `group_grant`s of members whose account was deleted (apps/api
+ * libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
+ * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
+ */
+export const groupGrantEnd = app.table(
+  "group_grant_end",
+  {
+    id: uuid().primaryKey(),
+    sealed: sealed().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [index("group_grant_end_next_at").on(table.nextAt)],
+);
+
+/**
  * One inbox row, keyed by Better Auth's user id, which never leaves the API. No foreign key to `auth.user`: the
  * `backend` role cannot see the `auth` schema. No text a person typed is stored; a plugin's notice keeps the
  * plugin's own text.
