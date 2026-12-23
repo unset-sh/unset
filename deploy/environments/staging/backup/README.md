@@ -92,7 +92,7 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 
 ## The restore drill
 
-`restore-drill.sh` uses the same settings. It restores the latest snapshot into a scratch directory beside
+`restore-drill.sh` uses the same settings. It restores the latest snapshot, or the one it is given the id of, into a scratch directory beside
 `BACKUP_DIR`. Then it:
 
 - starts a scratch Postgres (staging's pinned image) with `--network none`;
@@ -101,7 +101,8 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 - runs `PRAGMA integrity_check` on every restored `.sqlite` file with staging's pinned Bun image, also with no network;
 - checks that each `files` target restored as many files as `restic ls` lists for it.
 
-At the end it removes the scratch container and directory and prints `drill passed`. It changes nothing in the
+At the end it removes the scratch container and directory, adds the snapshot's full id, the time and what it read back to
+`drills` beside `BACKUP_DIR`, and prints `drill passed`. The [staging reset](../reset/README.md) asks for that line. It changes nothing in the
 running stack. Run it after the first backup and after any change to the targets or the store.
 
 ## Restore

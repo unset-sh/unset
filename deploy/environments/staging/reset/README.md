@@ -3,48 +3,79 @@
 Before the move to the release without OpenFGA, staging starts again with no members: everybody signs in anew. This
 folder does it once, on the release that runs before the move, and refuses a database that is already past it.
 
-| File                               | Does                                                                                              |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------- |
-| [reset.sh](reset.sh)               | The command: its checks, then the parts below in order                                            |
-| [fresh-backup.ts](fresh-backup.ts) | Whether the named backup is this stack's, from after the site was closed, and under six hours old |
-| [spaces.ts](spaces.ts)             | Deletes the members' unset spaces, inside the PDS's image, on its stopped volume                  |
-| [plugin-data.sh](plugin-data.sh)   | Empties the bucket `plugin-data`                                                                  |
-| [database.sql](database.sql)       | Empties the members' tables, in one transaction                                                   |
-| [restore.sh](restore.sh)           | Goes back: puts every database and volume as the backup has them                                  |
+| File                               | Does                                                                                                 |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [reset.sh](reset.sh)               | The command: its checks, then the parts below in order                                               |
+| [fresh-backup.ts](fresh-backup.ts) | Whether the named backup is this stack's, from after everything was stopped, and under six hours old |
+| [spaces.ts](spaces.ts)             | Deletes the members' unset spaces, inside the PDS's image, on its stopped volume                     |
+| [plugin-data.sh](plugin-data.sh)   | Empties the bucket `plugin-data`                                                                     |
+| [database.sql](database.sql)       | Empties the members' tables, in one transaction                                                      |
+| [common.sh](common.sh)             | What both commands share: which machine, what may run, and keeping writers out                       |
+| [restore.sh](restore.sh)           | Goes back: puts every database and volume as the backup has them                                     |
+
+Members, chat included, stay outside from before the backup until somebody says that the new release stays. Only so can
+going back lose no message: chat's messages are in the chat server's database, but its sign-ins and passkeys are in
+`unset`, its files in the file store and the copies of its keys on the PDS. Going back with all but the messages would leave
+messages without their keys and files.
+
+## Before the day
+
+Mark the machine, once and by hand. Both commands refuse any other machine, stack or Postgres server, whatever they are
+told, and no setting names another file:
+
+```sh
+( umask 077; echo "unset-staging $(cat /etc/machine-id) $(docker exec <postgres container> psql -U postgres -Atc \
+  'SELECT system_identifier FROM pg_control_system()')" > /etc/unset-backup/this-stack )
+```
+
+Install this commit's `backup.sh`, `common.sh` and `restore-drill.sh` ([backup](../backup/README.md)): the reset asks for the
+line that this drill writes. Keep the `targets` that is there.
 
 ## Run it
 
-As root on the VM, from a checkout of the reviewed commit, with the backup installed ([backup](../backup/README.md)).
+As root on the VM, from a checkout of the reviewed commit.
 
-1. Count. It changes nothing, and works while the site is open; the spaces are counted only while the PDS is stopped.
+1. Close the site to members, chat and PDS included, at the edge in front of the VM.
+2. Count, if you like. It changes nothing, and works while everything runs; the spaces are counted only while the PDS is
+   stopped.
 
    ```sh
    deploy/environments/staging/reset/reset.sh --target unset-staging
    ```
 
-2. Stop `web`, `indexer`, `graph-worker`, `plugin-worker`, `api`, `tap` and `pds`, and leave the stopped containers: they
-   say when the site was closed.
-3. Run `backup.sh` and note the snapshot's id. It works with these stopped, and nothing is written after it that the
-   reset would take away.
-4. Count again and read the numbers. Then:
+3. Stop everything in the project but the database containers and `rustfs`, and leave the stopped containers: they say
+   when that was.
+4. Run `backup.sh`, note the snapshot's id, and run `restore-drill.sh <snapshot id>`.
+5. Count again, now with the backup. It checks all that the reset asks for, and ends with a number that stands for these
+   counts and this backup. Read the counts. Then:
 
    ```sh
-   deploy/environments/staging/reset/reset.sh --target unset-staging --backup <snapshot id> --run
+   deploy/environments/staging/reset/reset.sh --target unset-staging --backup <snapshot id>
+   deploy/environments/staging/reset/reset.sh --target unset-staging --backup <snapshot id> --run --counted <the number>
    ```
 
-It prints numbers, never whose. If it stops half way, run the same command again: the database goes last, because it
-says who the members are.
+It prints numbers, never whose. While it works, no login but the superuser's gets into `unset`, and each part first
+looks again that nothing else runs. If it stops half way, the logins stay out: do step 5 again, with the new number. The
+database goes last, because it says who the members are.
 
-## Going back
+## Keep it, or go back
 
-After the reset the way back is the whole backup, with the old release and its keys:
+With the new release up and checked, the site still closed, it is one or the other.
+
+**Keep it:** `restore.sh --target unset-staging --backup <snapshot id> --keep`, then open the site. From then on members
+write to the new release, so `restore.sh` refuses to go back.
+
+**Go back**, to the whole backup, with the old release and its keys. What testers wrote since the backup is lost.
 
 1. Stop everything in the project except the containers of the databases.
 2. `restore.sh --target unset-staging --backup <snapshot id>` says what it would do; `--run` does it. It uses the `targets`
-   the backup was made with, so keep the old file (it names `openfga`) until going back is no longer wanted. It first saves
-   who is recorded as deleted, because the backup can bring those people back, and says where.
-3. Start the old release: its own commit and its own digests, never the old release on the new data.
-4. Delete again everybody in the file of step 2.
+   the backup was made with, so keep the old file (it names `openfga`). It first saves who has been deleted since, because
+   the backup brings them back, and queues their deletions in the restored database. If it stops half way, run it again: it
+   starts anew, with the list from the first time.
+3. Start the old release: its own commit and its own digests, never the old release on the new data. Its API does the queued
+   deletions at its start, in every store, 20 at a time.
+4. `restore.sh --target unset-staging --backup <snapshot id> --finish` says how many of them are left. Restart the API and ask
+   again until none is. Only then open the site.
 
 ## What stays
 
@@ -60,6 +91,6 @@ server keep the spaces there, which this cannot reach.
 
 ## Tests
 
-- `scripts/staging-reset.test.ts`: what both commands refuse, and the order.
+- `scripts/staging-reset.test.ts`: what both commands refuse, the order, and what a stop half way leaves.
 - `packages/db/src/staging-reset.integration.test.ts`: the database part on the old schema.
 - `bun run check:staging-reset`: the spaces, on a real PDS. By hand.
