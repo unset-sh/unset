@@ -128,7 +128,6 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `builder/`, `images.sh`                       | Builds the images of a commit inside the cluster and serves them there                             |
 | `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
 | `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
-| `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
 | `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
 | `backup/`, `app/backup.yaml`                  | [The backup](#the-backup): what is saved each night, and how it is put back                        |
 | `restore.sh`                                  | Puts a backup set back, with the site closed ([how](#restore-from-the-backup))                     |
@@ -690,63 +689,15 @@ The Secrets are the exception: `deploy.sh` makes them with this checkout's `secr
 `pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
 its migration. To go back to one, check it out and run its own `deploy.sh`.
 
-Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
-refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
-which brings back the worker's keys. Stop the API first, as that script does not:
-`./cluster.sh kubectl -n unset delete deployment/api --cascade=foreground --wait`. The first deployment without the worker removes it and
-its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
-`valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
-`plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
-`valkey_queue_worker_password` from `material`, run `deploy.sh`, and restart `valkey-queue`.
+`deploy.sh` refuses a commit that still runs OpenFGA or a plugin worker, before it changes anything. A cluster that had a
+worker keeps its user in `valkey-queue.conf` and its keys in `material`: delete `valkey-queue.conf`, `plugin-worker.crt`,
+`plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and `valkey_queue_worker_password` there, run
+`deploy.sh`, and restart `valkey-queue`.
 
-## Take OpenFGA away
+## What OpenFGA left
 
-Postgres decides every permission, and no release this folder deploys has OpenFGA. The first deployment on a cluster that
-still runs it goes in this order. Write down what the comparisons print, with the date and the commit.
-
-1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
-   [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
-   `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
-2. Compare once more with nothing changing, and switch only if both hold the same. Do not leave this out: step 1 shows only
-   what somebody asked for.
-
-   ```sh
-   ./compare-openfga.sh && ./deploy.sh
-   ```
-
-   `compare-openfga.sh` stops web and the indexer, waits until the API has finished every page change and deletion, stops the
-   API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
-   ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
-   account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:
-
-   | It says                                    | What to do                                                                          |
-   | ------------------------------------------ | ----------------------------------------------------------------------------------- |
-   | `Do not switch: they differ`, with numbers | Explain every row in both directions with step 4 of that page, then run it again    |
-   | `deletions are still pending`              | Run it again later                                                                  |
-   | `Could not compare`                        | Read the error it prints; OpenFGA or Postgres did not answer, or a setting is wrong |
-
-   Its two queries run in the primary's `postgres` container. If rows remain that you have explained and accept, write that
-   down and run `./deploy.sh` alone.
-
-3. `./deploy.sh` changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
-   not let Postgres decide. The earlier copies keep
-   their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
-   plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
-   Secrets. If it is cut off, OpenFGA stays; run it again. It keeps the `openfga` database and its role, the
-   values in `material` and the ids in `ids`: going back needs all of them.
-
-**To go back,** run `./deploy.sh <commit>` with the one commit that `openfga_release` in the script names. It refuses every
-other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
-make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
-running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
-It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
-That release asks nobody which plugins are approved, so it is given none and offers none.
-[The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
-question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
-
-**When you will not go back,** drop the database and the role, then delete what only OpenFGA used. Set the date for that at
-the switch: until then the database keeps the DIDs of members who delete their account
-([step 6 of the staging page](../staging/README.md#take-openfga-away)).
+Postgres decides every permission. A new cluster never had OpenFGA. One that did still has its database, with the DIDs of
+members who have deleted their account since, and its keys. Drop the database and the role, then delete what only OpenFGA used:
 
 ```sh
 ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -c "DROP DATABASE openfga" -c "DROP ROLE openfga"

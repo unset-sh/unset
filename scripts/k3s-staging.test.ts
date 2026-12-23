@@ -161,36 +161,6 @@ test("the way to the internet waits for its day, and opens no private address", 
     expect(closed.check(address), address).toBe(false);
 });
 
-test("while OpenFGA leaves, only the API reaches it and only it is let into Postgres beside the rest", async () => {
-  const leaving = await read("deploy/environments/k3s-staging/openfga-leaving.yaml");
-  expect<unknown>(leaving.map(({ kind, spec }) => ({ kind, ...spec }))).toEqual([
-    {
-      kind: "NetworkPolicy",
-      podSelector: { matchLabels: { app: "api" } },
-      policyTypes: ["Egress"],
-      egress: [
-        {
-          ports: [{ port: 8080 }],
-          to: [{ podSelector: { matchLabels: { app: "openfga" } } }],
-        },
-      ],
-    },
-    {
-      kind: "NetworkPolicy",
-      podSelector: { matchLabels: { "cnpg.io/cluster": "postgres" } },
-      policyTypes: ["Ingress"],
-      ingress: [
-        {
-          ports: [{ port: 5432 }],
-          from: [{ podSelector: { matchLabels: { app: "openfga" } } }],
-        },
-      ],
-    },
-  ]);
-  // Applied by name, not by phase, so no later deployment brings them back.
-  expect(leaving.some(({ metadata }) => "labels" in metadata)).toBe(false);
-});
-
 test("the PDS and Ozone reach what they ask of the site at its own name, and nothing else", async () => {
   type Routes = {
     http: {
