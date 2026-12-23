@@ -12,7 +12,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { clientOf } from "../libs/valkey/client.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { CHANGED, type PluginAppOptions, READ } from "./test-plugin-app.ts";
+import { AUTHOR, CHANGED, type PluginAppOptions, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
 
 const url = process.env.VALKEY_URL;
@@ -21,7 +21,7 @@ if (!url || !password) throw new Error("plugin-events.integration.test.ts needs 
 const VALKEY = { url, password, timeoutMs: 1_000 };
 const valkey = clientOf(VALKEY);
 const [ALICE, BOB, CAROL] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did, Did];
-const HELD = { enabled: true, operations: [CHANGED, READ] } as const;
+const HELD = { enabled: true, operations: [CHANGED, READ], author: AUTHOR } as const;
 
 let postgres: TestPostgres;
 let database: string;
@@ -156,7 +156,7 @@ const queued = async () => {
 test("a change runs each plugin that was granted it once, with the event and its time, and queues identifiers only", async () => {
   runner.answerWith(DONE);
   await store.save(ALICE, "notes", HELD);
-  await store.save(ALICE, "feed", { enabled: true, operations: [READ] });
+  await store.save(ALICE, "feed", { enabled: true, operations: [READ], author: AUTHOR });
   await store.save(BOB, "notes", { ...HELD, enabled: false });
   const app = start();
   const at = moment();
@@ -195,7 +195,7 @@ test("an event that waited is not run once its plugin was removed, switched off,
   for (const change of [
     () => store.remove(ALICE, "notes"),
     () => store.save(ALICE, "notes", { ...HELD, enabled: false }),
-    () => store.save(ALICE, "notes", { enabled: true, operations: [READ] }),
+    () => store.save(ALICE, "notes", { enabled: true, operations: [READ], author: AUTHOR }),
     () => store.remove(ALICE, "notes").then(() => store.save(ALICE, "notes", HELD)),
   ]) {
     runner.answerWith(undefined);

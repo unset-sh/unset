@@ -85,7 +85,7 @@
         {#if plugin.installation?.authorChanged}
           <Alert.Root>
             <Alert.Description>
-              {`${plugin.title} now comes from ${plugin.by}, not the author you added it from. It is off until you check what it may do and add it again. Adding it deletes what the earlier one kept for you.`}
+              {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
         {:else if plugin.notAllowed.length > 0}

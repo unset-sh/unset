@@ -21,6 +21,7 @@ import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
+import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
@@ -96,6 +97,7 @@ const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
+    data: memoryData(new Map()),
   });
 
 const readProfile = (did?: string) => ({

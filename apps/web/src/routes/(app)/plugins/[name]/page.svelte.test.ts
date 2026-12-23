@@ -55,12 +55,13 @@ test("the page draws the plugin's options from its manifest, with the member's v
   ];
   const withOptions = render(Page, {
     props: {
-      data: { ...base, settings, values: { digest: true, greeting: "Hi", tone: "Plain" } } as never,
+      data: { ...base, settings, values: { digest: true, greeting: "Hi", tone: "Plain" }, version: "7" } as never,
       params: { name: "hello" },
       form: { settingsSaved: true },
     },
   });
   expect(withOptions.container.querySelector("form")).toHaveAttribute("action", "?/settings");
+  expect(withOptions.container.querySelector('input[name="version"]')).toHaveValue("7");
   expect(screen.getByRole("checkbox", { name: "Daily digest" })).toBeChecked();
   expect(screen.getByText("One notice a day.")).toBeInTheDocument();
   expect(screen.getByRole("textbox", { name: "Greeting" })).toHaveValue("Hi");

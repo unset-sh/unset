@@ -84,7 +84,8 @@ Each has a `key` (`[a-z][a-zA-Z0-9]{0,39}`), a `label`, an optional `description
 
 The backend reads them with `core.call("sh.unset.plugin.settings.read", {})`, which answers `{ values }` with every key
 filled in: a toggle the member never set is `false`, text is `""`, a choice is its first entry. Options live with the
-plugin's storage and count toward its size limit. `packages/plugin-contract/settings.ts` is the rule.
+plugin's storage and count toward its size limit. A form saves only to the installation it was opened with: once the
+plugin was added again or its permissions changed, it is refused and nothing is saved. `packages/plugin-contract/settings.ts` is the rule.
 
 ## The backend
 
@@ -211,10 +212,13 @@ it, nothing is requested from that site.
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
   earlier author's plugin stored, its options and the places in its page are then deleted first: the new one starts with
-  nothing, and while that deletion fails it stays off. Settings
-  sends the author the member was shown, and Core records it only if the plugin offered is still by that author, checked
-  under the install lock. Installations from before the author was kept keep running; recording an author for one also
-  needs a fresh confirmation.
+  nothing, and while that deletion fails it stays off. Core switches the plugin off, deletes, then switches it on. If
+  Core stops between deleting and switching on, what the first author's plugin kept is gone and the plugin is off, still
+  under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it
+  only if the plugin offered is still by that author, checked under the install lock. An installation that names no
+  author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
+- **Stored values.** The API starts with plugins only when it also has its key to their stored values
+  (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
 ## Where the plugin code lives
 

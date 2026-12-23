@@ -193,7 +193,7 @@ beforeAll(async () => {
     store: {
       ...store,
       save: async (...saved) => {
-        stopping("switching it off");
+        stopping(saved[2].enabled ? "switching it on" : "switching it off");
         await store.save(...saved);
       },
       remove: async (...gone) => {
@@ -629,6 +629,38 @@ describe("a plugin offered by another author under the same name", () => {
     stopsAt = null;
     expect(await accept(NEW_AUTHOR)).toBe(204);
     plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("stays off when Core stops between deleting and switching on, and accepting again finishes", async () => {
+    await install(ME, [READ, WRITE, SETTINGS]);
+    values.set(`${ME}/one`, kept);
+    offeredBy = NEW_AUTHOR;
+    stopsAt = "switching it on";
+    expect(await accept(NEW_AUTHOR)).toBe(500);
+    expect(values.get(`${ME}/one`)).toBeUndefined();
+    expect(await store.get(ME, "one")).toMatchObject({ enabled: false, author: AUTHOR });
+    expect(await run(ME)).toBe("404 not_found");
+    // The first author's plugin does not come back on by being offered again.
+    offeredBy = AUTHOR;
+    expect(await run(ME)).toBe("404 not_found");
+    offeredBy = NEW_AUTHOR;
+    stopsAt = null;
+    expect(await accept(NEW_AUTHOR)).toBe(204);
+    plugin = readDiary;
+    expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
+  });
+
+  test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
+    await store.save(ME, "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    values.set(`${ME}/one`, kept);
+    plugin = readDiary;
+    expect(await run(ME)).toBe("404 not_found");
+    stopsAt = "the stored values";
+    expect(await accept(AUTHOR)).toBe(503);
+    expect(await run(ME)).toBe("404 not_found");
+    stopsAt = null;
+    expect(await accept(AUTHOR)).toBe(204);
     expect(await run(ME)).toEqual({ ok: true, value: { key: "diary" } });
   });
 

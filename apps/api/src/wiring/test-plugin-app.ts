@@ -25,6 +25,7 @@ export type PluginAppOptions = {
 
 export const CHANGED = "sh.unset.plugin.event.profileChanged";
 export const READ = "sh.unset.plugin.storage.read";
+export const AUTHOR = "did:web:unset.sh";
 /** The plugins Core offers here; each run is sent under its plugin's name. */
 export const PLUGINS = ["notes", "feed"] as const;
 
@@ -42,7 +43,13 @@ if (import.meta.main) {
         Promise.resolve(
           PLUGINS.map((name) => ({
             package: name,
-            manifest: { name, title: name, operations: [CHANGED, READ], settings: [] } as unknown as Manifest,
+            manifest: {
+              name,
+              author: AUTHOR,
+              title: name,
+              operations: [CHANGED, READ],
+              settings: [],
+            } as unknown as Manifest,
             backend: "b",
             ui: "u",
           })),
