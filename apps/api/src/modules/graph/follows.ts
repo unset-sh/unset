@@ -58,10 +58,10 @@ export function createFollows({
   }
 
   /**
-   * A follow, made at once on both sides. When `other` blocked the member only the member's side is made, so the
-   * block is never revealed; `unblock` adds them to the followers then. An earlier removal by `other` that is not
-   * finished is over with it: anyone may follow again. One asked for since (`watching`) wins. `sync` brings the member's
-   * side up to date with what `other` left.
+   * A follow, made at once on both sides, unless the member blocked `other`. When `other` blocked the member only the
+   * member's side is made, so the block is never revealed; it lets them in nowhere, after an unblock either. An earlier
+   * removal by `other` that is not finished is over with it: anyone may follow again. One asked for since (`watching`)
+   * wins. `sync` brings the member's side up to date with what `other` left.
    */
   async function follow(
     me: Did,
@@ -69,6 +69,9 @@ export function createFollows({
     sync: (me: Did, other: Did) => Promise<Outcome<unknown>>,
     watching: Watch,
   ): Promise<Outcome<State>> {
+    const shut = await hasBlocked(me, other);
+    if (!shut.ok) return fail(shut.failure);
+    if (shut.value) return fail("blocked");
     if (!(await ports.isMember(other))) return fail("inbox_missing");
     const removalIn = (ended: readonly Closing[]) =>
       ended.filter(isEnded).find((each) => each.actor === other && each.action === "remove_follower");

@@ -73,8 +73,8 @@ coverage rounded down to 5%; raise one when the tests do. Generated lexicon code
 `iphone`, `pixel`) and the real-PDS checks (space copy, spaces, PDS contract), against
 `deploy/environments/chatbrowser` on the images published for the commit (a run started by hand on another branch builds
 its own), and, in a second job, the Synapse suites (`./apps/chat-server-policy/test` and `./apps/chat/test`), so they run even
-when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host, and another runs `check:fence`, `check:pds-away` and
-`check:removals` on real PDS.
+when nothing in chat changed. A job of its own runs `bun run check:communities` on a real group host, and another runs `check:fence`, `check:pds-away`,
+`check:removals` and `check:audiences` on real PDS.
 It runs on every push to `staging`, nightly at 04:41 UTC and by hand (`workflow_dispatch`), never on pull requests,
 by Alex's decision.
 
@@ -134,11 +134,16 @@ Unit tests answer for outside services with fakes. Each fake below has a check t
 calls, so a fake that drifts from the real answer fails somewhere. `bun run check:pds` runs the `.check.ts` files against
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
-([spaces](protocol/spaces.md#running-the-check)).
+([spaces](protocol/spaces.md#running-the-check)). `bun run check:relationships` does the same for friend requests, blocks and lost
+notices ([friendship](protocol/friendship.md)).
+`bun run check:audiences` starts two PDS too, and asks the profile route what each kind of reader is shown of a card at
+each level on a page at each level, also while something the answer rests on cannot be read. The expected answers are in
+`apps/api/src/wiring/test-audience-table.ts`, each with the document it comes from. Change one only together with that document.
+A cell marked `open` is one the documents do not settle; it is not checked.
 `bun run check:plugins` starts two PDS and a plugin runner of its own and takes the Hello plugin through its whole life:
 approved, added, used, told of an event, switched off, exported, removed, and its values deleted. It also shows that a
 job from before a change and a package with other bytes run nothing ([plugins](plugins.md)). The nightly full-stack run
-runs both.
+runs these four.
 `bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence` and
 `bun run with:pds bun run check:pds-away` need only a Postgres.
 `bun run check:communities` starts a group host of its own and shows where a person's rights in a community end

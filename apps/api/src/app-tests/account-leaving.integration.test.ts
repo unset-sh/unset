@@ -51,12 +51,12 @@ async function settle(did: Did): Promise<void> {
     INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${did}', true, true, now())`);
 }
 
-/** Where the member is still named: tables of ours, without erasure's own two, and the systems outside. */
+/** Where the member is still named: tables of ours, without the three an erasure keeps the DID in, and the systems outside. */
 async function namedIn(did: Did): Promise<string[]> {
   const columns = await admin(`
     SELECT c.table_schema || '.' || c.table_name || '|' || c.column_name
       FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
-     WHERE t.table_type = 'BASE TABLE' AND c.table_name NOT IN ('erasure_pending', 'erased_member')
+     WHERE t.table_type = 'BASE TABLE' AND c.table_name NOT IN ('erasure_pending', 'erased_member', 'left_repo')
        AND (c.table_schema IN ('app', 'appview') AND (c.domain_name = 'did' OR c.column_name = 'did')
          OR c.table_schema = 'auth' AND c.column_name IN ('did', 'accountId'))`);
   const found: string[] = [];
@@ -99,6 +99,8 @@ describe.each(STEPS)("a deletion killed after the step %s", (step) => {
     expect(await api.finishDeletions()).toBe(1);
     expect(await namedIn(MEMBER)).toEqual([]);
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(MEMBER);
+    // And the index reader is told, for what Tap keeps of their repo.
+    expect(await admin(`SELECT did FROM appview.left_repo`)).toBe(MEMBER);
     expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
     expect(await namedIn(OTHER)).toEqual(others);
     expect(await api.finishDeletions()).toBe(0);

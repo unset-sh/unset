@@ -150,7 +150,10 @@ way than the running API does ([0026](../../../docs/decisions/0026-long-work-hol
 see each other's turns. The API's manifest names its way (`unset.sh/member-locks`). When the running one has another name,
 or none, `deploy.sh` stops both copies, waits until they are gone and only then starts the new ones, so the site answers
 with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
-going back to one from before it. Use this `deploy.sh` for going back too: that commit's own does not stop them.
+going back to one from before it. The name changes too when a running copy would save something where the new ones do
+not read it, as with a look saved in the page (`page-look`,
+[0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). Use this `deploy.sh` for going back too: that
+commit's own does not stop them.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the

@@ -304,6 +304,7 @@ const withoutApprovals = (manifest: string) => manifest.replace(/unset\.sh\/plug
 
 test.each([
   { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
+  { how: "a release that saves a member's look in their page", live: "leases", mark: undefined },
   { how: "a rollback to one from before them", live: "leases", mark: unmarked },
 ])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
   const { code, out, err } = await deployBeside(live, mark);
@@ -320,7 +321,7 @@ test.each([
 });
 
 test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
-  expect(await deployBeside("leases")).toMatchObject({ code: 0, err: "" });
+  expect(await deployBeside("leases-page-look")).toMatchObject({ code: 0, err: "" });
   expect(at("delete deployment/api")).toBe(-1);
   expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
 });
@@ -337,7 +338,7 @@ test.each([
   "$how: every running API is gone before anything it reads is changed, and only what is approved is offered",
   async ({ plugins, mark, offered }) => {
     const ids = JSON.stringify({ data: { PLUGIN_PACKAGES: "package" } });
-    const { code, out, err } = await deployBeside("leases", mark, plugins, { FAKE_IDS: ids });
+    const { code, out, err } = await deployBeside("leases-page-look", mark, plugins, { FAKE_IDS: ids });
     expect({ code, err }).toEqual({ code: 0, err: "" });
     expect(out).toContain("Stopping the running API: its plugins");
     const order = [
@@ -355,7 +356,7 @@ test.each([
 );
 
 test("deploy.sh changes nothing but the lock when it cannot read which plugins the running API offers", async () => {
-  const { code, err } = await deployBeside("leases", undefined, "unread");
+  const { code, err } = await deployBeside("leases-page-look", undefined, "unread");
   expect(code).not.toBe(0);
   expect(err).toContain("Could not read which plugins");
   expect([at("delete deployment/api"), at("secrets.sh"), at("-l unset.sh/phase=")]).toEqual([-1, -1, -1]);
@@ -451,7 +452,7 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
   test("is done by that release's own scripts, and leaves no checkout behind", async () => {
     const back = earlier("AUTHZ_MODE=postgres");
     const { code, out } = await run(script("deploy.sh", back), {
-      FAKE_LOCKS: "leases",
+      FAKE_LOCKS: "leases-page-look",
       FAKE_LOCK: "0",
       FAKE_NAMESPACE: "yes",
     });
@@ -478,7 +479,7 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
 
   test("stops nothing while another deployment runs", async () => {
     const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres")), {
-      FAKE_LOCKS: "leases",
+      FAKE_LOCKS: "leases-page-look",
       FAKE_LOCK: "1",
       FAKE_NAMESPACE: "yes",
     });

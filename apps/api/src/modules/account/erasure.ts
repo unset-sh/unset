@@ -27,6 +27,8 @@ export type ErasedMembers = {
    * and when it is no longer kept, cancelled or used, this throws and nothing begins.
    */
   begin(did: Did, request?: string): Promise<ErasureId>;
+  /** Whether `erasure` is the one on record: until it is not, nothing the account that follows it has is there yet. */
+  onRecord(did: Did, erasure: ErasureId): Promise<boolean>;
   /** Whether `did`'s account is erased or being erased. */
   leaving(did: Did): Promise<boolean>;
   /**
@@ -66,9 +68,15 @@ export type ErasedMembers = {
   /**
    * Runs `work` for every erased member it has not yet succeeded for a day or more after their erasure, the earliest
    * first, holding the DID's erasure lock and leaving out one who has come back. So each stays due however long the
-   * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others.
+   * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others. The lock can be
+   * lost while `work` waits and the member come back: `still` says whether they are gone, for `work` to ask once it knows
+   * what it would delete. `plugins` are those they had installed, kept until this is done with them. One who came back is
+   * left alone, and is no failure.
    */
-  again(work: (did: Did) => Promise<void>, signal: AbortSignal): Promise<number>;
+  again(
+    work: (did: Did, still: () => Promise<boolean>, plugins: readonly string[]) => Promise<void>,
+    signal: AbortSignal,
+  ): Promise<number>;
   /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
@@ -90,12 +98,13 @@ export type ErasurePorts = {
   readonly chatUnconfigured?: () => void;
   /**
    * Deletes what every plugin stored for the member (modules/plugins/stored.ts `forget`), whether or not plugins can
-   * run. Throws while any may be left, which keeps the installations that name it.
+   * run. Throws while any may be left, which keeps the installations that name it. `still`: whether this erasure is on
+   * record, asked once it is known what would be deleted.
    */
-  readonly forgetPlugins: (did: Did) => Promise<void>;
+  readonly forgetPlugins: (did: Did, still: () => Promise<boolean>) => Promise<void>;
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
-  readonly erased: Pick<ErasedMembers, "begin">;
+  readonly erased: Pick<ErasedMembers, "begin" | "onRecord">;
   /**
    * Asked right before each step: whether this process still keeps the member's sign-ins out. A process that slept may
    * have let one in, and what that member has now is not the erasure's to take.
@@ -165,7 +174,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
     // Before the rows, whose installations a plugin's run needs.
-    await step("plugins", () => ports.forgetPlugins(member.did));
+    await step("plugins", () => ports.forgetPlugins(member.did, () => ports.erased.onRecord(member.did, erasure)));
     await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();

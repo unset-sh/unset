@@ -62,7 +62,8 @@ export type InstallationStore = {
    * the account of `who` is being deleted or is another user's.
    */
   save(who: AccountUser, plugin: string, state: InstallationState, since: string | null): Promise<string | null>;
-  remove(did: Did, plugin: string): Promise<void>;
+  /** With `version`, only the installation that has it. */
+  remove(did: Did, plugin: string, version?: string): Promise<void>;
 };
 
 /** Every installation a member holds, each with its version, as one read; none once the member's erasure began. */
@@ -309,7 +310,10 @@ export type PluginData = {
    * therefore changes nothing once the values were removed, however late it arrives.
    */
   write(member: Did, plugin: string, values: Readonly<Record<string, object>>, version: string): Promise<void>;
-  remove(member: Did, plugin: string): Promise<void>;
+  /** Which copy is stored now, null for none; also of an object that holds no values. */
+  version(member: Did, plugin: string): Promise<string | null>;
+  /** Deletes the copy `version` and no other; false when it is not the one stored. */
+  remove(member: Did, plugin: string, version: string): Promise<boolean>;
 };
 
 /**
@@ -362,6 +366,9 @@ const keptByName = (held: ReturnType<typeof serialized>): ValueStore => ({
   write: (member, { name }, key, value, allowed) => held.write(member, name, key, value, allowed),
 });
 
+/** How often `clear` starts again when what it read was replaced. */
+const CLEAR_TRIES = 3;
+
 /** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
 export function serialized(data: PluginData, serialize: Serialize) {
   const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
@@ -386,7 +393,21 @@ export function serialized(data: PluginData, serialize: Serialize) {
         await data.write(member, plugin, values, version);
         return "ok";
       }),
-    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.remove(member, plugin)),
+    /**
+     * Deletes what is stored while `allowed`. The turn can be lost with its connection, and new values stored since. So
+     * it asks after it read which copy is there and deletes only that one. Throws when `allowed` says no, or when
+     * others kept storing.
+     */
+    clear: (member: Did, plugin: string, allowed: StillAllowed) =>
+      queued(member, plugin, async () => {
+        for (let tries = 0; tries < CLEAR_TRIES; tries += 1) {
+          const version = await data.version(member, plugin);
+          if (version === null) return;
+          if (!(await allowed())) throw new Error("plugin data: no longer to be deleted");
+          if (await data.remove(member, plugin, version)) return;
+        }
+        throw new Error("plugin data: stored again each time");
+      }),
     all: (member: Did, plugin: string) => queued(member, plugin, async () => (await data.read(member, plugin)).values),
   };
 }
@@ -676,13 +697,16 @@ async function settleKept(
 /** How often a change starts over because the installation changed since it was read, before it is given up. */
 const CHANGE_TRIES = 3;
 
-/** Switches an installation off, before anything else of its removal; answers what stood, null when there is none. */
-async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<InstallationState | null> {
+/** What an installation was before it was switched off, and its version since. */
+type SwitchedOff = { readonly was: InstallationState; readonly version: string };
+
+/** Switches an installation off, before anything else of its removal; null when there is none. */
+async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<SwitchedOff | null> {
   for (let attempt = 0; attempt < CHANGE_TRIES; attempt += 1) {
     const installation = await store.get(who.did, name);
     if (installation === null) return null;
-    const off = await store.save(who, name, { ...installation, enabled: false }, installation.version);
-    if (off !== null) return installation;
+    const version = await store.save(who, name, { ...installation, enabled: false }, installation.version);
+    if (version !== null) return { was: installation, version };
   }
   throw new Error("plugin installation: changed at every try");
 }
@@ -828,15 +852,18 @@ export function createPlugins(ports: PluginPorts) {
     }
   };
   /**
-   * After an installation was switched off: deletes what unset kept for the plugin, by its name, and the places in its
-   * page the member bookmarked; false when one could not be. What is in the member's own data server stays theirs, and
-   * nothing the plugin was still writing there arrives any more.
+   * After an installation was switched off, as `off`: deletes what unset kept for the plugin, by its name, and the places
+   * in its page the member bookmarked, while that is still how it stands (null: there is none); false when one could not
+   * be. What is in the member's own data server stays theirs, and nothing the plugin was still writing there arrives any
+   * more.
    */
-  const clearKept = async (did: Did, name: string, was: InstallationState | null): Promise<boolean> => {
+  const clearKept = async (did: Did, name: string, off: SwitchedOff | null): Promise<boolean> => {
     try {
       // One that names no author never wrote there.
-      if (was?.author !== undefined) await inSpaces?.endWrites(did, { author: was.author, name });
-      await data.clear(did, name);
+      if (off?.was.author !== undefined) await inSpaces?.endWrites(did, { author: off.was.author, name });
+      const still = async () => ((await ports.store.get(did, name))?.version ?? null) === (off?.version ?? null);
+      await data.clear(did, name, still);
+      if (!(await still())) return false;
       await ports.core.clearBookmarkPlaces(did, name);
       return true;
     } catch {
@@ -927,7 +954,8 @@ export function createPlugins(ports: PluginPorts) {
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
           since = await ports.store.save(who, name, { ...previous, enabled: false }, since);
           if (since === null) return null;
-          if (!(await clearKept(did, name, previous))) return { ok: false, reason: "unavailable" };
+          if (!(await clearKept(did, name, { was: previous, version: since })))
+            return { ok: false, reason: "unavailable" };
         }
         const chosen = { enabled: true, operations: [...new Set(operations)], author };
         return (await ports.store.save(who, name, chosen, since)) === null ? null : { ok: true };
@@ -951,10 +979,10 @@ export function createPlugins(ports: PluginPorts) {
     async remove(who: AccountUser, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
       const { did } = who;
       return oneChange(did, name, async () => {
-        const was = await switchOff(ports.store, who, name);
-        if (!(await clearKept(did, name, was))) return "data_unavailable";
-        if (was === null) return "not_installed";
-        await ports.store.remove(did, name);
+        const off = await switchOff(ports.store, who, name);
+        if (!(await clearKept(did, name, off))) return "data_unavailable";
+        if (off === null) return "not_installed";
+        await ports.store.remove(did, name, off.version);
         return "removed";
       });
     },

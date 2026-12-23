@@ -30,14 +30,24 @@ export type MemberRecordsPort = (
  * A deletion request that has waited, as it is kept, and whether its turn is lost: another copy may take a cancel then,
  * so nothing more is deleted before the deletion has begun.
  */
-export type DeletionClaim = { readonly request: string; readonly lost: AbortSignal };
+export type DeletionClaim = {
+  readonly request: string;
+  readonly lost: AbortSignal;
+  /**
+   * Puts on record that the deletion has begun, before the first step that cannot be undone, and answers the request as
+   * it is kept from then on: it can no longer be cancelled and never lapses, so the next try goes on with it. Null when
+   * a cancel came first. Asking again changes nothing.
+   */
+  readonly commit: () => Promise<string | null>;
+};
 
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
    * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
    * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account. With `claim`
-   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`.
+   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`. Before
+   * `clearRecords` the request is committed, so no cancel is answered once a record may be gone.
    */
   delete(headers: Headers, clearRecords?: MemberRecordsPort, claim?: DeletionClaim): Promise<DeleteOutcome>;
 };
@@ -47,12 +57,16 @@ export const DELETE_WAIT_S = 72 * 60 * 60;
 /** How long a request stays usable once its wait is over; after that it lapses. */
 export const DELETE_WINDOW_S = 7 * 24 * 60 * 60;
 
-/** A request to delete the account without a confirmation: which one, made, usable from, and lapsing at. */
+/**
+ * A request to delete the account without a confirmation: which one, made, usable from, and lapsing at. `begun`: a
+ * deletion with it started on the member's records and stopped before the account; it can be finished, not cancelled.
+ */
 export type DeletionRequest = {
   readonly id: string;
   readonly requestedAt: Date;
   readonly deletableFrom: Date;
   readonly expiresAt: Date;
+  readonly begun: boolean;
 };
 
 export type RequestRefusal = "no_session" | "sign_in_again" | "not_needed";
@@ -76,7 +90,7 @@ export type DeletionRequestsPort = {
   /**
    * Cancels the request `id`, from any of the member's sessions; it waits for a deletion under way to end. `not_found`
    * once another is pending, or none: a page opened before then cannot cancel what it did not show. `begun`: the
-   * deletion has used the request up. After `ok` no deletion begins with it.
+   * deletion has begun, whether or not it finished. After `ok` no deletion begins with it.
    */
   cancel(headers: Headers, id: string): Promise<"ok" | "no_session" | "not_found" | "begun">;
   /**

@@ -5,12 +5,11 @@ import { createHash } from "node:crypto";
 import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { MIGRATIONS, migrate } from "@unset-sh/db/migrate";
+import { MIGRATIONS } from "@unset-sh/db/migrate";
 import { SQL } from "bun";
 import type { Did } from "../../shared/identity/index.ts";
 import { createStandings } from "./authorizer.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
-import { createLogger } from "../../shared/log/index.ts";
 
 const README = new URL("../../../../../deploy/environments/staging/README.md", import.meta.url);
 const NEWEST = "99999999999999_";
@@ -40,7 +39,7 @@ async function databaseAt(last: string) {
     recursive: true,
     filter: (path) => !/^\d{14}_/.test(basename(path)) || basename(path) <= last || path.includes("_account_leaving"),
   });
-  const name = await postgres.createDatabase();
+  const name = await postgres.migratedDatabase(dir);
   const connection = {
     hostname: postgres.host,
     port: postgres.port,
@@ -49,10 +48,6 @@ async function databaseAt(last: string) {
     password: postgres.migratorPassword,
     tls: false as const,
   };
-  const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
-  expect(await migrate({ connection, ...MIGRATIONS, dir, log: log as never, retryDelaysMs: [] })).toMatchObject({
-    ok: true,
-  });
   return { name, connection };
 }
 

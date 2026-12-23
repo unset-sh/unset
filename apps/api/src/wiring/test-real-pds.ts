@@ -53,7 +53,7 @@ export async function docker(args: readonly string[], stdin = ""): Promise<strin
 }
 
 async function answering(url: string) {
-  const end = performance.now() + 60_000;
+  const end = performance.now() + 300_000;
   while (performance.now() < end) {
     const up = await loopbackFetch(`${url}/xrpc/_health`).then(
       ({ ok }) => ok,
@@ -132,9 +132,10 @@ export async function startDirectory(gateOf: (endpoint: string) => string) {
 type Hold = { readonly picks: (method: string, body: string) => boolean; reached: () => void; go: Promise<void> };
 
 /** Every call to a PDS from the API, and from the other PDS. */
-async function startGate(pds: string) {
+async function startGate(pds: string, send: typeof loopbackFetch) {
   const calls: string[] = [];
   let hold: Hold | undefined;
+  let cut = false;
   let slowness = 0;
   const { port, stop } = await serveContainers(async (request) => {
     const url = new URL(request.url);
@@ -147,10 +148,11 @@ async function startGate(pds: string) {
       here.reached();
       await here.go;
     }
+    if (cut) return Response.json({ error: "UpstreamFailure" }, { status: 502 });
     if (slowness > 0) await Bun.sleep(slowness);
     const headers = new Headers(request.headers);
     for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
-    return loopbackFetch(`${pds}${url.pathname}${url.search}`, {
+    return send(`${pds}${url.pathname}${url.search}`, {
       method: request.method,
       headers,
       ...(body === undefined ? {} : { body }),
@@ -170,11 +172,18 @@ async function startGate(pds: string) {
       hold = { picks, reached: reached.resolve, go: go.promise };
       return { reached: reached.promise, release: go.resolve };
     },
+    /** Cuts the PDS off, or joins it again: what callers get while it is stopped, without waiting for Docker. */
+    cut: (off: boolean) => {
+      cut = off;
+    },
   };
 }
 
-/** One PDS for each name, all in one directory. */
-export async function startServers<Name extends string>(names: readonly Name[]) {
+/**
+ * One PDS for each name, all in one directory. `send` is for a check with so many calls that a connection for each, as
+ * the guard makes them, uses up the ports.
+ */
+export async function startServers<Name extends string>(names: readonly Name[], send = loopbackFetch) {
   const run = randomBytes(4).toString("hex");
   const gates = new Map<string, number>();
   const directory = await startDirectory((endpoint) => {
@@ -224,7 +233,7 @@ export async function startServers<Name extends string>(names: readonly Name[]) 
         .join(""),
     );
     const pds = `http://127.0.0.1:${port}`;
-    const gate = await startGate(pds);
+    const gate = await startGate(pds, send);
     gates.set(host, gate.port);
     const stop = async () => {
       await gate.stop();
@@ -280,23 +289,23 @@ export async function startServers<Name extends string>(names: readonly Name[]) 
   };
 }
 
-export async function startTwoPds() {
-  const { servers, ...rest } = await startServers(["owner", "reader"]);
+export async function startTwoPds(send = loopbackFetch) {
+  const { servers, ...rest } = await startServers(["owner", "reader"], send);
   const [owner, reader] = servers;
   if (owner === undefined || reader === undefined) throw new Error("a PDS is missing");
   return { ...rest, owner, reader };
 }
 
 /** The API's own adapters on the members' servers, as wiring/graph.ts joins them, with tokens in place of grants. */
-export function realPorts(members: readonly Placed[], directory: number, pool: Pool) {
-  const calls = new Map(members.map((member) => [member.did, callsTo(member.gate, [member], log)]));
+export function realPorts(members: readonly Placed[], directory: number, pool: Pool, send = loopbackFetch) {
+  const calls = new Map(members.map((member) => [member.did, callsTo(member.gate, [member], log, send)]));
   const pdsCall: PdsCall = (context, did, op, options) => {
     const call = calls.get(did);
     if (call === undefined) throw new Error("not a member of this check");
     return call(context, did, op, options);
   };
   const identity = createIdentity({
-    network: { fetch: loopbackFetch, txt: () => Promise.resolve(null) },
+    network: { fetch: send, txt: () => Promise.resolve(null) },
     plcUrl: new URL(`http://127.0.0.1:${directory}`),
     internalHosts: ["host.docker.internal"],
     ttlMs: 300_000,
@@ -308,7 +317,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     const gate = members.find((member) => member.did === did)?.gate;
     return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
   };
-  const reading = { pdsCall, fetch: loopbackFetch, identity: { documentOf: identity.documentOf, pdsOf } };
+  const reading = { pdsCall, fetch: send, identity: { documentOf: identity.documentOf, pdsOf } };
   const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
     own: createPrivateRecords(pdsCall),

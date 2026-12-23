@@ -84,10 +84,18 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
       if (row?.stands !== "here") throw new StoreError("store.superseded");
       return row.version;
     },
-    async remove(did, plugin) {
+    async remove(did, plugin, version) {
       await db
         .delete(pluginInstallation)
-        .where(and(eq(pluginInstallation.did, did), eq(pluginInstallation.plugin, plugin)));
+        .where(
+          and(
+            eq(pluginInstallation.did, did),
+            eq(pluginInstallation.plugin, plugin),
+            version === undefined
+              ? undefined
+              : sql`extract(epoch FROM ${pluginInstallation.updatedAt})::text = ${version}`,
+          ),
+        );
     },
     // Both change the version, so a run under way loses what its member no longer agrees to.
     async keepAsked({ author, name, operations }, signal) {

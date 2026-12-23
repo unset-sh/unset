@@ -19,7 +19,7 @@ export function wirePluginLeftovers(
     sweeps: [{ id: "erased", cron: "30 * * * *" }],
     timeoutMs: 5 * 60_000,
     run: async (_id, signal) => {
-      const count = await deps.erased.again((did) => deps.storedValues.forget(did), signal);
+      const count = await deps.erased.again((...member) => deps.storedValues.forget(...member), signal);
       deps.log.info("plugin.leftovers_done", { count });
     },
   });

@@ -49,8 +49,8 @@ export type TestPostgres = {
   readonly createDatabase: () => Promise<string>;
   /** Runs `text` as the superuser in `database`; rows as `a|b` lines joined by newlines, like `psql -At`. */
   readonly sql: (database: string, text: string) => Promise<string>;
-  /** A new database with the repository's migrations applied, as the migrate image applies them. */
-  readonly migratedDatabase: () => Promise<string>;
+  /** A new database with the repository's migrations applied, or those in `dir`, as the migrate image applies them. */
+  readonly migratedDatabase: (dir?: string) => Promise<string>;
   /** How a process connects to `database` as its runtime role, whose password is set once per run. */
   readonly connectionAs: (database: string, role: RuntimeRole) => Promise<Connection>;
   readonly empty: (database: string) => Promise<void>;
@@ -139,7 +139,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     migratorPassword,
     createDatabase,
     sql,
-    migratedDatabase: async () => {
+    migratedDatabase: async (dir = MIGRATIONS.dir) => {
       const database = await createDatabase();
       const connection = {
         hostname: host,
@@ -150,7 +150,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
         tls: false as const,
       };
       const result = await changingRoles(async () => {
-        const migrated = await migrate({ connection, ...MIGRATIONS, log: silent, retryDelaysMs: [] });
+        const migrated = await migrate({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
         // The limits are one deployment's. Here every test file beside this one signs in with the same roles.
         if (migrated.ok) for (const role of RUNTIME_ROLES) await admin.unsafe(`ALTER ROLE ${role} CONNECTION LIMIT -1`);
         return migrated;
