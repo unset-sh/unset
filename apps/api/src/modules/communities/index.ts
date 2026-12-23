@@ -471,7 +471,10 @@ export function plugin({
         const set = await tabLease.run(aboutTurn(group.did), () =>
           group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
         );
-        if (set.ok) return status(204, undefined);
+        if (set.ok) {
+          await images.saved(session.did, [body.draft]);
+          return status(204, undefined);
+        }
         if ("failure" in set) return refuseMember(status, set.failure);
         return set.code === "conflict"
           ? status(409, problem(409, "conflict"))
@@ -1033,7 +1036,12 @@ export function plugin({
             body.documents,
             new Date().toISOString(),
             // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-            images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
+            images === undefined
+              ? undefined
+              : {
+                  draft: (_group, id) => images.draft(session.did, id),
+                  saved: (_group, ids) => images.saved(session.did, ids),
+                },
             textScreens({ author: session.did, space: `community ${tab.group}, tab ${params.tab}` }),
           );
           return savedBody(result);

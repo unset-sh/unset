@@ -13,11 +13,13 @@ import { createJobs } from "../libs/valkey/jobs.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 import type { NetGuard } from "../libs/egress/index.ts";
 import { identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
+import { addPicture } from "../modules/page/pictures.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { parseHeldList } from "../modules/image/safety.ts";
 import { DEFAULT_STYLE } from "../shared/documents/style.ts";
+import type { CommunityImagesPort } from "../modules/image/contracts.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
-import type { CommunityImagesPort } from "../modules/image/contracts.ts";
 import { wireImages } from "./images.ts";
 import { wirePagePictures } from "./page-pictures.ts";
 import { until } from "./test-process.ts";
@@ -100,6 +102,8 @@ afterAll(async () => {
   await worker.stop(true);
 });
 
+const FILE_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
+const BLOB = { $type: "blob", ref: { $link: FILE_CID }, mimeType: "image/webp", size: 40 } as const;
 type Store = "repo" | "space";
 
 /** The API with `rkeys` on a card in `store`: how `viewer` gets one of the pictures, and what a save reads. */
@@ -197,8 +201,21 @@ async function api({
   const upload = async (rkey: string) => {
     const done = await images.upload(owner, fileOf(rkey), { at: new Date() }, async () => true);
     if (!done.ok) throw new Error(done.code);
+    return done.draft.id;
   };
-  return { get, lines, upload, savedFrom: libraryImages.read };
+  /** Uploaded, then kept in the library by a save, whose own server takes everything. */
+  const save = async (rkey: string) => {
+    const repo = {
+      uploadPicture: async () => ({ ok: true, file: BLOB }),
+      latestCommit: async () => ({ ok: true, cid: VERSION }),
+      listRecords: async () => ({ ok: true, records: [] }),
+      allocateRkey: () => rkey,
+      applyWrites: async () => ({ ok: true, records: [{ rkey, cid: VERSION }] }),
+    } as unknown as CardRepo;
+    const added = await addPicture(repo, images, owner, await upload(rkey), new Date().toISOString());
+    expect(added.ok).toBe(true);
+  };
+  return { get, lines, upload, save, savedFrom: libraryImages.read };
 }
 
 const all = (app: Awaited<ReturnType<typeof api>>, rkeys: readonly string[] = RKEYS) =>
@@ -281,14 +298,36 @@ const emptyCache = async () => {
 };
 const FIFTY = Array.from({ length: 50 }, (_, index) => `3jzfcijpj2z${String(index + 10)}`);
 
-test("50 pictures uploaded here are all shown at the first view after the cache was emptied", async () => {
+test("50 pictures saved here are all shown at the first view after the cache was emptied", async () => {
   const app = await api({ rkeys: FIFTY });
-  for (const rkey of FIFTY) await app.upload(rkey);
+  for (const rkey of FIFTY) await app.save(rkey);
   now.conversions = 0;
   await emptyCache();
   expect(await all(app, FIFTY)).toEqual(FIFTY.map(fileOf));
   expect(now.conversions).toBe(0);
 }, 60_000);
+
+test("a picture that was only uploaded leaves no row of its hashes, and one that was saved leaves one", async () => {
+  const app = await api();
+  const rows = () => postgres.sql(database, "SELECT count(*) FROM app.picture_hash");
+  const [draft = "", saved = ""] = RKEYS;
+  await app.upload(draft);
+  expect(await rows()).toBe("0");
+  await app.save(saved);
+  expect(await rows()).toBe("1");
+});
+
+test("a stored row that is no answer of the worker does not clear a picture on the list", async () => {
+  now.hash = LISTED;
+  const [rkey = ""] = RKEYS;
+  const file = new Bun.CryptoHasher("sha256").update(fileOf(rkey)).digest("hex");
+  await postgres.sql(
+    database,
+    `INSERT INTO app.picture_hash (file, pdqs) VALUES ('\\x${file}', '[{"hash": "", "quality": 90}]')`,
+  );
+  expect(await (await api()).get(rkey)).toBe(404);
+  expect(now.conversions).toBe(1);
+});
 
 test("a picture from another server that was screened once needs no worker after the cache was emptied", async () => {
   const [rkey = ""] = RKEYS;
@@ -302,7 +341,7 @@ test("a picture from another server that was screened once needs no worker after
 test("a new list is asked of every picture screened before, which show without a gap unless it has them", async () => {
   now.hash = "f".repeat(64);
   const app = await api({ rkeys: RKEYS });
-  for (const rkey of RKEYS) await app.upload(rkey);
+  for (const rkey of RKEYS) await app.save(rkey);
   now.busy = true;
   const other = await api({ list: `${LISTED}\n${"0".repeat(64)}` });
   expect(await all(other)).toEqual(RKEYS.map(fileOf));

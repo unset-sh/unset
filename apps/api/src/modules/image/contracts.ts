@@ -100,6 +100,9 @@ export type ScreenCounts = {
   readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
 };
 
+/** A picture file's `fileKey` (found-pictures.ts) and what the image worker answered for it. */
+export type FileHashes = { readonly file: string; readonly pdqs: readonly Pdq[] };
+
 /**
  * The hashes of files the known-abuse screen cleared, by `fileKey` (found-pictures.ts), so that no file is hashed twice:
  * they outlast the cache's verdicts, and a new list is asked of them.

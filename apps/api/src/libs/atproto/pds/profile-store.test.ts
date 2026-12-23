@@ -102,6 +102,7 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     tokenSetRemains: async () => ended.length === 0,
     log,
   });
+  const savedDrafts: string[] = [];
   const profiles = createProfiles({
     store: createProfileStore(pdsCall),
     handleOf: async () => options.handle,
@@ -112,13 +113,14 @@ function world(options: { restore?: () => never; answer?: (path: string) => Resp
     // The one draft there is: a WebP whose only byte uploads as BLOB_CIDS[4].
     pictures: {
       draft: async (_did, id) => (id === DRAFT ? { webp: new Uint8Array([5]), width: 1, height: 1 } : undefined),
+      saved: async (_did, ids) => void savedDrafts.push(...ids),
       upload: createWebpUpload(pdsCall),
     },
   });
   const version = () => (repo.value === null ? "" : cidOf(repo.cid));
   /** An edit from a page opened just now, unless `cid` names the version of an older one. */
   const edit = (change: Parameters<typeof profiles.edit>[1], cid = version()) => profiles.edit(DID, change, cid);
-  return { repo, puts, uploads, ended, profiles, version, edit };
+  return { repo, puts, uploads, ended, profiles, version, edit, savedDrafts };
 }
 
 describe("choosing an avatar", () => {
@@ -126,7 +128,11 @@ describe("choosing an avatar", () => {
     const w = world();
     await w.edit({ displayName: "Alice" });
     const first = w.repo.value;
+    expect((await w.edit({ avatar: DRAFT }, "")).ok).toBe(false);
+    expect(w.savedDrafts).toEqual([]);
+    w.uploads.splice(0);
     const chosen = await w.edit({ avatar: DRAFT });
+    expect(w.savedDrafts).toEqual([DRAFT]);
     expect(chosen).toEqual({
       ok: true,
       profile: { did: DID, cid: VERSION, displayName: "Alice", avatar: BLOB_CIDS[4] as string },
