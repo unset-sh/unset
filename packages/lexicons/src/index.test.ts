@@ -75,6 +75,11 @@ describe("bytesMatchCid", () => {
     expect(await bytesMatchCid("not-a-cid", bytes)).toBe(false);
   });
 
+  test("refuses_a_cid_whose_hash_function_it_cannot_check", async () => {
+    // Raw bytes named by blake2b-256 (multicodec 0xb220).
+    expect(await bytesMatchCid("bafk2bzaceaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", bytes)).toBe(false);
+  });
+
   test("reads_the_cid_of_a_validated_blob", () => {
     const record = sh.unset.embed.image.$parse(
       fromJson({
