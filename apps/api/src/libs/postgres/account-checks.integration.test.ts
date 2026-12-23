@@ -2,7 +2,7 @@
 // indexer: only the PDS's answer to a question asked of the status still stored lifts it.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { checkAccounts } from "../../server/jobs/account-checks.ts";
+import { checkAccounts } from "../../modules/account/account-checks.ts";
 import { createAccountChecks } from "./account-checks.ts";
 import { createAppviewIndex } from "./appview-index.ts";
 import { createIndexWriter } from "./appview-ingest.ts";

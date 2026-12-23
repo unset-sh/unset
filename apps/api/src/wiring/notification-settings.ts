@@ -12,7 +12,7 @@ import {
   SETTINGS_COLLECTION,
   SETTINGS_KEY,
   type SettingsCache,
-} from "../domains/notifications/settings.ts";
+} from "../modules/preferences/notification-settings/settings.ts";
 import { type Logger, warnOnFailure } from "../shared/log/index.ts";
 
 /** The cache is a copy of the record: a failed write is passed over by the domain, and logged here. */

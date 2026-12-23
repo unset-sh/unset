@@ -2,7 +2,7 @@
 // the test picks.
 import { describe, expect, test } from "bun:test";
 import { DELETE_WAIT_S, DELETE_WINDOW_S } from "../../modules/account/contracts.ts";
-import type { Mail } from "../../modules/confirmation/contracts.ts";
+import type { Mail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey } from "./better-auth.ts";
 import { createDeletionRequests } from "./deletion-requests.ts";
 

@@ -5,7 +5,7 @@
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../../shared/identity/index.ts";
 import { notify } from "../../shared/notifications.ts";
-import type { Choice } from "../../domains/notifications/settings.ts";
+import type { Choice } from "../../modules/preferences/notification-settings/settings.ts";
 import type { NotificationStore } from "../../domains/notifications/store.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../../domains/plugins/index.ts";
 import type { Notification } from "../../shared/notifications.ts";

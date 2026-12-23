@@ -1,9 +1,9 @@
 // GET and PATCH /me/notification-settings: the caller's own senders, built from what can notify them.
 import { describe, expect, test } from "bun:test";
-import { internalApi } from "../../app.ts";
-import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
-import type { Did } from "../../shared/identity/index.ts";
-import { createNotificationSettings, type SettingsStore } from "../../domains/notifications/settings.ts";
+import { internalApi } from "../../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { createNotificationSettings, type SettingsStore } from "./settings.ts";
 import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

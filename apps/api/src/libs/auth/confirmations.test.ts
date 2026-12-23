@@ -13,7 +13,7 @@ import {
   type MethodChanges,
   takeConfirmation,
 } from "./confirmations.ts";
-import type { Mail } from "../../modules/confirmation/contracts.ts";
+import type { Mail } from "../../modules/security/confirmation/contracts.ts";
 
 const TOTP = "123456";
 

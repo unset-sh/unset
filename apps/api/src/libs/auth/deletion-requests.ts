@@ -9,7 +9,7 @@ import {
   type DeletionRequest,
   type DeletionRequestsPort,
 } from "../../modules/account/contracts.ts";
-import type { SendMail } from "../../modules/confirmation/contracts.ts";
+import type { SendMail } from "../../modules/security/confirmation/contracts.ts";
 import { type Auth, deletionRequestKey, FIRST_PASSKEY_SIGN_IN_S } from "./better-auth.ts";
 import { changeGate } from "./confirmations.ts";
 

@@ -195,7 +195,7 @@ redeemed, cancelled or lapses, so a replacement session can only prove the same 
 
 - An in-app notice to the member's other sessions, as a new sign-in gets (`olderSessionsOnly`,
   `apps/api/src/modules/notifications/service.ts:79`), under a new security reason members cannot turn off
-  (`SECURITY_REASONS`, `apps/api/src/domains/notifications/settings.ts:27`): when the recovery key is used, when an
+  (`SECURITY_REASONS`, `apps/api/src/modules/preferences/notification-settings/settings.ts:27`): when the recovery key is used, when an
   email code is sent, when a wait starts and when a passkey is added through recovery.
 - A mail to the proven security email, if the member has one, for the same events.
 - A mail to the PDS address only inside the single read that sends the code.

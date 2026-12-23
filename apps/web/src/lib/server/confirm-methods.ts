@@ -25,7 +25,7 @@ const tokenOf = (locals: App.Locals): string => {
   return locals.member.token;
 };
 const SIX_DIGITS = /^[0-9]{6}$/;
-// The API's MAIL_ADDRESS (modules/confirmation/contracts.ts).
+// The API's MAIL_ADDRESS (modules/security/confirmation/contracts.ts).
 const EMAIL =
   // eslint-disable-next-line no-control-regex
   /^[^\s@<>()[\],;:"\\\u0000-\u001f\u007f]{1,64}@[^\s@<>()[\],;:"\\\u0000-\u001f\u007f.\u3002\uff0e\uff61]+(?:\.[^\s@<>()[\],;:"\\\u0000-\u001f\u007f.\u3002\uff0e\uff61]+)+$/;
