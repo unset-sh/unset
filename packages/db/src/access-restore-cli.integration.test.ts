@@ -2,7 +2,7 @@
 // against real Postgres. Fails, never skips, without one.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { ENDED, endAccess } from "./access-restore-cli.ts";
+import { ENDED, endAccess, STAYS } from "./access-restore-cli.ts";
 import { adminConnection, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const DID = `did:plc:${"a".repeat(24)}`;
@@ -18,16 +18,6 @@ afterAll(async () => {
   await admin?.close();
   await postgres?.stop();
 });
-
-/** Tables that let nobody in and give nobody access, or that a backup cannot settle: the K3s README names those. */
-const STAYS = [
-  "app.access_ended app.chat_account app.chat_jti app.chat_session_end app.discoverability app.erased_member",
-  "app.erasure_pending app.graph_due app.group_grant_end app.member_trust app.notification app.notification_account_seen",
-  "app.notification_choices app.notification_event app.notification_session_seen app.page_narrowing app.page_unpublished",
-  "app.picture_hash app.plugin_deletion app.plugin_installation app.plugin_restore app.plugin_switch app.profile_level",
-  "app.work_lease auth.account auth.jwks auth.oauthClient auth.oauthClientAssertion auth.oauthClientResource auth.oauthResource auth.passkey",
-  "auth.twoFactor auth.user door.jti door.passkey door.prf_salt door.retired_passkey",
-].flatMap((line) => line.split(" "));
 
 test("every table that could let somebody in is either emptied by a restore or known to stay", async () => {
   const rows = (await admin`SELECT schemaname || '.' || tablename AS name FROM pg_tables
@@ -54,6 +44,55 @@ test("a restore ends every session, confirmation and agent's consent, keeps the 
   expect(await postgres.sql(database, `SELECT name FROM auth."user"`)).toBe("Alice");
   // The chat door hears of it, as of any session that ends.
   expect(await postgres.sql(database, "SELECT count(*) FROM app.chat_session_end")).toBe("1");
+});
+
+test("a grant a restore ends waits, as it is stored, to be ended at the server that gave it", async () => {
+  const jwe = `eyJhIjoxfQ..${"A".repeat(16)}.AAAA.${"A".repeat(22)}`;
+  const group = `did:plc:${"g".repeat(24)}`;
+  await admin.unsafe(`
+    INSERT INTO app.oauth_session (did, sealed, jwe, client_kid, updated_at) VALUES ('${DID}', 's1.k1.x', '${jwe}', 'k1', now());
+    INSERT INTO app.group_grant (key, member_did, group_did, sealed, jwe, client_kid, updated_at)
+      VALUES ('${group} ${DID}', '${DID}', '${group}', 's1.k1.x', '${jwe}', 'k1', now());
+    INSERT INTO app.replaced_grant (id, did, jwe, replaced_at) VALUES (gen_random_uuid(), '${DID}', '${jwe}', now() - interval '30 days');
+    INSERT INTO app.group_grant_end (id, jwe, expires_at, attempts)
+      VALUES (gen_random_uuid(), '${jwe}', now() - interval '30 days', 5)`);
+  await endAccess(admin);
+  const day = "interval '23 hours'";
+  // Those that waited at the backup have their whole time again, or an old backup would drop them untried.
+  expect(
+    await admin.unsafe(
+      `SELECT did, jwe, stored_jwe, replaced_at > now() - ${day} AS fresh FROM app.replaced_grant ORDER BY jwe`,
+    ),
+  ).toEqual([
+    { did: DID, jwe, stored_jwe: null, fresh: true },
+    { did: DID, jwe: null, stored_jwe: jwe, fresh: true },
+  ] as never);
+  expect(
+    await admin.unsafe(
+      `SELECT jwe, sealed_as, attempts, expires_at > now() + ${day} AS fresh FROM app.group_grant_end ORDER BY sealed_as`,
+    ),
+  ).toEqual([
+    { jwe, sealed_as: `${group} ${DID}`, attempts: 0, fresh: true },
+    { jwe, sealed_as: null, attempts: 0, fresh: true },
+  ] as never);
+  for (const table of ["app.oauth_session", "app.group_grant"])
+    expect(await postgres.sql(database, `SELECT count(*) FROM ${table}`)).toBe("0");
+});
+
+test("an older backup may lack tables and columns, but one with a table nobody sorted is not opened", async () => {
+  const older = await postgres.migratedDatabase();
+  const there = adminConnection(older);
+  try {
+    await there.unsafe(`DROP TABLE door.push; DROP TABLE app.replaced_grant;
+      ALTER TABLE app.group_grant_end DROP COLUMN sealed_as;
+      INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${DID}', 's1.k1.x', 'k1', now())`);
+    expect(await endAccess(there)).toEqual({ sessions: 0, consents: 0 });
+    expect(await postgres.sql(older, "SELECT count(*) FROM app.oauth_session")).toBe("0");
+    await there.unsafe("CREATE TABLE auth.other_session (token text)");
+    await expect(endAccess(there)).rejects.toThrow("auth.other_session");
+  } finally {
+    await there.close();
+  }
 });
 
 test("the backup's own login reads whose account is deleted, and nothing else", async () => {

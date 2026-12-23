@@ -2,7 +2,7 @@
 // restored one, and the one it replaces. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { SQL } from "bun";
-import { holdLevels } from "./level-restore-cli.ts";
+import { holdLevels, INDEX } from "./level-restore-cli.ts";
 import { adminConnection, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const did = (letter: string) => `did:plc:${letter.repeat(24)}`;
@@ -56,7 +56,7 @@ test("a page the replaced database knows as closed stays closed until its member
   expect(await holdLevels(restored.admin, replaced.admin)).toEqual({ pages: 2 });
 });
 
-test("what a member closed since keeps its older versions hidden, and what they still wait for goes on", async () => {
+test("what a member closed since keeps its older versions hidden, and the stricter of two holds the page", async () => {
   await replaced.admin.unsafe(`
     INSERT INTO app.page_narrowing (did, card, level, state, rev, due_at) VALUES
       ('${CARD}', 'card', 'only-me', 'finished', '3n3pfgfshrz2d', now()),
@@ -67,7 +67,7 @@ test("what a member closed since keeps its older versions hidden, and what they 
   await holdLevels(restored.admin, replaced.admin);
   expect(await held()).toEqual([
     { did: CARD, card: "card", level: "only-me", state: "finished", rev: "3n3pfgfshrz2d" },
-    { did: ASKED, card: "", level: "friends", state: "moving", rev: null },
+    { did: ASKED, card: "", level: "owner-only", state: "conflict", rev: null },
   ]);
 });
 
@@ -82,4 +82,78 @@ test("with no other database, the restored one's own levels hold, as the PDS may
   await restored.admin.unsafe(`UPDATE app.profile_level SET visibility = 'signed-in' WHERE did = '${CLOSED}'`);
   expect(await holdLevels(restored.admin, restored.admin)).toEqual({ pages: 1 });
   expect(await held()).toEqual([{ did: CLOSED, card: "", level: "signed-in", state: "conflict", rev: null }]);
+});
+
+test.each(["moving", "settling", "conflict"])(
+  "an unfinished change (%s) of a page gives way to a stricter level and never to a wider one",
+  async (state) => {
+    for (const [did, asked] of [
+      [UNREAD, "signed-in"],
+      [CLOSED, "chosen"],
+      [OPEN, "followers"],
+    ])
+      await restored.admin.unsafe(`INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+        VALUES ('${did}', '', '${asked}', '${state}', now())`);
+    // Unread: held as its owner's alone. Closed: wider than what was asked. Open: public, so only the change holds it.
+    await replaced.admin.unsafe(`
+      UPDATE app.profile_level SET verified = false WHERE did = '${UNREAD}';
+      UPDATE app.profile_level SET visibility = 'signed-in' WHERE did = '${CLOSED}'`);
+    await holdLevels(restored.admin, replaced.admin);
+    // Each waits for its member to choose: none goes on by itself.
+    const whole = { card: "", state: "conflict", rev: null };
+    expect(await held()).toEqual([
+      { did: CLOSED, ...whole, level: "chosen" },
+      { did: OPEN, ...whole, level: "followers" },
+      { did: UNREAD, ...whole, level: "owner-only" },
+    ]);
+  },
+);
+
+test("search engines and AI get only pages that are open to them in both, and none when one database is lost", async () => {
+  const chosen = async (admin: SQL, rows: [string, boolean, boolean][]) => {
+    for (const [did, engines, ai] of rows)
+      await admin.unsafe(`INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at)
+        VALUES ('${did}', ${engines}, ${ai}, now())`);
+  };
+  const left = async () =>
+    (await restored.admin`SELECT did, search_engines, ai_search FROM app.discoverability ORDER BY did`) as unknown as object[];
+  await chosen(restored.admin, [
+    [CLOSED, true, true],
+    [OPEN, true, true],
+    [UNREAD, true, false],
+  ]);
+  await chosen(replaced.admin, [
+    [CLOSED, true, false],
+    [UNREAD, false, true],
+    [CARD, true, true],
+  ]);
+  await holdLevels(restored.admin, replaced.admin);
+  expect(await left()).toEqual([{ did: CLOSED, search_engines: true, ai_search: false }]);
+  await holdLevels(restored.admin, restored.admin);
+  expect(await left()).toEqual([]);
+});
+
+test("every table of the public index is named as emptied or kept, and one that is not stops the restore", async () => {
+  const rows = (await restored.admin`
+    SELECT schemaname || '.' || tablename AS name FROM pg_tables WHERE schemaname = 'appview'`) as { name: string }[];
+  expect(rows.map(({ name }) => name).filter((name) => !(name in INDEX))).toEqual([]);
+  await restored.admin.unsafe("CREATE TABLE appview.other (did text)");
+  try {
+    await expect(holdLevels(restored.admin, replaced.admin)).rejects.toThrow("appview.other");
+  } finally {
+    await restored.admin.unsafe("DROP TABLE appview.other");
+  }
+});
+
+test("the index forgets what it can read again and keeps who was closed or gone", async () => {
+  await restored.admin.unsafe(`
+    INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES ('${OPEN}', 'sh.unset.actor.page', 'self', 'c', 'r', '{}');
+    INSERT INTO appview.account (did, active, status) VALUES ('${OPEN}', true, 'active'), ('${GONE}', false, 'takendown');
+    INSERT INTO appview.left_repo (did) VALUES ('${GONE}')`);
+  await holdLevels(restored.admin, replaced.admin);
+  const dids = async (table: string) =>
+    ((await restored.admin.unsafe(`SELECT did FROM ${table}`)) as { did: string }[]).map(({ did }) => did);
+  expect(await dids("appview.record")).toEqual([]);
+  expect(await dids("appview.account")).toEqual([GONE]);
+  expect(await dids("appview.left_repo")).toEqual([GONE]);
 });

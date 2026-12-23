@@ -232,6 +232,7 @@ describe("a member being erased", () => {
     await admin(`UPDATE app.profile_level SET verified = false WHERE did = '${did}';
       INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES ('${did}', '', 'owner-only', 'conflict', now())`);
     const pages = createProfileVisibility({
+      active: async () => true,
       store: {
         latestCommit: async () => ({ ok: true, cid: "head" }),
         loadPage: async () => ({ ok: true, value: { visibility: "public" } }),
