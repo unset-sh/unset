@@ -334,7 +334,9 @@ the stored set is touched:
 3. Take the state in one statement, so of two equal answers one goes on, and exchange the code. The new set is in memory.
 4. The account is the one the handle named, else `account_mismatch`.
 5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
-   `scope_missing`. A server that answers 501: `spaces_unsupported`. Any other answer is no answer: `pds_unreachable`.
+   `scope_missing`. A server that says it does not know the call: `spaces_unsupported`. Any other answer is no answer:
+   `pds_unreachable`. The official PDS before 0.6.0 has no spaces and never says so in its metadata; `private-space-check.ts`
+   lists the answers it gives instead.
 6. Take the account's turn and read the stored set. If that fails, whatever the reason, the sign-in fails: a set that
    cannot be read now, or not with the keys at hand, may be what other browsers use. So with a key missing or wrong, a
    member who has a grant cannot sign in until the key is back.

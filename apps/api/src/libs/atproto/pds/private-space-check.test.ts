@@ -20,7 +20,11 @@ async function ask(answer: () => Response | Promise<Response>) {
   );
   return { verdict, asked };
 }
-const refusal = (status: number, error: string) => () => Response.json({ error, message: "no" }, { status });
+const refusal =
+  (status: number, error: string, message = "no") =>
+  () =>
+    Response.json({ error, message }, { status });
+const LIST = "com.atproto.space.listSpaces";
 
 describe("askForPrivateSpace", () => {
   test("a list, even an empty one, is a yes, after one question", async () => {
@@ -31,15 +35,30 @@ describe("askForPrivateSpace", () => {
   });
 
   test("a missing scope is a permission the member left out", async () => {
-    expect((await ask(refusal(403, "ScopeMissingError"))).verdict).toBe("not_allowed");
+    for (const message of ["no", 'Missing required scope "space:sh.unset.private?action=read"']) {
+      expect((await ask(refusal(403, "ScopeMissingError", message))).verdict).toBe("not_allowed");
+    }
   });
 
-  test("only 501 says the server has no spaces", async () => {
-    expect((await ask(refusal(501, "MethodNotImplemented"))).verdict).toBe("unsupported");
+  // The two older ones are the answers of the official PDS without its space methods, word for word.
+  test.each([
+    ["501", refusal(501, "MethodNotImplemented")],
+    [
+      "an older PDS that would pass the call on to its AppView",
+      refusal(
+        403,
+        "ScopeMissingError",
+        `Missing required scope "rpc:${LIST}?aud=did:web:appview.example%23bsky_appview"`,
+      ),
+    ],
+    ["an older PDS without an AppView", refusal(400, "InvalidRequest", `No service configured for ${LIST}`)],
+  ])("%s: the server has no spaces", async (_name, answer) => {
+    expect((await ask(answer)).verdict).toBe("unsupported");
   });
 
   test.each([
-    ["400, as an older PDS answers a method it does not know", refusal(400, "InvalidRequest")],
+    ["400", refusal(400, "InvalidRequest", "Error: Params must have the property type")],
+    ["400 about another call", refusal(400, "InvalidRequest", "No service configured for app.bsky.actor.getProfile")],
     ["404", refusal(404, "NotFound")],
     ["403 of another kind", refusal(403, "AccountTakedown")],
     [
