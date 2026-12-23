@@ -271,14 +271,14 @@ and what follows about it is what the parts promise by their documentation.
 
 ### After a drain
 
-| Part                        | From the new pod until it is ready                                                                   |
-| --------------------------- | ---------------------------------------------------------------------------------------------------- |
-| Plugin runner, image worker | About 5 seconds when the new node has the image, 75 to 80 when it had to wait for the image registry |
-| PLC server and its database | 80 to 100 seconds: the volume moves first, then the server starts                                    |
-| RustFS                      | About 25 seconds                                                                                     |
-| Tap, queue Valkey           | About 40 seconds                                                                                     |
-| PDS                         | Not on a drained node, so not tried                                                                  |
-| Postgres                    | About 4 seconds until another copy leads, and about 100 until there are three copies again           |
+| Part                        | From the new pod until it is ready                                                                        |
+| --------------------------- | --------------------------------------------------------------------------------------------------------- |
+| Plugin runner, image worker | About 5 seconds when the new node has the image, 75 to 80 when it had to wait for the image registry      |
+| PLC server and its database | 80 to 100 seconds, before the server waited for its database instead of restarting; the database takes 35 |
+| RustFS                      | About 25 seconds                                                                                          |
+| Tap, queue Valkey           | About 40 seconds                                                                                          |
+| PDS                         | Not on a drained node, so not tried                                                                       |
+| Postgres                    | About 4 seconds until another copy leads, and about 100 until there are three copies again                |
 
 The image registry moves too, and for 25 to 50 seconds no node can pull from it. So the DaemonSet `images` keeps the
 images of all our services on every node. `deploy.sh` does not wait for it: after a deployment, look before you drain a node.
