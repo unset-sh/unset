@@ -555,7 +555,10 @@ spend one refresh token at once. An API from before `inbox-choices` was in the n
 and leaves the member's row in `app.notification_choices` behind when it deletes their account
 ([0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)). One from before
 `notice-events` tells a member again of what they dismissed or what was taken back, and leaves their rows in
-`app.notification_event` behind in the same way. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+`app.notification_event` behind in the same way. Do the same when `unset.sh/schema` differs there: it
+is the last migration that an API without it cannot run on, so no old copy may be there when the migrations run, and an
+image from before it is not started again.
+Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 
 1. Stop and remove the old API and check that none is left:

@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { CompleteResult } from "../libs/auth/atproto-plugin.ts";
 import { createAuthDatabase, createSessionSweep } from "../libs/auth/index.ts";
+import { createSignInAttempts } from "../libs/auth/sign-in-attempts.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -73,7 +74,9 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
       const started = await sessions.create(BROWSER);
       return started.ok ? "started" : started.reason;
     },
-    reconnect: async (held: string) => answerTo(await sessions.reconnect(bearer(held), BROWSER)),
+    reconnect: async (held: string, browser = BROWSER) => answerTo(await sessions.reconnect(bearer(held), browser)),
+    /** The first use of the session `id`, read just before. */
+    arrives: (id: string, browser: string) => createSignInAttempts(auth).arrive(id, browser),
     /** The callback, for which the member picked `account`. */
     async finish(answer: string, account: Did, held?: string, browser = BROWSER) {
       server.account = account;
@@ -284,6 +287,65 @@ describe("two first visits, the second page's answer late, so the browser has ha
     expect(await api.whoIs(now, LAST)).toBe(ann);
     expect(await api.whoIs(before, LAST)).toBeNull();
     expect(await signedIn()).toEqual([ann]);
+  });
+
+  // What is under way does not make the browser forget who it shows.
+  test("an answer that comes while the account shown is reconnecting takes no place unasked", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
+    const answer = await two.reconnect(bobs, LAST);
+    expect(await one.whoIs(anns, LAST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+    expect(await two.finish(answer, bob, bobs, LAST)).toEqual({ refused: "replaced" });
+  });
+
+  test("the same while the account shown signs in again for a permission, before and after its answer", async () => {
+    const [one, two] = [await replica(), await replica()];
+    for (const finished of [false, true]) {
+      const [anns, bobs] = [await signInAs(one, ann, FIRST), await signInAs(two, bob, LAST)];
+      expect(await two.whoIs(bobs, LAST)).toBe(bob);
+      const answer = await two.start(bob, bobs, LAST);
+      if (finished) token(await two.finish(answer, bob, bobs, LAST));
+      expect(await one.whoIs(anns, LAST)).toBeNull();
+      expect(await signedIn()).toEqual([]);
+      await sql("DELETE FROM auth.verification");
+    }
+  });
+
+  test("a late start without the session changes nothing while the account shown reconnects", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const bobs = await signInAs(one, bob, LAST);
+    expect(await one.whoIs(bobs, LAST)).toBe(bob);
+    const answer = await one.reconnect(bobs, LAST);
+    expect(await two.asks(ann, undefined, LAST)).toBe("already_signed_in");
+    expect(await one.finish(answer, bob, bobs, LAST)).toBe(bobs);
+    expect(await two.whoIs(bobs, LAST)).toBe(bob);
+  });
+
+  test("a member who reconnects or adds a permission stays signed in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const before = await signInAs(one, bob, LAST);
+    expect(await one.whoIs(before, LAST)).toBe(bob);
+    expect(await two.finish(await one.reconnect(before, LAST), bob, before, LAST)).toBe(before);
+    expect(await one.whoIs(before, LAST)).toBe(bob);
+    const now = token(await two.finish(await one.start(bob, before, LAST), bob, before, LAST));
+    expect(await one.whoIs(now, LAST)).toBe(bob);
+    await one.endAs(before);
+    // The one before is over; nothing holds the new one to it.
+    expect(await two.finish(await one.reconnect(now, LAST), bob, now, LAST)).toBe(now);
+    expect(await two.whoIs(now, LAST)).toBe(bob);
+    expect(await signedIn()).toEqual([bob]);
+  });
+
+  test("a session that ended as it was used for the first time ends no other", async () => {
+    const api = await replica();
+    const bobs = await signInAs(api, bob, LAST);
+    expect(await api.whoIs(bobs, LAST)).toBe(bob);
+    const row = await sql("SELECT value FROM auth.verification");
+    expect(await api.arrives(crypto.randomUUID(), LAST)).toBe(false);
+    expect(await sql("SELECT value FROM auth.verification")).toBe(row);
+    expect(await api.whoIs(bobs, LAST)).toBe(bob);
   });
 
   test("both used at the same moment: never both accounts", async () => {

@@ -104,19 +104,30 @@ job() {
 # either direction, the old copies are gone first.
 #   member-locks   how copies take turns at a member's data. Those that differ do not see each other, so the old ones are
 #                  gone before `phase app` starts any.
-#   schema         which schema they can run on. The old ones cannot run on the next, or the next not on the old, so they
-#                  are gone before the migration.
+#   schema         the last migration that an API without it cannot run on. The old ones cannot run on the next schema, so
+#                  they are gone before the migration. The other way round is refused (refuse_older).
 #   plugin-source  which plugins they offer, from where, and what an operator approved. The old ones read keys and
 #                  settings the next release may take away, so they are gone before anything is changed.
+marked() { sed -nE "s|.*unset\.sh/$1: *\"?([a-z0-9-]+).*|\1|p" "$tree/app.yaml"; }
 stop_other() {
   local mark=$1 what=$2 live next
   live=$(k get deployment/api --ignore-not-found -o jsonpath="{.metadata.annotations.unset\.sh/$mark}") ||
     { echo "Could not read which $what the running API has; stopped" >&2; exit 1; }
-  next=$(sed -nE "s|.*unset\.sh/$mark: *([a-z0-9-]+).*|\1|p" "$tree/app.yaml")
+  next=$(marked "$mark")
   [[ $live == "$next" ]] && return
   echo "Stopping the running API: its $what (${live:-unnamed}) differ from this commit's (${next:-unnamed})"
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
+}
+# Migrations only go forward, so a commit without the last one of those that the database has had cannot run on it. Each
+# database's is kept under its own name: a next one starts empty.
+schema_key() { local database; database=$(id PG_DATABASE); echo "SCHEMA.${database:-unset}"; }
+refuse_older() {
+  local had
+  read_kept
+  had=$(id "$(schema_key)")
+  [[ -z $had || -n $(git -C "$root" ls-tree -d --name-only "$commit" "packages/db/migrations/" | sed -n "s|^packages/db/migrations/${had}_|&|p") ]] ||
+    { echo "Nothing was changed: the database has migration $had, which $commit is from before and cannot run on (README, Roll back)" >&2; exit 1; }
 }
 rolled_out() {
   local each
@@ -156,6 +167,7 @@ if grep -q "name: openfga$" "$tree/app.yaml"; then
   [[ $(diff "$back/deploy.sh" "$tree/held.sh" | grep -c '^>') == 3 ]] || { echo "Nothing was changed: the deploy.sh of $commit takes its lock or lists its plugins in a way this one does not know" >&2; exit 1; }
   cat "$tree/held.sh" > "$back/deploy.sh"
   take_lock
+  refuse_older
   stop_other plugin-source plugins
   stop_other member-locks locks
   "$back/deploy.sh" "$commit"
@@ -167,6 +179,7 @@ if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
 fi
 take_lock
 # Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
+refuse_older
 # While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the
 # new copies change beside them reaches Postgres alone.
 leaving=$(k get deployment/openfga --ignore-not-found -o name)
@@ -232,6 +245,9 @@ fi
 job plugin-store-account
 keep PLUGIN_PACKAGES "$(job plugin-hello | grep -oE '[0-9a-f]{64}' | tail -1)"
 stop_other schema schemas
+# Before the migration, which can go on in the cluster when this run is cut off.
+schema=$(marked schema)
+if [[ -n $schema ]]; then keep "$(schema_key)" "$schema"; fi
 job migrate
 render
 phase config
