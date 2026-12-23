@@ -1679,6 +1679,25 @@ describe("reading the inbox from other people's hosts", () => {
     await reading;
   });
 
+  test("the people chosen are read while another of the member's changes is still running", async () => {
+    const w = world();
+    let release = () => {};
+    const running = new Promise<void>((resolve) => (release = resolve));
+    let tail: Promise<unknown> = Promise.resolve();
+    const graph = createGraph({
+      ...w.ports,
+      serialize: (_did, work) => {
+        const run = tail.then(work);
+        tail = run.then(() => running);
+        return run;
+      },
+    });
+    expect(await graph.choose(A, B, true)).toEqual({ ok: true, value: { waiting: false } });
+    const read = await Promise.race([graph.chosen(A), Bun.sleep(300).then(() => "stuck")]);
+    release();
+    expect(read).toEqual({ ok: true, value: [B] });
+  });
+
   test("a writer's host that fails costs that writer's reads, not the inbox", async () => {
     const w = world();
     await w.graph.ask(A, B, "friend");
