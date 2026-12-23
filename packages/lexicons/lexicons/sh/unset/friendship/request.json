@@ -1,0 +1,22 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.friendship.request",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "A request to become friends with the owner of an inbox, written by the asker into their own part of that owner's inbox space (sh.unset.space.inbox), where only the owner reads it. Who asks whom is the repo it is in and the space's owner, so the record does not say. Each attempt has a new key; a retry uses the same key and content, and the record is never changed. Deleting it does not end a friendship, as a repo can lose records when it moves: an ending is a sh.unset.friendship.response with `status` declined.",
+      "record": {
+        "type": "object",
+        "required": ["createdAt"],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the asker asked."
+          }
+        }
+      }
+    }
+  }
+}
