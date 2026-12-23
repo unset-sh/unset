@@ -71,12 +71,22 @@ type Operation = {
   readonly services: Record<string, { readonly type: string; readonly endpoint: string }>;
 };
 
+/**
+ * Where to listen for a container that asks `host.docker.internal:host-gateway`. Docker Desktop leads that to the
+ * loopback. On Linux it is the default bridge's own address (docs.docker.com/reference/cli/dockerd, host-gateway-ip),
+ * where nothing on the loopback answers.
+ */
+export const containersReach = async () =>
+  process.platform === "linux"
+    ? docker(["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"])
+    : "127.0.0.1";
+
 /** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */
-export function startDirectory(gateOf: (endpoint: string) => string) {
+export function startDirectory(gateOf: (endpoint: string) => string, hostname = "127.0.0.1") {
   const operations = new Map<string, Operation>();
   const server = Bun.serve({
     port: 0,
-    hostname: "127.0.0.1",
+    hostname,
     fetch: async (request) => {
       const [did = "", ...more] = decodeURIComponent(new URL(request.url).pathname.slice(1)).split("/");
       if (request.method === "POST") {
@@ -104,7 +114,11 @@ export function startDirectory(gateOf: (endpoint: string) => string) {
       });
     },
   });
-  return { port: Number(server.port), stop: () => server.stop(true) };
+  return {
+    port: Number(server.port),
+    add: (did: string, operation: Operation) => void operations.set(did, operation),
+    stop: () => server.stop(true),
+  };
 }
 
 type Hold = { readonly picks: (method: string, body: string) => boolean; reached: () => void; go: Promise<void> };

@@ -13,7 +13,7 @@ import type { Fetch } from "../libs/egress/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { docker, freePort, startDirectory } from "./test-real-pds.ts";
+import { containersReach, docker, freePort, startDirectory } from "./test-real-pds.ts";
 
 /** As deploy/services/atproto/compose.yaml pins it: group-host 0.13.0. */
 const IMAGE =
@@ -27,10 +27,11 @@ type Between = (method: string, url: URL) => Promise<Response | undefined> | Res
 export async function startGroupHost() {
   const identity = await loadServiceIdentity("https://unset.test", new Secret(`7f${randomBytes(31).toString("hex")}`));
   if (identity === undefined) throw new Error("no identity");
-  const directory = startDirectory((endpoint) => endpoint);
+  const hostname = await containersReach();
+  const directory = startDirectory((endpoint) => endpoint, hostname);
   const document = Bun.serve({
     port: 0,
-    hostname: "127.0.0.1",
+    hostname,
     fetch: () => Response.json(identity.document()),
   });
   const [name, port] = [`unset-check-group-host-${randomBytes(4).toString("hex")}`, freePort()];
@@ -144,13 +145,10 @@ export async function startGroupHost() {
     (await askAsGroup(admin, group, space, "com.atproto.space.getSpace")).policy;
   const newPerson = async (): Promise<Did> => {
     const { did, publicKey } = await members.make();
-    await loopbackFetch(`http://127.0.0.1:${directory.port}/${did}`, {
-      method: "POST",
-      body: JSON.stringify({
-        alsoKnownAs: [`at://${did.slice(8, 18)}.unset.test`],
-        verificationMethods: { atproto: publicKey },
-        services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint: "https://pds.unset.test" } },
-      }),
+    directory.add(did, {
+      alsoKnownAs: [`at://${did.slice(8, 18)}.unset.test`],
+      verificationMethods: { atproto: publicKey },
+      services: { atproto_pds: { type: "AtprotoPersonalDataServer", endpoint: "https://pds.unset.test" } },
     });
     return did;
   };
