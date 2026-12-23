@@ -1,6 +1,7 @@
 // The member's private cards: the same CardRepo used for their public repo, over their personal space
 // (`sh.unset.space.private`, personal policy; created on the first write). Every call goes over the member's own OAuth
 // session (space-client.ts).
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { MemberRecordsPort } from "../../../modules/account/contracts.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
@@ -10,7 +11,12 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
-import { type CardLoad, type CardRepo, type ListedRecord } from "../../../shared/documents/card-repo.ts";
+import {
+  type CardLoad,
+  type ListedRecord,
+  type ReadUntil,
+  type SpaceCardRepo,
+} from "../../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
 import {
   CARD_COLLECTION,
@@ -102,14 +108,16 @@ export function createSpaceCardRepo(
   type: SpaceType = PRIVATE_SPACE,
   unfenced: () => boolean = () => false,
   known: () => Map<string, string> | undefined = () => undefined,
-): CardRepo {
-  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
+): SpaceCardRepo {
+  const together = new AsyncLocalStorage<Map<string, string>>();
+  const remembered = () => known() ?? together.getStore();
+  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean, until?: ReadUntil) =>
+    pdsCall({ ...context(), ...until }, did, (_agent, client) => op(client), { idempotent });
   /** The member's space, found once in a turn: `find` is not asked again for one that is there. */
   const spaceFor = async <T extends string | undefined>(did: Did, find: () => Promise<T>): Promise<T | string> => {
     const key = `${type} ${did}`;
-    const found = known()?.get(key) ?? (await find());
-    if (found !== undefined) known()?.set(key, found);
+    const found = remembered()?.get(key) ?? (await find());
+    if (found !== undefined) remembered()?.set(key, found);
     return found;
   };
   const spaceOfMember = (client: Client, did: Did) => spaceFor(did, () => findSpace(client, did, type));
@@ -145,8 +153,21 @@ export function createSpaceCardRepo(
       );
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
-    async loadPage(did) {
-      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true);
+    async revision(did, until) {
+      const result = await call(
+        did,
+        async (client) => {
+          const space = await spaceOfMember(client, did);
+          return space === undefined ? "none" : revOf(client, space);
+        },
+        true,
+        until,
+      );
+      return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
+    },
+    asOne: (reads) => together.run(new Map(), reads),
+    async loadPage(did, until) {
+      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true, until);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
@@ -156,7 +177,7 @@ export function createSpaceCardRepo(
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async listRecords(did, collection) {
+    async listRecords(did, collection, until) {
       const result = await call(
         did,
         async (client) => {
@@ -172,6 +193,7 @@ export function createSpaceCardRepo(
           return records;
         },
         true,
+        until,
       );
       return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
     },
@@ -220,7 +242,9 @@ export function createSpaceCardRepo(
   };
 }
 
-export function spaceWrite(write: DocumentWrite | FenceWrite) {
+type RecordUpdate = Omit<Extract<FenceWrite, { op: "create" }>, "op"> & { readonly op: "update" };
+
+export function spaceWrite(write: DocumentWrite | FenceWrite | RecordUpdate) {
   const at = { collection: write.collection, rkey: write.rkey };
   if (write.op === "delete") return { $type: "com.atproto.space.applyWrites#delete", ...at };
   return { $type: `com.atproto.space.applyWrites#${write.op}`, ...at, value: { ...write.record } };
@@ -492,16 +516,21 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
         },
         true,
       ),
-    remove: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
-      call(
+    /** Takes `members` off. As with `add`, it says whether it was sent again, so an earlier one may still land. */
+    remove: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) => {
+      let sent = 0;
+      return call(
         did,
         async (client) => {
           const space = await findSpace(client, did, type);
-          if (space === undefined || members.length === 0) return;
+          if (space === undefined || members.length === 0) return { repeated: false };
+          sent += 1;
           await removeMembers(client, space, members);
+          return { repeated: sent > 1 };
         },
         true,
-      ),
+      );
+    },
     /** Those `add` listed; unavailable past 10,000 (../listing.ts), and logged from half of that on. */
     list: async (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE | typeof INBOX>) => {
       const list = await call(did, (client) => listMembers(client, did, type, (member) => member.read === true), true);
@@ -651,6 +680,72 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         { idempotent: true },
       ).then((result) => done(result)),
   };
+}
+
+/** How often a change of fenced records is built anew when another batch lands first, such as a save of the page. */
+const FENCED_TRIES = 5;
+
+/**
+ * `createPrivateRecords` for a writer that works under a lease and may lose it with a write on its way. No single write to
+ * a space takes a condition (@atproto/pds 0.6.0: `space.putRecord` and `space.deleteRecord` have no swap, and
+ * actor-store/space/transactor.js says no space lexicon offers one yet), so each goes in a batch that ends the fence
+ * (space-fence.ts). The fence is read first and the lease is asked as the batch leaves: whoever holds the lease next
+ * writes later than that, and what is still on its way is refused from their first batch on.
+ */
+export function createFencedRecords(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
+  /** Ends the fence with `write` in the same batch. Without `write`, and for a delete of what is not there, on its own. */
+  const change = async (did: Did, write?: Upsert | Removal) => {
+    const result = await pdsCall(
+      context(),
+      did,
+      async (_agent, client) => {
+        const space = write?.op === "put" ? await ensureSpace(client, did) : await findSpace(client, did);
+        if (space === undefined) return;
+        const plain = async () => {
+          if (write?.op === "put") await putRecord(client, space, write, write.record);
+          else if (write !== undefined) await deleteRecord(client, space, write);
+        };
+        for (let tried = 1; ; tried += 1) {
+          try {
+            const fence = await readFence(client, space);
+            const there = write !== undefined && (await recordIn(client, space, write)) !== null;
+            await applyWrites(client, space, [...stepsOf(write, there), ...passFence(fence).writes].map(spaceWrite));
+            return;
+          } catch (error) {
+            const failure = opFailure(error);
+            // A sign-in from before the fence: as before it, until they sign in again (decision 0024).
+            if (failure.kind === "scope_missing") {
+              log.warn("pds.space_unfenced");
+              return plain();
+            }
+            const overtaken = failure.kind === "rejected" && REFUSED_FENCE.has(failure.xrpcError);
+            if (!overtaken || tried === FENCED_TRIES) throw error;
+          }
+        }
+      },
+      { idempotent: true },
+    );
+    return result.kind === "ok"
+      ? { ok: true as const, value: undefined }
+      : { ok: false as const, failure: failureOf(result) };
+  };
+  return {
+    ...createPrivateRecords(pdsCall),
+    put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      change(did, { op: "put", collection, rkey, record }),
+    remove: (did: Did, collection: string, rkey: string) => change(did, { op: "delete", collection, rkey }),
+    /** Has every write of an earlier turn that is still on its way refused, so what is read after this stays so. */
+    refuseLate: (did: Did) => change(did),
+  };
+}
+
+type Upsert = Omit<RecordUpdate, "op"> & { readonly op: "put" };
+type Removal = Extract<FenceWrite, { op: "delete" }>;
+
+/** `write` as a batch takes it, when its record is `there` or not. */
+function stepsOf(write: Upsert | Removal | undefined, there: boolean): readonly (FenceWrite | RecordUpdate)[] {
+  if (write?.op === "put") return [there ? { ...write, op: "update" } : { ...write, op: "create" }];
+  return write !== undefined && there ? [write] : [];
 }
 
 /** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */

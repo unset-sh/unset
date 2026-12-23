@@ -650,7 +650,7 @@ describe("blocks and mutes", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "none" });
   });
 
-  test("a block that could not take the request out of the notifications does the rest, and a retry finishes it", async () => {
+  test("a block that could not take what they did out of the notifications does the rest, and a retry finishes it", async () => {
     const { graph, ports, told, list } = world();
     await graph.ask(B, A, "follow");
     await graph.ask(B, A, "friend");
@@ -662,7 +662,7 @@ describe("blocks and mutes", () => {
     expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
     notices.untell = untell;
     expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
-    expect(told).toEqual([`new_follower ${B} -> ${A}`]);
+    expect(told).toEqual([]);
   });
 
   test("a request announced while a block can no longer be read is taken back", async () => {
@@ -968,6 +968,21 @@ describe("blocks and mutes", () => {
     own.get = get;
     expect((await graph.reconcile(B)).ok).toBe(true);
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+  });
+
+  test("an unblock whose opening of the inbox was sent twice leaves a visit due, as the first may still land", async () => {
+    for (const repeated of [false, true]) {
+      const { graph, ports, ahead } = world();
+      await graph.block(A, B);
+      const remove = ports.members.remove.bind(ports.members);
+      const lists = ports.members as { remove: typeof remove };
+      lists.remove = async (...asked) => {
+        const done = await remove(...asked);
+        return done.ok ? { ok: true, value: { repeated } } : done;
+      };
+      expect(await graph.unblock(A, B)).toMatchObject({ ok: true });
+      expect(ahead.has(A)).toBe(repeated);
+    }
   });
 
   test("a block whose inbox bar failed during repair is still taken off the lists, and barred by the next reconcile", async () => {

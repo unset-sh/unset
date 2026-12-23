@@ -153,6 +153,8 @@ export type SeenCards =
       readonly ok: true;
       readonly cards: readonly PublicCard[];
       readonly restricted?: true;
+      /** Set for the owner alone: those of the cards that are in their repo now. */
+      readonly open?: readonly PublicCard[];
       /** Set for the owner alone: how many of their cards could not be shown. */
       readonly leftOut?: number;
     }

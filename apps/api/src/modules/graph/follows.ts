@@ -25,6 +25,7 @@ import {
   SIDE,
   fail,
   field,
+  followEvent,
   spaceOf,
   stateOf,
   theirs,
@@ -134,7 +135,7 @@ export function createFollows({
     if (made === undefined) return current;
     // The follow is made; the notification is best-effort and must not delay the answer.
     // ast-grep-ignore: no-silent-catch
-    void tell(other, "new_follower", me).catch(() => undefined);
+    void tell(other, "new_follower", me, followEvent(me, other, made)).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 
@@ -222,6 +223,9 @@ export function createFollows({
       await endings.update(ended, { state: "conflict", attempt: null });
       return STANDS;
     };
+    // A follow that is still on its way is refused from here on, so none comes after this found nothing to end.
+    const settled = await own.refuseLate(me);
+    if (!settled.ok) return fail(settled.failure);
     const held = await own.get(me, FOLLOW, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;

@@ -9,6 +9,7 @@ import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -64,6 +65,7 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
       list: (did, type) => ok(under(at(did, type))),
       put: (did, type, key, value) => ok(records.set(at(did, type, key), value)),
       remove: (did, type, key) => ok(records.delete(at(did, type, key))),
+      refuseLate: () => ok(undefined),
     },
     foreign: {
       put: (did, space, type, key, value) => ok(records.set(at(space, did, type, key), value)),
@@ -75,7 +77,10 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
         dids.forEach((one) => list(did, type).add(one));
         return ok({ repeated: false });
       },
-      remove: (did, type, dids) => ok(dids.forEach((one) => list(did, type).delete(one))),
+      remove: (did, type, dids) => {
+        dids.forEach((one) => list(did, type).delete(one));
+        return ok({ repeated: false });
+      },
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((one) => list(did, "barred").add(one))),
       barred: (did) => ok([...list(did, "barred")]),
@@ -138,7 +143,12 @@ beforeEach(async () => {
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: { may: async () => "allow" },
-      notifications: createNotifications(store, (headers) => members.sessions.viewer(headers), handleOf),
+      notifications: createNotifications(
+        store,
+        (headers) => members.sessions.viewer(headers),
+        handleOf,
+        nothingHidden(pool),
+      ),
       graph: createGraph({
         ...servers(),
         ended: createAccessEnded(pool),
@@ -149,9 +159,9 @@ beforeEach(async () => {
           memberUser: (did) => userOf(did as Did),
           identity: { handleOf },
           settings: {
-            choose: async () => {
+            wants: async () => {
               await hold.beforeWriting();
-              return { show: true, badge: true };
+              return true;
             },
           },
           store: {

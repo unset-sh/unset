@@ -60,19 +60,22 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
             "Private server state for this browser's session. A sign-in alert is omitted from the browser that " +
             "signed in. `count` is how many of the read are not yet seen, capped at 10. `cursor` is present when " +
             "older entries exist beyond `limit`; pass it back as `?cursor=` for the next page. `count` describes the " +
-            "entries read, so it is the badge only on the newest page. GET changes nothing.",
+            "entries read, so it is the badge only on the newest page. Senders the caller hides are left out. `waiting` " +
+            "says that entries are held back because the caller's notification settings could not be read yet. " +
+            "GET changes no entry.",
           tags: ["notifications"],
         },
       },
       async ({ request, query, status }) => {
         const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT, query.cursor);
         if (!result.ok) return status(401, problem(401, "no_session"));
-        const { entries, count, more } = result.list;
+        const { entries, count, more, waiting } = result.list;
         const last = entries.at(-1);
         return {
           data: entries.map(bodyOf),
           count,
           ...(more && last !== undefined ? { cursor: last.id } : {}),
+          ...(waiting ? { waiting: true as const } : {}),
         };
       },
     )

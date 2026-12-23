@@ -36,6 +36,9 @@
   const communities = $derived(
     (sources ?? []).filter((source) => source.community !== undefined || source.source === "communities"),
   );
+  /** Their server did not answer, so these are the choices as last read. */
+  const old = $derived(form && "old" in form ? form.old === true : data.old);
+  const unsaved = $derived((sources ?? []).some((source) => source.saving === true));
   const plugins = $derived((sources ?? []).filter((source) => source.plugin !== undefined));
   const error = $derived(form && "error" in form ? form.error : null);
   const saved = $derived(form && "saved" in form && form.saved === true);
@@ -83,7 +86,18 @@
           />
           <Field.Label for="{id}-badge">Count on the bell</Field.Label>
         </Field.Field>
+        {#if source.chosen}
+          <Field.Field orientation="horizontal" class="w-auto">
+            <NativeCheckbox id="{id}-reset" name="reset:{source.source}" aria-describedby="{id}-name" />
+            <Field.Label for="{id}-reset"
+              >{source.community ? "Follow All communities again" : "Back to the default"}</Field.Label
+            >
+          </Field.Field>
+        {/if}
       </Field.Group>
+      {#if source.saving}
+        <p class="text-sm">Hidden here. Your account's server hasn't saved this yet.</p>
+      {/if}
     {/if}
   </li>
 {/snippet}
@@ -107,11 +121,20 @@
     use:enhance={keepFocus}
     class="flex flex-col gap-6"
   >
+    {#if old}
+      <Alert.Root role="status">
+        <Alert.Title>Your account's server isn't answering</Alert.Title>
+        <Alert.Description>
+          These are your choices as we last read them. You can still hide a sender; other changes need your server.
+        </Alert.Description>
+      </Alert.Root>
+    {/if}
     <Card.Root role="region" aria-labelledby="core-title">
       <Card.Header>
         <Card.Title><h2 id="core-title">From unset</h2></Card.Title>
         <Card.Description>
-          A sender you hide is never told. Its notifications are not kept, so they don't come back if you show it again.
+          A sender you hide is never told. What it sends while hidden is not kept; what it sent before comes back when
+          you show it again.
         </Card.Description>
       </Card.Header>
       <Card.Content>
@@ -177,7 +200,9 @@
           <Alert.Description>{error}</Alert.Description>
         </Alert.Root>
       {:else if saved}
-        <p id="result" role="status" tabindex="-1" {@attach focus}>Saved.</p>
+        <p id="result" role="status" tabindex="-1" {@attach focus}>
+          {unsaved ? "Hidden here. We'll save it to your account when your server answers." : "Saved."}
+        </p>
       {/if}
     </div>
   </form>

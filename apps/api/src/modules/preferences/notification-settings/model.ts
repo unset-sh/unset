@@ -11,6 +11,10 @@ export const SourceBody = closed({
   locked: t.Boolean(),
   show: t.Boolean(),
   badge: t.Boolean(),
+  /** The caller's own choice for this sender, kept until it is reset; absent when it follows the default. */
+  chosen: t.Optional(t.Literal(true)),
+  /** Hidden already; the caller's server has not saved it yet. */
+  saving: t.Optional(t.Literal(true)),
   plugin: t.Optional(
     closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }), title: t.String({ minLength: 1, maxLength: 40 }) }),
   ),
@@ -23,7 +27,11 @@ export const SourceBody = closed({
   ),
 });
 
-export const SettingsBody = closed({ data: t.Array(SourceBody) });
+export const SettingsBody = closed({
+  data: t.Array(SourceBody),
+  /** The caller's server did not answer: these are the choices as last read. */
+  old: t.Optional(t.Literal(true)),
+});
 
 export const SettingsEditBody = closed({
   changes: t.Array(
@@ -31,6 +39,10 @@ export const SettingsEditBody = closed({
       source: t.String({ pattern: SOURCE }),
       show: t.Optional(t.Boolean()),
       badge: t.Optional(t.Boolean()),
+      /** Takes the caller's own choice away, so the sender follows the default again. Needs `was`. */
+      reset: t.Optional(t.Literal(true)),
+      /** The choice the caller was shown. */
+      was: t.Optional(closed({ show: t.Boolean(), badge: t.Boolean() })),
     }),
     { minItems: 1, maxItems: 100 },
   ),
@@ -42,5 +54,5 @@ export const SettingsRefused = {
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
 export const SettingsFailed = Problem(502, ["failed"]);
-export const SettingsInvalid = Problem(422, ["invalid_request"]);
+export const SettingsInvalid = Problem(422, ["invalid_request", "settings_full"]);
 export const SettingsConflict = Problem(409, ["conflict"]);

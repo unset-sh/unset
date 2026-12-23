@@ -2,6 +2,7 @@
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { storeOf } from "../../app-tests/test-deps/pages.ts";
 import {
   CARD_COLLECTION,
   type CardRef,
@@ -107,6 +108,8 @@ describe("GET /users/:actor/profile", () => {
             read: async () => ({ ...open, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
           },
           privatePages: { read: async () => ({ ...kept, listed: [] }) },
+          cards: storeOf(DID, { "3jzfcijpj2z2a": "Whole", ...broken }),
+          privateCards: storeOf(DID, broken),
           graph: { ...deps.graph, safety: async () => ({ ok: true, value: { blocked: false, muted: false } }) },
           discoverability: noChoices,
           sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
@@ -470,6 +473,8 @@ describe("who sees the page and its private cards", () => {
         publicProfiles: { read: read(visibility) },
         discoverability: noChoices,
         privatePages: space(asked),
+        cards: storeOf(DID, { note: NOTE.text }),
+        privateCards: storeOf(DID, { members: MEMBERS.text, mine: MINE.text }),
         sessions: {
           current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never,
         },
@@ -502,7 +507,7 @@ describe("who sees the page and its private cards", () => {
   });
 
   test("the owner sees every card", async () => {
-    expect((await as(DID, "owner-only")).cards).toEqual([NOTE, MEMBERS, MINE]);
+    expect((await as(DID, "owner-only")).cards).toEqual([{ ...NOTE, rkey: "note" }, MEMBERS, MINE]);
   });
 
   test("someone the owner blocked sees only the public cards, and no signed-in page; unreadable blocks count", async () => {
@@ -512,7 +517,7 @@ describe("who sees the page and its private cards", () => {
       restricted: true,
     });
     expect((await as(BOB, "public", [], "unreadable")).cards).toEqual([NOTE]);
-    expect((await as(DID, "owner-only", [], "blocked")).cards).toEqual([NOTE, MEMBERS, MINE]);
+    expect((await as(DID, "owner-only", [], "blocked")).cards).toEqual([{ ...NOTE, rkey: "note" }, MEMBERS, MINE]);
   });
 
   test("a page kept from the caller shows its profile and no cards", async () => {
@@ -554,12 +559,19 @@ describe("a signed-in reader while a data server does not answer", () => {
   };
   // The private page lists the card the followers hold a copy of.
   const FOR_MEMBERS: Cards = { ok: true, cards: [{ kind: "text", text: "PRIVATE for members" }], listed: [COPIED] };
+  const mine = storeOf(DID, { members: "PRIVATE for members" });
   const open = { ok: true, value: { blocked: false, muted: false } };
   const follows = { ok: true, value: { follow: "accepted", friend: "none" } };
   /** A page asked for by `viewer`; each data server answers at once unless `servers` says otherwise. */
   const ask = (
     viewer: string,
-    servers: { safety?: Answer<unknown>; side?: Answer<unknown>; space?: Answer<Cards>; members?: Answer<Cards> },
+    servers: {
+      safety?: Answer<unknown>;
+      side?: Answer<unknown>;
+      space?: Answer<Cards>;
+      members?: Answer<Cards>;
+      own?: Answer<unknown>;
+    },
     visibility: "public" | "signed-in" = "public",
     rest: Parameters<typeof testDeps>[0] = {},
   ) =>
@@ -583,6 +595,14 @@ describe("a signed-in reader while a data server does not answer", () => {
         },
         discoverability: noChoices,
         privatePages: { read: servers.members ?? after(0, FOR_MEMBERS) },
+        cards: storeOf(DID, { note: NOTE.text }),
+        privateCards: {
+          ...mine,
+          loadPage: async () => {
+            await servers.own?.();
+            return mine.loadPage?.(DID as Did) as never;
+          },
+        },
         audiencePages: {
           read: async (_viewer: Did, _owner: Did, audience: string) =>
             audience === "followers"
@@ -628,11 +648,11 @@ describe("a signed-in reader while a data server does not answer", () => {
   });
 
   test("the owner waits for their own private cards and is never shown a visitor's page instead", async () => {
-    expect(await textsOf(await ask(DID, { members: after(LATE, FOR_MEMBERS) }))).toEqual([
+    expect(await textsOf(await ask(DID, { own: after(LATE, undefined) }))).toEqual([
       "For everyone",
       "PRIVATE for members",
     ]);
-    const waiting = ask(DID, { members: silent });
+    const waiting = ask(DID, { own: silent });
     expect(await Promise.race([waiting.then(() => "answered"), after(LATE + 200, "waiting")()])).toBe("waiting");
   });
 

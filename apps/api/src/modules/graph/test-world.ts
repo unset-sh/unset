@@ -1,7 +1,7 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import type { Did } from "../../shared/identity/index.ts";
 import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./contracts.ts";
-import { createGraph, type GraphPorts } from "./graph.ts";
+import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -44,6 +44,7 @@ export function world(chatKeeps = true) {
         ),
       put: (did, c, r, v) => ok(own.set(`${did} ${c} ${r}`, v)),
       remove: (did, c, r) => ok(own.delete(`${did} ${c} ${r}`)),
+      refuseLate: (did) => (gone.has(did) ? ended : ok(undefined)),
     },
     foreign: {
       put: (did, space, c, r, v) => ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
@@ -56,7 +57,12 @@ export function world(chatKeeps = true) {
         dids.forEach((d) => list(did, type).add(d));
         return ok({ repeated: false });
       },
-      remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
+      remove: (did, type, dids) => {
+        if (gone.has(did)) return ended;
+        // Those barred are on the inbox's list too, as its host keeps it.
+        dids.forEach((d) => list(did, type === INBOX ? "barred" : type).delete(d));
+        return ok({ repeated: false });
+      },
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
       barred: (did) => ok([...list(did, "barred")]),
@@ -102,9 +108,12 @@ export function world(chatKeeps = true) {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
     },
-    untell: (to, reason, about) => {
-      const at = told.indexOf(`${reason} ${about} -> ${to}`);
-      if (at >= 0) told.splice(at, 1);
+    untell: (to, reason, about, what) => {
+      const line = `${reason} ${about} -> ${to}`;
+      do {
+        const at = told.indexOf(line);
+        if (at >= 0) told.splice(at, 1);
+      } while (what === "all" && told.includes(line));
       return Promise.resolve();
     },
     chat: (me, other, on) => {

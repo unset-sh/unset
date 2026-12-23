@@ -5,7 +5,7 @@ import {
   createForeignSpaceWrites,
   createMemberLists,
   createPrivateRecord,
-  createPrivateRecords,
+  createFencedRecords,
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
@@ -27,6 +27,7 @@ import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
+import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
@@ -35,7 +36,7 @@ import type { Stores } from "./stores.ts";
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
-  own: createPrivateRecords(pdsCall),
+  own: createFencedRecords(pdsCall, log),
   published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall, log),
@@ -50,7 +51,6 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     memberServerLockPool,
     pdsCall,
     guard,
-    valkey,
     notificationStore,
     memberUser,
     identity,
@@ -93,9 +93,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
         }),
   };
   const spaceReader = onePerCall(readerOptions);
-  // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
-  // copy, which every copy of the API shares.
-  const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
+  // Which senders' notifications the member wants shown and counted, from their private space, as last read.
+  const notificationSettings = memberNotificationSettings(
+    pdsCall,
+    createNotificationChoices(pool),
+    { pool: graphLockPool, log },
+    spaceReader,
+  );
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
@@ -107,8 +111,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
-  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
-  // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. Only
+  // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
+  // process keeps.
   const lease = createPageLease(
     lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
   );
@@ -117,8 +122,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...ports,
     ...memberSpaces(leasedCall, log),
     serialize: lease.run,
-    // Chat asks for no lock itself, so letting someone write again asks here, as each write to a member's server does.
-    chat: async (me, other, on) => (on || (await lease.stillHeld())) && chatBlocks.keep(me, other, on),
+    // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
+    // waits for the member's list in chat and closes it after (./chat-accounts.ts).
+    chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),
   });
   const job = wireGraphJob(
     {
@@ -150,7 +156,10 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     routes: {
       ...(spaceNotify === undefined ? {} : { spaceNotify }),
       graphChanged: changed,
-      settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
+      settingsChanged: async (did: Did) => {
+        const userId = await memberUser(did);
+        if (userId !== null) await notificationSettings.changedElsewhere(userId);
+      },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
       preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
@@ -163,19 +172,26 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   const tellMember = memberNotices({ memberUser, settings, store });
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
-    tell: async (to, reason, about) => {
+    // The event, when it is named, is told of once and taken back alone.
+    tell: async (to, reason, about, sourceKey) => {
       try {
         // A did:web longer than a topic may be is in `about` alone.
-        await tellMember(to, about.length <= 64 ? { reason, topic: about, about } : { reason, about });
+        await tellMember(to, {
+          reason,
+          about,
+          ...(about.length <= 64 ? { topic: about } : {}),
+          ...(sourceKey === undefined ? {} : { sourceKey }),
+        });
       } catch {
         log.warn("graph.tell_failed", { reason });
       }
     },
-    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
+    untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, what) => {
       const userId = await memberUser(to);
       if (userId === null) return;
       const verdict = await identity.handleOf(about);
-      await store.retract(userId, reason, about, verdict.status === "verified" ? [verdict.handle, about] : [about]);
+      const topics = verdict.status === "verified" ? [verdict.handle, about] : [about];
+      await store.retract(userId, reason, about, topics, what);
     }),
   };
 }
@@ -196,7 +212,6 @@ type GraphDeps = Pick<
   | "memberServerLockPool"
   | "pdsCall"
   | "guard"
-  | "valkey"
   | "notificationStore"
   | "memberUser"
   | "identity"

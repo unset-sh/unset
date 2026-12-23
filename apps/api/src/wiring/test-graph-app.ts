@@ -52,7 +52,7 @@ export function portsAt(hosts: string): Omit<GraphPorts, "ended"> {
   const group = (name: string, ...calls: string[]) =>
     Object.fromEntries(calls.map((each) => [each, call(`${name}.${each}`)]));
   return {
-    own: group("own", "get", "list", "put", "remove"),
+    own: group("own", "get", "list", "put", "remove", "refuseLate"),
     foreign: group("foreign", "put", "remove"),
     members: group("members", "ensure", "add", "remove", "list", "bar", "barred"),
     reader: group("reader", "discoverInbox", "read", "list", "writers"),
