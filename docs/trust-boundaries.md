@@ -120,6 +120,11 @@ anything parses it (`apps/api/src/serve.ts`). A picture is read only once its se
 agent's call up to 32 KiB, the API's own cap for it (`MAX_REQUEST_BODY_BYTES` in `packages/server-kit`), and for 10
 seconds (`apps/web/server.ts`).
 
+**Outside to API.** Traefik names no route to the API, though it shares two networks with it (`chat`, `pds-api`), so the
+route files and the API's client certificate keep it private. `deploy/test/health/staging-ports.test.ts` reads the
+staging files for both, and `apps/web/src/gate.test.ts` asks the built web server for private API routes and the
+OpenAPI description, which it answers itself. No test yet asks a running Traefik.
+
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the
 `contact` route). A refused envelope is `door_refused`.

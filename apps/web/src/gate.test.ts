@@ -715,6 +715,28 @@ describe("agents' protocol calls", () => {
     expect((await answered({})).status).toBe(503);
   });
 
+  test("web passes none of the API's private routes on, its description included", async () => {
+    for (const path of [
+      "/openapi",
+      "/openapi/json",
+      "/me/trust",
+      "/me/preferences",
+      "/chat-door/space-copies",
+      "/chat-door/passkeys/verify",
+      "/auth/sign-in/atproto/callback",
+      "/visitor-reports",
+      "/api/openapi/json",
+      "/mcp/../openapi/json",
+      "/mcp%2f..%2fopenapi%2fjson",
+    ]) {
+      for (const method of ["GET", "POST"]) {
+        const answer = await call(path, { method, headers: { origin: ORIGIN } });
+        // 503 would mean web asked backend, where nothing listens.
+        expect([method, path, [404, 405].includes(answer.status)]).toEqual([method, path, true]);
+      }
+    }
+  });
+
   test("a form post elsewhere with no origin is still refused", async () => {
     const answer = await call("/api/auth/oauth2/consent", {
       method: "POST",
