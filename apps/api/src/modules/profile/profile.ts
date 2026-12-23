@@ -2,12 +2,12 @@
 // the generated lexicon (packages/lexicons); an emptied display name removes the field rather than being refused.
 import {
   fits,
-  type GeneratedAvatar,
   PLAIN,
   PROFILE_COLLECTION,
   type ProfileField,
   storedObject,
   type StoredBlob,
+  generatedCircle,
 } from "../../shared/records/profile.ts";
 import { isReservedName } from "../../shared/identity/index.ts";
 
@@ -74,26 +74,13 @@ export function withEdit(
   return { ok: true, record: { ...fields, $type: PROFILE_COLLECTION, createdAt } };
 }
 
-/** Whether the stored record already names a generated avatar, whatever it holds. */
-export function holdsGeneratedAvatar(stored: unknown): boolean {
-  return storedObject(stored).generatedAvatar !== undefined;
-}
-
 /**
- * `record` with the generated avatar, and its dark circle as `avatar` when the record has no picture; a picture the
- * member set is never replaced.
- */
-export function withGeneratedAvatar(record: ProfileRecord, avatar: GeneratedAvatar): ProfileRecord {
-  if (record.generatedAvatar !== undefined) return record;
-  return { ...record, generatedAvatar: avatar, ...(record.avatar === undefined ? { avatar: avatar.circleDark } : {}) };
-}
-
-/**
- * `record` with `picture` as its avatar, or for null the generated circle back; the generated avatar itself is kept.
+ * `record` with `picture` as its avatar. For null it has none, except that a record holding a generated avatar gets its
+ * dark circle back, for other apps; the generated avatar itself is kept.
  */
 export function withAvatar(record: ProfileRecord, picture: StoredBlob | null): ProfileRecord {
   if (picture !== null) return { ...record, avatar: picture };
   const { avatar: _avatar, ...rest } = record;
-  const generated = record.generatedAvatar as GeneratedAvatar | undefined;
-  return generated === undefined ? rest : { ...rest, avatar: generated.circleDark };
+  const circle = generatedCircle(record);
+  return circle === undefined ? rest : { ...rest, avatar: circle };
 }

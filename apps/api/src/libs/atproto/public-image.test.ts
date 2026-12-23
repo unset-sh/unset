@@ -157,14 +157,17 @@ describe("an avatar read", () => {
     $type: "sh.unset.actor.profile",
     avatar: { $type: "blob", ref: { $link: PNG_CID }, mimeType: "image/png", size: PNG.length },
   };
-  const fetch: Fetch = async (input) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    if (url.host === "plc.test") return json(DOC);
-    if (url.pathname === "/xrpc/com.atproto.repo.getRecord")
-      return json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: VERSION, value: profile });
-    if (url.pathname === "/xrpc/com.atproto.sync.getBlob") return new Response(PNG);
-    return json({ error: "NotFound" }, 404);
-  };
+  const fetchOf =
+    (value: unknown): Fetch =>
+    async (input) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") return json(DOC);
+      if (url.pathname === "/xrpc/com.atproto.repo.getRecord")
+        return json({ uri: `at://${DID}/sh.unset.actor.profile/self`, cid: VERSION, value });
+      if (url.pathname === "/xrpc/com.atproto.sync.getBlob") return new Response(PNG);
+      return json({ error: "NotFound" }, 404);
+    };
+  const fetch = fetchOf(profile);
   const identity = identityOver({ fetch });
 
   test("another_apps_png_is_served_as_the_webp_the_worker_makes", async () => {
@@ -180,6 +183,19 @@ describe("an avatar read", () => {
     });
     expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: true, bytes: WEBP });
     expect(sent).toEqual([PNG]);
+  });
+
+  test("a_stored_generated_avatar_is_no_chosen_picture", async () => {
+    const generatedAvatar = { scheme: "ascii-framed-v1", circleDark: profile.avatar };
+    const old = fetchOf({ ...profile, generatedAvatar });
+    const images = createPublicImages({
+      fetch: old,
+      fileFetch: old,
+      identity,
+      convert: () => expect.unreachable(),
+    });
+    for (const expected of [undefined, PNG_CID])
+      expect(await images.readAvatar(DID, expected)).toEqual({ ok: false, reason: "not_found" });
   });
 
   test("without_the_worker_or_when_it_refuses_the_png_is_not_served", async () => {
