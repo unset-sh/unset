@@ -401,9 +401,10 @@ and follows chat's answer (`GET /me/chat/setup`).
 Member pages are open only to accounts that agreed to the current terms and privacy notice, and whose email is
 confirmed. Backend keeps the versions a member agreed to (`PUT /me/legal`) and passes them on with every session read
 (`GET /me/session` `legal`); a route whose policy says `session: "required"` sends a member who never agreed, or agreed
-to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. unset.sh never sees the
-email address and sends no mail: backend asks the member's sign-in server and passes on its answer (`email`). The same
-routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
+to older versions than the dates at the top of `src/lib/legal/*.md`, to `/setup/terms` first. The form sends the
+versions it showed; if a document changed while the page was open, nothing is recorded and the page asks again.
+unset.sh never sees the email address and sends no mail: backend asks the member's sign-in server and passes on its
+answer (`email`). The same routes send a member whose server says "not confirmed" to `/setup/email` (`src/lib/server/sign-in/email-gate.ts`).
 That page explains that the sign-in server confirms the email, offers **Check again** (`POST /setup/email`, which asks
 that server now and carries on to `/setup/continue` once it says confirmed) and **Sign out**. Both pages' policy is
 `session: "onboarding"`: they need a member, and the gates do not apply to them. Pages anyone may see, sign-in,

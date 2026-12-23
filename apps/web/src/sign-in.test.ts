@@ -1339,7 +1339,8 @@ describe("first-run setup", () => {
     // A new member agrees to the terms first, then the roadmap leads on to the profile.
     expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
     expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
-    expect((await browser.call(naming("/setup/terms", DID), { form: {} })).headers.location).toBe("/setup/profile");
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
+    expect(agreed.headers.location).toBe("/setup/profile");
     const roadmap = await browser.call("/setup");
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
@@ -1363,10 +1364,26 @@ describe("first-run setup", () => {
     const page = await browser.call("/setup/terms");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Our terms have changed");
-    const agreed = await browser.call(naming("/setup/terms", DID), { form: {} });
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
     expect(agreed.status).toBe(303);
     expect(state.legal).toEqual(CURRENT_LEGAL);
     expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("a page opened before the terms changed records no agreement and shows the new ones", async () => {
+    state.legal = null;
+    const browser = await signedIn();
+    const page = parsed(await browser.call("/setup/terms"));
+    const valueOf = (name: string) => page.querySelector(`form input[name="${name}"]`)?.getAttribute("value") ?? "";
+    const shown = { terms: valueOf("terms"), privacy: valueOf("privacy") };
+    expect(shown).toEqual(CURRENT_LEGAL);
+    for (const form of [{ ...shown, terms: "2000-01-01" }, { ...shown, privacy: "2000-01-01" }, {}]) {
+      const answer = await browser.call(naming("/setup/terms", DID), { form });
+      expect(answer.status).toBe(409);
+      expect(answer.body).toContain("changed while this page was open");
+      expect(answer.body).toContain(`value="${CURRENT_LEGAL.terms}"`);
+      expect(state.legal).toBeNull();
+    }
   });
 
   test("home_reminds_a_member_with_setup_left_and_the_email_page_links_their_server", async () => {
@@ -2273,10 +2290,12 @@ describe("a window opened for one member, after another signed in", () => {
       ?.getAttribute("action");
     const agree = new URL(action ?? "", `${ORIGIN}/setup/terms`);
     state.sessionDid = SECOND;
-    expect((await browser.call(agree.pathname + agree.search, { form: {} })).status).toBe(409);
+    const refused = await browser.call(agree.pathname + agree.search, { form: CURRENT_LEGAL });
+    expect(refused.status).toBe(409);
     expect(state.legal).toBeNull();
     state.sessionDid = DID;
-    expect((await browser.call(agree.pathname + agree.search, { form: {} })).headers.location).toBe("/setup/profile");
+    const agreed = await browser.call(agree.pathname + agree.search, { form: CURRENT_LEGAL });
+    expect(agreed.headers.location).toBe("/setup/profile");
     expect(state.legal).not.toBeNull();
   });
 
