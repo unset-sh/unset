@@ -11,8 +11,8 @@ import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
-import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
-import { pageSubject } from "#lib/bookmarks/subject.ts";
+import { bookmarkAction, pageBookmarksOf } from "#lib/server/bookmarks.ts";
+import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
 import { OUTSIDE_DEFAULT } from "#lib/outside-content/choice.ts";
 import { SENSITIVE_DEFAULT } from "#lib/image-library/sensitive.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
@@ -47,7 +47,11 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const member = locals.member;
   const others = member?.did !== read.profile.did;
   const deadline = extrasDeadline(locals.deadline);
-  const [relations, choices, bookmark, cardBookmarks] = await Promise.all([
+  const own = !others;
+  const cards = read.cards.flatMap((card) => cardSubject(read.profile.did, card) ?? []);
+  // A bookmark opened from the member's list, by its key: the address says too much for a link.
+  const opening = url.searchParams.get("bookmark");
+  const [relations, choices, bookmarks] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
@@ -58,11 +62,13 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     read.cards.some((card) => card.kind === "embed" || ("labels" in card && card.labels !== undefined))
       ? viewerChoicesOf(member, deadline)
       : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
-    others ? bookmarkOf(member, pageSubject(read.profile.did), deadline) : null,
-    others && read.cards.some((card) => card.rkey !== undefined)
-      ? cardBookmarksOf(member, read.profile.did, deadline)
-      : null,
+    own && opening === null
+      ? null
+      : pageBookmarksOf(member, read.profile.did, [pageSubject(read.profile.did), ...cards], opening, deadline),
   ]);
+  // Exactly the address that was saved, so one moved to other readers, or made public, is gone like a deleted one.
+  const blocked = relations?.ok === true && relations.blocked;
+  const shown = blocked ? [] : [...cards, read.address];
   locals.searchVisible = indexable;
   return {
     profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
@@ -72,13 +78,17 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     style: read.style,
     restricted: read.restricted === true,
     unpublished: read.unpublished === true,
-    own: member?.did === read.profile.did,
+    own,
     /** How many of the member's own cards could not be shown; the API says it to them alone. */
     leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
-    bookmark,
-    /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
-    cardBookmarks,
+    /** The viewer's bookmark buttons for this page and its cards, by what each saves; null shows none. */
+    bookmarks: own ? null : (bookmarks?.states ?? null),
+    /** The member opened a bookmark, and their bookmarks could not be read to say what it names. */
+    openedUnread: opening !== null && member !== undefined && bookmarks === null,
+    /** The member opened a bookmark, and what it names is not on the page they are shown now. */
+    openedGone:
+      opening !== null && bookmarks !== null && (bookmarks.opened === null || !shown.includes(bookmarks.opened)),
     externalContent: choices.externalContent,
     sensitivePictures: choices.sensitivePictures,
     relations: relations?.ok

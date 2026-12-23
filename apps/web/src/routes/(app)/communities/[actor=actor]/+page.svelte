@@ -131,7 +131,7 @@
         />
       {/if}
       {#if data.bookmark !== null}
-        <BookmarkButton subject={pageSubject(data.community.did)} saved={data.bookmark} {name} />
+        <BookmarkButton subject={pageSubject(data.community.did)} bookmark={data.bookmark} {name} />
       {/if}
       <ShareButton url={link} {name} />
     {/snippet}

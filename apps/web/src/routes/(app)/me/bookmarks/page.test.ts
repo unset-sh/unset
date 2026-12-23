@@ -5,7 +5,8 @@ import { actions, load } from "./+page.server.ts";
 const accounts = vi.hoisted(() => ({ bookmarks: vi.fn(), removeBookmark: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 
-const KEY = "b".repeat(32);
+const CARD =
+  "at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.friends/self/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.card/a";
 const event = (url = "https://unset.test/me/bookmarks", body?: Record<string, string>) =>
   ({
     url: new URL(url),
@@ -20,13 +21,13 @@ beforeEach(() => {
   accounts.removeBookmark.mockReset();
 });
 
-test("lists the member's bookmarks and passes on a numeric cursor only", async () => {
-  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [], cursor: "30" });
-  expect(await load(event())).toEqual({ bookmarks: [], cursor: null, next: "30", paged: false });
+test("lists the member's bookmarks and passes on a cursor of the kind the API gives, and no other", async () => {
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [], cursor: "WyIyMDI2Il0" });
+  expect(await load(event())).toEqual({ bookmarks: [], cursor: null, next: "WyIyMDI2Il0", paged: false });
   expect(accounts.bookmarks).toHaveBeenCalledWith("t", {}, expect.anything());
-  await load(event("https://unset.test/me/bookmarks?cursor=30"));
-  expect(accounts.bookmarks).toHaveBeenLastCalledWith("t", { cursor: "30" }, expect.anything());
-  await load(event("https://unset.test/me/bookmarks?cursor=x"));
+  await load(event("https://unset.test/me/bookmarks?cursor=WyIyMDI2Il0"));
+  expect(accounts.bookmarks).toHaveBeenLastCalledWith("t", { cursor: "WyIyMDI2Il0" }, expect.anything());
+  await load(event("https://unset.test/me/bookmarks?cursor=a%20b"));
   expect(accounts.bookmarks).toHaveBeenLastCalledWith("t", {}, expect.anything());
 });
 
@@ -36,12 +37,12 @@ test("a list that cannot be read is an error page", async () => {
   expect(isHttpError(thrown) && thrown.status).toBe(503);
 });
 
-test("removing one sends its key and says so; a bad key never reaches the API", async () => {
+test("removing one sends its address and says so; a form without one never reaches the API", async () => {
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await remove(event(undefined, { key: KEY }))).toEqual({
+  expect(await remove(event(undefined, { subject: CARD }))).toEqual({
     removed: "Removed from your bookmarks.",
   });
-  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", KEY, expect.anything());
-  expect(await remove(event(undefined, { key: "../x" }))).toMatchObject({ status: 400 });
+  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", CARD, expect.anything());
+  expect(await remove(event(undefined, { key: "x" }))).toMatchObject({ status: 400 });
   expect(accounts.removeBookmark).toHaveBeenCalledTimes(1);
 });

@@ -102,7 +102,7 @@
     "group": "app",
     "limit": "default",
     "writeLimit": "profile",
-    "maxBody": 1024,
+    "maxBody": 32768,
     "session": "required"
   },
   "/(app)/me/cards/[rkey]/visibility": {

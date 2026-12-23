@@ -3,7 +3,7 @@ import type { Api, BackendClient } from "./client.ts";
 import { answer, type CodesOf } from "./responses.ts";
 
 type BookmarkCodes = CodesOf<
-  Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"][":key"]["delete"]
+  Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"]["removals"]["post"]
 >;
 
 const BOOKMARKS = {
@@ -14,6 +14,7 @@ const BOOKMARKS = {
   untrusted_origin: "profile.forbidden",
   invalid_request: "bookmarks.unavailable",
   bookmarks_full: "bookmarks.full",
+  bookmark_changed: "bookmarks.changed",
   failed: "bookmarks.unavailable",
   pds_unreachable: "bookmarks.unavailable",
   authorization_unavailable: "bookmarks.unavailable",
@@ -23,8 +24,8 @@ export function createBookmarks(client: BackendClient) {
   const { api, as } = client;
   return {
     /**
-     * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
-     * `owner`, every card saved from that DID's page.
+     * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that address; with
+     * `owner`, that DID's page and every card saved from it.
      */
     bookmarks: (
       token: string,
@@ -45,15 +46,12 @@ export function createBookmarks(client: BackendClient) {
         ({ data, cursor: next }) => ({ bookmarks: data, ...(next === undefined ? {} : { cursor: next }) }),
       ),
 
-    /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
-    addBookmark: (token: string, subject: string, deadline: AbortSignal) =>
-      answer(
-        () => api.me.bookmarks.post({ subject }, as(token, deadline)),
-        BOOKMARKS,
-        (data) => ({ key: data.key }),
-      ),
+    /** Bookmarks an address under the record key `key`; saving it again keeps the first. */
+    addBookmark: (token: string, save: { readonly subject: string; readonly key: string }, deadline: AbortSignal) =>
+      answer(() => api.me.bookmarks.post(save, as(token, deadline)), BOOKMARKS),
 
-    removeBookmark: (token: string, key: string, deadline: AbortSignal) =>
-      answer(() => api.me.bookmarks({ key }).delete(undefined, as(token, deadline)), BOOKMARKS),
+    /** Removes every bookmark of an address, whichever app made it. */
+    removeBookmark: (token: string, subject: string, deadline: AbortSignal) =>
+      answer(() => api.me.bookmarks.removals.post({ subject }, as(token, deadline)), BOOKMARKS),
   };
 }

@@ -9,6 +9,7 @@
   import ProfileCard from "#lib/components/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
+  import { messageOf } from "#lib/errors/index.ts";
   import { profilePath } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import RelationActions from "#lib/profile/relation-actions.svelte";
@@ -17,7 +18,7 @@
   import CardReportMenu from "#lib/report/card-report-menu.svelte";
   import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/bookmarks/bookmark-button.svelte";
-  import { cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
+  import { cardAnchor, cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
@@ -91,8 +92,9 @@
           label="Report {data.name}"
         />
       {/if}
-      {#if data.bookmark !== null && !blocked}
-        <BookmarkButton subject={pageSubject(data.profile.did)} saved={data.bookmark} name={data.name} />
+      {@const bookmark = data.bookmarks?.[pageSubject(data.profile.did)]}
+      {#if bookmark !== undefined && !blocked}
+        <BookmarkButton subject={pageSubject(data.profile.did)} {bookmark} name={data.name} />
       {/if}
       <ShareButton url={page.url.href} name={data.name} />
     {/snippet}
@@ -113,6 +115,13 @@
     </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
+  {#if data.openedUnread}
+    <p role="status" class="text-sm">{messageOf("bookmarks.unavailable")}</p>
+  {:else if data.openedGone}
+    <p role="status" class="text-sm">
+      What you bookmarked isn't available. It may have been deleted, moved or shared with fewer people since.
+    </p>
+  {/if}
   {#if data.own && data.leftOut > 0}
     <p class="text-sm">
       {data.leftOut === 1 ? "1 card isn't" : `${data.leftOut} cards aren't`} shown here: what your page lists is missing or
@@ -173,7 +182,9 @@
         size={place}
         owner={data.profile.did}
       />
-      {#if item.rkey !== undefined}<span id="card-{item.rkey}" class="absolute -top-20" aria-hidden="true"></span>{/if}
+      {@const subject = cardSubject(data.profile.did, item)}
+      {@const bookmark = subject === undefined ? undefined : data.bookmarks?.[subject]}
+      {#if subject !== undefined}<span id={cardAnchor(subject)} class="absolute -top-20" aria-hidden="true"></span>{/if}
       {#if !data.own}
         <CardReportMenu
           items={reportItems(item, data.profile.did)}
@@ -181,11 +192,10 @@
           class="bg-background absolute -end-2 -bottom-2 overflow-hidden rounded-full border shadow-sm"
         />
       {/if}
-      {#if item.rkey !== undefined && data.cardBookmarks !== null}
-        {@const subject = cardSubject(data.profile.did, item.rkey)}
+      {#if subject !== undefined && bookmark !== undefined}
         <BookmarkButton
           {subject}
-          saved={data.cardBookmarks[item.rkey] ?? ""}
+          {bookmark}
           name="{cardName(item.kind)} {position + 1} of {count}"
           class="bg-background absolute -end-2 -top-2 overflow-hidden rounded-full border shadow-sm"
         />

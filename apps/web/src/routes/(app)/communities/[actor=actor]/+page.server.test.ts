@@ -252,12 +252,13 @@ test("joining and leaving go to the API as the member, and a refusal shows on th
 
 test("a member sees whether they bookmarked it, and its bookmark form saves or removes it", async () => {
   const page = `at://${GROUP.did}/sh.unset.actor.page/self`;
+  const KEY = "3lzy2ji4nxx2k";
   accounts.communityStanding.mockResolvedValue({
     ok: true,
     standing: { status: "none", tabs: ["public"], admits: false },
   });
-  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: "k".repeat(32) }] });
-  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: "k".repeat(32) });
+  accounts.bookmarks.mockResolvedValue({ ok: true, bookmarks: [{ key: KEY, subject: page }] });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: { saved: true } });
   expect(accounts.bookmarks).toHaveBeenCalledWith("t", { subject: page }, expect.anything());
   accounts.bookmarks.mockRejectedValue(new Error("down"));
   expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({ bookmark: null });
@@ -267,26 +268,28 @@ test("a member sees whether they bookmarked it, and its bookmark form saves or r
       ...(event("riders.c.unset.test", MEMBER) as object),
       request: new Request("https://unset.test/x", { method: "POST", body: new URLSearchParams(fields) }),
     }) as never;
-  accounts.addBookmark.mockResolvedValue({ ok: true, key: "a".repeat(32) });
-  expect(await bookmark(post({ subject: page }))).toEqual({
+  accounts.addBookmark.mockResolvedValue({ ok: true });
+  expect(await bookmark(post({ subject: page, key: KEY }))).toEqual({
     kind: "bookmark",
     subject: page,
-    bookmarked: "a".repeat(32),
+    key: KEY,
+    bookmarked: true,
   });
-  expect(accounts.addBookmark).toHaveBeenCalledWith("t", page, expect.anything());
+  expect(accounts.addBookmark).toHaveBeenCalledWith("t", { subject: page, key: KEY }, expect.anything());
   accounts.removeBookmark.mockResolvedValue({ ok: true });
-  expect(await bookmark(post({ subject: page, key: "a".repeat(32) }))).toEqual({
+  expect(await bookmark(post({ subject: page, key: KEY, remove: "1" }))).toEqual({
     kind: "bookmark",
     subject: page,
-    bookmarked: "",
+    key: KEY,
+    bookmarked: false,
   });
-  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", "a".repeat(32), expect.anything());
+  expect(accounts.removeBookmark).toHaveBeenCalledWith("t", page, expect.anything());
   accounts.addBookmark.mockResolvedValue({ ok: false, code: "bookmarks.full" });
-  expect(await bookmark(post({ subject: page }))).toMatchObject({
+  expect(await bookmark(post({ subject: page, key: KEY }))).toMatchObject({
     status: 409,
-    data: { kind: "bookmark", error: expect.stringContaining("as many bookmarks") as unknown },
+    data: { kind: "bookmark", subject: page, key: KEY, error: expect.stringContaining("as many bookmarks") as unknown },
   });
-  expect(await bookmark(post({ subject: "nope" }))).toMatchObject({ status: 400 });
+  expect(await bookmark(post({ subject: "nope", key: KEY }))).toMatchObject({ status: 400 });
 });
 
 test("a member's own choice of content from other sites reaches the page, and no answer means click", async () => {

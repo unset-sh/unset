@@ -81,6 +81,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
+  "bookmarks.changed": "Another app changed that bookmark just now, so it was kept. Look at it again.",
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
   "link.unreadable": "unset couldn't read that page. Fill in the title yourself.",
   "link.unavailable": "That page couldn't be reached right now. Fill in the title yourself, or try again.",

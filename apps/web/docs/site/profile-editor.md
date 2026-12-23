@@ -335,7 +335,7 @@ the entry for each card:
 
 A new card has an empty `rkey` and `cid`, which tells the API to create it: an `edit` for a text card, a `content`
 entry with the card's layout and surface for any other kind. Its `key` is the record key it is made with, a TID the
-editor chose when the card was added (`record-key.ts`); the field is empty on every other entry. An `edit` or `content`
+editor chose when the card was added (`#lib/record-key.ts`); the field is empty on every other entry. An `edit` or `content`
 entry of the member's own page also names its `audience`: whom the editor showed as reading the card, by the card's own
 level and the page's, the stricter of the two. An entry that moves a saved card says in `from` where the card may be:
 where it opened, and where a save with no answer yet put it. A new article goes only once its form has an address and a
