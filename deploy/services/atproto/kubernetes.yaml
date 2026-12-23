@@ -160,7 +160,9 @@ spec:
           command:
             - /bin/sh
             - -c
+            # It ends when its database is away, and each restart waits longer than the last. So it asks first.
             - >-
+              until nc -z -w 2 plc-db-rw 5432; do sleep 1; done;
               DB_CREDS_JSON="{\"host\":\"plc-db-rw\",\"username\":\"plc\",\"database\":\"plc\",\"password\":\"$(cat /run/secrets/plc_db_password)\"}"
               DB_MIGRATE_CREDS_JSON="$DB_CREDS_JSON"
               exec dumb-init -- node --enable-source-maps --import=@did-plc/server/telemetry index.js

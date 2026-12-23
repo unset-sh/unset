@@ -549,6 +549,9 @@ answers with errors in between. Do it after step 1 above:
 
 2. Deploy. Migrations run first, then the new API starts alone.
 
+**`wide-keys` in that name** means the API's locks are on 64-bit numbers. An older copy asks for other numbers, so the
+two would not wait for each other.
+
 **`page-look` in that name** means the API saves a member's look in their page
 ([0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). An older copy left running saves it in a record of
 its own, which nobody reads once the page has one, so that save is lost. Going back needs an image that reads both
