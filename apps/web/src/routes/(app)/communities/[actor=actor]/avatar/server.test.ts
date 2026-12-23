@@ -3,8 +3,11 @@ import { POST } from "./+server.ts";
 const { setCommunityAvatar } = vi.hoisted(() => ({ setCommunityAvatar: vi.fn() }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts: { setCommunityAvatar } }) }));
 const DRAFT = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
-const event = (signedIn: boolean, draft?: string) => {
-  const body = new URLSearchParams(draft === undefined ? {} : { draft });
+const event = (signedIn: boolean, draft?: string, cid?: string) => {
+  const body = new URLSearchParams({
+    ...(draft === undefined ? {} : { draft }),
+    ...(cid === undefined ? {} : { cid }),
+  });
   return {
     params: { actor: "riders.c.unset.test" },
     request: new Request("https://unset.test/communities/riders.c.unset.test/avatar", { method: "POST", body }),
@@ -13,13 +16,13 @@ const event = (signedIn: boolean, draft?: string) => {
 };
 
 describe("a community's avatar", () => {
-  test("a draft becomes it, and no draft takes it away", async () => {
+  test("a draft becomes it, and no draft takes it away, over the version named; none named is sent as none", async () => {
     setCommunityAvatar.mockResolvedValue({ ok: true });
-    expect((await POST(event(true, DRAFT))).status).toBe(204);
+    expect((await POST(event(true, DRAFT, "about-1"))).status).toBe(204);
     expect((await POST(event(true))).status).toBe(204);
     expect(setCommunityAvatar.mock.calls.map((call): unknown[] => call.slice(0, 3))).toEqual([
-      ["session-token", "riders.c.unset.test", DRAFT],
-      ["session-token", "riders.c.unset.test", null],
+      ["session-token", "riders.c.unset.test", { draft: DRAFT, cid: "about-1" }],
+      ["session-token", "riders.c.unset.test", { draft: null, cid: "" }],
     ]);
   });
 
@@ -28,8 +31,11 @@ describe("a community's avatar", () => {
     setCommunityAvatar.mockResolvedValueOnce({ ok: false, code: "community.settings_forbidden" });
     const forbidden = await POST(event(true, DRAFT));
     expect([forbidden.status, (await forbidden.text()).trim()]).toEqual([403, "community.settings_forbidden"]);
+    setCommunityAvatar.mockResolvedValueOnce({ ok: false, code: "profile.conflict" });
+    const late = await POST(event(true, DRAFT, "about-1"));
+    expect([late.status, (await late.text()).trim()]).toEqual([409, "profile.conflict"]);
     expect((await POST(event(true, "not-a-draft"))).status).toBe(503);
     expect((await POST(event(false, DRAFT))).status).toBe(401);
-    expect(setCommunityAvatar).toHaveBeenCalledTimes(1);
+    expect(setCommunityAvatar).toHaveBeenCalledTimes(2);
   });
 });

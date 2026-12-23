@@ -137,15 +137,22 @@ export type MembershipPort =
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
       readonly setJoinPolicy: (member: Did, group: Did, joinPolicy: JoinPolicy) => Promise<MemberResult<null>>;
+      /** The avatar's file CID, if it has one, and the version of the about record holding it, read as the member. */
+      readonly avatar: (
+        member: Did,
+        group: Did,
+      ) => Promise<MemberResult<{ readonly cid: string; readonly avatar?: string }>>;
       /**
        * Makes `webp` the community's avatar, uploaded as the group into its about record, or takes the avatar away
-       * (null): `forbidden` unless the member's roles write its about. `image_limit`: the host's upload limits.
+       * (null): `forbidden` unless the member's roles write its about. `cid` is the version of that record the choice
+       * was made over: one changed since is `conflict`. `image_limit`: the host's upload limits.
        */
       readonly setAvatar: (
         member: Did,
         group: Did,
         webp: Uint8Array | null,
-      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" }>;
+        cid: string,
+      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" | "conflict" }>;
     }
   | undefined;
 

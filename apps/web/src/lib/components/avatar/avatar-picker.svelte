@@ -2,7 +2,7 @@
   Change the member's avatar: Choose picture opens a dialog with a round live preview, moved by dragging or the arrow
   keys and zoomed by a slider. Save cuts the square in the browser (crop.ts cropFile), sends it as a picture draft
   (POST /me/images) and sets it as the avatar (POST /me/avatar); the old avatar stays until a save succeeds. Needs script.
-  A profile changed elsewhere since the page read it (`version`) is shown first, and only the next save changes it.
+  A profile, or community, changed elsewhere since the page read it (`version`) is shown first, and only the next save changes it.
   Given `picture` (a library image's URL), it opens the editor on that picture instead of a file. Given `community` (its
   handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
 -->
@@ -27,7 +27,7 @@
     community,
   }: {
     chosen: boolean;
-    /** The version of the member's profile this page shows (OwnProfile `cid`). */
+    /** The version this page shows of the record holding the avatar: the member's profile, or the community's about. */
     version?: string | undefined;
     picture?: string;
     community?: { readonly handle: string; readonly name: string };
@@ -62,7 +62,7 @@
   async function choose(draft: string | null): Promise<boolean> {
     const body = new FormData();
     if (draft !== null) body.append("draft", draft);
-    if (community === undefined) body.append("cid", version);
+    body.append("cid", version);
     const response = await fetch(asOpened(endpoint), { method: "POST", body, redirect: "manual" }).catch(() => null);
     if (response?.status === 204) {
       status =
@@ -83,10 +83,12 @@
         : response.type === "opaqueredirect"
           ? "login.session_ended"
           : (await response.text().catch(() => "")).trim();
-    if (community === undefined && code === "profile.conflict") {
+    if (code === "profile.conflict") {
       await refreshAll();
       status =
-        "Your profile changed somewhere else, so your avatar was not saved. This page shows your profile as it is now. Try again to change your avatar.";
+        community === undefined
+          ? "Your profile changed somewhere else, so your avatar was not saved. This page shows your profile as it is now. Try again to change your avatar."
+          : `${community.name} changed somewhere else, so its avatar was not saved. This page shows it as it is now. Try again to change its avatar.`;
       return false;
     }
     status = messageOf(isErrorCode(code) ? code : "picture.unavailable");

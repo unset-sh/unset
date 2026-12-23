@@ -742,14 +742,21 @@ export type Accounts = {
     joinPolicy: JoinPolicy,
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
+  /** A community's avatar, null for none, with the version (`cid`) a change to it names. */
+  communityAvatar(
+    token: string,
+    actor: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; avatar: string | null; cid: string } | Refusal>;
   /**
    * Makes the member's picture draft (POST /me/images) a community's avatar, or takes its avatar away (null), for a
-   * member whose roles let them change its settings.
+   * member whose roles let them change its settings. `cid` is the version it was chosen over: a community changed since
+   * is `profile.conflict`.
    */
   setCommunityAvatar(
     token: string,
     actor: string,
-    draft: string | null,
+    change: { readonly draft: string | null; readonly cid: string },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
   /** A community's rules and the questions people asking to join it answer; anyone may read them. */
