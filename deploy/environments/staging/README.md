@@ -248,6 +248,13 @@ volume does not run newly added init scripts.
 Inspect an existing deployment and use an explicit reviewed migration procedure; never erase its volume
 to make first-boot instructions apply.
 
+The script also takes advisory locks from every login that needs none, and large objects from all. A database from before
+that keeps the API from starting (`rights_open`), as staging has a known-abuse list. Before the update, run once:
+
+```sh
+dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d unset < deploy/services/postgres/close-public-rights.sql
+```
+
 From the repository root, with `dc` defined above and the approved image references in `staging.env`:
 
 ```sh

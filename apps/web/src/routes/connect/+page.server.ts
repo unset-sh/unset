@@ -52,6 +52,10 @@ export const actions = {
     ) {
       return fail(400, { error: messageOf("http.bad_request") });
     }
+    // Before anything is allowed: the authorization server checks the signature of this same text, and reads the same address.
+    const [back, ...others] = new URLSearchParams(query).getAll("redirect_uri");
+    if (back === undefined || others.length > 0 || returnAddress(back) === null)
+      return fail(ERROR_CODES["agents.expired"].status, { error: messageOf("agents.expired") });
     const result = await services().accounts.agentConsent(
       locals.member.token,
       locals.deadline,

@@ -300,6 +300,32 @@ test("a member's second event waits for their first without using up a try, and 
   expect(second.every(({ plugin }) => plugin !== first?.plugin)).toBe(true);
 }, 90_000);
 
+test("a member's many saves wait as one event for each plugin, and the last save still gets a run after it", async () => {
+  for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  const app = start();
+  const first = moment();
+  await app.raise(BOB, first);
+  await until(() => runsAt(first).length === 1);
+  const saves = Array.from({ length: 20 }, moment);
+  for (const at of saves) await app.raise(BOB, at);
+  await until(() => app.raised());
+  // The other plugin's first event, which stands for all of these. The one that runs keeps one for afterwards.
+  expect(await unbegun()).toHaveLength(1);
+  const theirs = moment();
+  await app.raise(ALICE, theirs);
+  await until(() => runsAt(theirs).length === 1, 2_000);
+  const before = runner.runs.length;
+  runner.answerWith(DONE);
+  for (const run of runner.runs) if (!run.closed()) run.end();
+  await settled(app);
+  const later = runner.runs.slice(before).filter(({ input }) => [first, ...saves].includes(input.at));
+  expect(later.map(({ plugin }) => plugin).toSorted()).toEqual(["feed", "notes"]);
+  // The plugin that was running gets a run for what was saved meanwhile, with the time of one of those saves.
+  const again = later.find(({ plugin }) => plugin === runner.runs.find(({ input }) => input.at === first)?.plugin);
+  expect(saves).toContain(again?.input.at as string);
+}, 60_000);
+
 test("an event whose turn never comes is given up after its tries, and reported", async () => {
   for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
   // It waits as long as four waits for another copy would take: 750 ms here.

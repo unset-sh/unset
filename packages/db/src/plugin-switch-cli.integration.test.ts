@@ -187,6 +187,28 @@ test("the switch's own login adds a change as itself, and can neither read who m
   }
 });
 
+test("a change has the number after the last one, so another can always follow it", async () => {
+  const connection = await postgres.connectionAs(database, "plugin_operator");
+  const operator = new SQL({ adapter: "postgres", ...connection, max: 1 });
+  const add = (author: string, number: number) =>
+    operator`INSERT INTO app.plugin_switch (author, plugin, change, off, reason, operator)
+      VALUES (${author}, 'numbered', ${number}, true, 'r', 'o')`.then(
+      () => "done",
+      (e: { errno?: string }) => e.errno,
+    );
+  try {
+    for (const number of [2, 2_147_483_647]) expect(await add("did:web:a", number)).toBe("23514");
+    expect(await add("did:web:a", 1)).toBe("done");
+    for (const number of [1, 3, 2_147_483_647]) expect(await add("did:web:a", number)).toBe("23514");
+    expect(await add("did:web:a", 2)).toBe("done");
+    // Another author's plugin of that name counts on its own.
+    expect(await add("did:web:b", 3)).toBe("23514");
+    expect(await add("did:web:b", 1)).toBe("done");
+  } finally {
+    await operator.close();
+  }
+});
+
 test.each([
   ["its own login", undefined],
   ["the migrator's", "migrator"],

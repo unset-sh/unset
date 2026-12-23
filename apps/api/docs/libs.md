@@ -736,6 +736,11 @@ flowchart LR
 - **The job's id is the event:** its name, its time, the plugin, the installation's version and the member. No permission,
   value or profile text travels in it. `once: true` makes the id one delivery: asking for it again while it waits, runs
   or is kept as finished adds none. That memory is the queue's and [ends](#background-jobs-libsvalkeyjobsts).
+- **Many saves wait as one event.** While an event waits, for its turn or for another try, it stands for every later save
+  that would reach the same installation (`alike`): its run reads the profile as it is then. A save made during a run gets
+  one more run afterwards, with the time of one of them. So one member has at most one event waiting for each plugin, and
+  others do not wait behind their saves. When a run was cut off after it sent a notice, the save it then also stands for
+  brings no second one.
 - **A queued event is tried several times and may arrive more than once.** After the fifth start that could not finish it
   is given up, which `jobs.exhausted` logs. A process that stops after the plugin finished, but before the queue noted it,
   leaves the job to run again, so a plugin can see a finished event twice. `docs/plugins.md` tells authors.
