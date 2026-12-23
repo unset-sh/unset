@@ -102,6 +102,7 @@
                 <div class="flex flex-wrap gap-2">
                   <form
                     method="POST"
+                    autocomplete="off"
                     action={asOpened("?/backupNew")}
                     use:enhance={act((data) => ((codes = data["backupCodes"] as string[]), (replacing = false)))}
                   >
@@ -121,6 +122,7 @@
               {/if}
               <form
                 method="POST"
+                autocomplete="off"
                 action={asOpened("?/authRemove")}
                 use:enhance={act(() => ((codes = null), (status = "Authenticator app removed.")))}
               >
@@ -145,6 +147,7 @@
             </div>
             <form
               method="POST"
+              autocomplete="off"
               action={asOpened("?/authFinish")}
               class="grid gap-2 sm:max-w-xs"
               use:enhance={act(() => ((started = null), (status = "Authenticator app connected.")))}
@@ -166,6 +169,7 @@
             <p class="m-0 text-sm text-muted-foreground">Not set up. Use any app that shows six-digit codes.</p>
             <form
               method="POST"
+              autocomplete="off"
               action={asOpened("?/authStart")}
               use:enhance={act((data) => (started = data["authenticator"] as typeof started))}
             >
@@ -180,6 +184,7 @@
             <p class="m-0 text-sm">Enter the security code unset sent to {pendingEmail}.</p>
             <form
               method="POST"
+              autocomplete="off"
               action={asOpened("?/emailVerify")}
               class="grid gap-2 sm:max-w-xs"
               use:enhance={act(() => ((pendingEmail = null), (status = "Email for codes saved.")))}
@@ -199,6 +204,7 @@
             </form>
             <form
               method="POST"
+              autocomplete="off"
               action={asOpened("?/emailStart")}
               use:enhance={act(() => (status = "New code sent. Use the newest code."))}
             >
@@ -212,6 +218,7 @@
             </p>
             <form
               method="POST"
+              autocomplete="off"
               action={asOpened("?/emailStart")}
               class="flex flex-col gap-2 sm:flex-row sm:items-end"
               use:enhance={act((data) => (pendingEmail = data["emailSent"] as string))}
@@ -224,7 +231,7 @@
                   id="security-email"
                   name="email"
                   type="email"
-                  autocomplete="email"
+                  autocomplete="off"
                   placeholder="you@example.com"
                   required
                 />
@@ -234,6 +241,7 @@
             {#if methods.email !== null}
               <form
                 method="POST"
+                autocomplete="off"
                 action={asOpened("?/emailRemove")}
                 use:enhance={act(() => (status = "Email for codes removed."))}
               >

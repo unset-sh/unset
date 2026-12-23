@@ -57,7 +57,7 @@ test("with no script, Dismiss all is a link to a plain confirmation form on the 
   at.url = new URL("https://unset.test/notifications?select=1&confirm=dismiss-all");
   const { body } = render(Page, { props });
   at.url = new URL("https://unset.test/notifications");
-  expect(body).toMatch(/<form method="POST" action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
+  expect(body).toMatch(/<form method="POST"[^>]* action="\?\/dismissAll&amp;[^"]*"[^>]*>/);
   expect(body).toContain('name="upTo" value="a"');
   expect(body).toMatch(/<a[^>]*href="\/notifications\?select=1"[^>]*>(<!---->)?Keep notifications/);
 });

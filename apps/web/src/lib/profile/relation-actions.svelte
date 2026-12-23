@@ -45,7 +45,13 @@
 
 <div role="status" class="sr-only">{said}</div>
 
-<form method="POST" action={asOpened("?/follow")} use:enhance={sending("follow", followDone)} class="contents">
+<form
+  method="POST"
+  autocomplete="off"
+  action={asOpened("?/follow")}
+  use:enhance={sending("follow", followDone)}
+  class="contents"
+>
   <input type="hidden" name="did" value={did} />
   {#if follow === "none"}
     <input type="hidden" name="ask" value="1" />
@@ -69,7 +75,13 @@
 </form>
 <!-- One box for the friendship, so ending it leaves focus on the Add friend button that takes its place. -->
 <div class="contents">
-  <form method="POST" action={asOpened("?/friend")} use:enhance={sending("friend", friendDone)} class="contents">
+  <form
+    method="POST"
+    autocomplete="off"
+    action={asOpened("?/friend")}
+    use:enhance={sending("friend", friendDone)}
+    class="contents"
+  >
     <input type="hidden" name="did" value={did} />
     {#if friend === "none"}
       <input type="hidden" name="ask" value="1" />

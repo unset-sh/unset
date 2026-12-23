@@ -5,6 +5,7 @@
   Cancel and Escape leave the card as it was. A field the last save refused shows why while it holds the refused value.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick, untrack } from "svelte";
   import { resolve } from "$app/paths";
   import { type Filled, fillFrom, readable, readPreview } from "#lib/card-board/link-preview.ts";
@@ -100,7 +101,7 @@
     lastRead = address;
     reading = true;
     note = "Reading the page…";
-    const read = await readPreview(address, resolve("/(app)/me/link-previews"));
+    const read = await readPreview(address, asOpened(resolve("/(app)/me/link-previews")));
     if (gone) return;
     reading = false;
     if (fields.uri.trim() !== address) {
