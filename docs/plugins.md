@@ -256,6 +256,9 @@ refuses to start with it, because sign-in does not ask for the permission yet (`
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
 - A deletion is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
   cannot be added, and Settings says that not all of it is deleted.
+- Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
+  deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
+  or the member's own button in Settings deletes them.
 - The data export has each such space. When one cannot be read it says the plugin spaces are unavailable.
 
 `apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.

@@ -26,10 +26,15 @@ export type SpaceChange =
 export type PluginSpaces<Fence = unknown> = {
   /** The key of every plugin space the member has, to the last page; throws rather than answer some of them. */
   readonly keys: (member: Did) => Promise<readonly string[]>;
-  /** Null when there is no such space. */
-  readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence> | null>;
-  /** As `read`, making the space and its fence first when they are not there. */
+  /**
+   * Null when there is no such space. The fence is null when an erasure of the account took it and stopped before the
+   * values: they are the member's to export and delete, and no plugin's.
+   */
+  readonly read: (member: Did, key: string) => Promise<SpaceContents<Fence | null> | null>;
+  /** As `read`, making the space and its fence first when they are not there; throws for values without a fence. */
   readonly open: (member: Did, key: string) => Promise<SpaceContents<Fence>>;
+  /** Gives values without a fence one again. Only for deleting them, once that is on record. */
+  readonly refence: (member: Did, key: string) => Promise<void>;
   /** Makes every change or none; `superseded` when another write came after `fence` was read. */
   readonly change: (
     member: Did,
@@ -96,7 +101,7 @@ export type KeptValues = {
   readonly key: string;
   /** Null when the key names no plugin of ours. */
   readonly plugin: PluginId | null;
-  /** A deletion of it began and has not finished: nothing is written to it until it has. */
+  /** A deletion of it, or of the whole account, began and has not finished: no plugin has it until it has. */
   readonly deleting: boolean;
   /** The member has this author's plugin installed now. */
   readonly installed: boolean;
@@ -121,7 +126,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
 
   const store: ValueStore = {
     async read(member, plugin, key) {
-      const value = (await spaces.read(member, keyFor(plugin)))?.values.get(rkeyOf(key));
+      const held = await spaces.read(member, keyFor(plugin));
+      if (held?.fence === null) throw new Error("plugin space: not all deleted by an erasure");
+      const value = held?.values.get(rkeyOf(key));
       return isObject(value) ? value : undefined;
     },
 
@@ -157,8 +164,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       const key = spaceKeyOf(plugin);
       // A plugin no key can name has no space, and so nothing under way.
       const held = key === null ? null : await spaces.read(member, key);
-      // `superseded` serves as well: then another write passed the fence that was read here.
-      if (key !== null && held !== null) await spaces.change(member, key, held.fence, []);
+      // `superseded` serves as well: then another write passed the fence that was read here. Without a fence there is
+      // nothing to end: every write names one that is gone.
+      if (key !== null && held !== null && held.fence !== null) await spaces.change(member, key, held.fence, []);
     },
 
     /** Everything plugins stored for the member, installed or not. Throws unless all of it could be read. */
@@ -171,12 +179,13 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       const found = await Promise.all(
         keys.map(async (key): Promise<KeptValues> => {
           const plugin = pluginOf(key);
+          const held = await spaces.read(member, key);
           return {
             key,
             plugin,
-            deleting: deleting.has(key),
+            deleting: deleting.has(key) || held?.fence === null,
             installed: plugin !== null && mine.get(plugin.name)?.author === plugin.author,
-            values: Object.fromEntries((await spaces.read(member, key))?.values ?? []),
+            values: Object.fromEntries(held?.values ?? []),
           };
         }),
       );
@@ -188,7 +197,9 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
     state: async (member: Did, plugin: PluginId): Promise<"none" | "kept" | "deleting"> => {
       const key = keyFor(plugin);
       if (await isDeleting(member, key)) return "deleting";
-      return ((await spaces.read(member, key))?.values.size ?? 0) > 0 ? "kept" : "none";
+      const held = await spaces.read(member, key);
+      if (held?.fence === null) return "deleting";
+      return (held?.values.size ?? 0) > 0 ? "kept" : "none";
     },
 
     /**
@@ -204,6 +215,10 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
       for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
         const held = await spaces.read(member, key);
         if (held === null) throw new Error("plugin space: gone while its values were deleted");
+        if (held.fence === null) {
+          await spaces.refence(member, key);
+          continue;
+        }
         if (passed && held.values.size === 0) {
           await deletions.end(member, key);
           return "deleted";

@@ -4,7 +4,8 @@
 // A space takes no swap, so every write passes the space's fence (space-fence.ts). The fence is made with the space,
 // before any value is sent, and stays: a value sent before there was one would find nothing in its way after a deletion.
 // So nothing here calls clearRecords or deleteSpace. Only an erasure of the account deletes the fence, before the
-// values; a write under way then names a fence that is gone, and is refused.
+// values; a write under way then names a fence that is gone, and is refused. Values without a fence are what an erasure
+// that stopped there left: no plugin is given them, and they are told from a space with nothing in it.
 import { sh } from "@unset-sh/lexicons";
 import type { Client } from "@atproto/lex-client";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -21,14 +22,16 @@ const NO_FENCE: Fence = { begun: false, newest: undefined };
 
 const prefixOf = (did: Did) => `at:space/${did}/${PLUGIN_SPACE}/`;
 
-/** The values and the fence they were read behind; null when the space, or its fence, is not made yet. */
-async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence> | null> {
+/** The values and the fence they were read behind; null when the space, or its fence, is not made yet and nothing is there. */
+async function contentsOf(client: Client, space: string): Promise<SpaceContents<Fence | null> | null> {
   const fence = await readFence(client, space);
-  if (!fence.begun) return null;
   const values = new Map<string, unknown>();
   for await (const page of spaceRecords(client, space, VALUE))
     for (const { rkey, value } of page) values.set(rkey as string, (value as { value?: unknown } | null)?.value);
-  return { fence, values };
+  if (fence.begun) return { fence, values };
+  if (values.size === 0) return null;
+  // The space may have been made, and its first value written, between the two reads: then it has a fence by now.
+  return (await readFence(client, space)).begun ? contentsOf(client, space) : { fence: null, values };
 }
 
 /** Makes the space and its fence. Another process may have made either since: then that one stands. */
@@ -38,6 +41,10 @@ async function make(client: Client, space: string, skey: string): Promise<void> 
   } catch (error) {
     if (!isRefusal(error, ALREADY_THERE)) throw error;
   }
+  await makeFence(client, space);
+}
+
+async function makeFence(client: Client, space: string): Promise<void> {
   try {
     await applyWrites(client, space, passFence(NO_FENCE).writes.map(spaceWrite));
   } catch (error) {
@@ -60,8 +67,8 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
 
     read: (did, skey) => call(did, true, (client) => contentsOf(client, prefixOf(did) + skey)),
 
-    open: (did, skey) =>
-      call(did, false, async (client) => {
+    async open(did, skey) {
+      const { fence, values } = await call(did, false, async (client) => {
         const space = prefixOf(did) + skey;
         const held = await contentsOf(client, space);
         if (held !== null) return held;
@@ -69,7 +76,13 @@ export function createPluginSpaces(pdsCall: PdsCall): PluginSpaces<Fence> {
         const made = await contentsOf(client, space);
         if (made === null) throw new Error("plugin space: no fence after making it");
         return made;
-      }),
+      });
+      // A new fence would give a plugin back what the erasure was to delete.
+      if (fence === null) throw new Error("plugin space: not all deleted by an erasure");
+      return { fence, values };
+    },
+
+    refence: (did, skey) => call(did, false, (client) => makeFence(client, prefixOf(did) + skey)),
 
     async change(did, skey, fence, writes) {
       if (!fence.begun) throw new Error("plugin space: a write needs a fence");
