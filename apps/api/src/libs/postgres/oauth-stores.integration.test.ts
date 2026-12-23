@@ -77,9 +77,9 @@ describe("oauth stores", () => {
       "UPDATE app.oauth_session s SET sealed = o.sealed FROM app.oauth_session o " +
         `WHERE (s.did = '${DID_A}' AND o.did = '${DID_B}') OR (s.did = '${DID_B}' AND o.did = '${DID_A}')`,
     );
-    expect(await session.get(DID_A)).toBeUndefined();
-    expect(await session.get(DID_B)).toBeUndefined();
-    expect(await admin(`SELECT did FROM app.oauth_session WHERE did IN ('${DID_A}', '${DID_B}')`)).toBe("");
+    await expect(session.get(DID_A)).rejects.toMatchObject({ code: "store.unavailable" });
+    await expect(session.get(DID_B)).rejects.toMatchObject({ code: "store.unavailable" });
+    expect(await admin(`SELECT count(*) FROM app.oauth_session WHERE did IN ('${DID_A}', '${DID_B}')`)).toBe("2");
     expect(logged.filter((line) => line.event === "oauth.unseal_failed")).toEqual([
       { event: "oauth.unseal_failed", fields: { kind: "session" } },
       { event: "oauth.unseal_failed", fields: { kind: "session" } },
@@ -141,33 +141,42 @@ describe("oauth stores", () => {
     await state.del("sweep-blocked");
   });
 
-  test("stores_unseal_cleanup_spares_a_newer_value", async () => {
-    // Between this replica's read of a value that does not open and its cleanup, another replica
-    // stores a fresh token set for the same DID. The cleanup deletes only the ciphertext it read.
-    const { session } = setup();
-    await session.set(DID_B, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "b" } });
-    await session.set(DID_A, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { a: "a" } });
-    await admin(
-      `UPDATE app.oauth_session SET sealed = (SELECT sealed FROM app.oauth_session WHERE did = '${DID_B}') ` +
-        `WHERE did = '${DID_A}'`,
-    );
-    const fresh: Saved = { authMethod: { method: "private_key_jwt", kid: "B" }, tokenSet: { a: "fresh" } };
-    // The same pool, except that just before its first DELETE runs, another replica stores a fresh token set.
-    let raced = false;
-    // The stores send Drizzle's compiled text through `unsafe` (db.ts `compile`), so that is the call intercepted.
-    const unsafe = (text: string, params: unknown[]) => {
-      if (raced || !text.trimStart().toLowerCase().startsWith("delete")) return backend.unsafe(text, params);
-      raced = true;
-      return session.set(DID_A, fresh).then(() => backend.unsafe(text, params));
+  test("of two takes at once, one gets the state and it is gone", async () => {
+    const [one, two] = [setup().state, setup().state];
+    await one.set("state-taken", { verifier: "v" });
+    const taken = await Promise.all([one.take("state-taken"), two.take("state-taken")]);
+    expect(taken.filter((value) => value !== undefined)).toEqual([{ verifier: "v" }]);
+    expect(await one.get("state-taken")).toBeUndefined();
+  });
+
+  test("a grant renewed after the key ring changed keeps what it holds, and no longer needs the old key", async () => {
+    const [old, fresh] = [Buffer.alloc(32, 1).toString("base64"), Buffer.alloc(32, 2).toString("base64")];
+    const under = (active: string, keys: Record<string, string>) => {
+      const ring = parseKeyring(JSON.stringify({ active, keys }));
+      if (ring === undefined) throw new Error("test keyring did not parse");
+      return createOAuthSessionStore<Saved & { dpopJwk: unknown }>({
+        pool: backend,
+        sealer: createSealer(ring),
+        log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
+      });
     };
-    const racing = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => backend(strings, ...values), {
-      unsafe,
-      options: backend.options,
-    }) as unknown as Pool;
-    const slow = setup(racing).session;
-    expect(await slow.get(DID_A)).toBeUndefined();
-    expect(raced).toBe(true);
-    expect((await session.get(DID_A))?.tokenSet).toEqual({ a: "fresh" });
+    const did = "did:plc:gggggggggggggggggggggggg";
+    const dpopJwk = { kty: "EC", crv: "P-256", x: "x", y: "y", d: "d" };
+    await under("k1", { k1: old }).set(did, { authMethod: { method: "none" }, tokenSet: { a: "1" }, dpopJwk });
+
+    const both = under("k2", { k1: old, k2: fresh });
+    const read = await both.get(did);
+    if (read === undefined) throw new Error("the grant is gone");
+    await both.renew(did, [both.versionOf(read) ?? ""], { ...read, tokenSet: { a: "2" } });
+
+    expect(await under("k2", { k2: fresh }).get(did)).toMatchObject({ tokenSet: { a: "2" }, dpopJwk });
+  });
+
+  test("an expired state is not taken", async () => {
+    const { state } = setup();
+    await state.set("state-late", { verifier: "v" });
+    await admin("UPDATE app.oauth_state SET expires_at = now() - interval '1 second' WHERE key = 'state-late'");
+    expect(await state.take("state-late")).toBeUndefined();
   });
 
   test("stores_client_kid_recorded", async () => {

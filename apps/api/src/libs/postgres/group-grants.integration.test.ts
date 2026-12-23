@@ -114,7 +114,7 @@ describe("group grants", () => {
       `INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
        SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
     );
-    expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
+    await expect(grants.forMember(BOB).get(GROUP)).rejects.toMatchObject({ code: "store.unavailable" });
   });
   test("lists each group once, newest first grant first, up to the limit", async () => {
     const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });

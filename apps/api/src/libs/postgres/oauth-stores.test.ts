@@ -69,9 +69,21 @@ describe("oauth stores", () => {
     expect(session.counts.ran).toBe(1);
   });
 
-  test("a_damaged_seal_is_deleted_and_reads_as_missing", async () => {
-    const { pool, counts } = countingPool([{ sealed: "s1.k1.not-a-seal" }]);
-    expect(await createOAuthSessionStore({ pool, sealer, log }).get(DID)).toBeUndefined();
-    expect(counts.ran).toBe(2); // the select, then the delete of that exact value
+  // A wrong key under the right id fails just as a damaged value does, so neither is taken for damage.
+  test("a_value_that_does_not_open_keeps_its_row_and_reads_as_unavailable", async () => {
+    const wrong = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 9).toString("base64") } }));
+    if (wrong === undefined) throw new Error("test keyring did not parse");
+    const value = { authMethod: { method: "none" } };
+    const sealed = createSealer(wrong).sealJson(value, sealedContext("app.oauth_session.sealed", DID));
+    for (const stored of [sealed, "s1.k1.not-a-seal"]) {
+      const { pool, counts } = countingPool([{ sealed: stored }]);
+      await expect(createOAuthSessionStore({ pool, sealer, log }).get(DID)).rejects.toMatchObject({
+        code: "store.unavailable",
+      });
+      expect(counts.ran).toBe(1); // the select only: no delete
+    }
+    // The key corrected, the same row opens.
+    const { pool } = countingPool([{ sealed }]);
+    expect(await createOAuthSessionStore({ pool, sealer: createSealer(wrong), log }).get(DID)).toEqual(value);
   });
 });

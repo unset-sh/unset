@@ -4,9 +4,9 @@
 // to the member who approved, so two members' grants on one group never meet.
 import { and, desc, eq, gt, inArray, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
-import { SealError, type Sealer } from "@unset-sh/seal";
+import type { Sealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
-import { failingAsStore, keepTrying, type SealedStore } from "./oauth-stores.ts";
+import { failingAsStore, keepTrying, opened, type SealedStore } from "./oauth-stores.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
@@ -47,20 +47,6 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
   const keyOf = (group: string, member: string) => `${group} ${member}`;
   const context = (key: string) => sealedContext("app.group_grant.sealed", key);
 
-  const open = (sealed: string, key: string): V | undefined => {
-    try {
-      return sealer.unsealJson(sealed, context(key)) as V;
-    } catch (error) {
-      if (!(error instanceof SealError)) throw error;
-      if (error.code === "seal.unknown_kid") {
-        log.warn("oauth.unseal_key_missing", { kind: "group_grant" });
-        throw new StoreError("store.unavailable", { cause: error });
-      }
-      log.warn("oauth.unseal_failed", { kind: "group_grant" });
-      return undefined;
-    }
-  };
-
   return {
     forMember(member) {
       /** The ciphertexts each group's grant was last read as here and written as since: no two are alike. */
@@ -74,13 +60,8 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
           );
           const sealed = rows[0]?.sealed;
           if (sealed === undefined) return undefined;
-          const value = open(sealed, key);
-          if (value === undefined)
-            await compile(
-              pool,
-              db.delete(groupGrant).where(and(eq(groupGrant.key, key), eq(groupGrant.sealed, sealed))),
-            );
-          else known.set(group, [sealed]);
+          const value = opened<V>(log, "group_grant", () => sealer.unsealJson(sealed, context(key)));
+          known.set(group, [sealed]);
           return value;
         },
         async set(group, value, until = performance.now() + SAVE_MS) {

@@ -1,9 +1,9 @@
 // The OAuth client's state and session stores, in the get/set/del shape the library takes (`SimpleStore`). Each value
 // is sealed with the context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved
-// to another row does not open. A row whose seal is damaged or does not belong to it is deleted and reads as missing:
-// an expired login for state, a new sign-in for a token set. A row sealed under a key id this process does not hold is
-// kept and the read fails as unavailable, because a corrected key ring would open it. Every other failure is thrown as
-// `store.unavailable` too, whatever the driver threw: the library deletes a token set on any TypeError it meets.
+// to another row does not open. A row that does not open is kept and the read fails as unavailable: a wrong key and a
+// damaged value look alike, and a corrected key ring would open the first. A member's next sign-in replaces theirs.
+// Every other failure is thrown as `store.unavailable` too, whatever the driver threw: the library deletes a token set
+// on any TypeError it meets.
 import type { Did } from "../../shared/identity/index.ts";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
@@ -32,22 +32,14 @@ const TRY_EVERY_MS = 200;
 /** How long an authorization may take, from the redirect to the callback. */
 const STATE_TTL_S = 600;
 
-/**
- * The value, or undefined when its seal is damaged or belongs to another row (`seal.format`, `seal.auth_failed`,
- * `seal.too_large`): the caller deletes that row. An unknown key id is a key ring that lacks a key, not a bad row, so
- * it throws `store.unavailable` and the row survives.
- */
-function opened<V>(log: Logger, kind: "state" | "session", open: () => unknown): V | undefined {
+/** What `open` gives, or `store.unavailable` when the value does not open; the log says whether a key is missing. */
+export function opened<V>(log: Logger, kind: "state" | "session" | "group_grant", open: () => unknown): V {
   try {
     return open() as V;
   } catch (error) {
     if (!(error instanceof SealError)) throw error;
-    if (error.code === "seal.unknown_kid") {
-      log.warn("oauth.unseal_key_missing", { kind });
-      throw new StoreError("store.unavailable", { cause: error });
-    }
-    log.warn("oauth.unseal_failed", { kind });
-    return undefined;
+    log.warn(error.code === "seal.unknown_kid" ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind });
+    throw new StoreError("store.unavailable", { cause: error });
   }
 }
 
@@ -68,6 +60,8 @@ export function failingAsStore<S extends Record<string, (...args: never[]) => Pr
 
 /** The state store, plus API housekeeping's sweep: an abandoned login never reaches `del`. */
 export type OAuthStateStore<V> = SealedStore<V> & {
+  /** The value, removed in the same statement: of two callers at once, one gets it. */
+  take(key: string): Promise<V | undefined>;
   readonly sweep: (options?: { readonly signal?: AbortSignal }) => Promise<number>;
 };
 
@@ -92,12 +86,19 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
       );
       const sealed = rows[0]?.sealed;
       if (sealed === undefined) return undefined;
-      const value = opened<V>(options.log, "state", () => options.sealer.unsealJson(sealed, context(key)));
-      // Only the value that did not open: a newer one written meanwhile stays.
-      if (value === undefined) {
-        await compile(pool, db.delete(oauthState).where(and(eq(oauthState.key, key), eq(oauthState.sealed, sealed))));
-      }
-      return value;
+      return opened<V>(options.log, "state", () => options.sealer.unsealJson(sealed, context(key)));
+    },
+    async take(key) {
+      const rows = await compile<{ sealed: string }[]>(
+        pool,
+        db
+          .delete(oauthState)
+          .where(and(eq(oauthState.key, key), sql`${oauthState.expiresAt} > now()`))
+          .returning({ sealed: oauthState.sealed }),
+      );
+      const sealed = rows[0]?.sealed;
+      if (sealed === undefined) return undefined;
+      return opened<V>(options.log, "state", () => options.sealer.unsealJson(sealed, context(key)));
     },
     async set(key, value) {
       const sealed = options.sealer.sealJson(value, context(key));
@@ -206,9 +207,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       const sealed = rows[0]?.sealed;
       if (sealed === undefined) return undefined;
       const value = opened<V>(options.log, "session", () => options.sealer.unsealJson(sealed, context(did)));
-      // Only the value that did not open: a fresh token set another replica stored meanwhile stays.
-      if (value === undefined) await delKnown(did, [sealed]);
-      else sealedAs.set(value, sealed);
+      sealedAs.set(value, sealed);
       return value;
     },
     async set(did, value) {
