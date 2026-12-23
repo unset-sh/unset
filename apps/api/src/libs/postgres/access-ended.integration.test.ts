@@ -44,7 +44,7 @@ test.each([
       ? `INSERT INTO app.erased_member (did) VALUES ('${did}')`
       : `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${did}', now())`,
   );
-  expect((await createAccessEnded(pool).begin(ask())).kept).toBe(false);
+  expect(await createAccessEnded(pool).begin(ask())).toMatchObject({ kept: false });
   expect(await rows()).toBe(0);
 });
 
@@ -84,10 +84,22 @@ test("the version of who asked is new after each ask, and stays when the row is 
   const ended = createAccessEnded(pool);
   const before = await ended.versions(ACTOR, OTHER);
   const begun = await ended.begin(ask());
-  for (const each of begun.ended) await ended.clear(each);
+  for (const each of begun?.ended ?? []) await ended.clear(each);
   const after = await ended.versions(ACTOR, OTHER);
   expect(after).not.toBe(before);
   expect(await ended.versions(OTHER, ACTOR)).toBe(after);
+});
+
+test("an ask after which someone else asked for something is told what it left, and one from before is not recorded", async () => {
+  const ended = createAccessEnded(pool);
+  const since = await ended.versions(ACTOR, OTHER);
+  const first = await ended.begin({ ...ask(), since });
+  expect(first?.since).toBe(await ended.versions(ACTOR, OTHER));
+  const [row] = await ended.between(ACTOR, OTHER);
+  expect(await ended.begin({ ...ask(), since })).toBe(null);
+  expect(await ended.between(ACTOR, OTHER)).toEqual(row === undefined ? [] : [row]);
+  expect(await ended.versions(ACTOR, OTHER)).toBe(String(first?.since));
+  expect(await ended.begin({ ...ask(), since: String(first?.since) })).toMatchObject({ kept: true });
 });
 
 const admission = (since: string) =>

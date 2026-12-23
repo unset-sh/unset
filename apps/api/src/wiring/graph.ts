@@ -117,7 +117,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...ports,
     ...memberSpaces(leasedCall, log),
     serialize: lease.run,
-    chat: (me, other, on) => chatBlocks.keep(me, other, on),
+    // Chat asks for no lock itself, so letting someone write again asks here, as each write to a member's server does.
+    chat: async (me, other, on) => (on || (await lease.stillHeld())) && chatBlocks.keep(me, other, on),
   });
   const job = wireGraphJob(
     {

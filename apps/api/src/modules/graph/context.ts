@@ -73,6 +73,8 @@ export type Context = {
   /** Whether `me` blocked `other`, from the moment they asked for it. */
   readonly blocked: (me: Did, other: Did) => Promise<Outcome<boolean>>;
   readonly watch: (one: Did, other: Did) => Promise<Watch>;
+  /** The watch from `since` on. */
+  readonly watchFrom: (one: Did, other: Did, since: string) => Watch;
   /**
    * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
    * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
@@ -99,10 +101,11 @@ export function createContext(ports: GraphPorts): Context {
     return held.ok ? { ok: true, value: held.value !== null } : fail(held.failure);
   };
 
-  const watch = async (one: Did, other: Did): Promise<Watch> => {
-    const since = await ended.versions(one, other);
-    return { since, unchanged: async () => (await ended.versions(one, other)) === since };
-  };
+  const watchFrom = (one: Did, other: Did, since: string): Watch => ({
+    since,
+    unchanged: async () => (await ended.versions(one, other)) === since,
+  });
+  const watch = async (one: Did, other: Did) => watchFrom(one, other, await ended.versions(one, other));
 
   const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
     const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
@@ -155,6 +158,7 @@ export function createContext(ports: GraphPorts): Context {
     untell,
     blocked,
     watch,
+    watchFrom,
     admit,
     followers,
   };

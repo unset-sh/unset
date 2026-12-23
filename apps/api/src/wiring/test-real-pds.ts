@@ -338,6 +338,10 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
 /** Lets someone in as if nothing could have ended meanwhile: what a control runs with. */
 export const unguarded = (ended: AccessEnded): AccessEnded => ({
   ...ended,
+  begin: async ({ since: _since, ...ask }) => {
+    const begun = await ended.begin(ask);
+    return begun === null ? null : { ...begun, since: "" };
+  },
   versions: () => Promise.resolve(""),
   admitting: () => Promise.resolve({ stands: () => Promise.resolve(true), takenOff: () => Promise.resolve() }),
 });
