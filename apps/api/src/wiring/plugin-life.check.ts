@@ -128,7 +128,7 @@ afterAll(async () => {
 
 /** One copy of the API, with the packages in `approvedPlugins` as its image's. */
 async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
-  const [pool, pluginDataLockPool, pluginInstallLockPool] = await Promise.all([
+  const [pool, ownStoreLockPool, outerLockPool] = await Promise.all([
     postgres.connectAs(database, "backend"),
     postgres.connectAs(database, "backend"),
     postgres.connectAs(database, "backend"),
@@ -161,8 +161,8 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
     guard: createNetGuard({ internalHosts: ["127.0.0.1"], allowLoopback: true, commit: "a".repeat(40) }),
     pool,
     pdsCall,
-    pluginDataLockPool,
-    pluginInstallLockPool,
+    ownStoreLockPool,
+    outerLockPool,
     queueValkey: valkey,
     authorizer,
     publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
