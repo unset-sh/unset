@@ -6,6 +6,7 @@
 // `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
 // operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
 // fetchHandler.
+import { changeTime } from "../../../shared/change-time.ts";
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -33,7 +34,7 @@ export type PdsResult<T> =
       readonly wroteNothing?: "not_sent" | "refused";
     }
   | { readonly kind: "auth_dead" }
-  | { readonly kind: "scope_missing"; readonly scope?: string }
+  | { readonly kind: "scope_missing" }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number };
 
 export type PdsContext = {
@@ -44,7 +45,6 @@ export type PdsContext = {
    * passed through unchanged, so a retry can tell whether it still fits. Monotonic, never a wall-clock time.
    */
   readonly deadlineAt: number;
-  clearSession?: () => void;
 };
 
 /** What `OAuthSession.fetchHandler` is. `Agent` takes this shape. */
@@ -65,10 +65,10 @@ export type PdsCallDeps<S extends SessionFetch> = {
    */
   readonly attempt: <T>(use: () => Promise<T>, session?: S) => Promise<T>;
   /**
-   * Inside `attempt`: ends every session on the grant that failed, by deleting its token set, which cascades to them
-   * (migration 0006). A set a newer sign-in stored stays.
+   * Inside `attempt`: forgets the grant that failed, by deleting its token set. A set a newer sign-in stored stays, and
+   * so do the member's browsers, which reconnect.
    */
-  readonly endSessions: (did: Did) => Promise<void>;
+  readonly forgetGrant: (did: Did) => Promise<void>;
   /** One SELECT: a token set is stored. A 401 with the set gone is `auth_dead`. */
   readonly tokenSetRemains: (did: Did) => Promise<boolean>;
   /**
@@ -133,9 +133,29 @@ function stoppable(agent: Agent, signal: AbortSignal): Agent {
   return new Agent(Object.create(session, { fetchHandler: { value: fetchHandler } }) as SessionFetch);
 }
 
+/** `given`, ending no later than the change this call is part of. */
+function inTime(given: PdsContext | null): PdsContext | null {
+  const time = changeTime();
+  if (time === undefined) return given;
+  if (given === null) return { memo: new Map(), ...time };
+  return {
+    ...given,
+    deadline: AbortSignal.any([given.deadline, time.deadline]),
+    deadlineAt: Math.min(given.deadlineAt, time.deadlineAt),
+  };
+}
+
 /** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
 function spent(ctx: PdsContext | null): boolean {
   return ctx?.deadline.aborted === true;
+}
+
+/** `restored`, or that nothing was sent once `deadline` fires; a renewal it waits for goes on. */
+function beforeDeadline<T>(restored: Promise<T>, deadline: AbortSignal): Promise<T | typeof notSent> {
+  return untilAbort(restored, deadline).catch((error: unknown) => {
+    if (deadline.aborted) return notSent;
+    throw error;
+  });
 }
 
 function delay(ms: number, deadline: AbortSignal): Promise<void> {
@@ -193,30 +213,29 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     return new Agent(session);
   }
 
-  function dead(ctx: PdsContext | null): PdsResult<never> {
-    ctx?.clearSession?.();
-    return { kind: "auth_dead" };
-  }
+  const dead: PdsResult<never> = { kind: "auth_dead" };
 
   /** Inside the restore that failed: ends its grant. A member who signed in again meanwhile has only to try again. */
-  async function authDead(ctx: PdsContext | null, did: Did): Promise<PdsResult<never>> {
+  async function authDead(did: Did): Promise<PdsResult<never>> {
     try {
-      await deps.endSessions(did);
+      await deps.forgetGrant(did);
       if (await deps.tokenSetRemains(did)) return notSent;
     } catch (error: unknown) {
       deps.log.warn("pds.unexpected", { kind: className(error) });
     }
-    return dead(ctx);
+    return dead;
   }
 
   /** The session, or how restoring it failed. */
-  function restore(ctx: PdsContext | null, did: Did): Promise<S | PdsResult<never>> {
+  function restore(did: Did): Promise<S | PdsResult<never>> {
     return deps.attempt(async () => {
       try {
         return await deps.client.restore(did);
       } catch (error: unknown) {
         const outcome = restoreOutcome(error);
-        if (outcome === "auth_dead") return authDead(ctx, did);
+        if (outcome === "auth_dead") return authDead(did);
+        // The member signs in again, which replaces it; until then it stays, for a release that can read it.
+        if (outcome === "old_format") return dead;
         if (outcome === "lock_timeout") return { ...notSent, code: "lock_timeout" } as const;
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
         return notSent;
@@ -225,11 +244,12 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
   }
 
   async function pdsCall<T>(
-    ctx: PdsContext | null,
+    given: PdsContext | null,
     did: Did,
     op: PdsOperation<T>,
     opts: CallOpts,
   ): Promise<PdsResult<T>> {
+    const ctx = inTime(given);
     // A request past its deadline has already answered 503, so nothing may start for it (before restore, which can
     // refresh tokens and wait on the lock, and again before each attempt).
     if (spent(ctx)) return notSent;
@@ -250,8 +270,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     if (xrpc === undefined) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
-      if (!same) return dead(ctx);
-      const session = await restore(ctx, did);
+      if (!same) return dead;
+      const restored = restore(did);
+      const session = await (ctx === null ? restored : beforeDeadline(restored, ctx.deadline));
       if ("kind" in session) return session;
       xrpc = xrpcFromSession(did, session, mayWrite, stop);
       if (shared) ctx?.memo.set(key, xrpc);
@@ -271,23 +292,20 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
         // An earlier write of `op`, such as the space it made first, may have landed.
         if (leaseLost && !wrote) return notSent;
         if (spent(ctx) || leaseLost) return unavailable;
-        if (!(await sameAccount(did).catch(() => true))) return dead(ctx);
+        if (!(await sameAccount(did).catch(() => true))) return dead;
         const failure = opFailure(error);
         if (failure.kind === "unauthorized") {
           const live = await deps.tokenSetRemains(did).catch(() => true);
-          if (!live) return dead(ctx);
+          if (!live) return dead;
           deps.log.warn("pds.401_with_live_set");
           // Only an attempt that may have landed is followed by another.
           return attempt === 1 && wroteNothing(error) ? { ...unavailable, wroteNothing: "refused" } : unavailable;
         }
         if (failure.kind === "rate_limited") return { kind: "transient", code: "pds_rate_limited" };
         if (failure.kind === "scope_missing") {
-          // The grant predates a permission the app now asks for: not an outage, and no field (the scope names a
-          // collection, nothing about the member).
+          // The grant predates a permission the app now asks for, or the member left it out: not an outage.
           deps.log.warn("pds.scope_missing");
-          return failure.scope === undefined
-            ? { kind: "scope_missing" }
-            : { kind: "scope_missing", scope: failure.scope };
+          return failure;
         }
         if (failure.kind === "rejected") return failure;
         const wait = backoffMs();
@@ -325,7 +343,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       } catch (error: unknown) {
         if (deadline.aborted) return "unavailable";
         const outcome = restoreOutcome(error);
-        if (outcome === "auth_dead") return (await authDead(null, did)).kind === "auth_dead" ? outcome : "live";
+        if (outcome === "auth_dead") return (await authDead(did)).kind === "auth_dead" ? outcome : "live";
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
         return outcome;
       }

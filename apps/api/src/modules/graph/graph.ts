@@ -10,6 +10,8 @@
 // Unset stores none of this, only what a member ended until the records say so too (./ended.ts): the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
+import { isBusy } from "../../shared/busy.ts";
+import type { TurnFor } from "../../shared/documents/page-lease.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { asOneView } from "../../shared/one-view.ts";
 import { createBlocks } from "./blocks.ts";
@@ -19,6 +21,7 @@ import type { EndedAction } from "./contracts.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
+import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
 import { createRemovals, type Removed } from "./removals.ts";
 import {
@@ -68,7 +71,7 @@ export function createGraph(ports: GraphPorts) {
     remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
     unfollow: { finish: follows.finishUnfollow, see: follows.see, settle: inbox.settleUnfollow },
     end_friendship: { finish: friendships.finishEnd, see: friendships.see, settle: friendships.settleEnd },
-    block: { finish: blocks.finishBlock },
+    block: { finish: blocks.finishBlock, last: ({ actor, other }) => blocks.blockInChat(actor, other) },
   });
   const { publish, publishing } = createPublisher(ctx);
 
@@ -101,14 +104,17 @@ export function createGraph(ports: GraphPorts) {
 
   // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
   const locked =
-    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>, about?: TurnFor) =>
     async (me: Did, ...args: Args): Promise<Outcome<T>> => {
       try {
-        return ports.serialize ? await ports.serialize(me, () => operation(me, ...args)) : await operation(me, ...args);
-      } catch {
-        return fail("failed");
+        const work = () => operation(me, ...args);
+        return ports.serialize ? await ports.serialize(me, work, about) : await work();
+      } catch (error) {
+        return fail(isBusy(error) ? "busy" : "failed");
       }
     };
+  /** The same, for what only takes away. */
+  const lockedToEnd = (operation: (me: Did) => Promise<Outcome>) => locked(operation, { removal: true });
   /**
    * A read of what one member's own records say now, which no lock makes truer. Others ask it about a member too, and
    * that member's server may be slow, so it holds none.
@@ -117,14 +123,21 @@ export function createGraph(ports: GraphPorts) {
     <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
-  const unchoose = removals.remove(["remove_chosen"], locked);
   /** Ends a relationship, and brings the public copies in line. */
   const ending = (work: (me: Did) => Promise<Outcome>) =>
-    locked(async (me: Did) => {
+    lockedToEnd(async (me: Did) => {
       const done = await work(me);
       return done.ok ? publish(me) : done;
     });
-  const removing = (...actions: readonly EndedAction[]) => removals.remove(actions, ending);
+  /** `elsewhere`, where `other`'s server is not ours: a slow one leaves the blocks of others a place. */
+  const turnsWith = (own: typeof lockedToEnd) => (other: Did) => ({
+    own,
+    apart: () => ports.isElsewhere?.(other).catch(() => true) ?? Promise.resolve(false),
+    elsewhere: (work: (me: Did) => Promise<Outcome>) => locked(work, { removal: true, other }),
+  });
+  const endingWith = turnsWith(ending);
+  const removing = (...actions: readonly EndedAction[]) => removals.remove(actions, endingWith);
+  const unchoose = removals.remove(["remove_chosen"], turnsWith(lockedToEnd));
   const ends = { follow: removing("unfollow"), friend: removing("end_friendship") } as const;
   /**
    * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished. What was asked for last
@@ -138,14 +151,17 @@ export function createGraph(ports: GraphPorts) {
       operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
     ) =>
     (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> =>
-      locked(async () => {
-        const first = await removals.finishFirst(me, other, action);
-        if (!first.ok) return first;
-        // Whoever asked was active then, and may no longer be after the wait for the lock.
-        if (!(await ports.active(me))) return fail("failed");
-        // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
-        return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
-      })(me);
+      locked(
+        async () => {
+          const first = await removals.finishFirst(me, other, action);
+          if (!first.ok) return first;
+          // Whoever asked was active then, and may no longer be after the wait for the lock.
+          if (!(await ports.active(me))) return fail("failed");
+          // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
+          return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
+        },
+        { other },
+      )(me);
   const lettingIn = <Args extends readonly unknown[], T>(
     action: EndedAction,
     operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
@@ -158,7 +174,6 @@ export function createGraph(ports: GraphPorts) {
   };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
   const SHUT_OUT = ["block", "unfollow", "end_friendship"] as const;
-  const shutOut = removing(...SHUT_OUT);
   const lift = lettingInSince("block", graph.unblock);
   const pick = lettingIn("remove_chosen", graph.choose);
   const asks = {
@@ -206,16 +221,7 @@ export function createGraph(ports: GraphPorts) {
     /** Whether the member blocked `other`, from the moment they asked. */
     blocked: reading(ctx.blocked),
     /** Blocks `other`, on the chat side too. */
-    block: async (me: Did, other: Did): Promise<Outcome<Removed>> => {
-      const blocked = await shutOut(me, other);
-      if (!blocked.ok) return blocked;
-      // Not once the member has lifted it again meanwhile.
-      const chat = await locked(async () => {
-        const held = await ctx.blocked(me, other);
-        return held.ok && !held.value ? OK : graph.blockInChat(me, other);
-      })(me);
-      return chat.ok ? blocked : chat;
-    },
+    block: removing(...SHUT_OUT),
     /**
      * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
      * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
@@ -241,7 +247,7 @@ export function createGraph(ports: GraphPorts) {
       if (!left.value) return lift(me, other, watching);
       const begun = await removals.begin(SHUT_OUT, me, other, watching.since);
       if (begun === null) return fail("failed");
-      const over = await removals.complete(begun, me, ending);
+      const over = await removals.complete(begun, me, endingWith(other), false);
       if (!over.ok) return over;
       if (over.value.waiting) return fail("pds_unreachable");
       return lift(me, other, ctx.watchFrom(me, other, begun.since));
@@ -263,13 +269,16 @@ export function createGraph(ports: GraphPorts) {
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
+      const { stopped: from, away } = readPlace(me, place);
       const removed = await locked(removals.finishAll)(me);
       const sent = await locked(graph.sendPending)(me);
       const active = sent.ok && sent.value.active;
-      const read = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      const read = sent.ok
+        ? await inbox.fetchInbox(me, sent.value.space, from?.cursor).catch(() => fail("failed"))
+        : sent;
       const fetched = active ? read : onlyEndings(me, read);
       const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
-      let next = place;
+      let next = from;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
         if (!sent.ok) return sent;
@@ -281,23 +290,31 @@ export function createGraph(ports: GraphPorts) {
         // Asked again: other people's servers were read meanwhile, and the lock was waited for.
         const still = active && (await ports.active(me));
         const visit = still
-          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, place)
-          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], place);
-        next = visit.place;
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, from, away)
+          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], from, away);
+        next = visit.stopped;
         return visit;
       };
       const result = await locked(async (): Promise<Outcome<string | null>> => {
         const visited = await settle();
-        const over = await removals.settleAll(me);
-        const lists = await inbox.settleAdmissions(me);
+        const over = await removals.settleAll(me, away);
+        const lists = await inbox.settleAdmissions(me, away);
         const failed = [visited, over, lists].find(({ ok }) => !ok);
+        // Only now has everyone who may ask a follower's server had their turn; one that failed may not have come to it.
+        if (failed === undefined && next === undefined) away.finished();
         if (lists.ok) againMs = lists.value;
         const settled = failed !== undefined && !failed.ok ? failed : visited;
         const published = await publish(me, true);
         return settled.ok && !published.ok ? published : settled;
       })(me);
       const all = result.ok && !removed.ok ? removed : result;
-      return { ...all, ...(next === undefined ? {} : { place: next }), ...(againMs === null ? {} : { againMs }) };
+      const left = away.place(next);
+      const times = [againMs, away.nextMs()].filter((ms) => ms !== null);
+      return {
+        ...(all.ok ? { ok: true, value: all.value } : { ok: false, failure: all.failure }),
+        ...(left === undefined ? {} : { place: left }),
+        ...(times.length === 0 ? {} : { againMs: Math.min(...times) }),
+      };
     },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

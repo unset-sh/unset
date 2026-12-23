@@ -9,6 +9,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import type { Change, Member, Source } from "../modules/preferences/notification-settings/contracts.ts";
 import { communitySource, createNotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
+import { changeTime, inChangeTime } from "../shared/change-time.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { StoreFailure } from "../shared/store-failure.ts";
 import { memberNotices } from "./member-notices.ts";
@@ -64,6 +65,8 @@ function server(record: unknown = null) {
     await run();
   };
   const watched: Did[] = [];
+  /** When each watch has to be over. */
+  const watchedUntil: (number | undefined)[] = [];
   const settings = createNotificationSettings({
     store: {
       async load() {
@@ -89,7 +92,10 @@ function server(record: unknown = null) {
       await before();
       return await work();
     },
-    watch: async (did) => void watched.push(did),
+    watch: async (did) => {
+      watched.push(did);
+      watchedUntil.push(changeTime()?.deadlineAt);
+    },
     now: () => "2026-12-22T00:00:00.000Z",
   });
   const store = createNotificationStore(pool);
@@ -109,6 +115,7 @@ function server(record: unknown = null) {
   return {
     at,
     watched,
+    watchedUntil,
     settings,
     store,
     list,
@@ -124,6 +131,32 @@ const hiding = (...sources: Source[]) => ({
 const later = (minutes: number) =>
   admin(`UPDATE app.notification_choices SET read_at = read_at - interval '${minutes} minutes',
            failed_at = failed_at - interval '${minutes} minutes'`);
+
+test("a read that several notices wait for ends for nobody with the change that asked first, which waits no longer", async () => {
+  const { at, follow, list, watched } = server(hiding("communities"));
+  const over: (boolean | undefined)[] = [];
+  at.afterReading = async () => {
+    await Bun.sleep(300);
+    over.push(changeTime()?.deadline.aborted);
+    if (over[0] !== false) at.fails = "pds_unreachable";
+  };
+  const start = performance.now();
+  const first = inChangeTime(() => follow(ASKER), 50).then(() => performance.now() - start);
+  const second = follow(OTHER);
+  expect(await first).toBeLessThan(250);
+  await second;
+  expect(over).toEqual([false]);
+  expect(at.reads).toBe(1);
+  expect(watched).toEqual([ME]);
+  expect((await list()).from.toSorted()).toEqual([ASKER, OTHER]);
+});
+
+test("a save's request to hear of changes elsewhere has a time of its own", async () => {
+  const { save, watchedUntil } = server();
+  await inChangeTime(() => save({ source: "people", show: false }), 1_000);
+  expect(watchedUntil).toHaveLength(1);
+  expect(watchedUntil[0]).toBeGreaterThan(performance.now() + 5_000);
+});
 
 describe("hiding a sender", () => {
   test("hides at once what is listed and what comes, and showing it again brings back what was there", async () => {

@@ -1,4 +1,5 @@
 // What the graph steps share: the lexicon names, the ports a caller supplies, and the outcome and record shapes.
+import type { TurnFor } from "../../shared/documents/page-lease.ts";
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { TakenBack } from "../../shared/notifications.ts";
@@ -172,7 +173,9 @@ export type GraphPorts = {
     /** Who `bar` listed in the member's inbox. */
     barred(did: Did): Done<readonly string[]>;
   };
-  readonly serialize?: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
+  readonly serialize?: <T>(did: Did, work: () => Promise<T>, about?: TurnFor) => Promise<T>;
+  /** Whether the data server of `did` is not ours, so a removal asks it in a turn of its own; without it, never. */
+  readonly isElsewhere?: (did: Did) => Promise<boolean>;
   /**
    * Reading a space as the member, through its host. Each call asks the host for access anew. `visit` gives a reader that
    * asks once, for one run that reads many records; without it the run asks for each.
@@ -198,8 +201,8 @@ export type GraphPorts = {
   readonly active: (did: Did) => Promise<boolean>;
   /**
    * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
-   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it. `event` names what happened,
-   * so `to` is told of it once.
+   * ending). Only a pointer: the inbox stays the record. Rejects when it could not be told now. `event` names what
+   * happened, so `to` is told of it once, however often this is called.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did, event?: string) => Promise<void>;
   /** Takes back what `tell` left `to` about `about`: a request withdrawn or answered, or `all` once one blocked the other. */
@@ -218,7 +221,8 @@ export type GraphPorts = {
 
 export type Ahead = (did: Did) => Promise<() => Promise<void>>;
 
-export type Failure = StoreFailure | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
+/** `busy`: a turn did not come in time, so nothing was changed; for a block, that chat has yet to follow. */
+export type Failure = StoreFailure | "busy" | "inbox_missing" | "self" | "blocked" | "requests_closed" | "chosen_full";
 export type Outcome<T = undefined> =
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
 
@@ -230,6 +234,9 @@ export const isUnfinished = (delivery: unknown): boolean =>
 export const stateOf = (value: unknown): State =>
   field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
 export const fail = (failure: Failure) => ({ ok: false as const, failure });
+/** What a server that was not asked comes to: the same as one that did not answer. */
+export const UNREACHED = { ok: false, failure: "pds_unreachable" } as const;
+export const UNREAD_NOW = { ok: false, reason: "unavailable" } as const;
 /** A failure on the other account's grant: their sign-in ended or lacks the scope, which says nothing of the caller's. */
 export const grantGone = (failure: Failure) => failure === "session_ended" || failure === "scope_missing";
 /** The caller's answer for a step taken with the other account's grant. */

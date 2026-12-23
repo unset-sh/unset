@@ -9,7 +9,7 @@ import { closed } from "../../shared/http/schema.ts";
  * not finish (503), each of which may be tried again.
  */
 export const DeleteRefused = {
-  401: Problem(401, ["no_session"]),
+  401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, [
     "untrusted_origin",
     "forbidden",

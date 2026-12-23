@@ -95,6 +95,13 @@ describe("seal", () => {
     expect(["seal.auth_failed", "seal.format"]).toContain(codeOf(() => sealer.unseal(parts.join("."), A1)));
   });
 
+  test("a key may not be called jwe, active or not", () => {
+    const key = Buffer.alloc(32, 1).toString("base64");
+    expect(parseKeyring(JSON.stringify({ active: "k1", keys: { k1: key } }))).toBeDefined();
+    expect(parseKeyring(JSON.stringify({ active: "jwe", keys: { jwe: key } }))).toBeUndefined();
+    expect(parseKeyring(JSON.stringify({ active: "k1", keys: { k1: key, jwe: key } }))).toBeUndefined();
+  });
+
   test("malformed_values", () => {
     const sealer = createSealer(K1);
     const good = sealer.seal(Buffer.from("x"), A1);

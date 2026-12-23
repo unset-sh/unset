@@ -5,8 +5,8 @@ import { UNREAD } from "./graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
 /**
- * `place` is where a visit stopped in the member's inbox, for the next one to go on from. `againMs`: when there is
- * something to look at once more though nothing is left to do now.
+ * `place` is what a visit leaves for the next one to go on from (./place.ts). `againMs`: when there is something to look at
+ * once more, or a server to ask again, though nothing is left to do now.
  */
 type Found = {
   readonly ok: boolean;
@@ -54,6 +54,7 @@ export const visitMember =
     // The process stops, or another worker has the job: nothing failed, so the member waits nothing out. A visit whose
     // time was up did fail, as it would again.
     const cut = !ok && signal.aborted && !(signal.reason instanceof Error && signal.reason.name === "TimeoutError");
+    const left = place === undefined ? {} : { place };
     const end = () => {
       if (cut) return ports.again(visit, { tries: tries - 1, delayMs: 0, ...kept });
       if (!ok) return ports.failed(visit, place);
@@ -62,12 +63,16 @@ export const visitMember =
         return ports.again(visit, {
           tries: tries - 1,
           delayMs: DELIVERED_MS,
-          ...(place === undefined ? {} : { place }),
+          ...left,
         });
       // Not a failure: anyone can leave something unreadable in an inbox, and backing off would delay everyone else's.
       if (value === UNREAD)
-        return ports.again(visit, { tries: 0, delayMs: Math.min(sweepMs, UNREAD_MAX_MS, againMs ?? Infinity) });
-      if (againMs !== undefined) return ports.again(visit, { tries: 0, delayMs: againMs });
+        return ports.again(visit, {
+          tries: 0,
+          delayMs: Math.min(sweepMs, UNREAD_MAX_MS, againMs ?? Infinity),
+          ...left,
+        });
+      if (againMs !== undefined) return ports.again(visit, { tries: 0, delayMs: againMs, ...left });
       return ports.done(visit);
     };
     // The port logs its own failure, and the member comes back as if the process had died.

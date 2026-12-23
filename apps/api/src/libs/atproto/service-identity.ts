@@ -1,6 +1,12 @@
 // unset's own atproto identity: did:web at WEB_ORIGIN's host, whose `#atproto` key (secp256k1, as an account's) signs
 // service auth in unset's own name. Its first use is the admission a group host takes from an app it trusts
 // (FOUNDER_ISSUERS) to make a member a founder. The JWT is shaped as atproto inter-service authentication.
+//
+// The document also names a handle and a PDS, which such a signature does not need. Ozone 0.10.9 takes a report only from
+// an issuer whose document has both (auth-verifier.js `resolveAtprotoData`), as the spec calls `iss` an account
+// (atproto.com/specs/xrpc). Both are true: web answers for the handle (/.well-known/atproto-did), and the PDS is asked
+// for this DID in vain, as one may be (atproto.com/specs/did). It is still no account, and the resolver refuses it as
+// one (identity.ts). Once Ozone asks for the key alone, as @atproto/identity's `resolveAtprotoKey` does, both can go.
 import { Secp256k1Keypair } from "@atproto/crypto";
 import type { Secret } from "@unset-sh/server-kit";
 import { ConfigError } from "@unset-sh/server-kit";
@@ -34,11 +40,14 @@ export function serviceDid(webOrigin: string): string | undefined {
   return origin.protocol === "https:" && origin.port === "" ? `did:web:${origin.hostname}` : undefined;
 }
 
-/** The identity, or undefined when no key is placed or the origin can't carry a did:web. */
+/**
+ * The identity, or undefined when no key is placed or the origin can't carry a did:web. `pds` is the address of the PDS
+ * its document names: our own, or the site itself where unset runs none.
+ */
 export async function loadServiceIdentity(
   webOrigin: string,
   key: Secret | undefined,
-  now: () => number = Date.now,
+  { pds = webOrigin, now = Date.now }: { readonly pds?: string | undefined; readonly now?: () => number } = {},
 ): Promise<ServiceIdentity | undefined> {
   const did = serviceDid(webOrigin);
   if (key === undefined || did === undefined) return undefined;
@@ -49,7 +58,9 @@ export async function loadServiceIdentity(
   const document: DidDocument = {
     "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
     id: did,
+    alsoKnownAs: [`at://${new URL(webOrigin).hostname}`],
     verificationMethod: [{ id: `${did}#atproto`, type: "Multikey", controller: did, publicKeyMultibase: multibase }],
+    service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: new URL(pds).origin }],
   };
   return {
     did,

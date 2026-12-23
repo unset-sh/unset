@@ -8,9 +8,12 @@ import {
   type SavedSession,
   type SavedState,
 } from "../libs/atproto/oauth/oauth-client.ts";
+import type { GrantOptions } from "../libs/atproto/oauth/grant.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { serviceDid } from "../libs/atproto/service-identity.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
+import { askForPrivateSpace } from "../libs/atproto/pds/private-space-check.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
@@ -19,11 +22,13 @@ import {
   createOAuthStateStore,
   grantsNotRefreshedSince,
   grantsOlderThan,
+  grantTried,
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
-import { createSealer, type Sealer } from "@unset-sh/seal";
+import { createJweSealer, type JweSealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import { askerOf } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
@@ -36,8 +41,8 @@ export async function createAtprotoRuntime(
   userOf: MemberGrantsOptions["userOf"],
   log: Logger,
 ) {
-  const { pool, lockPool, signInLockPool } = pools;
-  const sealer = createSealer(config.SEAL_KEYRING);
+  const { pool, lockPool } = pools;
+  const sealer = createJweSealer(config.SEAL_KEYRING.namedByKey());
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
     allowLoopback: false,
@@ -57,6 +62,7 @@ export async function createAtprotoRuntime(
     ttlMs: config.IDENTITY_CACHE_TTL_S * 1000,
     absentTtlMs: config.IDENTITY_ABSENT_TTL_S * 1000,
     max: config.IDENTITY_CACHE_MAX,
+    ownDid: serviceDid(config.WEB_ORIGIN),
     isMember: (did) => createMembers(pool).has(did),
     onUnexpected: (error) => log.logError(error),
   });
@@ -65,7 +71,6 @@ export async function createAtprotoRuntime(
     userOf,
     pool,
     lockPool,
-    signInLockPool,
     sealer,
     log,
     redirectUri: oauthRedirectUri(config.WEB_ORIGIN),
@@ -77,28 +82,28 @@ export async function createAtprotoRuntime(
   return { sealer, guard, identity, ...grants };
 }
 
-/** `signInLockPool` is for the lock a sign-in and an ending hold their connection with. */
-export type GrantPools = { readonly pool: Pool; readonly lockPool: Pool; readonly signInLockPool: Pool };
+/** `lockPool` is for leases, which hold no connection (libs/postgres/work-lease.ts). */
+export type GrantPools = { readonly pool: Pool; readonly lockPool: Pool };
 
 type MemberGrantsOptions = Pick<
   OAuthClientOptions,
   "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "knownPds" | "log"
 > &
   GrantPools & {
-    readonly sealer: Sealer;
+    readonly sealer: JweSealer;
     /** The user an account belongs to now, or null (libs/auth/member-user.ts). */
     readonly userOf: (did: string) => Promise<string | null>;
   };
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
 export async function createMemberGrants(options: MemberGrantsOptions) {
-  const { pool, lockPool, signInLockPool, userOf, sealer, log } = options;
+  const { pool, lockPool, userOf, sealer, log } = options;
   const sessionStore = createOAuthSessionStore<SavedSession>({ pool, sealer, log });
   const stateStore = createOAuthStateStore<SavedState>({ pool, sealer, log });
   // The library reaches the token sets and its lock through the sign-in lock, so a sign-in replaces an account's token
   // set in place and a last sign-out cannot race it (sign-in-lock.ts).
   const requestLock = createRequestLock({ pool: lockPool, log });
-  const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
+  const turn = createSignInTurn({ pool: lockPool, log });
   const renewals = createRenewals();
   const signInLock = createSignInLock({
     store: {
@@ -114,10 +119,13 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     client,
     clientFor,
     metadata: oauthClientMetadata,
+    exchange,
+    endSaved,
   } = await createOAuthClient({
     redirectUri: options.redirectUri,
     ...(options.signingKeyset ? { signingKeyset: options.signingKeyset } : {}),
-    stateStore,
+    // The library reads a state only to finish its sign-in, then deletes it. Taken at once, it finishes one callback.
+    stateStore: { ...stateStore, get: (state) => stateStore.take(state) },
     sessionStore: signInLock.tokenSets,
     requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
     groupLock: (name, fn) => requestLock(name, renewals.under(fn)),
@@ -126,12 +134,12 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     knownPds: options.knownPds,
     log,
   });
-  // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted, and
-  // the sessions on it with it (migration 0006), through the sign-in lock so a newer sign-in's stays.
+  // Every call to a member's PDS restores their OAuth session here (pds-call.ts). A grant found dead is deleted,
+  // through the sign-in lock so a newer sign-in's stays; the member's browsers stay signed in and reconnect.
   const { pdsCall: untimed, checkGrant } = createPdsCall({
     client,
     attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
-    endSessions: (did) => signInLock.tokenSets.del(did),
+    forgetGrant: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
     async sameAccount(did) {
       const asker = askerOf(did);
@@ -147,6 +155,17 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     /** For the process's stop, before its pools close: no refresh token is spent from here on, and those spent land. */
     finishRenewals: () => renewals.finish(),
     client,
+    /** What a sign-in is made of (grant.ts), but for the lookup of a handle and where new accounts are made. */
+    signInParts: {
+      client,
+      pending: async (state: string) => (await stateStore.get(state))?.appState,
+      exchange,
+      endSaved,
+      replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log }),
+      askForSpaces: askForPrivateSpace,
+      scopes: signInLock,
+      log,
+    } satisfies Partial<GrantOptions>,
     /** The client over one member's community grants (group-grants.ts), storing a renewal within the time it has. */
     clientFor: (grants: GroupGrantStore<SavedSession>) =>
       clientFor({ ...grants, set: (group, value) => grants.set(group, value, renewals.storeUntil()) }),
@@ -156,6 +175,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       notRefreshedSince: (dids: readonly string[], olderThanS: number, limit: number) =>
         grantsNotRefreshedSince(pool, dids, olderThanS, limit),
       olderThan: (ageS: number) => grantsOlderThan(pool, ageS),
+      tried: (did: string) => grantTried(pool, did),
       check: checkGrant,
     },
   };

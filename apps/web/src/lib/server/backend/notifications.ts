@@ -21,7 +21,7 @@ type SettingsCodes = CodesOf<Api["me"]["notification-settings"]["get"] | Api["me
 
 const SETTINGS = {
   no_session: "login.session_ended",
-  session_ended: "login.session_ended",
+  session_ended: "login.reconnect",
   scope_missing: "notifications.renew_sign_in",
   forbidden: "notifications.forbidden",
   authorization_unavailable: "notifications.unavailable",

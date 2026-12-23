@@ -96,6 +96,18 @@ describe("backend session", () => {
     }
   });
 
+  test("ending_a_browser's_sign_ins_sends_its_nonce_and_its_session_if_it_has_one", async () => {
+    const { accounts, seen } = over(204);
+    await accounts.endSignIns(NONCE, deadline(), TOKEN);
+    await accounts.endSignIns(NONCE, deadline());
+    expect(seen.map(({ url, body }) => [url, body])).toEqual([
+      ["http://backend.internal:3000/auth/sign-in/atproto/end", { nonce: NONCE }],
+      ["http://backend.internal:3000/auth/sign-in/atproto/end", { nonce: NONCE }],
+    ]);
+    expect(seen.map(({ headers }) => headers.get("authorization"))).toEqual([`Bearer ${TOKEN}`, null]);
+    await expect(over(503).accounts.endSignIns(NONCE, deadline())).rejects.toThrow("service.unavailable");
+  });
+
   test("sign_out_sends_a_bodyless_post_and_a_lost_answer_is_not_called_failed", async () => {
     const { accounts, seen } = over(204);
     const signal = deadline();
@@ -131,19 +143,22 @@ describe("backend session", () => {
     expect(seen[0]?.headers.has("cookie")).toBe(false);
   });
 
-  const NO_BROWSER = { userAgent: null, address: null };
+  const NO_BROWSER = { userAgent: null, address: null, held: null };
 
   test("callback_preserves_the_supplied_user_agent_and_address_or_omits_them_when_null", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-04T00:00:00.000Z"));
     try {
-      for (const [userAgent, address] of [
-        ["Synthetic browser/1.0", "192.0.2.7"],
-        [null, null],
+      for (const [userAgent, address, held] of [
+        ["Synthetic browser/1.0", "192.0.2.7", TOKEN],
+        [null, null, null],
+        [null, null, "not a token"],
       ] as const) {
         const { accounts, seen } = over(200, { sessionToken: TOKEN, expiresAt: EXPIRES_AT });
         const signal = deadline();
-        expect(await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, { userAgent, address }, signal)).toEqual({
+        expect(
+          await accounts.completeSignIn("code=c&state=s&iss=x", NONCE, { userAgent, address, held }, signal),
+        ).toEqual({
           ok: true,
           token: TOKEN,
           expiresAt: EXPIRES_AT,
@@ -160,7 +175,8 @@ describe("backend session", () => {
         });
         expect(seen[0]?.headers.get("user-agent")).toBe(userAgent);
         expect(seen[0]?.signal).toBe(signal);
-        expect(seen[0]?.headers.has("authorization")).toBe(false);
+        // The session this browser already has, and nothing a header could not carry.
+        expect(seen[0]?.headers.get("authorization")).toBe(held === TOKEN ? `Bearer ${TOKEN}` : null);
         expect(seen[0]?.headers.has("cookie")).toBe(false);
       }
     } finally {

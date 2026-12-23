@@ -40,7 +40,7 @@ const CLOCKS_APART = "5 seconds";
 const outOfTime = () => new Error("the comparison is out of time");
 
 /** Throws once `limit` is reached, else has the next statement of `tx` end by then, whatever it waits for. */
-async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
+export async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
   signal.throwIfAborted();
   const left = Math.ceil(until - performance.now());
   if (left <= 0) throw outOfTime();
@@ -258,7 +258,8 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
         .where(and(eq(appviewReaderTurn.channel, CHANNEL), eq(appviewReaderTurn.turn, turn)))
         .for("share");
       if (mine === undefined) throw new ReaderReplacedError();
-      // One at a time for an account, with its comparison and its erasure.
+      // One at a time for an account, with its comparison and its erasure, before any row of theirs: an erasure takes it
+      // first too, and then deletes the rows.
       await tx.execute(holdingRecords(event.did));
       if (event.type === "record") {
         const write = isMainPage(event.collection, event.rkey) ? writeMainPage : writeRecord;
@@ -285,6 +286,18 @@ export function createIndexWriter(pool: Pool, { quietMs = QUIET_MS }: { readonly
       if (gone?.last) await noteDeletion(tx, event.did, gone.last);
     });
   return {
+    /**
+     * Has the page job look at the main page of `did` at once, also when a try at it is running or it waits for a later
+     * one: an event of that account cannot be stored, and what comes after it, a page made private included, waits with
+     * Tap. The tries so far still count. The caller spaces its doubts (wiring/index-reader.ts), which bounds the looks.
+     */
+    async doubt(did: string): Promise<void> {
+      await db.execute(sql`
+        INSERT INTO appview.page_change (did)
+        SELECT ${did} WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`);
+    },
+
     /**
      * Begins a reader's turn, once the last write of the one before has landed. `apply` stores events until the next
      * turn. `held` says whether this process still holds the channel's lock. It is asked after the current turn was

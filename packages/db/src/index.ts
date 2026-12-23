@@ -17,4 +17,5 @@ export {
   notificationSessionSeen,
   oauthSession,
   oauthState,
+  replacedGrant,
 } from "./schema.ts";

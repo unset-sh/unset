@@ -337,25 +337,24 @@ agree, and when a new plugin's files are missing from the image.
 
 ## Where the plugin code lives
 
-| Folder                                                                                                            | Role                                                                                 |
-| ----------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
-| `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
-| `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
-| `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
-| `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
-| `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                    |
-| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
-| `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
-| `apps/api/src/libs/plugin-bundle`                                                                                 | Reads the approved packages in the image (`PLUGIN_SOURCE=bundle`)                    |
-| `apps/api/src/libs/postgres/plugin-switch.ts`, `packages/db/src/plugin-switch-cli.ts`                             | Whether a plugin is switched off for everyone, and the command that does it          |
-| `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
-| `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                    |
-| `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                         |
-| `apps/web/src/routes/(app)/settings/plugins`                                                                      | Settings > Plugins: install, grants, options                                         |
-| `deploy/services/rustfs/plugin-store`, `deploy/services/rustfs/plugin-data`, `deploy/services/unset/plugin-store` | The storage accounts and policies for packages and data, and `publish.ts`            |
+| Folder                                                                                                            | Role                                                                                                                         |
+| ----------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                                                         |
+| `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                                                                |
+| `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                                                         |
+| `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                                                                       |
+| `packages/plugins/hello`                                                                                          | The sample plugin                                                                                                            |
+| `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events, and a member's plugin routes: offered, install, remove, UI page, run |
+| `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                                                            |
+| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core                                                 |
+| `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`)                                         |
+| `apps/api/src/libs/plugin-bundle`                                                                                 | Reads the approved packages in the image (`PLUGIN_SOURCE=bundle`)                                                            |
+| `apps/api/src/libs/postgres/plugin-switch.ts`, `packages/db/src/plugin-switch-cli.ts`                             | Whether a plugin is switched off for everyone, and the command that does it                                                  |
+| `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                                                           |
+| `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                                                            |
+| `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                                                                 |
+| `apps/web/src/routes/(app)/settings/plugins`                                                                      | Settings > Plugins: install, grants, options                                                                                 |
+| `deploy/services/rustfs/plugin-store`, `deploy/services/rustfs/plugin-data`, `deploy/services/unset/plugin-store` | The storage accounts and policies for packages and data, and `publish.ts`                                                    |
 
 ## Publishing model
 

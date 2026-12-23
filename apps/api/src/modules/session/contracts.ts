@@ -4,15 +4,21 @@ import type { EmailCheck } from "../../shared/identity/email.ts";
 import type { AccountUser, Did } from "../../shared/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
-/** unset's did:web document: one `#atproto` Multikey. */
+/** unset's did:web document: one `#atproto` Multikey, a handle and a PDS. */
 export type ServiceDidDocument = {
   readonly "@context": string[];
   readonly id: string;
+  readonly alsoKnownAs: string[];
   readonly verificationMethod: {
     readonly id: string;
     readonly type: "Multikey";
     readonly controller: string;
     readonly publicKeyMultibase: string;
+  }[];
+  readonly service: {
+    readonly id: "#atproto_pds";
+    readonly type: "AtprotoPersonalDataServer";
+    readonly serviceEndpoint: string;
   }[];
 };
 
@@ -52,6 +58,7 @@ export const START_FAILURES = [
   "pds_unreachable",
   "failed",
   "sign_up_closed",
+  "already_signed_in",
 ] as const;
 export const COMPLETE_FAILURES = [
   "consent_denied",
@@ -59,9 +66,12 @@ export const COMPLETE_FAILURES = [
   "state_mismatch",
   "account_mismatch",
   "deleting",
+  "other_account",
+  "replaced",
   "pds_unreachable",
   "failed",
   "scope_missing",
+  "spaces_unsupported",
 ] as const;
 export type StartFailure = (typeof START_FAILURES)[number];
 export type CompleteFailure = (typeof COMPLETE_FAILURES)[number];
@@ -87,28 +97,61 @@ export type SessionSummary = {
  */
 export const SESSION_USE = "session-use";
 
+/**
+ * The request header with the browser's sign-in nonce, which web sends with a question about the session. Only a
+ * session's first use looks at it, so that one browser has one account (libs/auth/sign-in-attempts.ts).
+ */
+export const BROWSER_NONCE_HEADER = "browser-nonce";
+
 export type SessionsPort = {
-  start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
+  /**
+   * `nonce`: the browser's own, the same at each of its starts. A start ends the sign-in this browser had open, whose
+   * callback is then refused as `replaced`. `held`: the session token the browser has, which stays until the new one is
+   * in. One that a sign-in of this browser made and that it does not send ends, unless the browser has used it: then
+   * this start is late, and refused as `already_signed_in`. Signing in again from a session needs it alive at the
+   * callback too.
+   */
+  start(
+    handle: string,
+    nonce: string,
+    held?: string,
+  ): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
+  /**
+   * A new AT Protocol grant for the signed-in caller, whose own ended, from their authorization server. It finishes at
+   * the same callback, in this browser only, and the session stays the same one.
+   */
+  reconnect(
+    headers: Headers,
+    nonce: string,
+  ): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure } | "no_session">;
   /** A new account at the sign-up server: its creation page's URL, signed in at the same callback. */
   create(nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /**
    * `userAgent`: the member's browser, as web passes it on, named with the session so Security can tell it apart.
    * `address`: the IP address web saw the sign-in come from, when web knows the visitor's own.
+   * `held`: the session token that browser already has. While it is a live session of another account, the sign-in is
+   * refused as `other_account`: one browser is signed in to one account. A reconnect needs it, and answers it again
+   * (`reconnected`); once that session is over the answer is `expired`.
    */
   complete(
     query: string,
     nonce: string,
     userAgent: string | undefined,
     address: string | undefined,
-  ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
+    held?: string,
+  ): Promise<
+    { ok: true; sessionToken: string; expiresAt: Date; reconnected: boolean } | { ok: false; reason: CompleteFailure }
+  >;
+  /** Ends the sign-ins this browser has open: their callbacks are refused as `replaced`. `held` as at a start. */
+  endSignIns(nonce: string, held?: string): Promise<void>;
   /** With `SESSION_USE` set to `none` in `headers` the read, and every other of the request, leaves the session's end. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */
   viewer(headers: Headers): Promise<AccountUser | null>;
   /**
    * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
-   * `fresh` is set (shared/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the
-   * grant was revoked, which has already ended every session on it.
+   * `fresh` is set (shared/identity/email.ts). Null when there is no session; `asked` is `ended`
+   * when their grant is gone, and the status is then the last answer.
    */
   email(headers: Headers, fresh: boolean): Promise<EmailCheck | null>;
   /** The versions (dates) of the terms and privacy notice the caller last agreed to; null when never, undefined when

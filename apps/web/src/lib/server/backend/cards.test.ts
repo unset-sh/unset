@@ -31,7 +31,7 @@ describe("backend cards", () => {
   test.each([
     [409, "conflict", { ok: false, code: "profile.conflict" }],
     [404, "not_found", { ok: false, code: "profile.conflict" }],
-    [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+    [401, "session_ended", { ok: false, code: "login.reconnect" }],
     [503, "authorization_unavailable", { ok: false, code: "service.unavailable" }],
   ] as const)("card_visibility_preserves_%s_%s", async (status, code, expected) => {
     expect(
@@ -136,7 +136,7 @@ describe("backend cards", () => {
   });
 
   test.each([
-    [401, "session_ended", { ok: false, code: "login.session_ended", sessionEnded: true }],
+    [401, "session_ended", { ok: false, code: "login.reconnect" }],
     [400, "invalid_request", { ok: false, code: "profile.invalid" }],
     [503, "pds_unreachable", { ok: false, code: "profile.pds_unavailable" }],
   ] as const)("document_save_preserves_%s_%s", async (status, code, expected) => {

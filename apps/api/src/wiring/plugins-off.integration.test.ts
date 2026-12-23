@@ -2,7 +2,7 @@
 // builds, over real Postgres. The object store, the PDS and the communities' hosts stand in. Fails, never skips, without
 // Postgres.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
@@ -12,6 +12,7 @@ import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
@@ -35,7 +36,7 @@ const keyring = parseKeyring(
   }),
 );
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 const MEMBER = parseDid(`did:plc:${"a".repeat(24)}`) as Did;
 const OTHER = parseDid(`did:plc:${"b".repeat(24)}`) as Did;
 const WEB = "http://127.0.0.1:8080";
@@ -162,6 +163,11 @@ function api(settings: Readonly<Record<string, unknown>>) {
     sealer,
     log,
   });
+  const signInLock = createSignInLock({
+    store: { ...sessionStore, keyOf: keyOfSet },
+    lock: createRequestLock({ pool: pools.lockPool, log }),
+    turn: createSignInTurn({ pool: pools.lockPool, log }),
+  });
   const stores = {
     ...pools,
     log,
@@ -172,13 +178,14 @@ function api(settings: Readonly<Record<string, unknown>>) {
       allowLoopback: true,
       commit: "a".repeat(40),
     }),
-    client: { revoke: (did: Did) => sessionStore.del(did) },
     sessionStore,
-    signInLock: createSignInLock({
-      store: { ...sessionStore, keyOf: keyOfSet },
-      lock: createRequestLock({ pool: pools.lockPool, log }),
-      turn: createSignInTurn({ pool: pools.signInLockPool, log }, { pool: pools.lockPool, log }),
-    }),
+    signInLock,
+    signInParts: {
+      client: { revoke: (did: Did) => sessionStore.del(did) },
+      replaced: createReplacedGrantStore<SavedSession>({ pool: pools.pool, sealer, log }),
+      scopes: signInLock,
+      log,
+    },
     groupGrantEnds: { retire: async () => undefined },
     identity: { forget: () => undefined },
     facts: { forgetMember: async () => undefined },

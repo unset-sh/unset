@@ -21,6 +21,8 @@ const EVENTS = {
 const AWAY_MS = 60_000;
 /** An account is compared this long after an event of it could not be stored, or after Tap began to read its repo again. */
 const QUIET_MS = 30_000;
+/** How often the wait between two looks at an account whose event keeps failing doubles: from 30 seconds to 8 minutes. */
+const STUCK_DOUBLINGS = 4;
 /** How often the reader looks for members who deleted their account or came back since. */
 const LEFT_EVERY_MS = 30_000;
 /** For how long at least a member who is back is asked after. Tap gives no limit for a removal given up here. */
@@ -66,8 +68,11 @@ export function createIndexReader(options: IndexReaderOptions) {
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
-  /** Accounts with an event that could not be stored since they were last compared, and since when. */
-  const stuck = new Map<string, number>();
+  /**
+   * Accounts with an event that could not be stored: since when one failed after the last look at them, and how long the
+   * next look waits from then. The wait is kept here, since a page found right leaves the page job's queue with its tries.
+   */
+  const stuck = new Map<string, { failedAt: number | undefined; waitMs: number }>();
   /** Events Tap sent that could not be stored, until they are. */
   const failing = new Set<number>();
   /** The last member `checkBack` looked at, while there are more after them. */
@@ -138,6 +143,13 @@ export function createIndexReader(options: IndexReaderOptions) {
     }
   }
 
+  /** An event of `did` that had failed is stored: the next failure is looked at soon again. A look still owed is kept. */
+  function storedAtLast(did: string): void {
+    const account = stuck.get(did);
+    if (account?.failedAt === undefined) stuck.delete(did);
+    else account.waitMs = quietMs;
+  }
+
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
     let first = true;
@@ -154,10 +166,12 @@ export function createIndexReader(options: IndexReaderOptions) {
           failing.add(event.id);
           // Tap holds back what comes after it for this account, a page made private included, so its PDS is asked. The
           // first failure counts: Tap may send the event again sooner than any quiet time ends.
-          if (!stuck.has(event.did)) stuck.set(event.did, performance.now());
+          const account = stuck.get(event.did) ?? { failedAt: undefined, waitMs: quietMs };
+          account.failedAt ??= performance.now();
+          stuck.set(event.did, account);
           throw error;
         }
-        failing.delete(event.id);
+        if (failing.delete(event.id)) storedAtLast(event.did);
       },
     };
     const said: ConsumeLog = (event, fields = {}) => {
@@ -169,11 +183,19 @@ export function createIndexReader(options: IndexReaderOptions) {
       else warn(EVENTS[event], fields);
     };
     const flush = setInterval(() => {
-      for (const [did, at] of stuck) {
-        if (performance.now() - at < quietMs) continue;
-        stuck.delete(did);
-        // Asked for again when Postgres does not take it: the event has not been stored either.
-        writer.askNow(did).catch(() => void (stuck.has(did) || stuck.set(did, at)));
+      const now = performance.now();
+      for (const [did, account] of stuck) {
+        if (account.failedAt === undefined || now - account.failedAt < account.waitMs) continue;
+        const { failedAt } = account;
+        account.failedAt = undefined;
+        account.waitMs = Math.min(account.waitMs * 2, quietMs * 2 ** STUCK_DOUBLINGS);
+        // The page is looked at even where nothing compares the account: in the process of its own, or with no answer.
+        Promise.all([writer.askNow(did), writer.doubt(did)]).catch((error: unknown) => {
+          failed(signal, error);
+          // Still owed: Postgres did not take it, nor the event.
+          account.failedAt ??= failedAt;
+          stuck.set(did, account);
+        });
       }
     }, quietMs / 4);
     const reads = new AbortController();

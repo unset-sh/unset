@@ -35,7 +35,7 @@ import type { AppviewIndex, IndexRead, Standing } from "../postgres/appview-inde
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity, ResolvedIdentity } from "./identity.ts";
 import { readHostStatus } from "./pds/host-status.ts";
-import { readPublicRecord } from "./pds/public-record.ts";
+import { readPublicRecord, readRevision } from "./pds/public-record.ts";
 
 /** `handle` is `handle.invalid` when it does not verify, and absent when that could not be checked. */
 export type PublicProfile = HandleNames & {
@@ -96,7 +96,9 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   /**
    * One visit's reader of `did`'s records at `standing`: the index, then the PDS `service` finds for a record the index
    * has not got. `known` is what the index already said of some of them. An account with no recorded status is read there only once the PDS says it is active. `hidden` is true
-   * once any answer said the account is hidden, whatever the reads before it gave.
+   * once any answer said the account is hidden, whatever the reads before it gave. A main page that waits to be confirmed
+   * is read only from a PDS that is not behind what the index knows: an older state may have none, which reads as
+   * public, or one for more people.
    */
   function recordReader(
     did: string,
@@ -106,7 +108,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
   ) {
     let hidden = standing === "erased" || standing === "inactive";
     let status: ReturnType<typeof readHostStatus> | undefined;
-    const fromPds = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+    const fromPds = async (collection: string, rkey: string, since?: string): Promise<PublicRecordRead> => {
       let host: URL;
       try {
         host = await service();
@@ -120,6 +122,10 @@ export function createPublicProfiles(options: PublicProfileOptions) {
           hidden = true;
           return { ok: false, reason: "not_found" };
         }
+      }
+      if (since !== undefined && collection === PAGE_COLLECTION && rkey === MAIN_PAGE) {
+        const rev = await readRevision(fetch, host, did);
+        if (rev === undefined || rev < since) return { ok: false, reason: "unavailable" };
       }
       return readPublicRecord(fetch, host, did, collection, rkey);
     };
@@ -139,7 +145,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         case "found":
           return { ok: true, value: indexed.value, rev: indexed.rev };
         case "missing":
-          return fromPds(collection, rkey);
+          return fromPds(collection, rkey, indexed.since);
         case "hidden":
           hidden = true;
           return { ok: false, reason: "not_found" };
@@ -236,10 +242,16 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         resolved.did,
         own && standing === "unrecorded" ? "active" : standing,
         () => Promise.resolve(service),
-        new Map(indexed.map((record, place) => [MAIN_RECORDS[place] as string, record])),
+        new Map(
+          indexed.map((record, place) => [
+            MAIN_RECORDS[place] as string,
+            // Its owner sees what their PDS has, however old.
+            own && record.state === "missing" ? { state: "missing" } : record,
+          ]),
+        ),
       );
-      const [stored, ahead] =
-        standing === "inactive" ? [records.fromPds, undefined] : [records.read, records.cardsAhead];
+      const stored: typeof records.read = standing === "inactive" ? records.fromPds : records.read;
+      const ahead = standing === "inactive" ? undefined : records.cardsAhead;
       // The page's record is asked for once: its cards and its look come from the same version of it.
       let page: Promise<PublicRecordRead> | undefined;
       const record: typeof stored = (collection, rkey) =>

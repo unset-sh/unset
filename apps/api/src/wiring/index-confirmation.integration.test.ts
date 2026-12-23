@@ -367,6 +367,34 @@ test("a member whose page has another content now is not found by the old one, n
 }, 30_000);
 
 test.each([
+  { how: "asked for by itself", cards: 0 },
+  { how: "among more than are asked for singly", cards: 30 },
+])(
+  "a page for fewer people, $how, stays when its PDS is at a state from before the last delete and has none",
+  async ({ cards }) => {
+    await send("self", { again: false, collection: "sh.unset.actor.profile" });
+    await send("self", { collection: PAGE_COLLECTION });
+    await postgres.sql(
+      database,
+      `UPDATE appview.record SET value = '{"visibility":"owner-only"}' WHERE collection = '${PAGE_COLLECTION}'`,
+    );
+    // Not there either, and gone by the word of any state that is not from before them.
+    for (let at = 0; at < cards; at++) await send(`card-${at}`);
+    revision = NOW;
+    startApi();
+    await until(async () => asked.length >= 3 && (await rows()) === "self,self unseen");
+    await Bun.sleep(300);
+    expect([await rows(), await dueCount()]).toEqual(["self,self unseen", 1]);
+    expect(await createAppviewIndex(backend).people(null, 10, [])).toEqual([]);
+    // Once it is no longer behind, its word counts.
+    revision = AFTER;
+    await postgres.sql(database, "UPDATE appview.comparison_due SET due_at = now()");
+    await until(async () => (await rows()) === "self");
+  },
+  40_000,
+);
+
+test.each([
   { waiting: 1, how: "one card" },
   { waiting: 30, how: "more than are asked for singly" },
 ])(

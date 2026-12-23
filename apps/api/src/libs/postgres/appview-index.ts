@@ -14,8 +14,11 @@ const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\
 
 export type IndexRead =
   | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
-  /** Not indexed, for an account nothing hides. */
-  | { readonly state: "missing" }
+  /**
+   * Not indexed, for an account nothing hides. With `since` it is, and nobody has confirmed it: a PDS whose repo is at an
+   * earlier revision than that does not know what became of it.
+   */
+  | { readonly state: "missing"; readonly since?: string }
   /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
   | { readonly state: "hidden" }
   | { readonly state: "unavailable" };
@@ -33,23 +36,36 @@ const standingIn = ({ erased, active }: { readonly erased: boolean; readonly act
   return active ? "active" : "inactive";
 };
 
+type Row = {
+  readonly found: boolean;
+  readonly value: unknown;
+  readonly cid: string;
+  readonly rev: string;
+  readonly since: string | null;
+};
+/** What a read gives of `r`, the row at the asked place if there is one. */
+const COLUMNS = sql`r.did IS NOT NULL AND NOT r.unconfirmed AS found, r.value, r.cid, r.rev,
+  CASE WHEN r.unconfirmed THEN greatest(r.rev, (SELECT d.rev FROM appview.deletion d WHERE d.did = r.did)) END AS since`;
+const readOf = ({ found, value, cid, rev, since }: Row): IndexRead =>
+  found ? { state: "found", value, cid, rev } : { state: "missing", ...(since === null ? {} : { since }) };
+
 export function createAppviewIndex(pool: Pool) {
   const db = createDb(pool);
   /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
   async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
     try {
-      const rows = await db.execute<{ hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }>(sql`
+      const rows = await db.execute<Row & { hidden: boolean }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
-          r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+          ${COLUMNS}
         FROM unnest(${sql.param(rkeys)}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
-          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey AND NOT r.unconfirmed
+          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
         ORDER BY asked.place`);
       return rkeys.map((_, place) => {
         const row = rows[place];
         if (row === undefined) return { state: "unavailable" };
         if (row.hidden) return { state: "hidden" };
-        return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
+        return readOf(row);
       });
     } catch {
       return rkeys.map(() => ({ state: "unavailable" }));
@@ -69,21 +85,14 @@ export function createAppviewIndex(pool: Pool) {
       collections: readonly string[],
     ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
       try {
-        const rows = await db.execute<{
-          erased: boolean;
-          active: boolean | null;
-          found: boolean;
-          value: unknown;
-          cid: string;
-          rev: string;
-        }>(sql`
+        const rows = await db.execute<Row & { erased: boolean; active: boolean | null }>(sql`
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active,
-            r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+            ${COLUMNS}
           FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
             LEFT JOIN appview.record r
-              ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey} AND NOT r.unconfirmed
+              ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
           ORDER BY asked.place`);
         const [first] = rows;
         if (first === undefined || rows.length !== collections.length) throw new Error("the index answered too little");
@@ -91,10 +100,7 @@ export function createAppviewIndex(pool: Pool) {
         const hidden = standing === "erased" || standing === "inactive";
         return {
           standing,
-          records: rows.map((row): IndexRead => {
-            if (hidden) return { state: "hidden" };
-            return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
-          }),
+          records: rows.map((row): IndexRead => (hidden ? { state: "hidden" } : readOf(row))),
         };
       } catch {
         return { standing: "unavailable", records: collections.map(() => ({ state: "unavailable" })) };

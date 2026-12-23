@@ -8,12 +8,13 @@ import { newAccount } from "../libs/atproto/accounts.check.ts";
 import { agree, issuer, toPds } from "../libs/atproto/browser-sign-in.check.ts";
 import { didDocument } from "../libs/atproto/identity.fake.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
-import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
+import { createAuthDatabase } from "../libs/auth/index.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createMemberGrants } from "./atproto-runtime.ts";
-import { sealer, silent } from "./test-member-grants.ts";
+import { sealer, sessionsOver, signInOver, silent } from "./test-member-grants.ts";
 
 const ROUNDS = Number(process.env.ROUNDS ?? 20);
 const MEMBERS = 5;
@@ -27,25 +28,23 @@ beforeAll(async () => {
 afterAll(() => postgres?.stop());
 
 const members = new Map<string, unknown>();
-const open: Pool[] = [];
+const open: Pick<Pool, "close">[] = [];
 afterEach(async () => {
   for (const pool of open.splice(0)) await pool.close();
 });
 
 /** An API process, for every member. */
 async function startProcess() {
-  const [pool, lockPool, signInLockPool] = [
-    await postgres.connectAs(database, "backend", 4),
+  const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
   ];
-  open.push(pool, lockPool, signInLockPool);
+  open.push(pool, lockPool);
   /** Keeps the next call for a member on its way, its token already on it, until `deliver`. */
   let held: { sent: () => void; delivery: Promise<void> } | undefined;
   const grants = await createMemberGrants({
     pool,
     lockPool,
-    signInLockPool,
     userOf: () => Promise.resolve(null),
     sealer,
     log: silent,
@@ -79,22 +78,22 @@ async function member() {
   const account = await newAccount();
   const { did, handle } = account;
   members.set(did, { did, handle, didDoc: didDocument(did, issuer, [handle]) });
-  const email = `${new Bun.CryptoHasher("sha256").update(did).digest("hex")}@did.invalid`;
   const sql = (text: string) => postgres.sql(database, text);
-  await sql(`INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('', '${email}', false)`);
-  const addBrowser = (browser: string) =>
-    sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-      SELECT now() + interval '7 days', '${browser} ${did}', now(), id, '${did}'
-      FROM auth."user" WHERE email = '${email}'`);
+  const [userId] = await signUp(sql, did);
+  const addBrowser = (browser: string, session: string = crypto.randomUUID()) =>
+    sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
+      VALUES ('${session}', now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}')`);
   return {
     did,
+    account,
     addBrowser,
     async signIn(on: Process, browser: string) {
-      const answer = await agree(account, await on.client.authorize(did, { scope: SCOPE }));
-      await on.signInLock.during(async () => {
-        await on.client.callback(answer);
-        await addBrowser(browser);
-      });
+      await signInOver(
+        on,
+        did,
+        (url) => agree(account, url),
+        (session) => addBrowser(browser, session),
+      );
     },
     /** The browsers signed in as the member, oldest first. */
     async browsers() {
@@ -185,10 +184,60 @@ describe("a second sign-in", () => {
       await api.client.revoke(m.did);
       // As when the member withdraws the app's access on their own server: we still hold the credentials.
       await api.sessionStore.set(m.did, saved);
-      await m.addBrowser("still open");
+      await m.addBrowser("third");
     };
     expect(await m.call(worker, around(signInThenRevoke))).toEqual({ kind: "auth_dead" });
-    expect(await m.browsers()).toEqual([]);
+    // Only what needs their server has ended: each of them asks to reconnect.
+    expect(await m.browsers()).toEqual(["first", "second", "third"]);
+  }, 60_000);
+
+  test("a grant the server ended leaves the browser signed in, and reconnecting keeps the same session", async () => {
+    const m = await member();
+    const api = await startProcess();
+    const auth = createAuthDatabase({
+      connection: await postgres.connectionAs(database, "backend_auth"),
+      max: 4,
+      connectTimeoutS: 5,
+      log: silent,
+    });
+    open.push(auth);
+    const sessions = sessionsOver(api, auth);
+    // A browser of its own: the sign-ins of `signInOver` all come from one that has started none by name.
+    const nonce = `${"B".repeat(42)}Q`;
+    /** What the server sends the browser back with, once the member agreed. */
+    const agreed = async (started: { ok: boolean; url?: string } | "no_session") => {
+      if (started === "no_session" || started.url === undefined) throw new Error("not started");
+      return String(await agree(m.account, new URL(started.url)));
+    };
+    const signedIn = await sessions.complete(
+      await agreed(await sessions.start(m.did, nonce)),
+      nonce,
+      undefined,
+      undefined,
+    );
+    if (!signedIn.ok) throw new Error(signedIn.reason);
+    const token = signedIn.sessionToken;
+    const headers = new Headers({ authorization: `Bearer ${token}` });
+    const row = () =>
+      postgres.sql(database, `SELECT id, token, "createdAt", "expiresAt" FROM auth."session" WHERE did = '${m.did}'`);
+    const before = await row();
+    expect(await m.call(api, whoAmI)).toEqual({ kind: "ok", value: m.did });
+
+    const saved = await api.sessionStore.get(m.did);
+    if (saved === undefined) throw new Error("no credentials are stored");
+    await api.client.revoke(m.did);
+    // As when the member withdraws the app's access on their own server: we still hold the credentials.
+    await api.sessionStore.set(m.did, saved);
+    expect((await m.call(api, whoAmI)).kind).toBe("auth_dead");
+    expect((await sessions.current(headers))?.did).toBe(m.did);
+
+    const query = await agreed(await sessions.reconnect(headers, nonce));
+    expect(await sessions.complete(query, nonce, undefined, undefined, token)).toMatchObject({
+      ok: true,
+      sessionToken: token,
+    });
+    expect(await row()).toBe(before);
+    expect(await m.call(api, whoAmI)).toEqual({ kind: "ok", value: m.did });
   }, 60_000);
 
   test(`loses no session in ${ROUNDS} of them while two processes call the PDS`, async () => {

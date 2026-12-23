@@ -30,9 +30,18 @@ export const ERROR_CODES = {
   "login.state_mismatch": { status: 400, public: true },
   "login.consent_denied": { status: 403, public: true },
   "login.scope_insufficient": { status: 403, public: true },
+  "login.spaces_unsupported": { status: 403, public: true },
   "login.account_mismatch": { status: 403, public: true },
   "login.deleting": { status: 403, public: true },
+  /** The browser is signed in as someone else, who signs out first (routes/login shows how). */
+  "login.other_account": { status: 403, public: true },
+  /** The browser was signed in, in another tab, while this start was on its way. */
+  "login.already_signed_in": { status: 403, public: true },
+  /** The browser started another sign-in after this one, which only that one can finish. */
+  "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
+  /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
+  "login.reconnect": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
   "email.unavailable": { status: 503, public: true },
@@ -84,6 +93,7 @@ export const ERROR_CODES = {
   // Search and AI (Settings › Privacy).
   "discoverability.unavailable": { status: 503, public: true },
   // Follow and friend requests, and the inbox they arrive in.
+  "graph.sign_in_again": { status: 403, public: true },
   "graph.inbox_missing": { status: 409, public: true },
   "graph.blocked": { status: 403, public: true },
   "graph.requests_closed": { status: 403, public: true },

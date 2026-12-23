@@ -12,7 +12,7 @@ import { createScreenVerdicts } from "../libs/valkey/image-drafts.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 import type { NetGuard } from "../libs/egress/index.ts";
-import { identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
+import { didDocument, identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import { addPicture } from "../modules/page/pictures.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { parseHeldList } from "../modules/image/safety.ts";
@@ -63,6 +63,9 @@ const now = {
   uploads: 0,
   reported: [] as unknown[],
   tabReaders: [] as (Did | undefined)[],
+  /** Members whose server takes a request and does not answer, until each of `asked` is let go. */
+  silent: new Set<string>(),
+  asked: [] as { readonly did: string; readonly rkey: string; readonly end: () => void }[],
 };
 beforeEach(async () => {
   await postgres.sql(database, "TRUNCATE app.picture_hash");
@@ -73,9 +76,11 @@ beforeEach(async () => {
   );
   owner = `did:plc:${letters.join("")}` as Did;
   Object.assign(now, { busy: false, hash: "0".repeat(64), conversions: 0, together: 0, most: 0, uploads: 0 });
-  Object.assign(now, { reported: [], tabReaders: [] });
+  Object.assign(now, { reported: [], tabReaders: [], silent: new Set(), asked: [] });
 });
 afterEach(async () => {
+  now.silent.clear();
+  for (const { end } of now.asked) end();
   for (const end of ends.splice(0).toReversed()) await end();
   await wipeQueue(valkey, prefix);
 });
@@ -113,12 +118,15 @@ async function api({
   rkeys = RKEYS,
   limits,
   list = LISTED,
+  servers = {},
 }: {
   store?: Store;
   viewer?: Did | null;
   rkeys?: readonly string[];
   limits?: { account: number; all: number };
   list?: string;
+  /** The host of a member's own server, by DID; one each unless given. */
+  servers?: Readonly<Record<string, string>>;
 } = {}) {
   const lines: string[] = [];
   const log = createLogger({ service: "api", commit: "test", env: "test", write: (line) => void lines.push(line) });
@@ -134,32 +142,43 @@ async function api({
     IMAGE_WORKER_URL: `http://127.0.0.1:${worker.port}`,
     IMAGE_WORKER_TIMEOUT_MS: 5_000,
   } as never;
+  const identity = identityOver({
+    fetch: plcAnswering((did) => didDocument(did, `https://${servers[did] ?? `${did.slice(-8)}.pds.dev`}`)),
+  });
   const wired = wireImages(
     {
       config,
       log,
       guard: undefined as unknown as NetGuard,
-      identity: identityOver({ fetch: plcAnswering(() => undefined) }),
+      identity,
       pdsCall: () => Promise.reject(new Error("not used")),
       valkey: undefined,
     },
     held,
   );
   const missing = async () => ({ ok: false, reason: "not_found" }) as const;
-  const read = async (_did: string, rkey: string) =>
-    ({ ok: true, bytes: fileOf(rkey), pixels: { width: 1, height: 1 } }) as const;
+  const read = async (did: string, rkey: string) => {
+    if (now.silent.has(did)) {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      now.asked.push({ did, rkey, end: resolve });
+      await promise;
+      return { ok: false, reason: "unavailable" } as const;
+    }
+    return { ok: true, bytes: fileOf(rkey), pixels: { width: 1, height: 1 } } as const;
+  };
   const libraryImages = { ...wired.libraryImages, read: store === "repo" ? read : missing };
   const privateImages = { read: store === "space" ? read : missing };
   const communityImages: CommunityImagesPort = async (_group, rkey, _cid, reader, screen) => {
     now.tabReaders.push(reader);
-    return reader === undefined ? missing() : screen(await read(GROUP, rkey));
+    const file = await read(GROUP, rkey);
+    return reader === undefined ? missing() : file.ok ? screen(file) : file;
   };
   const jobs = createJobs({ valkey: VALKEY, log, prefix });
   ends.push(() => jobs.stop());
   // Answers once the queue is connected.
   await until(async () => (await jobs.exhausted()) !== undefined);
   const { screenPicture } = wirePagePictures(
-    { config, log, queueValkey: valkey },
+    { config, log, identity, queueValkey: valkey },
     { ...wired, libraryImages, privateImages },
     { communityImages },
     jobs,
@@ -215,7 +234,10 @@ async function api({
     const added = await addPicture(repo, images, owner, await upload(rkey), new Date().toISOString());
     expect(added.ok).toBe(true);
   };
-  return { get, lines, upload, save, savedFrom: libraryImages.read };
+  /** Asks for a picture's screen as a view without a turn does. */
+  const later = (did: Did, rkey: string) =>
+    screenPicture(fileOf(rkey), { store: "repo", owner: did, rkey, cid: VERSION });
+  return { get, lines, upload, save, savedFrom: libraryImages.read, later };
 }
 
 const all = (app: Awaited<ReturnType<typeof api>>, rkeys: readonly string[] = RKEYS) =>
@@ -284,6 +306,32 @@ test.each([
     const limited = () => app.lines.filter((line) => line.includes("picture.screen_limited") && line.includes(kind));
     await until(() => limited().length >= RKEYS.length - most);
     expect(now.conversions).toBeLessThanOrEqual(most);
+  },
+  30_000,
+);
+
+const NO_TURN = { ok: false, reason: "unavailable" };
+const didOf = (letter: string) => `did:plc:${letter.repeat(24)}` as Did;
+
+test.each([
+  ["one member's silent server", [didOf("b"), didOf("b"), didOf("b"), didOf("b"), didOf("b")]],
+  ["one silent server of several members", [didOf("b"), didOf("c"), didOf("d"), didOf("f"), didOf("h")]],
+])(
+  "%s does not keep the pictures of others waiting",
+  async (_what, slow) => {
+    now.busy = true;
+    const other = didOf("j");
+    const app = await api({ servers: Object.fromEntries(slow.map((did) => [did, "slow.pds.dev"])) });
+    for (const did of slow) now.silent.add(did);
+    for (const [n, did] of slow.entries())
+      expect(await app.later(did, `3jzfcijpj2z3${"abcde"[n] ?? ""}`)).toMatchObject(NO_TURN);
+    await until(() => now.asked.length > 0);
+    expect(await app.later(other, "3jzfcijpj2z4a")).toMatchObject(NO_TURN);
+    now.busy = false;
+    // Nobody asks again: the job does it.
+    await until(async () => now.conversions === 1);
+    // One of theirs is asked for at a time, and none of them was shown.
+    expect(now.asked.length).toBe(1);
   },
   30_000,
 );

@@ -12,6 +12,9 @@
 // updated". Each run gives a role the same password, so none locks another out. A test that needs other passwords makes
 // roles of its own (`rolesOfItsOwn`).
 import { createHmac, randomBytes } from "node:crypto";
+import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { SQL } from "bun";
 import type { Connection } from "@unset-sh/server-kit";
 import { CLOSE_RIGHTS, CLOSE_SPARE_DATABASES } from "./public-rights.ts";
@@ -64,6 +67,10 @@ export type TestPostgres = {
   readonly sql: (database: string, text: string) => Promise<string>;
   /** A new database with the repository's migrations applied, or those in `dir`, as the migrate image applies them. */
   readonly migratedDatabase: (dir?: string) => Promise<string>;
+  /** A new database as an older release left it, whose newest migration was `newest`. */
+  readonly olderDatabase: (newest: string) => Promise<string>;
+  /** Applies what `database` still lacks of the repository's migrations, as a deployment does. */
+  readonly bringUpToDate: (database: string) => Promise<void>;
   /** How a process connects to `database` as its runtime role, whose password is set once per run. */
   readonly connectionAs: (database: string, role: RuntimeRole) => Promise<Connection>;
   readonly empty: (database: string) => Promise<void>;
@@ -174,6 +181,23 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     env: "test",
     write: () => undefined,
   });
+  const applyMigrations = async (database: string, dir: string): Promise<void> => {
+    const connection = {
+      hostname: host,
+      port,
+      database,
+      username: "migrator",
+      password: migratorPassword,
+      tls: false as const,
+    };
+    const result = await migrateInTurn({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
+    if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
+  };
+  const migratedDatabase = async (dir = MIGRATIONS.dir): Promise<string> => {
+    const database = await createDatabase();
+    await applyMigrations(database, dir);
+    return database;
+  };
   return {
     host,
     port,
@@ -184,20 +208,20 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     migrate: migrateInTurn,
     createDatabase,
     sql,
-    migratedDatabase: async (dir = MIGRATIONS.dir) => {
-      const database = await createDatabase();
-      const connection = {
-        hostname: host,
-        port,
-        database,
-        username: "migrator",
-        password: migratorPassword,
-        tls: false as const,
-      };
-      const result = await migrateInTurn({ connection, ...MIGRATIONS, dir, log: silent, retryDelaysMs: [] });
-      if (!result.ok) throw new Error(`test migrations failed: ${result.reason}`);
-      return database;
+    migratedDatabase,
+    olderDatabase: async (newest) => {
+      const dir = mkdtempSync(join(tmpdir(), "unset-older-release-"));
+      try {
+        cpSync(MIGRATIONS.dir, dir, { recursive: true });
+        const names = readdirSync(dir).filter((name) => /^\d{14}_/.test(name));
+        if (!names.includes(newest)) throw new Error(`no migration is named ${newest}`);
+        for (const name of names) if (name > newest) rmSync(join(dir, name), { recursive: true });
+        return await migratedDatabase(dir);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
     },
+    bringUpToDate: (database) => applyMigrations(database, MIGRATIONS.dir),
     connectionAs,
     empty: async (database) => {
       const tables = await sql(

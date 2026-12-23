@@ -525,6 +525,7 @@ beforeAll(async () => {
     await savePage(erased, "public");
     await recordLevel(erased, "public");
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${erased}');
+      DELETE FROM auth.session WHERE did = '${erased}';
       DELETE FROM app.oauth_session WHERE did = '${erased}'`);
     await levels.forgetMember(erased);
   }

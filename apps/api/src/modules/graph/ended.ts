@@ -5,7 +5,7 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type { Audience } from "../../shared/records/audience.ts";
 import type { Closing, Ended, Seen, StaleGrant } from "./contracts.ts";
-import { field, idOf } from "./types.ts";
+import { field, idOf, stateOf } from "./types.ts";
 
 export function seenOf(record: unknown): Seen {
   if (record === undefined) return null;
@@ -37,6 +37,13 @@ export const STANDS = { ok: true as const, value: "stands" as const };
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
 export const madeSince = (at: unknown, askedAt: string): boolean =>
   typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
+
+/**
+ * Whether `record` is a follow that lets its owner in again after one that ended at `endedAt`: accepted, with a date that
+ * can be read and is newer. Whoever is put back on a list for a follow found there, and not just asked for, is by this.
+ */
+export const followsSince = (record: unknown, endedAt: string): boolean =>
+  stateOf(record) === "accepted" && madeSince(field(record, "createdAt"), endedAt);
 
 /** What an answer calls `request` by: its id, or the version of one that has none. */
 export const nameOf = (request: unknown): string | undefined => {

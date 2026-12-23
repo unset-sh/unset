@@ -17,8 +17,11 @@ export type CodesOf<Route> = Route extends { response: infer Responses }
 export const refusal = (code: ErrorCode, sessionEnded = false): Refusal =>
   sessionEnded ? { ok: false, code, sessionEnded: true } : { ok: false, code };
 
-/** The codes after which the session cannot be used again: the cookie goes and the member signs in. */
-const ENDED = new Set(["no_session", "session_ended"]);
+/**
+ * The code after which the session cannot be used again: the cookie goes and the member signs in. Not `session_ended`,
+ * the end of their AT Protocol grant: they stay signed in and reconnect (`login.reconnect`).
+ */
+const NO_SESSION = "no_session";
 
 /** The problem code of a refusal, or null when the body is not one of backend's problem documents. */
 export function codeOf(error: { value: unknown }): string | null {
@@ -38,7 +41,7 @@ export function mapped(error: { value: unknown }, table: Readonly<Record<string,
   const code = codeOf(error);
   const known = code !== null && Object.hasOwn(table, code) ? table[code] : undefined;
   if (known === undefined) throw new AppError("service.unavailable");
-  return refusal(known, code !== null && ENDED.has(code));
+  return refusal(known, code === NO_SESSION);
 }
 
 /** Runs one call; anything that throws on the way (a body Eden cannot read) is `service.unavailable`, or of unknown outcome where a change's answer was lost; cause kept. */

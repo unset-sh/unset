@@ -106,6 +106,8 @@ export const ChatPasskeys = closed({
 });
 export const ChatPasskeyForbidden = Problem(403, ["untrusted_origin", "passkey_required"]);
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);
+/** `busy`: serve.ts holds only so many copies at once. */
+export const SpaceCopyUnavailable = Problem(503, ["chat_unavailable", "busy"]);
 
 /** What the reporter's browser decrypted; the composer holds 4000 characters. */
 const ReportedLine = closed({
@@ -128,7 +130,7 @@ export const DoorSafetyRefused = {
   404: NoContact,
   409: Problem(409, ["inbox_missing"]),
   502: Problem(502, ["failed"]),
-  503: Problem(503, ["chat_unavailable", "pds_unreachable", "reports_unavailable"]),
+  503: Problem(503, ["busy", "chat_unavailable", "pds_unreachable", "reports_unavailable"]),
 };
 
 /** A key copy's file is at most 5 MiB (packages/lexicons/lexicons/sh/unset/chat/keyBackup.json), carried as base64url. */

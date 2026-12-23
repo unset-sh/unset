@@ -18,6 +18,11 @@ describe("where a browser may return to an agent", () => {
     expect(returnAddress(address)).toBe(address);
   });
 
+  test("an address it may return to holds no character a header refuses", () => {
+    for (const start of ["https://agent.example/cb", "com.example.app:/cb", "com.example.app:cb"])
+      expect(returnAddress(`${start}\u0001?state=\u0001\u007f\r\n\u00e9`)).toMatch(/^[\x21-\x7e]+$/);
+  });
+
   test.each([
     "http://agent.example/callback",
     "http://127.0.0.1.agent.example/callback",

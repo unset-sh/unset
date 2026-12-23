@@ -133,7 +133,7 @@
       {sending === null ? "A JPEG, PNG, WebP or AVIF, up to 30 MB." : `Adding ${sending}…`}
     </Field.Description>
     <LibraryPicker disabled={sending !== null} onpick={(chosen) => sending === null && void add(chosen)} />
-    {#if failure !== null}<PictureProblem id="{id}-file-error" message={failure.message} signIn={failure.signIn} />{/if}
+    {#if failure !== null}<PictureProblem id="{id}-file-error" {failure} />{/if}
     {#if stillRefused !== undefined}<Field.Error>{stillRefused}</Field.Error>{/if}
   </Field.Field>
   {#if use !== undefined}
