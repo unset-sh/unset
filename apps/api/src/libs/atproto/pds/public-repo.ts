@@ -46,7 +46,7 @@ export async function readPublicRepo(
     const left = listingAllowance();
     const records: Extract<PublicRepo, { ok: true }>["records"][number][] = [];
     for (const collection of collections)
-      for await (const page of publicRecords(client, collection, left))
+      for await (const page of publicRecords(client, collection, left, true))
         records.push(...page.map((record) => ({ collection, ...record })));
     // A repo holds one record at each key, so a list that names one twice is not the list of a repo.
     const named = new Set(records.map(({ collection, rkey }) => `${collection}/${rkey}`));

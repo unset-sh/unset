@@ -90,14 +90,16 @@ async function askPage(ask: (page: PageQuery) => Promise<Page>, cursor: string |
 /**
  * The entries of each page of a listing. `ask` answers one page, its size taken from `left` (`charge`). An entry that
  * does not say what it is about (`names`) throws: left out, the listing would be taken for whole without it. What else
- * an entry holds is for the caller to judge. The listing ends only at a page
- * without a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"). A cursor that comes again says neither that the
- * listing ended nor what follows, so it throws, on an empty page too.
+ * an entry holds is for the caller to judge. The listing ends at a page without
+ * a cursor (atproto.com/specs/xrpc, "Cursors and Pagination"), or at an empty page that repeats the cursor it was asked
+ * with; any other repeated cursor would never end. With `clearEnd`, for a caller that takes what is not listed for
+ * deleted, only a page without a cursor ends it.
  */
 export async function* pagesOf(
   ask: (page: PageQuery) => Promise<Page>,
   names: (entry: Json) => boolean,
   left: Allowance,
+  clearEnd = false,
 ): AsyncGenerator<readonly Json[]> {
   const seen = new Set<string>();
   let cursor: string | undefined;
@@ -114,7 +116,7 @@ export async function* pagesOf(
       typeof entry === "object" && entry !== null && names(entry as Json);
     if (!entries.every(usable)) throw new Error("The listing holds an entry that names nothing");
     yield entries;
-    if (next === undefined) return;
+    if (next === undefined || (!clearEnd && entries.length === 0 && next === cursor)) return;
     if (seen.has(next)) throw new Error("The listing repeated a cursor");
     seen.add(next);
     cursor = next;
