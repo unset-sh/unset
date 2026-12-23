@@ -209,6 +209,20 @@ describe("someone who deleted their account and signs in again", () => {
     expect([await namedIn(MEMBER), await standing()]).toEqual([[], "gone"]);
   });
 
+  test("and never agrees is signed out as their grant ends, by the clean-up itself", async () => {
+    const { api, token } = await returned();
+    await monthOld();
+    expect(await api.sweepSignUps()).toBe(1);
+    // Without the key that takes a session along with its grant.
+    await admin(`ALTER TABLE auth.session DROP CONSTRAINT session_did_fkey`);
+    const cleaning = await start("grant");
+    void cleaning.finishDeletions().catch(() => undefined);
+    await cleaning.stopped;
+    expect(await admin(`SELECT count(*) FROM app.oauth_session`)).toBe("0");
+    expect(await admin(`SELECT count(*) FROM auth.session`)).toBe("0");
+    expect(await api.signedInAs(token)).toBeNull();
+  });
+
   test("a sign-up whose clean-up began, and who agrees instead, is here again", async () => {
     const { api, token } = await returned();
     await monthOld();

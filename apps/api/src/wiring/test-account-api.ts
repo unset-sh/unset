@@ -7,7 +7,12 @@ import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createAccounts, createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
-import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
+import {
+  createErasureRetry,
+  createSessionsEnd,
+  createSignUpSweep,
+  createUserErasure,
+} from "../libs/auth/user-erasure.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -110,6 +115,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
         rows: { forget: step("rows", (member: Parameters<MemberRows["forget"]>[0]) => rows.forget(member)) },
         erased: { begin: step("start", (did: Did) => erased.begin(did)) },
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: step("grant", (did: Did, deadline: AbortSignal) => grant.end(did, deadline)),
         facts: { forgetMember: step("facts", (did: Did) => createProfileLevels(backend).forgetMember(did)) },
       },

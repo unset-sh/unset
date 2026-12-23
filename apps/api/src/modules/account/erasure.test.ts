@@ -38,6 +38,7 @@ function ports(
       },
     },
     forgetPlugins: async () => run("plugins"),
+    endSessions: async () => {},
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },

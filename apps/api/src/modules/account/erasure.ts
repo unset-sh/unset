@@ -98,6 +98,8 @@ export type ErasurePorts = {
    * have let one in, and what that member has now is not the erasure's to take.
    */
   readonly stillAlone: () => Promise<boolean>;
+  /** Signs every browser of the user out. A deletion did so as it started; an abandoned sign-up may still have one. */
+  readonly endSessions: (userId: string) => Promise<void>;
   /** Revokes the AT Protocol grant and deletes its token set (libs/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
@@ -167,7 +169,10 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
     await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();
-  await step("grant", () => ports.endGrant(member.did, deadline));
+  await step("grant", async () => {
+    await ports.endSessions(member.userId);
+    await ports.endGrant(member.did, deadline);
+  });
   // A request from another browser could have made a row again while sessions were live; with the grant gone, one more
   // pass is final.
   await chatAndRows();

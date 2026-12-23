@@ -16,6 +16,7 @@ import {
   createSessions,
   disconnectAllAgents,
   type MethodChanges,
+  createSessionsEnd,
   createUserErasure,
 } from "../libs/auth/index.ts";
 import { createAuthExport } from "../libs/auth/member-user.ts";
@@ -82,6 +83,7 @@ export function wireAuth(
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: (did, erasure) => groupGrantEnds.retire(did, erasure),
         facts,

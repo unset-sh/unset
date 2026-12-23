@@ -23,7 +23,12 @@ import { createChatSessionEndStore } from "../libs/postgres/chat-session-end-sto
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
+import {
+  createErasureRetry,
+  createSessionsEnd,
+  createSignUpSweep,
+  createUserErasure,
+} from "../libs/auth/user-erasure.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
 import { END_LEASES, endHolders, deletionStartsFirst } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
@@ -229,6 +234,7 @@ beforeAll(async () => {
         rows: createMemberRows(backend),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: () => endingGroups(),
         facts,

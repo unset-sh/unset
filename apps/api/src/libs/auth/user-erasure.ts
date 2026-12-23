@@ -64,6 +64,13 @@ export function createUserErasure(database: AuthDatabase, eraseRest: EraseRest) 
   };
 }
 
+/** Ends every session of a user, for the erasure's grant step. */
+export function createSessionsEnd({ db }: AuthDatabase) {
+  return async (userId: string): Promise<void> => {
+    await db.delete(schema.session).where(eq(schema.session.userId, userId));
+  };
+}
+
 export type ErasureRetryOptions = {
   readonly database: AuthDatabase;
   readonly eraseUser: ReturnType<typeof createUserErasure>;
