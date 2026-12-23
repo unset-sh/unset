@@ -125,6 +125,12 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     },
   ]);
   if (!made.ok) throw new Error(made.failure);
+  if (start === "private") {
+    // A card is private on a page that everyone sees; without one it could not be opened.
+    const record = { $type: PAGE_COLLECTION, createdAt: NOW, visibility: "public", cards: [] };
+    const paged = await batch("public", () => [{ op: "create", collection: PAGE_COLLECTION, rkey: "self", record }]);
+    if (!paged.ok) throw new Error(paged.failure);
+  }
   const move = (level: Visibility | null) => setCardVisibility(moves, did, KEY, null, level);
   return {
     did,
@@ -152,6 +158,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
         narrowings,
         private: stores.private,
         audiences,
+        active: () => Promise.resolve(true),
       }),
     /** What is in the audience's space: the text of its card, and how many cards its page names. */
     async copy(audience: Audience) {

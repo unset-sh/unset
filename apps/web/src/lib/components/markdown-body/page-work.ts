@@ -11,8 +11,12 @@ export const linesWork = (code: string): number => code.split("\n").length * 16_
 /** Room for two million characters of prose, 350,000 characters dense with Markdown, or 25,000 lines of code. */
 const PAGE_WORK = 400_000_000;
 
+/** Milliseconds for colouring all of a page's code, which a reader's browser does on the page's own thread. */
+const PAGE_COLOURING_MS = 500;
+
 export class PageWork {
   #left = PAGE_WORK;
+  #colouringMs = PAGE_COLOURING_MS;
 
   get left(): number {
     return this.#left;
@@ -23,6 +27,23 @@ export class PageWork {
     if (work > this.#left) return false;
     this.#left -= work;
     return true;
+  }
+
+  /** Colours code within the time the page has left. The time it took is given back as a `share`'s work is. */
+  colouring<T extends { readonly ms: number }>() {
+    let spent = 0;
+    const free = () => {
+      this.#colouringMs += spent;
+      spent = 0;
+    };
+    const run = (colour: (within: number) => T): T => {
+      free();
+      const coloured = colour(Math.max(0, this.#colouringMs));
+      spent = coloured.ms;
+      this.#colouringMs -= spent;
+      return coloured;
+    };
+    return { run, free };
   }
 
   /** What `draw` gives. Its share of the page is given back when it runs again, or when `free` is called. */

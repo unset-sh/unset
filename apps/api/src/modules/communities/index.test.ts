@@ -114,6 +114,9 @@ describe("communities anyone can find", () => {
   });
 });
 
+/** What the authorizer answers a member about their own writes. */
+const ownWrites = { may: () => Promise.resolve("allow" as const) };
+
 describe("a member and their communities", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
   const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -139,6 +142,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         membership: membership({
           communitiesOf: async (member) => {
             asked.push(member);
@@ -195,6 +199,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -227,6 +232,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -270,11 +276,33 @@ describe("a member and their communities", () => {
     expect(joins).toEqual([[ME, GROUP, "Why join?\nFun\n\nWhere do you ride?\nHills"]]);
   });
 
+  test("nobody asks to join while the host does not say how the community lets people in", async () => {
+    let joins = 0;
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: ownWrites,
+        communities: riders,
+        membership: membership({
+          standing: async () => ({ ok: true, value: { status: "none", admits: false, tabs: ["public"] } }),
+          join: async () => {
+            joins += 1;
+            return { ok: true, value: "pending" };
+          },
+        }),
+      }),
+    );
+    const answer = await call(app, "PUT", "/me/communities/riders.c.unset.test");
+    expect([answer.status, ((await answer.json()) as { code: string }).code]).toEqual([503, "host_unreachable"]);
+    expect(joins).toBe(0);
+  });
+
   test("an open community takes no answers, and its join form is never read", async () => {
     const joins: (string | undefined)[] = [];
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -321,7 +349,7 @@ describe("a member and their communities", () => {
       rules: [{ title: "Be kind" }],
       questions: ["Why join?"],
     });
-    const app = internalApi(testDeps({ sessions: signedIn, communities: riders, joinForms }));
+    const app = internalApi(testDeps({ sessions: signedIn, authorizer: ownWrites, communities: riders, joinForms }));
     const save = (target: ReturnType<typeof internalApi>, body: unknown) =>
       target.handle(
         new Request("http://backend/communities/riders.c.unset.test/join-form", {
@@ -367,11 +395,12 @@ describe("a member and their communities", () => {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
+          authorizer: ownWrites,
           communities: riders,
           membership: membership({
             standing: async () => ({
               ok: true,
-              value: { status: "none", admits: false, tabs: ["public"] },
+              value: { status: "none", joinPolicy: "open", admits: false, tabs: ["public"] },
             }),
             join: async () => ({ ok: false, failure }),
           }),
@@ -388,6 +417,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           leave: async () => (lastAdmin ? { ok: false, failure: "last_admin" } : { ok: true, value: null }),
@@ -406,6 +436,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           members: async (_member, _group, from) =>
@@ -435,6 +466,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           answer: async (member, group, requester, admit) => {
@@ -462,6 +494,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           standing: async () => ({
@@ -498,6 +531,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({ leave: async () => ({ ok: true, value: null }) }),
         notices: createCommunityNotices({
@@ -523,6 +557,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () =>
@@ -577,6 +612,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         // The slow one's name never comes: anyone can put a host that hangs behind theirs.
         memberHandle: (did) => {
@@ -616,6 +652,105 @@ describe("a member and their communities", () => {
       });
     });
 
+    test("are left out while the host of their account does not serve it, without a word, and are let in by nobody", async () => {
+      const admitted: Did[] = [];
+      const port = membership({
+        members: async () => ({
+          ok: true,
+          value: { members: [VERIFIED, LAPSED].map((did) => ({ did, roles: ["member"] })), cursor: "next" },
+        }),
+        joined: async () => ({
+          ok: true,
+          value: { joined: [VERIFIED, LAPSED].map((did) => ({ did, createdAt: at })), more: false },
+        }),
+        standing: async () => ({
+          ok: true,
+          value: {
+            status: "member",
+            admits: true,
+            tabs: ["public", "members", "admins"],
+            requests: [VERIFIED, LAPSED].map((did) => ({ did, createdAt: at })),
+          },
+        }),
+        answer: async (_member, _group, requester) => (admitted.push(requester), { ok: true, value: null }),
+      });
+      const away = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: ownWrites,
+          communities: riders,
+          memberHandle: async (did) => verdicts.get(did) ?? { status: "invalid" },
+          membership: port,
+          inactiveAmong: async (dids) => new Set(dids.filter((did) => did === LAPSED)),
+        }),
+      );
+      const riding = "/communities/riders.c.unset.test";
+      const answer = async (path: string) => (await call(away, "GET", path)).json();
+      const dee = { did: VERIFIED, handle: "dee.unset.test" };
+      expect(await answer(`${riding}/members`)).toEqual({ data: [{ ...dee, roles: ["member"] }], cursor: "next" });
+      expect(((await answer(`/me${riding}`)) as { requests: unknown }).requests).toEqual([{ ...dee, createdAt: at }]);
+      expect(await answer(`${riding}/activity`)).toEqual({
+        data: [
+          { kind: "joined", ...dee, at },
+          { kind: "asked", ...dee, at },
+        ],
+      });
+      expect((await call(away, "PUT", `${riding}/members/${LAPSED}`)).status).toBe(403);
+      // Turning them down only takes away.
+      expect((await call(away, "DELETE", `${riding}/requests/${LAPSED}`)).status).toBe(204);
+      expect(admitted).toEqual([LAPSED]);
+      expect((await call(away, "PUT", `${riding}/members/${VERIFIED}`)).status).toBe(204);
+    });
+
+    test("are not named to someone whose own account is inactive, who may still see where they stand to leave", async () => {
+      const as = async (decision: "allow" | "deny" | "unavailable") => {
+        const app = internalApi(
+          testDeps({
+            sessions: signedIn,
+            authorizer: { may: () => Promise.resolve(decision) },
+            communities: riders,
+            memberHandle: async (did) => verdicts.get(did) ?? { status: "invalid" },
+            membership: membership({
+              standing: async () => ({
+                ok: true,
+                value: {
+                  status: "member",
+                  admits: true,
+                  tabs: ["public"],
+                  requests: [{ did: VERIFIED, createdAt: at }],
+                },
+              }),
+            }),
+          }),
+        );
+        const answer = await call(app, "GET", "/me/communities/riders.c.unset.test");
+        expect(answer.status).toBe(200);
+        return (await answer.json()) as Record<string, unknown>;
+      };
+      expect(await as("allow")).toMatchObject({ status: "member", admits: true, requests: [{ did: VERIFIED }] });
+      for (const decision of ["deny", "unavailable"] as const) {
+        const standing = await as(decision);
+        expect(standing).toMatchObject({ status: "member", admits: false });
+        expect(standing).not.toHaveProperty("requests");
+        expect(standing).not.toHaveProperty("moreRequests");
+      }
+    });
+
+    test("cannot be listed while nobody can say who is away", async () => {
+      const unsure = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: ownWrites,
+          communities: riders,
+          membership: membership({
+            members: async () => ({ ok: true, value: { members: [{ did: VERIFIED, roles: ["member"] }] } }),
+          }),
+          inactiveAmong: () => Promise.reject(new Error("the database is down")),
+        }),
+      );
+      expect((await call(unsure, "GET", "/communities/riders.c.unset.test/members")).status).toBe(500);
+    });
+
     test("are named so in the requests waiting and in the activity too", async () => {
       const standing = (await read("/me/communities/riders.c.unset.test")) as { requests: unknown };
       expect(standing.requests).toEqual(named.map((each) => ({ ...each, createdAt: at })));
@@ -631,6 +766,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({ ok: false, failure: "host_unreachable" }),
@@ -647,6 +783,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({
@@ -670,6 +807,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           joined: async () => ({
@@ -702,6 +840,7 @@ describe("a member and their communities", () => {
     const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
     const WEBP = new Uint8Array([1, 2, 3]);
     const set: [Did, Did, Uint8Array | null, string][] = [];
+    const saved: unknown[] = [];
     let answer:
       | { ok: true; value: null }
       | { ok: false; failure: "forbidden" }
@@ -709,9 +848,11 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         images: {
           draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
+          saved: async (did, ids) => void saved.push([did, ids]),
         },
         membership: membership({
           avatar: async () => ({ ok: true, value: { cid: "about-1", avatar: "file-1" } }),
@@ -748,6 +889,8 @@ describe("a member and their communities", () => {
     // One that names no version changes nothing, whatever the group would answer.
     answer = { ok: true, value: null };
     expect((await remove("")).status).toBe(409);
+    // Only the draft that became the avatar.
+    expect(saved).toEqual([[ME, [DRAFT_ID]]]);
     expect(set).toEqual([
       [ME, GROUP, WEBP, "about-1"],
       [ME, GROUP, WEBP, "about-1"],
@@ -764,6 +907,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabLease: {
           run: (name, save) => {
@@ -798,6 +942,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         membership: membership({
           setJoinPolicy: async (member, group, joinPolicy) => {
@@ -831,6 +976,7 @@ describe("a member and their communities", () => {
     const unknown = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: async () => ({ ok: false, reason: "not_found" }),
       }),
     );
@@ -838,6 +984,7 @@ describe("a member and their communities", () => {
     const none = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: undefined,
         membership: undefined,
       }),
@@ -870,7 +1017,7 @@ describe("a member and their communities", () => {
     expect(await open.json()).toEqual({
       cards: [{ kind: "text", text: "Welcome." }],
     });
-    const member = internalApi(testDeps({ sessions: signedIn, communities: riders, tabs }));
+    const member = internalApi(testDeps({ sessions: signedIn, authorizer: ownWrites, communities: riders, tabs }));
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/members")).status).toBe(200);
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/admins")).status).toBe(200);
     expect((await call(member, "GET", "/communities/riders.c.unset.test/tabs/owners")).status).toBe(422);
@@ -885,6 +1032,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabs: async () => ({ ok: false, failure: "forbidden" }),
       }),
@@ -923,6 +1071,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async (member, group, tab) => {
           asked.push([member, group, tab]);
@@ -936,7 +1085,7 @@ describe("a member and their communities", () => {
           method: "PATCH",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
-            documents: [{ rkey: "", cid: "", text: "Welcome." }],
+            documents: [{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "Welcome." }],
           }),
         }),
       );
@@ -958,6 +1107,7 @@ describe("a member and their communities", () => {
     const BLOB_CID = "bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku";
     const FILE = { $type: "blob", ref: { $link: BLOB_CID }, mimeType: "image/webp", size: 3 } as const;
     const draftsAsked: unknown[] = [];
+    const draftsSaved: unknown[] = [];
     const written: { collection: string; record: unknown }[][] = [];
     let upload: CardRepo["uploadPicture"] = async () => ({ ok: true, file: FILE });
     const repo: CardRepo = {
@@ -977,6 +1127,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async () => ({ ok: true, value: repo }),
         images: {
@@ -987,6 +1138,7 @@ describe("a member and their communities", () => {
               ? { webp: new Uint8Array([82, 73, 70]), width: 640, height: 480 }
               : undefined;
           },
+          saved: async (did: Did, ids: readonly string[]) => void draftsSaved.push([did, ids]),
         },
       }),
     );
@@ -1000,6 +1152,7 @@ describe("a member and their communities", () => {
               {
                 rkey: "",
                 cid: "",
+                key: "3jzfcijpj2z2k",
                 content: { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: "Ride" }] },
               },
             ],
@@ -1014,6 +1167,7 @@ describe("a member and their communities", () => {
     upload = async () => ({ ok: false, code: "image_limit" });
     const limited = (await (await save()).json()) as { refused: unknown[] };
     expect(limited.refused).toEqual([{ rkey: "", index: 0, code: "image_limit", field: "images/0" }]);
+    expect(draftsSaved).toEqual([[ME, ["8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f"]]]);
   });
 
   test("a tab's pictures are listed for an admin the host lets write there, and refused to anyone else", async () => {
@@ -1045,6 +1199,7 @@ describe("a member and their communities", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: ownWrites,
         communities: riders,
         tabStore: async (_member, _group, tab) =>
           tab === "public" ? { ok: true, value: repo } : { ok: false, failure: "forbidden" },

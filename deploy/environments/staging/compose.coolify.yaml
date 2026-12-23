@@ -1703,6 +1703,18 @@ services:
         source: ./deploy/services/searxng/extension/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: ./deploy/services/searxng/extension/unset_engine_limit.py
+        target: /usr/local/searxng/searx/plugins/unset_engine_limit.py
+        type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: ./deploy/services/searxng/extension/unset_private_log.py
+        target: /usr/local/searxng/searx/plugins/unset_private_log.py
+        type: bind
   smokescreen:
     cap_drop:
       - ALL
@@ -2033,17 +2045,21 @@ services:
       - --entrypoints.websecure.asdefault=true
       - --entrypoints.websecure.http.tls=true
       - --entrypoints.websecure.http.aliasheadersstrategy=delete
+      - --entrypoints.websecure.http.middlewares=no-outside-trace@file
       - --entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16
       - --entrypoints.pdssecure.address=:8444
       - --entrypoints.pdssecure.http.tls=true
       - --entrypoints.pdssecure.http.aliasheadersstrategy=delete
+      - --entrypoints.pdssecure.http.middlewares=no-outside-trace@file
       - --entrypoints.pdsapex.address=127.0.0.1:8445
       - --entrypoints.pdsapex.http.tls=true
       - --entrypoints.pdsapex.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsapex.http.middlewares=no-outside-trace@file
       - --entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32
       - --entrypoints.pdsinternal.address=:443
       - --entrypoints.pdsinternal.http.tls=true
       - --entrypoints.pdsinternal.http.aliasheadersstrategy=delete
+      - --entrypoints.pdsinternal.http.middlewares=no-outside-trace@file
       - --providers.file.directory=/etc/traefik/dynamic
       - --providers.file.watch=true
       - --experimental.localplugins.requestid.modulename=github.com/unset-sh/requestid

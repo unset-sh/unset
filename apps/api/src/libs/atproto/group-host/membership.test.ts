@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { sessionOver } from "../pds/test-session.ts";
+import type { HostedGroups } from "./hosted.ts";
 import { createGroupMembership } from "./membership.ts";
 
 const HOST = "did:web:groups.unset.test";
@@ -24,7 +25,11 @@ function membership(
   host: (method: string, asked: Asked) => Response,
   auth: Awaited<ReturnType<PdsCall>> | undefined = undefined,
   asTheGroup: (path: string, body: unknown) => Response = () => Response.json({ results: [{}] }),
-  { member: as = ME, stillHeld = true }: { member?: Did; stillHeld?: boolean } = {},
+  {
+    member: as = ME,
+    stillHeld = true,
+    hosted = async () => ({ ok: true, handle: "riders.c.unset.test" }),
+  }: { member?: Did; stillHeld?: boolean; hosted?: HostedGroups } = {},
 ) {
   const asked: Asked[] = [];
   const wrote: { space: string; path: string; body: unknown }[] = [];
@@ -50,6 +55,7 @@ function membership(
     url: new URL("https://groups.unset.test"),
     did: HOST,
     pdsCall,
+    hosted,
     stillHeld: async () => stillHeld,
     asGroup: async (member, group, space) => {
       expect([member, group]).toEqual([as, GROUP]);
@@ -93,6 +99,41 @@ describe("a member's dealings with groups", () => {
     expect(signed).toEqual([{ aud: HOST, lxm: "org.atgrp.internal.getActorGroups" }]);
     expect(asked[0]?.auth).toBe("Bearer jwt-for-org.atgrp.internal.getActorGroups");
     expect(asked[0]?.query.get("actor")).toBe(ME);
+  });
+
+  test("the list has only this host's groups, by their verified handles", async () => {
+    const [other, away] = [ASKER, "did:plc:dddddddddddddddddddddddd"];
+    const list = (hosted: HostedGroups) =>
+      membership(
+        () => Response.json({ groups: [other, GROUP, away].map((did) => ({ did, handle: "said.example.com" })) }),
+        undefined,
+        undefined,
+        { hosted },
+      ).port.communitiesOf(ME);
+    const answers: Record<string, Awaited<ReturnType<HostedGroups>>> = {
+      [other]: { ok: false, reason: "not_found" },
+      [GROUP]: { ok: true, handle: "riders.c.unset.test" },
+    };
+    // One whose lookup got no answer is left out, and the list says it goes on.
+    expect(await list(async (did) => answers[did] ?? { ok: false, reason: "unavailable" })).toEqual({
+      ok: true,
+      value: { communities: [{ did: GROUP, handle: "riders.c.unset.test" }], more: true },
+    });
+    expect(await list(async (did) => answers[did] ?? { ok: false, reason: "not_found" })).toEqual({
+      ok: true,
+      value: { communities: [{ did: GROUP, handle: "riders.c.unset.test" }], more: false },
+    });
+    expect(await list(async () => ({ ok: false, reason: "unavailable" }))).toEqual({
+      ok: false,
+      failure: "host_unreachable",
+    });
+  });
+
+  test("a community's name is listed without direction controls", async () => {
+    const { port } = membership(() =>
+      Response.json({ groups: [{ did: GROUP, handle: "riders.c.unset.test", displayName: "\u202Etesnu" }] }),
+    );
+    expect(await port.communitiesOf(ME)).toMatchObject({ value: { communities: [{ displayName: "tesnu" }] } });
   });
 
   test("standing reads the viewer's membership, request and whether they admit", async () => {

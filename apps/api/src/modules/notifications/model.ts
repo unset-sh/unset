@@ -2,7 +2,7 @@
 // this schema's type until it is named here too.
 import { t } from "elysia";
 import { MAX_ACCOUNT_NAME } from "../../shared/identity/index.ts";
-import { PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
+import { CURSOR, PAGE_LIMIT, REASONS } from "../../shared/notifications.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
 
@@ -24,20 +24,22 @@ export const NotificationEntry = closed({
   place: t.Nullable(t.String({ minLength: 1, maxLength: 200 })),
   sentAt: t.String({ format: "date-time" }),
   seen: t.Boolean(),
+  /** Present when this browser asked for what the entry reports: it cannot dismiss it. */
+  own: t.Optional(t.Literal(true)),
 });
 
 /** One page, newest first. `cursor` is present when older entries exist; send it back as `?cursor=` for the next page. */
 export const NotificationList = closed({
   data: t.Array(NotificationEntry),
   count: t.Integer({ minimum: 0, maximum: 10 }),
-  cursor: t.Optional(t.String({ format: "uuid" })),
+  cursor: t.Optional(t.String({ pattern: CURSOR.source })),
   /** Present when entries wait unlisted because the caller's notification settings could not be read yet. */
   waiting: t.Optional(t.Literal(true)),
 });
 
 export const NotificationQuery = t.Object({
   limit: t.Optional(t.Numeric({ minimum: 1, maximum: PAGE_LIMIT })),
-  cursor: t.Optional(t.String({ format: "uuid" })),
+  cursor: t.Optional(t.String({ pattern: CURSOR.source })),
 });
 
 const uuid = t.String({ format: "uuid" });

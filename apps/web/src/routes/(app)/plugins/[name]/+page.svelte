@@ -1,9 +1,7 @@
 <script lang="ts">
-  // A plugin's page: its UI in a sandboxed frame with no origin and no network. Each time the frame loads, this page
-  // hands it one end of a private channel; the frame asks for backend runs over it, and the page sends each through
-  // the `invoke` action and answers on the same channel with the request's `id`.
+  // A plugin's page: its UI in a sandboxed frame with no origin (lib/plugins/plugin-frame.svelte). The frame asks for
+  // backend runs over the channel it was given, and this page sends each through the `invoke` action.
   import { asOpened } from "#lib/shell/opened-for.ts";
-  import { onMount } from "svelte";
   import { applyAction, deserialize } from "$app/forms";
   import { invalidate } from "$app/navigation";
   import { resolve } from "$app/paths";
@@ -11,26 +9,16 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PluginSettingsForm from "#lib/plugins/plugin-settings-form.svelte";
-  import { openFrameChannel } from "#lib/plugins/frame-channel.ts";
+  import PluginFrame from "#lib/plugins/plugin-frame.svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
-  let frame: HTMLIFrameElement | undefined = $state();
-  let listening = $state(false);
-  let port: MessagePort | undefined;
   /** Why the plugin shown runs no more: it is no longer the one installed. */
   let changed = $state<string>();
-  onMount(() => {
-    listening = true;
-    return () => port?.close();
-  });
-
-  function connect() {
-    port?.close();
-    // What this frame shows, whatever the page's data says later.
-    const { opened } = data;
-    if (frame?.contentWindow) port = openFrameChannel(frame.contentWindow, (input) => invoke(input, opened));
-  }
+  /** The frame's address, without `opened`: another one is a new opening of a plugin's page. */
+  const src = $derived(
+    `${resolve("/(app)/plugins/[name]/wrapper/[ui]", { name: data.name, ui: data.ui })}${data.at === null ? "" : `?${new URLSearchParams({ at: data.at })}`}`,
+  );
 
   async function invoke(input: unknown, opened: string): Promise<{ outcome: unknown } | undefined> {
     const body = new FormData();
@@ -102,14 +90,7 @@
       </Alert.Description>
     </Alert.Root>
   {/if}
-  <iframe
-    bind:this={frame}
-    title="{data.title} plugin"
-    src={listening
-      ? `${resolve("/(app)/plugins/[name]/frame/[ui]", { name: data.name, ui: data.ui })}${data.at === null ? "" : `#${data.at}`}`
-      : undefined}
-    sandbox="allow-scripts"
-    onload={connect}
-    class="h-96 w-full rounded-md border"
-  ></iframe>
+  {#key src}
+    <PluginFrame title="{data.title} plugin" {src} opened={data.opened} {invoke} />
+  {/key}
 </section>

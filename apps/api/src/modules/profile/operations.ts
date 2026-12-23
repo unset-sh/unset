@@ -4,6 +4,7 @@ import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import {
   type ProfileField,
   type StoredBlob,
@@ -169,6 +170,7 @@ export function createProfiles(options: ProfilesOptions) {
         return picture === undefined ? record : withAvatar(record, picture);
       });
       if (!saved.ok) return { ok: false, reason: saved.failure };
+      if (typeof raw.avatar === "string") await options.pictures.saved(did, [raw.avatar]);
       return { ok: true, profile: await profileOf(did, saved) };
     },
   };
@@ -178,7 +180,7 @@ export function createProfiles(options: ProfilesOptions) {
 export type Profiles = ReturnType<typeof createProfiles>;
 
 /** The member's public repo, as their page's level is read and written there. */
-export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "applyWrites">;
+export type PageStore = Pick<CardRepo, "latestCommit" | "loadPage" | "listRecords" | "applyWrites">;
 
 /** Why who sees the profile could not be changed. */
 export type VisibilityFailure = StoreFailure | "conflict" | "authorization_unavailable";
@@ -255,13 +257,13 @@ export function createProfileVisibility(options: VisibilityOptions) {
   };
 
   return {
-    /** The member's level, as an unfinished change holds it, and where that change stands. `stored`: what the page says. */
+    /** The member's level, as an unfinished change holds it, and where that change stands. `stored`: what the page says, null without one. */
     async get(did: Did): Promise<
       | {
           ok: true;
           visibility: Visibility;
           chosen: boolean;
-          stored: Visibility;
+          stored: Visibility | null;
           unfinished?: "moving" | "conflict";
         }
       | { ok: false; reason: StoreFailure }
@@ -276,7 +278,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
         ok: true,
         visibility: held === undefined ? stored : stricter(stored, held.level),
         chosen: chosen || held !== undefined,
-        stored,
+        stored: loaded.value === null ? null : stored,
         ...(held?.state === "moving" || held?.state === "conflict" ? { unfinished: held.state } : {}),
       };
     },
@@ -348,12 +350,16 @@ export function createProfileVisibility(options: VisibilityOptions) {
       return { ok: true, visibility, narrowing: await narrowings.begin(did, ask) };
     },
 
-    /** Finishes `held`, a change to the whole page: its level reaches the authorizer, then the page if it is still open to more. */
+    /**
+     * Finishes `held`, a change to the whole page: its level reaches the authorizer, then the page if it is still open
+     * to more. A page that has gone is not made again: only the member's own `set` makes one.
+     */
     async resume(did: Did, held: Narrowing): Promise<boolean> {
       const readAt = await readingNow();
       if (readAt === null || !(await recorded(did, held.level, readAt))) return false;
       const loaded = await load(did);
       if (!loaded.ok) return false;
+      if (loaded.value === null) return (await commitProfileAsIs(store, did, loaded.head))?.ok !== false;
       // Saved even when the page has the level already: that moves the head, so a wider page still on its way is refused.
       return (await save(did, stricter(readVisibility(loaded.value), held.level), loaded)) === undefined;
     },

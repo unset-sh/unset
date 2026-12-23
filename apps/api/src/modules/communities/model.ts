@@ -29,7 +29,7 @@ export const HandleDomainBody = closed({ domain: t.String() });
 export const FoundedBody = closed({ did: t.String(), handle: t.String() });
 
 export const FoundRefused = {
-  400: Problem(400, ["invalid_request", "name_reserved"]),
+  400: Problem(400, ["invalid_request", "name_reserved", "content_refused"]),
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing", "not_allowed", "new_member_limit"]),
   409: Problem(409, ["handle_taken"]),
@@ -126,10 +126,15 @@ export const StandingRefused = {
   404: Problem(404, ["not_found"]),
   409: Problem(409, ["join_closed", "last_admin"]),
   502: Problem(502, ["failed"]),
-  503: Problem(503, ["host_unreachable", "communities_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "host_unreachable", "communities_unavailable"]),
 } as const;
 /** Another save of the tab may keep its turn too. */
-export const TabSaveBusy = Problem(503, ["host_unreachable", "communities_unavailable", "busy"]);
+export const TabSaveBusy = Problem(503, [
+  "authorization_unavailable",
+  "host_unreachable",
+  "communities_unavailable",
+  "busy",
+]);
 
 export const MembersQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
 
@@ -235,5 +240,5 @@ export const JoinBody = t.Optional(closed({ answers: t.Array(t.String({ maxLengt
 
 export const JoinRefused = {
   ...StandingRefused,
-  400: Problem(400, ["invalid_request", "answers_needed"]),
+  400: Problem(400, ["invalid_request", "answers_needed", "content_refused"]),
 } as const;

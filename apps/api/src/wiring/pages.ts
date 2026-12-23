@@ -47,6 +47,7 @@ export function wirePages(
     // A chosen avatar is a picture draft, sent to the member's PDS as a card's picture is.
     pictures: {
       draft: (did, id) => images.draft(did, id),
+      saved: (did, ids) => images.saved(did, ids),
       upload: createWebpUpload(leasedCall),
     },
   });

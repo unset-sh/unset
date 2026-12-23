@@ -64,8 +64,8 @@ export type Watch = {
 };
 
 export type Context = {
-  /** Without the lists: only `admit` puts someone on one. */
-  readonly ports: Omit<GraphPorts, "members">;
+  /** Without the lists: only `admit` puts someone on one. Nor `foreign`, which asks first (`whileActive`). */
+  readonly ports: Omit<GraphPorts, "members" | "foreign">;
   readonly own: GraphPorts["own"];
   readonly foreign: GraphPorts["foreign"];
   readonly members: Omit<GraphPorts["members"], "add">;
@@ -88,15 +88,52 @@ export type Context = {
   /**
    * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
    * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
-   * (`settleAdmissions`), and until then the list counts for nothing here. `made`: when the follow it is for was made.
+   * (`settleAdmissions`), and until then the list counts for nothing here. Nor is anyone let in to someone whose account
+   * is inactive, which fails too.
    */
-  readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch, made?: string) => Promise<Outcome>;
+  readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch) => Promise<Outcome>;
+  /**
+   * `admit` to the followers of `owner`. For a follow just `made` the graph job still looks at the list until what this
+   * answers is called, which is once `owner` was told: a process that dies before that leaves it to tell them.
+   */
+  readonly admitFollower: (
+    owner: Did,
+    person: Did,
+    watch: Watch,
+    made: string | undefined,
+  ) => Promise<Outcome<() => Promise<unknown>>>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
   readonly followers: (me: Did) => Promise<Outcome<readonly string[]>>;
 };
 
+/** The records in someone else's inbox that ask them something or say yes. Those that end or refuse are not among them. */
+const opens = (collection: string, record: Readonly<Record<string, unknown>>): boolean =>
+  collection === REQUEST ||
+  collection === FRIEND_REQUEST ||
+  (collection === RESPONSE && record.status !== "declined") ||
+  (collection === NOTICE && record.kind === "friend-accepted");
+
+/**
+ * `foreign`, which asks right before a request or a yes of the member's is written whether their account is active: they
+ * may have waited for the lock, or for other people's servers, since it was asked last. One not written fails, so it stays
+ * to be sent.
+ */
+function whileActive({ foreign, active }: Pick<GraphPorts, "foreign" | "active">): GraphPorts["foreign"] {
+  const inactive = { ok: false, failure: "failed" } as const;
+  return {
+    ...foreign,
+    create: async (did, space, collection, rkey, record) =>
+      opens(collection, record) && !(await active(did))
+        ? inactive
+        : foreign.create(did, space, collection, rkey, record),
+    put: async (did, space, collection, rkey, record) =>
+      opens(collection, record) && !(await active(did)) ? inactive : foreign.put(did, space, collection, rkey, record),
+  };
+}
+
 export function createContext(ports: GraphPorts): Context {
-  const { own, foreign, members, ended, now } = ports;
+  const { own, members, ended, now } = ports;
+  const foreign = whileActive(ports);
   const { visit } = ports.reader;
   const reader = lexicalReader(ports.reader);
 
@@ -126,19 +163,38 @@ export function createContext(ports: GraphPorts): Context {
   });
   const watch = async (one: Did, other: Did) => watchFrom(one, other, await ended.versions(one, other));
 
-  const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
-    const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
+  const letIn = async (
+    owner: Did,
+    person: Did,
+    list: AdmittingList,
+    { since }: Watch,
+    made: string | null,
+  ): Promise<Outcome<() => Promise<unknown>>> => {
+    const admission = await ended.admitting({ owner, person, list, since, made });
     if (admission === null) return fail("failed");
+    // Last before the write.
+    if (!(await ports.active(owner))) {
+      await admission.takenOff();
+      return fail("failed");
+    }
     const added = await members.add(owner, list, [person]);
     // It may have landed all the same, so the graph job looks at the list.
     if (!added.ok) return fail(added.failure);
     const settled = !added.value.repeated;
-    if (await admission.stands(settled)) return OK;
+    if (await admission.stands(settled && made === null))
+      // The write has landed, so whoever ends this from here on takes them off the list too.
+      return { ok: true, value: () => (settled ? admission.takenOff() : Promise.resolve()) };
     const off = await members.remove(owner, list, [person]);
     if (!off.ok) return fail(off.failure);
     if (settled) await admission.takenOff();
     return fail("failed");
   };
+  const admit: Context["admit"] = async (owner, person, list, watching) => {
+    const admitted = await letIn(owner, person, list, watching, null);
+    return admitted.ok ? OK : admitted;
+  };
+  const admitFollower: Context["admitFollower"] = (owner, person, watching, made) =>
+    letIn(owner, person, "sh.unset.space.followers", watching, made ?? null);
 
   /** Whether `to` blocked or muted `about`, or `about` blocked `to`; true when that cannot be read. */
   const shutOut = async (to: Did, about: Did): Promise<boolean> => {
@@ -148,10 +204,11 @@ export function createContext(ports: GraphPorts): Context {
 
   /**
    * A pointer in `to`'s notification list, unless `to` muted `about` or either blocked the other: what the inbox hides is
-   * never announced. A block or mute that cannot be read sends nothing either, and never fails the step that sent it.
+   * never announced. Nor is anything of someone whose account is inactive. What cannot be read sends nothing either, and
+   * never fails the step that sent it.
    */
   const tell = async (to: Did, reason: TellReason, about: Did, event: string | undefined) => {
-    if (await shutOut(to, about)) return;
+    if ((await shutOut(to, about)) || !(await ports.active(about).catch(() => false))) return;
     // The port logs its own failure.
     // ast-grep-ignore: no-silent-catch
     await ports.tell(to, reason, about, event).catch(() => undefined);
@@ -172,7 +229,7 @@ export function createContext(ports: GraphPorts): Context {
     ended,
     now,
     reader,
-    handshake: createHandshake(ports),
+    handshake: createHandshake({ ...ports, foreign }),
     visit: () => (visit === undefined ? reader : lexicalReader(visit())),
     tell,
     untell,
@@ -181,6 +238,7 @@ export function createContext(ports: GraphPorts): Context {
     watch,
     watchFrom,
     admit,
+    admitFollower,
     followers,
   };
 }

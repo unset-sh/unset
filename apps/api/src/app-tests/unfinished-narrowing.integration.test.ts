@@ -763,12 +763,14 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   });
   const unpublished = createPageUnpublished(pool);
   const copies = recordedCopies({
+    active: () => Promise.resolve(true),
     unpublished: {
       ...unpublished,
       expect: (member) => ours(() => unpublished.expect(member)),
       clear: (...args) => ours(() => unpublished.clear(...args)),
     },
-    publish: (member) => publishPage(member, { pages, narrowings, private: closed.repo, audiences }),
+    publish: (member) =>
+      publishPage(member, { pages, narrowings, private: closed.repo, audiences, active: async () => true }),
     withdraw: (member) => withdrawAudience(member, audiences),
     moveLoose: async (member) => {
       const files = pictureFiles({ public: open.image, private: closed.image });
@@ -892,7 +894,11 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         }),
       },
       privateImages: { read: meanwhile.at("the picture's file", closed.image) },
-      images: { ...testDeps().images, draft: async () => ({ webp: BYTES, width: 4, height: 3 }) },
+      images: {
+        ...testDeps().images,
+        draft: async () => ({ webp: BYTES, width: 4, height: 3 }),
+        saved: async () => undefined,
+      },
       members: { has: async () => true, standing: () => standing() },
       discoverability: {
         get: async () => ({ searchEngines: true, aiSearch: false, title: "Found by this", description: "" }),
@@ -957,6 +963,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           },
           pages,
           ...copies,
+          active: () => Promise.resolve(true),
           dropAvatar: dropAvatarIn(avatarStore),
         },
         owner,
@@ -2850,7 +2857,14 @@ describe("a new card on a page that is not public", () => {
   const write = (w: World) =>
     w.ask("/me/page/documents", "PATCH", {
       documents: [
-        { rkey: "", cid: "", audience: "public", text: "my secret note", layout: { x: 0, y: 4, w: 2, h: 2 } },
+        {
+          rkey: "",
+          cid: "",
+          key: "3jzfcijpj2z2k",
+          audience: "public",
+          text: "my secret note",
+          layout: { x: 0, y: 4, w: 2, h: 2 },
+        },
       ],
     });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
@@ -2937,7 +2951,7 @@ describe("what a save sends to the public repo", () => {
     { rkey: OTHER, text: OTHER },
   ];
   const page = `${PAGE_COLLECTION}/self`;
-  const NEW = { rkey: "", cid: "", audience: "public", text: "my secret note" };
+  const NEW = { rkey: "", cid: "", key: "3jzfcijpj2z2k", audience: "public", text: "my secret note" };
   const save = (w: World, draft: object) => w.ask("/me/page/documents", "PATCH", { documents: [draft] });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]).includes("my secret note");
   /** Another app gives the page, or the card on it, to the member only. */
@@ -5100,12 +5114,367 @@ describe("the member's own list while a card is between its two places", () => {
       const saved = await w.ask("/me/page/documents", "PATCH", {
         documents: [
           { rkey: OTHER, cid: other?.cid, text: "new words", audience: "public", layout: { x: 0, y: 0, w: 2, h: 2 } },
-          { rkey: "", cid: "", text: "new card", audience: "public", layout: { x: 0, y: 4, w: 2, h: 2 } },
+          {
+            rkey: "",
+            cid: "",
+            key: "3jzfcijpj2z2k",
+            text: "new card",
+            audience: "public",
+            layout: { x: 0, y: 4, w: 2, h: 2 },
+          },
         ],
       });
       expect(saved.body).toMatchObject({ saved: [{ rkey: OTHER }, {}], conflicts: [], refused: [], unsaved: [] });
       expect(await secretOf(w)).toEqual(before as Shown);
       expect((await texts(w)).toSorted()).toEqual(["new card", "new words", SECRET]);
     }
+  });
+});
+
+describe("a card whose own level another app changes while the page job moves it", () => {
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  const uriOf = (w: World, rkey: string) => `at://${w.owner}/${CARD_COLLECTION}/${rkey}`;
+  /** The page in `store`, listing `keys`, those in `kept` for the member alone. */
+  const list = (w: World, store: Store, keys: readonly string[], kept: readonly string[], more: object = {}) =>
+    store.put(PAGE, {
+      $type: PAGE_COLLECTION,
+      createdAt: NOW,
+      ...more,
+      cards: keys.map((rkey) => ({ uri: uriOf(w, rkey), ...(kept.includes(rkey) ? { visibility: "only-me" } : {}) })),
+    });
+  const levelIn = (store: Store, w: World, rkey: string) =>
+    (store.records.get(PAGE)?.cards as { uri: string; visibility?: string }[]).find(({ uri }) => uri === uriOf(w, rkey))
+      ?.visibility;
+
+  test("a private card that followed its open page stays private once it is for the member alone", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    list(w, w.closed, [SECRET], []);
+    w.closed.afterNextPage(() => list(w, w.closed, [SECRET], [SECRET]));
+    await settle(w);
+    expect(JSON.stringify([...w.open.records])).not.toContain(SECRET);
+    expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+    expect((await w.everyone()).friend).toEqual([]);
+  });
+
+  test("one that nobody changed is still opened with its page", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    list(w, w.closed, [SECRET], []);
+    await settle(w);
+    expect((await w.everyone()).visitor).toEqual([SECRET]);
+  });
+
+  test.each([1, 3])(
+    "a card that leaves with its closed page, one of %i, keeps the level it has by then",
+    async (count) => {
+      const keys = [SECRET, OTHER, "third"].slice(0, count);
+      const w = await world(keys.map((rkey) => ({ rkey, text: rkey })));
+      const closedPage = { visibility: "friends" };
+      list(w, w.open, keys, [], closedPage);
+      w.closed.afterNextPage(() => list(w, w.open, keys, [SECRET], closedPage));
+      await settle(w);
+      expect(levelIn(w.closed, w, SECRET)).toBe("only-me");
+      expect((await w.everyone()).friend).toEqual(keys.slice(1).toSorted());
+    },
+  );
+});
+
+describe("when the member's page is not there", () => {
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  const NEW = {
+    rkey: "",
+    cid: "",
+    key: "3jzfcijpj2z2k",
+    audience: "public",
+    text: "new words",
+    layout: { x: 0, y: 4, w: 2, h: 2 },
+  };
+  const save = (w: World, documents: readonly object[], more: object = {}) =>
+    w.ask("/me/page/documents", "PATCH", { documents, ...more });
+  const inRepo = (w: World) => JSON.stringify([...w.open.records]);
+  /** Another app deletes the page's own record; the member's space keeps what it had. */
+  const deletePage = (w: World) => w.open.records.delete(PAGE);
+  /** Someone who has saved a profile and nothing else. */
+  const newcomer = async () => {
+    const w = await world([]);
+    for (const store of [w.open, w.closed]) store.records.delete(PAGE);
+    await w.index();
+    return w;
+  };
+
+  test("a save from an editor that had one is a conflict, and writes nothing to either store", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER, level: "only-me" },
+    ]);
+    const own = (await w.own()).cards.find((card) => card.rkey === OTHER);
+    deletePage(w);
+    const before = [inRepo(w), JSON.stringify([...w.closed.records])];
+    const { status, body } = await save(w, [NEW, { rkey: OTHER, cid: own?.cid, audience: "public", text: "changed" }]);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ saved: [], refused: [], unsaved: [], conflicts: [{ index: 0 }, { index: 1 }] });
+    expect([inRepo(w), JSON.stringify([...w.closed.records])]).toEqual(before);
+  });
+
+  test("the member can still delete a private card", async () => {
+    const w = await world([{ rkey: OTHER, text: OTHER, level: "only-me" }]);
+    const own = (await w.own()).cards.find((card) => card.rkey === OTHER);
+    deletePage(w);
+    const { body } = await save(w, [NEW, { rkey: OTHER, cid: own?.cid, delete: true }]);
+    expect(body).toMatchObject({ saved: [], deleted: [{ rkey: OTHER, index: 1 }], conflicts: [{ index: 0 }] });
+    expect(w.closed.records.has(`${CARD_COLLECTION}/${OTHER}`)).toBe(false);
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test("a newcomer is told so, and their first save makes one that others find", async () => {
+    const w = await newcomer();
+    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+    const { body } = await save(w, [NEW], { firstPage: true });
+    expect(body).toMatchObject({ saved: [{ index: 0 }], conflicts: [] });
+    await w.index();
+    expect((await w.everyone()).visitor).toEqual(["new words"]);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("noPage");
+  });
+
+  test("a first save sent once more after its card was deleted does not make the card again", async () => {
+    const w = await newcomer();
+    const first = { ...NEW, key: "3jzfcijpj2z2k" };
+    const { body } = await save(w, [first], { firstPage: true });
+    const [made] = body.saved as { rkey: string; cid: string }[];
+    const gone = await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }]);
+    expect(gone.body.deleted).toHaveLength(1);
+    expect((await save(w, [first], { firstPage: true })).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test.each([
+    { name: "their space still has a page", close: async (_w: World) => undefined },
+    {
+      name: "a change to who sees it is not finished",
+      close: async (w: World) => {
+        w.open.setDown(true);
+        await setPage(w, "friends");
+        w.open.setDown(false);
+        w.closed.records.delete(PAGE);
+      },
+    },
+  ])("it is no first page while $name", async ({ close }) => {
+    const w = await world([]);
+    await close(w);
+    deletePage(w);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("noPage");
+    expect((await save(w, [NEW], { firstPage: true })).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test("a new card saved again after its deletion was done is not made again, in either store", async () => {
+    for (const level of ["public", "only-me"]) {
+      const w = await world([]);
+      await setPage(w, level);
+      await settle(w);
+      const card = { ...NEW, key: "3jzfcijpj2z2k" };
+      const [made] = (await save(w, [card])).body.saved as { rkey: string; cid: string }[];
+      expect((await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }])).body.deleted).toHaveLength(1);
+      const again = async () => (await save(w, [card])).body;
+      expect(await again()).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      await settle(w);
+      expect(await again()).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      expect(await texts(w)).toEqual([]);
+      expect((await save(w, [{ ...card, key: "3jzfcijpj2z2m" }])).body.saved).toHaveLength(1);
+    }
+  });
+
+  describe("a deleted card's key, asked again who sees it", () => {
+    const card = { ...NEW, key: "3jzfcijpj2z2k" };
+    const show = (w: World, cid: string | undefined) =>
+      w.ask(`/me/page/cards/${card.key}/visibility`, "PUT", { cid, visibility: "only-me" });
+    const deleted = async () => {
+      const w = await world([]);
+      const [made] = (await save(w, [card])).body.saved as { rkey: string; cid: string }[];
+      await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }]);
+      await settle(w);
+      return { w, cid: made?.cid };
+    };
+
+    test.each([true, false])("stays deleted, with their PDS away: %p", async (away) => {
+      const { w, cid } = await deleted();
+      w.gate.setAway(away);
+      const answer = await show(w, cid);
+      w.gate.setAway(false);
+      expect(answer.status).toBe(away ? 503 : 404);
+      expect(answer.body).not.toHaveProperty("unfinished");
+      await settle(w);
+      expect((await save(w, [card])).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      expect(await texts(w)).toEqual([]);
+    });
+
+    test("closes a card another app has put there since", async () => {
+      const { w } = await deleted();
+      const path = `${CARD_COLLECTION}/${card.key}`;
+      w.open.put(path, { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "back" } });
+      const page = w.open.records.get(PAGE);
+      w.open.put(PAGE, { ...page, cards: [{ uri: `at://${w.owner}/${path}` }] });
+      await w.index();
+      expect((await w.everyone()).visitor).toEqual(["back"]);
+      expect((await show(w, await w.open.cid(path))).status).toBe(200);
+      expect((await w.everyone()).visitor).toEqual([]);
+      await settle(w);
+      expect(w.open.records.has(path)).toBe(false);
+      expect(w.closed.records.has(path)).toBe(true);
+    });
+  });
+
+  test("the page job makes no page for a change to one that has gone, and the change ends", async () => {
+    const w = await world([]);
+    w.gate.setAway(true);
+    await setPage(w, "friends");
+    w.gate.setAway(false);
+    for (const store of [w.open, w.closed]) store.records.delete(PAGE);
+    expect(await w.recorded()).toContainEqual(["", "friends", "moving"]);
+    const [head, profile] = [await headOf(w), w.open.records.get(`${PROFILE_COLLECTION}/self`)];
+    await settle(w);
+    // So a page for more people, sent before the change, is refused.
+    expect(await headOf(w)).not.toBe(head);
+    expect(w.open.records.get(`${PROFILE_COLLECTION}/self`)).toEqual(profile);
+    expect(w.open.records.has(PAGE)).toBe(false);
+    expect((await w.recorded()).filter(([, , state]) => state !== "finished")).toEqual([]);
+    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+    await lateSaveIsRefused(w);
+  });
+
+  test.each([
+    { left: "a page in their space", level: "only-me" },
+    { left: "a page in their space", level: "public" },
+    { left: "a change that did not finish", level: "only-me" },
+    { left: "a change that did not finish", level: "public" },
+  ])("with $left the editor is told, and choosing $level makes a page it can save to", async ({ left, level }) => {
+    const w = await world([]);
+    if (left !== "a page in their space") {
+      w.open.setDown(true);
+      await setPage(w, "friends");
+      w.open.setDown(false);
+      w.closed.records.delete(PAGE);
+    }
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("pageGone");
+    deletePage(w);
+    expect((await w.ask("/me/page/documents")).body).toMatchObject({ pageGone: true });
+    expect((await setPage(w, level)).status).toBe(200);
+    await settle(w);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("pageGone");
+    expect((await save(w, [NEW])).body.saved).toHaveLength(1);
+    expect(inRepo(w).includes("new words")).toBe(level === "public");
+    expect(await texts(w)).toEqual(["new words"]);
+  });
+
+  test.each([
+    { name: "there is no page", change: deletePage },
+    {
+      name: "the page names no level",
+      change: (w: World) => w.open.put(PAGE, { $type: PAGE_COLLECTION, createdAt: NOW, cards: [] }),
+    },
+  ])("a private card stays private while $name, whoever asks for its page's level", async ({ change }) => {
+    // By the member, and by the page job for a card its page had taken in.
+    for (const by of ["member", "job"] as const) {
+      const w = await world([{ rkey: SECRET, text: SECRET, level: "only-me" }]);
+      change(w);
+      if (by === "member") await setCard(w, null);
+      else {
+        const ask = { card: SECRET, level: "only-me", ownLevel: null, withPage: true, sourceCid: null } as const;
+        await createPageNarrowings(pool).begin(w.owner, ask);
+      }
+      await w.finish();
+      expect({ by, open: inRepo(w).includes(SECRET) }).toEqual({ by, open: false });
+      expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+    }
+  });
+
+  const LATE = "a save from before";
+  /** What an editor from before sends now makes no card and no page. */
+  const lateSaveIsRefused = async (w: World) => {
+    expect(w.open.records.has(PAGE)).toBe(false);
+    expect((await save(w, [{ ...NEW, text: LATE }])).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain(LATE);
+  };
+  const headOf = async (w: World) => {
+    const head = await w.open.repo.latestCommit(w.owner);
+    return head.ok ? head.cid : undefined;
+  };
+
+  test("closing a private card again moves the repo's head and makes no page there", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    deletePage(w);
+    const [head, profile] = [await headOf(w), w.open.records.get(`${PROFILE_COLLECTION}/self`)];
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    expect(await headOf(w)).not.toBe(head);
+    expect(w.open.records.get(`${PROFILE_COLLECTION}/self`)).toEqual(profile);
+    await settle(w);
+    await lateSaveIsRefused(w);
+  });
+
+  test("nor does one of a member without a profile", async () => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "friends" }]);
+    deletePage(w);
+    w.open.records.delete(`${PROFILE_COLLECTION}/self`);
+    expect((await setCard(w, "only-me")).status).toBe(200);
+    expect(w.open.records.size).toBe(0);
+    await lateSaveIsRefused(w);
+  });
+
+  test.each(["closing it", "deleting it"])("%s takes a card's public copy away and makes no page", async (how) => {
+    const w = await world([{ rkey: SECRET, text: SECRET, level: "only-me" }]);
+    const card = w.closed.records.get(`${CARD_COLLECTION}/${SECRET}`) as Record<string, unknown>;
+    w.open.put(`${CARD_COLLECTION}/${SECRET}`, structuredClone(card));
+    deletePage(w);
+    const cid = await w.closed.cid(`${CARD_COLLECTION}/${SECRET}`);
+    const change = { card: SECRET, level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: cid } as const;
+    await createPageNarrowings(pool).begin(w.owner, change);
+    if (how === "closing it") await setCard(w, "only-me", undefined, cid);
+    else await save(w, [{ rkey: SECRET, cid, delete: true }]);
+    await settle(w);
+    expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+    expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(how === "closing it");
+    await lateSaveIsRefused(w);
+  });
+
+  test.each([
+    { name: "a place", what: { place: true, layout: { x: 0, y: 2, w: 2, h: 2 } } },
+    { name: "a surface", what: { restyle: true, surface: "outlined" } },
+  ])("$name for a private card is a conflict, and the space stays as it was", async ({ what }) => {
+    const w = await world([{ rkey: OTHER, text: OTHER, level: "only-me" }]);
+    const cid = await w.closed.cid(`${CARD_COLLECTION}/${OTHER}`);
+    deletePage(w);
+    const before = JSON.stringify([...w.closed.records]);
+    expect((await save(w, [{ rkey: OTHER, cid, ...what }])).body).toMatchObject({
+      saved: [],
+      conflicts: [{ rkey: OTHER, index: 0 }],
+    });
+    expect(JSON.stringify([...w.closed.records])).toBe(before);
+  });
+
+  test.each([
+    { named: undefined, listed: true, opens: false },
+    { named: undefined, listed: false, opens: false },
+    { named: "friends", listed: true, opens: false },
+    { named: "public", listed: true, opens: true },
+  ])("the private one of two versions, chosen on a page that names $named (listed: $listed)", async (row) => {
+    const w = await world([{ rkey: SECRET, text: "what everyone read" }]);
+    const uri = `at://${w.owner}/${CARD_COLLECTION}/${SECRET}`;
+    const page = { $type: PAGE_COLLECTION, createdAt: NOW };
+    w.closed.put(`${CARD_COLLECTION}/${SECRET}`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.md.defs#document", text: "for me alone" },
+    });
+    w.closed.put(PAGE, { ...page, cards: row.listed ? [{ uri }] : [] });
+    const narrowings = createPageNarrowings(pool);
+    const ask = { card: SECRET, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+    await narrowings.update(w.owner, await narrowings.begin(w.owner, ask), { state: "conflict" });
+    w.open.put(PAGE, { ...page, cards: [{ uri }], ...(row.named === undefined ? {} : { visibility: row.named }) });
+    const chosen = await setCard(w, null, true, await w.closed.cid(`${CARD_COLLECTION}/${SECRET}`));
+    expect(chosen.status).toBe(200);
+    await settle(w);
+    expect(inRepo(w).includes("for me alone")).toBe(row.opens);
+    expect((await w.everyone()).visitor).toEqual(row.opens ? ["for me alone"] : []);
+    // Its page was not closed with it, nor given a level nobody chose.
+    expect(w.open.records.get(PAGE)?.visibility).toBe(row.named);
+    if (!row.opens) expect(JSON.stringify([...w.closed.records])).toContain("for me alone");
   });
 });

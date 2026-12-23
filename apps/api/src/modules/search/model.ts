@@ -6,6 +6,7 @@ import {
   MAX_PEOPLE,
   MAX_QUERY,
   MAX_RESULTS,
+  MAX_ENGINES_ASKED,
   MAX_SEARCH_ENGINES,
   MAX_SEARCH_ENGINE_NAME,
   SEARCH_CATEGORIES,
@@ -50,7 +51,7 @@ export const SearchMediaQuery = t.Object({ path: t.String({ minLength: 1, maxLen
 export const SearchMedia = t.ArrayBuffer();
 
 export const WebSearchQuery = t.Object({
-  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_SEARCH_ENGINES * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
+  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_ENGINES_ASKED * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
   category: t.Optional(SearchCategory),
   language: t.Optional(SearchLanguage),
   freshness: t.Optional(SearchFreshness),
@@ -78,10 +79,16 @@ export const WebResult = closed({
 
 export const WebResults = closed({ data: t.Array(WebResult, { maxItems: MAX_RESULTS }), partial: t.Boolean() });
 
-export const SearchRefused = {
-  401: Problem(401, ["no_session"]),
+/** `GET /search/people`, which anyone may ask. */
+export const PeopleRefused = {
   403: Problem(403, ["untrusted_origin"]),
   503: Problem(503, ["search_unavailable"]),
+} as const;
+/** The searches for an active member only. */
+export const SearchRefused = {
+  401: Problem(401, ["no_session"]),
+  403: Problem(403, ["untrusted_origin", "forbidden"]),
+  503: Problem(503, ["authorization_unavailable", "search_unavailable"]),
 } as const;
 
 /** No `q` lists the latest profile edits. `cursor` is the page to read, as the previous answer named it. */

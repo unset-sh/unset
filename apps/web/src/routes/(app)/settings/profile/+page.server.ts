@@ -1,7 +1,7 @@
 // GET and POST /settings/profile: the member's DID, handle, display name and description. Backend reads and writes their PDS record.
 import { type RequestEvent, fail } from "@sveltejs/kit";
 import { PROFILE_LIMITS, profileFieldProblem, withinProfileLimit } from "#lib/profile-limits.ts";
-import { AppError, ERROR_CODES, messageOf } from "#lib/errors/index.ts";
+import { AppError, ERROR_CODES, isUnanswered, messageOf } from "#lib/errors/index.ts";
 import type { ProfileEdit, ProfileField } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
@@ -95,7 +95,7 @@ export const actions = {
       return { saved: true };
     } catch (cause) {
       // Availability errors keep the draft.
-      if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+      if (!isUnanswered(cause)) throw cause;
       return fail(cause.status, { error: messageOf(cause.code), field: null, values, opened });
     }
   },

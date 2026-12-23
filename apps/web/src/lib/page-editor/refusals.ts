@@ -18,6 +18,9 @@ export type Problem = {
 const CONFLICT_WORDS =
   "This card changed somewhere else since you opened it. Copy your words, reload the page, then add them to the new version.";
 const CONFLICT = "This card changed somewhere else since you opened it. Reload the page, then make your change again.";
+/** For every conflict while the page itself is missing: reloading does not help then. */
+const PAGE_GONE =
+  "Your page was deleted somewhere else: open Settings › Privacy in another tab, choose who can see your page, then save here again.";
 
 const REASONS: Readonly<Record<string, string>> = {
   document_empty: "An empty card isn't saved. Write something in it, or delete it.",
@@ -87,8 +90,15 @@ export function placeOf(field: string | undefined): string | undefined {
   return part === undefined ? place : `${place}, ${PARTS[part] ?? part}`;
 }
 
-/** The cards a save left unwritten, by draft id; an answer's index names the card at that place in `sent`. */
-export function problemsOf(save: SaveAnswer, sent: ReadonlyMap<string, Sent>): Map<string, Problem> {
+/**
+ * The cards a save left unwritten, by draft id; an answer's index names the card at that place in `sent`. `pageGone`: the
+ * member's page is missing.
+ */
+export function problemsOf(
+  save: SaveAnswer,
+  sent: ReadonlyMap<string, Sent>,
+  pageGone: boolean = false,
+): Map<string, Problem> {
   const entries = [...sent.values()];
   const problems = new Map<string, Problem>();
   const note = (index: number, reason: (words: boolean) => string, field?: string) => {
@@ -103,7 +113,8 @@ export function problemsOf(save: SaveAnswer, sent: ReadonlyMap<string, Sent>): M
       );
     } else problems.set(entry.id, { reason: reason(false) });
   };
-  for (const { index } of save.conflicts) note(index, (words) => (words ? CONFLICT_WORDS : CONFLICT));
+  for (const { index } of save.conflicts)
+    note(index, (words) => (pageGone ? PAGE_GONE : words ? CONFLICT_WORDS : CONFLICT));
   for (const { index, code, field } of save.refused) note(index, (words) => reasonOf(code, words), field);
   return problems;
 }

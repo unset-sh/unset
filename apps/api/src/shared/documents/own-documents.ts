@@ -13,8 +13,10 @@ import {
   type Hold,
   letGo,
   levelHeld,
+  type Narrowing,
   type Narrowings,
   pictureRow,
+  WHOLE_PAGE,
 } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, PAGE_CARDS, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
@@ -102,8 +104,10 @@ export type ContentWrite = CardContent extends infer C
 /** Where a save finds the member's drafts: undefined when it expired, is not theirs or uploads are off. */
 export type DraftPictures = {
   draft(did: Did, id: string): Promise<ConvertedImage | undefined | "unavailable">;
+  /** Told of the drafts a record now holds, once it is written. Never fails. */
+  saved(did: Did, ids: readonly string[]): Promise<void>;
 };
-const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
+const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined), saved: () => Promise.resolve() };
 
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
@@ -205,7 +209,15 @@ function ownerCards(did: Did, page: unknown, records: ReadonlyMap<string, Listed
   return cards;
 }
 
-/** The member's cards in both stores and the changes on record (owned-stores.ts). */
+/**
+ * Whether the member has no page at all, so their first card may make one: none in the repo, none in their space, where
+ * a page they closed leaves its cards, and no change to who sees it still on record.
+ */
+const hasNoPage = (repoPage: unknown, spacePage: unknown, changes: readonly Narrowing[]): boolean =>
+  repoPage === null && spacePage === null && heldFor(changes, WHOLE_PAGE) === undefined;
+
+/** The member's cards in both stores and the changes on record (owned-stores.ts); `noPage` as `hasNoPage` says, `pageGone` when the
+ * repo has none all the same. */
 export async function readOwnedPages(
   stores: {
     readonly public: CardRepo;
@@ -218,7 +230,15 @@ export async function readOwnedPages(
   if (typeof read === "string") return read;
   const shown = (store: StoreRead): OwnedRead =>
     store.ok ? { ok: true, cards: ownerCards(did, store.page, store.records) } : store;
-  return { open: shown(read.public), closed: shown(read.private), changes: read.beside };
+  const { public: open, private: closed, beside: changes } = read;
+  const noPage = open.ok && closed.ok && hasNoPage(open.page, closed.page, changes);
+  return {
+    open: shown(open),
+    closed: shown(closed),
+    changes,
+    noPage,
+    pageGone: open.ok && open.page === null && !noPage,
+  };
 }
 
 function textOf(value: unknown): string {
@@ -239,6 +259,8 @@ type Step = {
   readonly layout?: CardLayout | null;
   /** The library images a content write adds, each with the CID its card's strong ref names. */
   readonly images?: readonly NewPicture[];
+  /** The picture drafts a content write publishes. */
+  readonly drafts?: readonly string[];
 };
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
@@ -424,6 +446,7 @@ export async function saveOwnedDocuments(
         cid: "",
         write: { op: "create", rkey, record: created.record },
         ...(published.images.length === 0 ? {} : { images: published.images }),
+        drafts: published.drafts,
         ...placed,
       });
       continue;
@@ -520,6 +543,7 @@ export async function saveOwnedDocuments(
         cid: draft.cid,
         ...(next.changed || surface !== undefined ? { write: { op: "update", rkey: draft.rkey, record } } : {}),
         ...(published.images.length === 0 ? {} : { images: published.images }),
+        drafts: published.drafts,
         ...placed,
       });
       continue;
@@ -637,6 +661,8 @@ export async function saveOwnedDocuments(
     unsaved.push(...steps.map(refOf));
     return answer(stoppedOf(failure));
   }
+  const drafted = steps.flatMap((step) => step.drafts ?? []);
+  if (drafted.length > 0) await pictures.saved(did, drafted);
   const kept = writes.filter((write) => write.op !== "delete");
   // shortcut: checked in the background after the answer, so a classifier outage never holds a save; a flag lost to a
   // restart is not retried.
@@ -710,6 +736,7 @@ type Published =
       readonly content: CardContent;
       readonly added: ReadonlySet<string>;
       readonly images: readonly NewPicture[];
+      readonly drafts: readonly string[];
     }
   | {
       readonly ok: false;
@@ -770,6 +797,7 @@ async function publishDrafts(
     content: withPublished(content, published),
     added: new Set([...published.values()].map((image) => imageKey({ image, alt: "" }))),
     images,
+    drafts: [...published.keys()],
   };
 }
 
@@ -972,6 +1000,12 @@ const writesContent = (draft: DocumentDraft): draft is DocumentEdit | DocumentCo
  * own commit. What the member writes for fewer people is never sent to the repo: a card whose level is not public, but
  * which has not been moved yet, is moved first, and stays unsaved when it cannot be. Words written for fewer people than
  * would read them now are not saved at all (`audience_widened`): the member is asked first.
+ *
+ * A missing page says nothing of who may read a card. Only a save that names itself the member's first page
+ * (`firstPage`: their editor found that they have none) makes one around its cards. Any other that finds no page is a
+ * conflict but for what it deletes, and so is a new card for a first page that is there by now.
+ *
+ * A new card whose key is that of one deleted here is a conflict too: it is a save sent again, not a new card.
  */
 export async function saveOwnedPages(
   stores: OwnedStores,
@@ -984,6 +1018,7 @@ export async function saveOwnedPages(
     private: OPEN_SCREEN,
   },
   deletes?: DeleteHolds,
+  firstPage = false,
 ): Promise<OwnedSave> {
   const nothingSaved = (failure: StoreFailure): OwnedSave => {
     const stopped = stoppedOf(failure);
@@ -1018,11 +1053,20 @@ export async function saveOwnedPages(
     const refs = cardRefs(did, read.at.page);
     const levels = new Map([...refs, ...space.refs].map((ref) => [ref.rkey, levelHeld(level, ref, changing)]));
     const closed = refs.filter((ref) => levelHeld(level, ref, changing) !== "public");
-    return { ok: true as const, at: read.at, level, levels, closed: new Set(closed.map((ref) => ref.rkey)) };
+    return {
+      ok: true as const,
+      at: read.at,
+      level,
+      levels,
+      closed: new Set(closed.map((ref) => ref.rkey)),
+      /** Keys of cards the member deleted here: their rows stay once the deletion is done. */
+      deleted: new Set(recorded.filter((change) => change.deletes === true).map((change) => change.card)),
+      none: space.at !== undefined && hasNoPage(read.at.page, space.at.page, recorded),
+    };
   };
-  // Read only when a draft may be for the repo or writes what others may read. Without the level nothing says who may
-  // see the card, so nothing is saved.
-  let repo = drafts.some((draft) => !inSpace.has(draft.rkey) || writesContent(draft)) ? await readRepo() : undefined;
+  // Not read when the save only deletes private cards. Without it nothing says that there is a page, nor who may see a
+  // card, so nothing is saved.
+  let repo = drafts.some((draft) => !inSpace.has(draft.rkey) || !("delete" in draft)) ? await readRepo() : undefined;
   if (repo?.ok === false) return nothingSaved(repo.failure);
   const conflicts: DraftRef[] = [];
   const refused: Refusal[] = [];
@@ -1030,6 +1074,11 @@ export async function saveOwnedPages(
   /** Why drafts are left unsaved before either store's commit. */
   let halted: Stopped | undefined;
   const ready: { readonly draft: DocumentDraft; readonly index: number }[] = [];
+  /** Whether the page the draft was made for is not the one that is there. */
+  const pageGone = (draft: DocumentDraft) => {
+    if (repo?.ok !== true || "delete" in draft) return false;
+    return repo.at.page === null ? !(firstPage && repo.none) : firstPage && draft.rkey === "";
+  };
   const misplaced = (draft: DocumentDraft) =>
     writesCard(draft) && !inSpace.has(draft.rkey) && repo?.ok === true && repo.closed.has(draft.rkey);
   /**
@@ -1053,7 +1102,10 @@ export async function saveOwnedPages(
   let moves = 0;
   for (const [index, draft] of drafts.entries()) {
     const newKey = newKeyOf(draft);
-    if (newKey !== undefined && (inSpace.has(newKey) || onPage.has(newKey))) {
+    const taken =
+      newKey !== undefined &&
+      (inSpace.has(newKey) || onPage.has(newKey) || (repo?.ok === true && repo.deleted.has(newKey)));
+    if (pageGone(draft) || taken) {
       conflicts.push({ rkey: draft.rkey, index });
       continue;
     }
@@ -1102,7 +1154,7 @@ export async function saveOwnedPages(
       if (unread !== undefined) {
         unsaved.push(ref);
         halted = stoppedOf(unread) ?? "pds_unreachable";
-      } else if (misplaced(draft) || widened(draft)) conflicts.push(ref);
+      } else if (pageGone(draft) || misplaced(draft) || widened(draft)) conflicts.push(ref);
       else ready.push({ draft, index });
     }
   }

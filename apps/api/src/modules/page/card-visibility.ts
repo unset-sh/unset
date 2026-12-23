@@ -10,6 +10,7 @@ import { imageUri, namedImages, withImages } from "../../shared/documents/card-p
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
+import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -17,6 +18,7 @@ import {
   heldPage,
   holds,
   holdTo,
+  isDeletedForGood,
   letGo,
   type Narrowing,
   type Narrowings,
@@ -141,6 +143,17 @@ async function commit(repo: CardRepo, did: Did, swap: string, writes: readonly D
   return result.ok ? { ok: true as const, records: result.records } : { ok: false as const, reason: result.failure };
 }
 
+/**
+ * `record` as the page of `side`. The repo's page is only ever changed here: a card's move that made one would give the
+ * member a page that no one chose the readers of. The space's is made with its first card.
+ */
+const pageWrite = (side: Pick<Side, "name" | "page">, record: Readonly<Record<string, unknown>>): DocumentWrite => ({
+  op: side.page === null && side.name === "private" ? "create" : "update",
+  collection: PAGE_COLLECTION,
+  rkey: MAIN_PAGE,
+  record,
+});
+
 type Carried =
   | { readonly ok: true; readonly value: Readonly<Record<string, unknown>>; readonly creates: readonly DocumentWrite[] }
   | { readonly ok: false; readonly reason: StoreFailure | "two_versions" };
@@ -261,7 +274,10 @@ export async function sameCard(
   return isDeepStrictEqual({ ...(open.value as Entry), content }, closed.value);
 }
 
-/** Takes the card and its page entry out of `side`. Its pictures stay until the space has them (loose-pictures.ts). */
+/**
+ * Takes the card and its entry on any page there is out of `side`. Its pictures stay until the space has them
+ * (loose-pictures.ts).
+ */
 async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: string) {
   const left = withEntries(
     side.page,
@@ -271,7 +287,7 @@ async function remove(did: Did, rkey: string, side: Side, copy: Copy, now: strin
   if (left === null) return { ok: false as const, reason: "page_invalid" as const };
   return commit(side.repo, did, side.head, [
     { op: "delete", collection: CARD_COLLECTION, rkey },
-    { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: left },
+    ...(side.page === null ? [] : [pageWrite(side, left)]),
   ]);
 }
 
@@ -289,9 +305,7 @@ async function relevel(did: Did, side: Side, copy: Copy, level: Visibility | nul
   const entry = leveled(copy.entry, level);
   const record = withEntries(side.page, placedAt(side.entries, copy.at, entry), now, [entry]);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  const done = await commit(side.repo, did, side.head, [
-    { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
-  ]);
+  const done = await commit(side.repo, did, side.head, [pageWrite(side, record)]);
   return done.ok ? { ok: true as const, cid: copy.cid } : done;
 }
 
@@ -322,7 +336,7 @@ async function copyInto(
   const written = await commit(to.repo, did, to.head, [
     ...carried.creates,
     { op: to.copy === undefined ? "create" : "update", collection: CARD_COLLECTION, rkey, record: carried.value },
-    { op: to.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
+    pageWrite(to, record),
   ]);
   if (!written.ok) return written;
   return {
@@ -332,12 +346,19 @@ async function copyInto(
   };
 }
 
-/** Commits the page in `side` as it is: that moves the head, so a card an older change still publishes is refused. */
+/**
+ * Commits the repo's page as it is: that moves the head, so a card an older change still publishes is refused. Without a
+ * page it is the member's profile, as it is. With neither there is nothing to commit, nor to refuse: a change publishes a
+ * card only over a page it has read, and the head moved when that page went.
+ */
 async function moveHead(did: Did, side: Side, now: string) {
+  if (side.page === null) {
+    const written = await commitProfileAsIs(side.repo, did, side.head);
+    return written?.ok === false ? { ok: false as const, reason: written.failure } : { ok: true as const };
+  }
   const record = withEntries(side.page, side.entries, now);
   if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  const op = side.page === null ? "create" : "update";
-  return commit(side.repo, did, side.head, [{ op, collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }]);
+  return commit(side.repo, did, side.head, [pageWrite(side, record)]);
 }
 
 const PUT_BACK_TRIES = 3;
@@ -363,10 +384,7 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
       side.copy === undefined
         ? [{ op: "create", collection: CARD_COLLECTION, rkey, record: value as Readonly<Record<string, unknown>> }]
         : [];
-    const written = await commit(side.repo, did, side.head, [
-      ...missing,
-      { op: side.page === null ? "create" : "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record },
-    ]);
+    const written = await commit(side.repo, did, side.head, [...missing, pageWrite(side, record)]);
     if (written.ok)
       return side.copy === undefined || isDeepStrictEqual(side.copy.value, value)
         ? { ok: true as const }
@@ -375,6 +393,30 @@ async function keepPrivate(stores: Stores, did: Did, rkey: string, value: unknow
   }
   return { ok: false as const, reason };
 }
+
+/** The own level for the fewest people on a page at `pageLevel`: `level`, or one that `entries` name for card `rkey`. */
+function fewestOf(
+  did: Did,
+  rkey: string,
+  pageLevel: Visibility,
+  level: Visibility | null,
+  entries: readonly Entry[],
+): Visibility | null {
+  let fewest = level;
+  for (const { uri, visibility } of entries) {
+    if (visibility === undefined || typeof uri !== "string" || cardRef(did, uri)?.rkey !== rkey) continue;
+    const named = readVisibility({ visibility });
+    if (narrows(cardVisibility(pageLevel, fewest ?? undefined), cardVisibility(pageLevel, named))) fewest = named;
+  }
+  return fewest;
+}
+
+/**
+ * The version a change to a card that is there takes the place of, when `row` is a finished deletion: another app made
+ * the card again (`Narrowings.begin`). Undefined for any other row, which a change simply replaces.
+ */
+const overDeletion = (row: Narrowing | undefined): string | undefined =>
+  row !== undefined && isDeletedForGood(row) ? row.version : undefined;
 
 /**
  * The member's change to a card that cannot be read, for `reason`: one to fewer people is recorded all the same, and the
@@ -390,6 +432,8 @@ async function recordUnread(
   reason: StoreFailure,
 ): Promise<VisibilityChange> {
   const { rkey, cid, level } = ask;
+  // Deleted for good, as far as anyone can tell now.
+  if (overDeletion(row) !== undefined) return { ok: false, reason };
   // A card that follows its page is as open as a card can be.
   const change = level === null ? "wider" : changeUnread(level, await shownLevel?.(did, rkey), row);
   if (level === null || change === "wider") return { ok: false, reason };
@@ -431,7 +475,12 @@ export async function setCardVisibility(
     sideOf(stores, "private", did, rkey),
   ]);
   if (!openSide.ok) return unread(openSide);
-  const pageLevel = readVisibility(heldPage(did, openSide.side.page, recorded));
+  // No page, or one that names no level, opens nothing: a card in the repo may stay as it is there, but no private one,
+  // nor the private version of two, goes there.
+  const { page: openPage, copy: inRepo } = openSide.side;
+  const staysOpen = inRepo !== undefined && (by !== "choice" || cid === inRepo.cid);
+  const opensNone = openPage === null || (!staysOpen && !namesLevel(openPage));
+  const pageLevel = opensNone ? "only-me" : readVisibility(heldPage(did, openPage, recorded));
   const asked = cardVisibility(pageLevel, level ?? undefined);
   // A grant without the space permission has no private cards; it cannot make one either.
   if (!closedSide.ok && (closedSide.reason !== "scope_missing" || asked !== "public")) return unread(closedSide);
@@ -452,13 +501,17 @@ export async function setCardVisibility(
     return { ok: false, reason: "not_found" };
   if (cid !== null && !known.includes(cid)) return { ok: false, reason: "conflict" };
   const record = (state: Pick<Narrowing, "level">) =>
-    narrowings.begin(did, {
-      card: rkey,
-      level: state.level,
-      ownLevel: level,
-      withPage: by === "page",
-      sourceCid: open.copy?.cid ?? row?.sourceCid ?? null,
-    });
+    narrowings.begin(
+      did,
+      {
+        card: rkey,
+        level: state.level,
+        ownLevel: level,
+        withPage: by === "page",
+        sourceCid: open.copy?.cid ?? row?.sourceCid ?? null,
+      },
+      overDeletion(row),
+    );
 
   if (!matching && by !== "choice") {
     // The page alone never closes a card that is public now because of a copy it left behind.
@@ -468,20 +521,19 @@ export async function setCardVisibility(
     await narrowings.update(did, kept, { state: "conflict" });
     return { ok: false, reason: "two_versions" };
   }
+  const fewest = fewestOf(did, rkey, pageLevel, level, [...open.entries, ...closed.entries]);
   // A card its page alone keeps from everyone goes where its page is by now.
   if (held !== undefined && (held.withPage ? by === "retry" : asOpenAsPage(held)) && narrows(asked, held.level)) {
     // Unless a page names fewer people for it. That may be from before the member's change, or another app's choice
     // since, so it is not opened without the member.
-    const named = [...open.entries, ...closed.entries].filter(
-      (entry) => typeof entry.uri === "string" && cardRef(did, entry.uri)?.rkey === rkey,
-    );
-    const fewer = named.some((entry) => narrows(asked, cardVisibility(pageLevel, entry.visibility)));
-    if (fewer && (by === "page" || by === "retry")) {
+    if (fewest !== level && (by === "page" || by === "retry")) {
       await narrowings.update(did, held, { state: "conflict" });
       return { ok: false, reason: "two_versions" };
     }
     if (by === "retry") return setCardVisibility(moves, did, rkey, cid, level, "page");
   }
+  // `level` is from when the card was found out of place. Another app may have named fewer people for it since.
+  if (by === "page" && fewest !== level) return setCardVisibility(moves, did, rkey, cid, fewest, by);
   // Any other retry finishes what was asked and never opens a card.
   if (by === "retry" && held !== undefined && narrows(asked, held.level)) {
     await narrowings.update(did, held, { state: "conflict" });
@@ -531,7 +583,7 @@ export async function setCardVisibility(
   if (!(await moves.withdraw(did))) return { ok: false, reason: "pds_unreachable" };
   // After the change is recorded, so the card is hidden whatever stops this, and before the first copy is written.
   const leaves = asked !== "public" && open.copy !== undefined;
-  if (leaves && closed.entries.length === 0 && open.page !== null && !namesLevel(open.page)) {
+  if (leaves && !opensNone && closed.entries.length === 0 && open.page !== null && !namesLevel(open.page)) {
     const { record: named } = withVisibility(pageLevel, open.page, now);
     const written = await commit(open.repo, did, open.head, [
       { op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record: named },
@@ -746,6 +798,7 @@ type Closing = {
   readonly cid: string;
   readonly entry: Entry;
   readonly copied: boolean;
+  readonly over: string | undefined;
 };
 
 /**
@@ -765,7 +818,8 @@ function closable(
   for (const { rkey, visibility } of cards) {
     const source = open.cards.get(rkey);
     const { at } = entriesOf(did, open.page, rkey);
-    const asked = cardVisibility(pageLevel, visibility);
+    const level = fewestOf(did, rkey, pageLevel, visibility ?? null, [...open.entries, ...closed.entries]);
+    const asked = cardVisibility(pageLevel, level ?? undefined);
     const row = recorded.find((each) => each.card === rkey);
     if (source === undefined || at === undefined || asked === "public") continue;
     if (row !== undefined && holds(row) && (!row.withPage || row.state === "conflict")) continue;
@@ -776,10 +830,10 @@ function closable(
     if (copy !== undefined && !isDeepStrictEqual(copy.value, value)) continue;
     bytes += Buffer.byteLength(JSON.stringify(value));
     if (bytes > BATCH_BYTES) break;
-    const level = visibility ?? null;
     const place = entriesOf(did, closed.page, rkey).at;
     const entry = leveled((place === undefined ? open.entries[at] : closed.entries[place]) as Entry, level);
-    picked.push({ rkey, level, asked, value, cid: source.cid, entry, copied: copy !== undefined });
+    const over = overDeletion(row);
+    picked.push({ rkey, level, asked, value, cid: source.cid, entry, copied: copy !== undefined, over });
   }
   return picked;
 }
@@ -818,10 +872,10 @@ async function closeTogether(
 
   const tried = picked.map(({ rkey }) => rkey);
   const changes = new Map<string, Narrowing>();
-  for (const { rkey, asked, level, cid } of picked)
+  for (const { rkey, asked, level, cid, over } of picked)
     changes.set(
       rkey,
-      await narrowings.begin(did, { card: rkey, level: asked, ownLevel: level, withPage: true, sourceCid: cid }),
+      await narrowings.begin(did, { card: rkey, level: asked, ownLevel: level, withPage: true, sourceCid: cid }, over),
     );
   // Refused as it stands, each card is tried by itself. With no answer, or no turn left, all of them wait.
   const stopped = (reason: StoreFailure | "conflict" | "unconfirmed") =>
@@ -831,12 +885,7 @@ async function closeTogether(
     ...picked.flatMap(({ rkey, value, copied: there }): DocumentWrite[] =>
       there ? [] : [{ op: "create", collection: CARD_COLLECTION, rkey, record: value }],
     ),
-    {
-      op: closed.page === null ? "create" : "update",
-      collection: PAGE_COLLECTION,
-      rkey: MAIN_PAGE,
-      record: privatePage,
-    },
+    pageWrite({ name: "private", page: closed.page }, privatePage),
   ]);
   if (!copied.ok) return stopped(copied.reason);
   const removed = await commit(stores.public, did, open.head, [
@@ -862,6 +911,8 @@ async function closeTogether(
 /** Whether only the page keeps the card from everyone: its own level, as asked for, is the page's or everyone. */
 const asOpenAsPage = (change: Narrowing): boolean =>
   change.deletes !== true && (change.ownLevel === null || change.ownLevel === "public");
+/** Whether a retry of `change` puts the card where its page is by now, which may be for more people. */
+export const followsPage = (change: Narrowing): boolean => change.withPage || asOpenAsPage(change);
 const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visibility: ownLevel });
 
 /**
@@ -870,15 +921,18 @@ const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visi
  * the page job tries again; `moved` holds the changes to fewer people that are done. A card the member is still changing
  * to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
+ * `mayOpen` is asked before anything goes to more people; `waiting` counts what it kept back. A route has asked for an
+ * active member already.
  */
 export async function rehomeCards(
   moves: CardMoves,
   did: Did,
   tried: ReadonlySet<string> = new Set(),
-): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[] }> {
+  mayOpen: () => Promise<boolean> = () => Promise.resolve(true),
+): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[]; readonly waiting: number }> {
   const { stores, narrowings } = moves;
   const page = await stores.public.loadPage(did);
-  if (!page.ok) return { unmoved: 1, moved: [] };
+  if (!page.ok) return { unmoved: 1, moved: [], waiting: 0 };
   const recorded = await narrowings.of(did);
   const level = readVisibility(heldPage(did, page.value, recorded));
   const held = new Map(recorded.filter(holds).map((each) => [each.card, each]));
@@ -912,9 +966,14 @@ export async function rehomeCards(
       behind.push({ change, level: asked });
   }
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
+  let waiting = 0;
   const moved: Narrowing[] = [];
   // Nothing of theirs is left to write: the caller publishes the audiences' copies by the changes as they are now.
   for (const { change, level: now } of behind) {
+    if (!(await mayOpen())) {
+      waiting += 1;
+      continue;
+    }
     const followed = !moves.held()
       ? null
       : await narrowings.update(did, change, { level: now }).catch((error: unknown) => {
@@ -923,7 +982,7 @@ export async function rehomeCards(
         });
     if (followed === null) unmoved += 1;
   }
-  if (misplaced.size > 0 && !(await moves.expect(did))) return { unmoved: unmoved + misplaced.size, moved };
+  if (misplaced.size > 0 && !(await moves.expect(did))) return { unmoved: unmoved + misplaced.size, moved, waiting };
   // Those that close first, together; the others one at a time, as each move swaps on both stores' heads, which the one
   // before it changed. The audiences' copies are already withdrawn, or hold no more than the page let them.
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
@@ -942,6 +1001,10 @@ export async function rehomeCards(
     if (moves.held()) throw error;
   }
   for (const card of misplaced.values()) {
+    if (cardVisibility(level, card.visibility) === "public" && !(await mayOpen())) {
+      waiting += 1;
+      continue;
+    }
     // Once the turn is over the cards left are the page job's, which takes a turn of its own.
     const result = !moves.held()
       ? undefined
@@ -955,5 +1018,5 @@ export async function rehomeCards(
     else if (!result.ok) unmoved += result.reason === "two_versions" ? 0 : 1;
     else if (result.narrowing !== undefined) moved.push(result.narrowing);
   }
-  return { unmoved, moved };
+  return { unmoved, moved, waiting };
 }

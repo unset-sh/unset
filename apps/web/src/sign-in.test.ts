@@ -2641,10 +2641,11 @@ describe("the owner's page", () => {
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
+        ["key", "3jzfcijpj2z2k"],
       ]),
     });
     expect(saved.status).toBe(200);
-    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", text: "A new shore" }]]);
+    expect(state.documentWrites).toEqual([[{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "A new shore" }]]);
   });
 
   test("save posts a links card's content with its layout, and refuses content the API would not take", async () => {

@@ -7,13 +7,17 @@
   let {
     changed,
     audienceOf,
+    firstPage = false,
   }: {
     changed: ReturnType<typeof toSend>;
     /** Whom the editor shows as reading a card, by draft id; absent where cards have no audience of their own. */
     audienceOf?: ((id: string) => string) | undefined;
+    /** The member has no page yet, so this save makes their first. */
+    firstPage?: boolean;
   } = $props();
 </script>
 
+{#if firstPage}<input type="hidden" name="firstPage" value="1" />{/if}
 {#each changed as entry (entry.id)}
   <input type="hidden" name="op" value={opOf(entry)} />
   <input type="hidden" name="rkey" value={entry.rkey} />

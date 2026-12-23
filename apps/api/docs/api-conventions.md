@@ -203,8 +203,8 @@ Each wrapping route's OpenAPI description names the Better Auth call it makes an
 | `DELETE /me/sessions/:id`              | `auth.api.revokeSession`                                   | names a session by id from the caller's own list; refuses the caller's own                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `DELETE /me/account`                   | `auth.api.deleteUser`                                      | erases what unset.sh keeps first (`beforeDelete`): chat account, inbox rows, the AT Protocol grant, the authorization facts                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `GET /me/notifications`                | yes                                                        | `{data: [{id, reason, topic, sentAt, seen}], count, cursor?}`, newest first, at most `limit` (1 to 50, default 50); `count` is the unseen read, capped at 10; `cursor` only when older entries exist, sent back as `?cursor=` for the next page (`count` then describes that page). A follow or friend entry's `topic` is that member's handle as it verifies now, else their DID, never `lastHandle`; `member` is their DID, to tell them by (absent from entries sent before it was kept). A community's entry carries the community's DID as `community`, which its page is opened by; its `topic` is the handle it had then. A sign-in alert is not listed to the browser that signed in |
-| `POST /me/notifications/seen`          | yes                                                        | 204, marking this browser seen up to `{upTo}`; an id this browser may not see marks nothing; 422 `invalid_request` for an id that is not a UUID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `POST /me/notifications/dismissals`    | yes                                                        | 204, deleting `{ids}` (1 to 50), or every visible entry sent no later than `{upTo}`; an id that is gone, another member's or hidden from this browser deletes nothing                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `POST /me/notifications/seen`          | yes                                                        | 204, marking the inbox seen up to `{upTo}`, a security notice for this browser alone; an id this browser may not see marks nothing; 422 `invalid_request` for an id that is not a UUID                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `POST /me/notifications/dismissals`    | yes                                                        | 204, deleting `{ids}` (1 to 50), or every visible entry sent no later than `{upTo}`; an id that is gone, another member's or hidden from this browser deletes nothing. A notice about the account's security goes for this browser alone; one it asked for itself (`own`) stays                                                                                                                                                                                                                                                                                                                                                                                                              |
 
 ## The internal routes
 
@@ -277,10 +277,24 @@ Each response's `http.request` line adds up the request's outside calls in `step
 A module's routes act on the caller's own resources, so most ask the authorizer about the caller's own account or
 profile; the rest need only a session or are public by design.
 
+Every route that is not public also asks for an active member: `authz` and `caller` (`shared/http/route-guards.ts`) ask
+for `update` on the caller's own profile, which someone whose host reports their account inactive does not have. A route
+they still need says why with `whileInactive`: their own account, their own page, signing in, leaving a community, or
+Chat, which asks the member's Chat account itself. `app-tests/test-deps/inactive-routes.ts` lists those routes, and
+`profile-permissions.integration.test.ts` calls every other one as such a member. A public route that shows a signed-in
+caller more takes them for a visitor then (`isActiveMember`, `PublicPages.readsAs`).
+An open route that can also give something away asks `isActiveMember` before that part: installing a plugin or giving it
+more, allowing an agent, and showing a community's waiting requests to who may admit people.
+
 - **Agents:** the OAuth authorization server's public paths and the MCP endpoint need no session, because an agent
   has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access
   token. Allowing an agent changes what it may read of the member's data, so describing and answering a request need
   `manage_security` on the caller's own account.
+- **Communities:** changing one, joining it or answering for it takes `update` on the caller's own profile, and the
+  community's host decides the rest, as it does for reading one. Leaving one, and what that takes to read, stays open to
+  an inactive member. Its member list, activity and waiting requests leave out whoever's account is inactive, with
+  nothing to say so, for those who manage it too: here they only answer requests, and one of someone away cannot be
+  accepted and comes back with them.
 - **Chat:** any member with chat can be sent a request, whatever their page privacy and whether they blocked the
   caller. A blocked person's request stays pending, as Synapse's ignore keeps it, so they are never told. The contact
   lookup answers one 404 for every way it can fail, so it never tells a stranger from a member without chat. The door
@@ -310,8 +324,8 @@ profile; the rest need only a session or are public by design.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
   anything. `install` in `modules/plugins` decides what counts as more under the install lock, from the installation as
-  it is by then. Using an installed plugin needs a session, and the broker decides again every operation the plugin calls.
-- **Search:** a session is all either search needs. Web search reads nothing of anyone's, and people search shows only
+  it is by then. Using an installed plugin needs an active member, and the broker decides again every operation the plugin calls.
+- **Search:** web search needs an active member, and people search nobody. Web search reads nothing of anyone's, and people search shows only
   profile basics, which are public on the network, so there is no resource to ask about. A query is never logged; web
   search's leaves the stack only through the provider, and people search's never leaves it.
 - **Session:** each route wraps a Better Auth server call, so web codes against this contract and error shape, never

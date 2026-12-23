@@ -72,7 +72,7 @@ export function createPageChanges(pool: Pool) {
         WHERE did = ${did} AND (version <> ${version}::uuid OR due_at <> ${dueAt}::timestamptz)`);
     },
     /**
-     * Notes that the try `begin` gave left only what needs the member to sign in. Whoever asks for the page moves
+     * Notes that the try `begin` gave left only what needs the member to sign in, or their account to be active. Whoever asks for the page moves
      * `due_at`, which ends that, the indexer and an older release too.
      */
     waits: async ({ did, version, dueAt }: PageChange): Promise<void> => {
@@ -150,9 +150,10 @@ export function createPageChanges(pool: Pool) {
     /**
      * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
      * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
-     * again (`waits`), nor one whose member is being erased, nor one that was closed because nobody could read it while
-     * its member is signed in nowhere: nobody is shown it, and a PDS that is gone for good stays so. Nor has one with only pictures left
-     * after a day of tries (`rarely`), which is the only one whose next try is more than six hours away.
+     * again or for their account to be active (`waits`), nor one whose member is being erased, nor one that was closed
+     * because nobody could read it while its member is signed in nowhere: nobody is shown it, and a PDS that is gone for
+     * good stays so. Nor has one with only pictures left after a day of tries (`rarely`), which is the only one whose next
+     * try is more than six hours away.
      */
     waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = await db.execute<{
@@ -165,7 +166,8 @@ export function createPageChanges(pool: Pool) {
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
            AND due_at <= now() + interval '6 hours'
            AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
-             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))
+             OR (EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did)
+               AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = c.did AND NOT a.active)))
            AND NOT (unread_since IS NOT NULL
              AND EXISTS (SELECT 1 FROM app.profile_level l WHERE l.did = c.did AND NOT l.verified)
              AND NOT EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`);

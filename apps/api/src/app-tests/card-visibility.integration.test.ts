@@ -426,7 +426,7 @@ describe("a card's pictures", () => {
   });
 
   test("made public, a picture replaced once the card was looked at is not copied either", async () => {
-    const w = world();
+    const w = world("public");
     w.open.delete(`card/${RKEY}`);
     w.closed.set("page/self", { $type: "sh.unset.actor.page", cards: [{ uri: URI }], createdAt: NOW });
     w.closed.set(`card/${RKEY}`, PICTURE_CARD("pic", "space-image/pic"));

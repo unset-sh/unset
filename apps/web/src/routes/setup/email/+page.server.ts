@@ -2,7 +2,7 @@
 // a member whose sign-in server says their email is not confirmed. unset.sh sends no mail and never sees the address:
 // the member confirms it with their sign-in server, then asks for a check here.
 import { fail, redirect } from "@sveltejs/kit";
-import { AppError, withErrorParam } from "#lib/errors/index.ts";
+import { isUnanswered, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { dropCookie } from "#lib/server/sign-in/cookies.ts";
 import { afterEmailCheck, SIGNED_IN_PATH } from "#lib/server/sign-in/email-gate.ts";
@@ -26,7 +26,7 @@ export const actions = {
     const checked = await services()
       .accounts.checkEmail(member.token, locals.deadline)
       .catch((cause: unknown) => {
-        if (cause instanceof AppError && cause.code === "service.unavailable") return null;
+        if (isUnanswered(cause)) return null;
         throw cause;
       });
     const after = afterEmailCheck(checked);

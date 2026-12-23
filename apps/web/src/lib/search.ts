@@ -33,6 +33,9 @@ export type SearchFilters = {
   engines?: string[];
 };
 export const NEUTRAL_SEARCH_FILTERS: SearchFilters = { language: "default", freshness: "anytime", safeSearch: 1 };
+/** The most sources one search asks: as many as the largest category asks by default. The API and SearXNG hold it too. */
+export const MAX_SEARCH_SOURCES = 12;
+
 export type SearchCapabilities = {
   categories: SearchCategory[];
   media: boolean;

@@ -47,6 +47,7 @@ function world() {
   let version = 0;
   const { narrowings } = testDeps();
   const copies = recordedCopies({
+    active: () => Promise.resolve(true),
     unpublished: {
       expect: async () => (owed = `v${(version += 1)}`),
       owed: async () => (owed === null ? null : { version: owed, waits: false }),
@@ -59,7 +60,13 @@ function world() {
     withdraw: (did) => withdrawAudience(did, audiences),
     moveLoose: async () => "done",
     publish: (did) =>
-      publishPage(did, { pages: { cardsLevel: async () => "public" }, narrowings, private: own.repo, audiences }),
+      publishPage(did, {
+        pages: { cardsLevel: async () => "public" },
+        narrowings,
+        private: own.repo,
+        audiences,
+        active: async () => true,
+      }),
   });
   const app = internalApi(
     testDeps({

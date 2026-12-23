@@ -32,6 +32,7 @@ spec:
           runAsGroup: 65534,
           fsGroup: 65534,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: traefik
@@ -44,10 +45,12 @@ spec:
             - --entrypoints.websecure.asdefault=true
             - --entrypoints.websecure.http.tls=true
             - --entrypoints.websecure.http.aliasheadersstrategy=delete
+            - --entrypoints.websecure.http.middlewares=no-outside-trace@file
             # Other workloads, through the `edge` Service: only what they need of the public names.
             - --entrypoints.internal.address=:8444
             - --entrypoints.internal.http.tls=true
             - --entrypoints.internal.http.aliasheadersstrategy=delete
+            - --entrypoints.internal.http.middlewares=no-outside-trace@file
             - --entrypoints.ping.address=:8080
             - --ping.entrypoint=ping
             - --providers.file.directory=/etc/traefik/dynamic

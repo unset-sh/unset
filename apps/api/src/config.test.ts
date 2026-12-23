@@ -61,6 +61,25 @@ describe("plugins", () => {
   });
 });
 
+describe("the known-abuse picture list", () => {
+  const KEYS = ["PICTURE_HASH_LIST", "EVIDENCE_PUBLIC_KEY"];
+  const starts = (config: Record<string, unknown>) =>
+    backendConfig.rules.filter((rule) => KEYS.includes(rule.key)).every((rule) => rule.holds(config as never));
+  const list = { PICTURE_HASH_LIST: "/config/list.txt", EVIDENCE_PUBLIC_KEY: "A".repeat(43) };
+
+  test("is needed to start where members are real", () => {
+    expect(starts({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example" })).toBe(false);
+    expect(starts({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example", ...list })).toBe(true);
+  });
+
+  test("is not needed where every account is a test account, and never goes without the evidence key", () => {
+    expect(starts({ UNSET_ENV: "prod", WEB_ORIGIN: "https://unset.example", PICTURE_CHECK: "skip" })).toBe(true);
+    expect(starts({ UNSET_ENV: "dev", WEB_ORIGIN: "http://localhost:3000" })).toBe(true);
+    expect(starts({ UNSET_ENV: "test", WEB_ORIGIN: "https://web.test" })).toBe(true);
+    expect(starts({ WEB_ORIGIN: "http://localhost:3000", PICTURE_HASH_LIST: list.PICTURE_HASH_LIST })).toBe(false);
+  });
+});
+
 describe("OAuth deployment settings", () => {
   const rule = () => backendConfig.rules.find((entry) => entry.key === "WEB_ORIGIN");
 

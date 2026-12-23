@@ -22,9 +22,11 @@ import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
 import { createMail } from "../libs/mail/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { withLease } from "../libs/postgres/work-lease.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
@@ -37,6 +39,7 @@ import { createNotifications } from "../modules/notifications/service.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { GraphWiring } from "./graph.ts";
+import type { JobsWiring } from "./jobs.ts";
 import type { PageWiring } from "./pages.ts";
 import type { PluginWiring } from "./plugins.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
@@ -48,13 +51,14 @@ export function wireAuth(
   { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { storedValues, spaceValues }: PluginWiring,
+  jobs: JobsWiring,
 ) {
   const {
     config,
     log,
     pool,
+    lockPool,
     erasureLockPool,
-    outerLockPool,
     ownStoreLockPool,
     authDatabase,
     pdsCall,
@@ -135,9 +139,45 @@ export function wireAuth(
     log,
     chatAccount: chatAccountMaker === undefined ? undefined : (did) => chatAccountMaker.now(did),
     memberLists,
+    active: createInactiveAccounts(stores.pool).active,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
+  });
+  const deletionRequests = createDeletionRequests(auth, {
+    announce: async (userId, sessionId) => {
+      const sent = await notify(
+        { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
+        { reason: "account_deletion_requested", requesterSessionId: sessionId },
+      );
+      if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
+    },
+    sendMail,
+    mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
+    // One the queue does not take is not sent again; that it failed is logged by now.
+    // ast-grep-ignore: no-silent-catch
+    warningOwed: (userId) => void warnings?.enqueue(userId).catch(() => undefined),
+    // A lease, as the whole deletion runs inside and waits for the member's server. Its own statements on the request
+    // refuse what comes late, and the sign-in's lock inside it keeps the account to one deletion.
+    alone: (userId, work) =>
+      withLease(
+        { pool: lockPool, log },
+        LockNamespace.deletionRequest,
+        userId,
+        ({ signal }) => work(signal),
+        // Outlasts what the sign-in's turn inside it may take, and its wait for it.
+        { waitMs: 30_000, totalMs: 6 * 60_000 },
+      ),
+    leaving: (did) => erasedMembers.leaving(did),
+  });
+  const warnings = jobs?.start({
+    name: "deletion-warning",
+    timeoutMs: 20_000,
+    // Some four hours, of the three days the member has to answer the warning.
+    attempts: 15,
+    run: async (userId, signal) => {
+      if ((await deletionRequests.warnAgain(userId, signal)) === "failed") throw new Error("deletion_warning.not_sent");
+    },
   });
   return {
     grant,
@@ -159,28 +199,7 @@ export function wireAuth(
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
       clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
-      deletionRequests: createDeletionRequests(auth, {
-        announce: async (userId, sessionId) => {
-          const sent = await notify(
-            { insert: (notification) => notificationStore.insert(userId, notification, undefined) },
-            { reason: "account_deletion_requested", requesterSessionId: sessionId },
-          );
-          if (!sent.ok) throw new Error("notification.account_deletion_requested_refused");
-        },
-        sendMail,
-        mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
-        alone: (userId, work) => {
-          const lost = new AbortController();
-          return withAdvisoryLock(
-            { pool: outerLockPool, log },
-            LockNamespace.deletionRequest,
-            userId,
-            () => work(lost.signal),
-            { waitMs: 30_000, holdMs: 90_000, keepAlive: true, onLost: () => lost.abort() },
-          );
-        },
-        leaving: (did) => erasedMembers.leaving(did),
-      }),
+      deletionRequests,
       exportOf: (did: Did, headers: Headers) =>
         exportMember(
           {
@@ -210,6 +229,7 @@ export function wireAuth(
         database: authDatabase,
         webOrigin: config.WEB_ORIGIN,
         tools: agentTools({ publicProfiles: stores.publicProfiles }),
+        active: createInactiveAccounts(stores.pool).active,
         budget:
           stores.queueValkey === undefined
             ? createLocalAgentBudget(AGENT_CALLS_PER_HOUR)

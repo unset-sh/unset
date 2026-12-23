@@ -35,7 +35,10 @@ export const COMMUNITY_REASONS: readonly string[] = [
 /** Whether an entry for `reason` is about a community rather than a member. */
 export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.includes(reason);
 
-/** The account's own security: always listed and counted, whatever the member hides. */
+/**
+ * The account's own security: always listed and counted, whatever the member hides. Each session sees and
+ * dismisses one for itself, so none clears it for the member's others.
+ */
 export const SECURITY_REASONS: readonly string[] = [
   "sign_in",
   "chat_key_reset",
@@ -94,7 +97,7 @@ export type Notification = {
    * elsewhere.
    */
   readonly olderSessionsOnly?: boolean;
-  /** The session whose action this reports; for REQUESTER_HIDDEN_HOURS it neither sees nor dismisses the entry. */
+  /** The session whose action this reports: it does not see the entry for REQUESTER_HIDDEN_HOURS, and never dismisses it. */
   readonly requesterSessionId?: string;
   /** A plugin's notice only, and always there: one line of plain text, 1 to 1400 characters. */
   readonly text?: string;
@@ -126,9 +129,26 @@ export type Entry = {
   readonly plugin: string | null;
   readonly place: string | null;
   readonly sentAt: Date;
+  /** This browser's own action sent it, so it cannot dismiss it. */
+  readonly own: boolean;
   /** This browser has shown it. The badge no longer counts it. It stays listed until it is dismissed. */
   readonly seen: boolean;
 };
+
+/**
+ * Where an entry stands in the list: its moment in microseconds and its id. It says so by itself, so it goes on naming
+ * the place once the entry is dismissed.
+ */
+export type ListPosition = { readonly at: string; readonly id: NotificationId };
+export type ListedEntry = Entry & { readonly position: ListPosition };
+
+/** A position as `?cursor=` carries it. */
+export const CURSOR = /^\d{1,17}_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+export const cursorOf = ({ at, id }: ListPosition): string => `${at}_${id}`;
+export function parseCursor(raw: string): ListPosition | null {
+  const [at = "", id = ""] = raw.split("_");
+  return CURSOR.test(raw) ? { at, id: id as NotificationId } : null;
+}
 
 /** The page shows this many. Dismiss all covers older ones too: it names a time, not a list. */
 export const PAGE_LIMIT = 50;
@@ -180,9 +200,9 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
   return { ok: true };
 }
 
-export type NotificationList = {
+export type NotificationList<E extends Entry = Entry> = {
   /** Newest first. */
-  readonly entries: readonly Entry[];
+  readonly entries: readonly E[];
   /** How many counted entries this browser has not seen, up to COUNT_CAP. */
   readonly count: number;
   /** More exist than `entries` holds. */
@@ -193,10 +213,10 @@ export type NotificationList = {
 export const readSize = (limit: number): number => limit + 1;
 
 /** Up to `limit` entries from a newest-first read of `readSize(limit)`, and the store's unseen count, capped. */
-export function listOf(
-  read: { readonly entries: readonly Entry[]; readonly unseen: number },
+export function listOf<E extends Entry>(
+  read: { readonly entries: readonly E[]; readonly unseen: number },
   limit: number,
-): NotificationList {
+): NotificationList<E> {
   const { entries, unseen } = read;
   return { entries: entries.slice(0, limit), count: Math.min(unseen, COUNT_CAP), more: entries.length > limit };
 }

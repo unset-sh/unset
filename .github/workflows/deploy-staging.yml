@@ -18,37 +18,37 @@ on:
         required: false
         default: ""
       api_digest:
-        description: Override the API image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the API image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""
       web_digest:
-        description: Override the web image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the web image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""
       chat_door_digest:
-        description: Override the chat-door image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the chat-door image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""
       synapse_digest:
-        description: Override the chat-server-policy image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the chat-server-policy image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""
       image_worker_digest:
-        description: Override the image-worker image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the image-worker image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""
       indexer_digest:
-        description: Override the indexer image digest (sha256:<64 hex>). Needs the other six digests and ref too; leave it out for a commit whose API image runs the indexer (before the indexer had its own image, and again since).
+        description: Override the indexer image digest (sha256:<64 hex>). Needs ref and every other digest too; leave it out for a commit whose API image runs the indexer (before the indexer had its own image, and again since).
         type: string
         required: false
         default: ""
       personas_digest:
-        description: Override the personas image digest (sha256:<64 hex>). Needs the other six digests and ref too.
+        description: Override the personas image digest (sha256:<64 hex>). Needs ref and every other digest too.
         type: string
         required: false
         default: ""

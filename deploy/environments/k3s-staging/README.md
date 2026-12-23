@@ -9,8 +9,14 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse, the group host, Ozone and reports, search, the simulated testers, and mail to the outside.
+- **No chat.** No chat server or chat door runs here, and neither web nor the API has a chat setting. Messages opens a panel that says
+  it is not turned on, setup leaves its step out, and health answers do not depend on it.
+- **No simulated testers.** They start only where every host name has the label `staging`: [before the names are
+  public](#before-the-names-are-public).
+- **Mail stays inside** until someone gives it a provider: [Send mail to the outside](#send-mail-to-the-outside).
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
+- **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
+  told of it until [the names have some](#before-the-names-are-public).
 - **No backup outside the cluster.** Losing the cluster loses its data.
 - **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
 
@@ -36,6 +42,15 @@ flowchart LR
   api -->|plugin packages and data| store[(RustFS)]
   api -->|plugin runs| runner[Plugin runner]
   api -->|records and blobs| edge
+  api -->|reports, labels on pictures| ozone[Ozone]
+  edge -->|moderators sign in, reports from PDSs| ozone
+  ozone --> ozonedb[(Ozone Postgres)]
+  edge -->|protocol paths, community handles| groups[Group host]
+  edge -->|other paths| console[Group host console]
+  console --> groups
+  api -->|web searches| searxng[SearXNG]
+  searxng -->|engines, pictures of results| smokescreen[Smokescreen]
+  smokescreen -->|public addresses only| internet[Internet]
 ```
 
 The second shows what runs without a request, and how identity is resolved.
@@ -50,12 +65,17 @@ flowchart LR
   edge -->|plc name, cluster only| plc
   edge -->|changes in spaces, cluster only| web[Web x2]
   plc --> plcdb[(PLC Postgres)]
+  ozone[Ozone] -->|account documents| plc
+  groups[Group host] -->|registers communities| plc
+  ozone -->|takedowns, repositories| pds
+  ozone -->|unset's own identity, cluster only| edge
   api[API x2] -->|account documents| plc
   api -->|page, graph and plugin event jobs| queue[(Valkey: queue)]
   api -->|plugin runs for events| runner[Plugin runner]
   dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
   names -->|looks up the handle| pds
   pds -->|mail| mail[Mailpit]
+  api -->|codes and warnings by mail| mail
 ```
 
 The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's calls through Traefik.
@@ -63,23 +83,28 @@ The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's cal
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
 allowed, in or out, and each rule opens one path. The plugin runner and the image worker can open none: a plugin asks for
 data on the connection the API already opened. `network-test.sh` tries what each may not reach, DNS and its own node
-included. No pod of the app can open a connection to the internet. The rules leave these openings:
+included. Smokescreen alone can open a connection to the internet, for SearXNG: to ports 80 and 443 of public addresses.
+It checks each address itself, and the rule refuses private ones once more. The rules leave these openings:
 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
-  a pod's connections to its node; the test shows it for the three pods below.
-- **The two databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
+  a pod's connections to its node; the test shows it for the four pods below.
+- **The three databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
+
+K3s also lets pings (ICMP echo requests) through before it looks at any rule. No rule can close that, so every pod's
+`net.ipv4.ping_group_range` names a group range that is empty: a process there gets no ping socket.
 
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
-Three pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
+Four pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
 until both refuse, which takes about two seconds: the plugin runner and the image worker, which handle what strangers
-wrote, and the PDS, whose own guard is off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
+wrote, SearXNG, which fetches pictures from any site, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.
 
-The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app and
+The plugin runner, the image worker, SearXNG and Smokescreen also run as users that are nobody on the node. Like every container of the app and
 the edge, theirs have a user above 10000, a read-only root, no capabilities, the runtime's seccomp profile and no
-Kubernetes token. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
+Kubernetes token. Only the pods of the three databases have a token, because CloudNativePG needs one: it reads the
+database's own Secrets, its certificate authority's key and its owner's password included, and no others. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
 asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
 Unset's own Hello plugin runs.
 
@@ -93,19 +118,21 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 
 ## Files
 
-| File                                      | What it is                                                                                     |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `app/`, `edge/`                           | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
-| `cluster-dns.yaml`                        | The environment's names, for the cluster's own pods                                            |
-| `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
-| `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
-| `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
-| `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
-| `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
-| `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
-| `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
-| `postgres-log-test.sh`                    | Shows that slow and refused statements stay out of the database logs                           |
-| `local/`                                  | Not in Git: the cluster's identity, the releases and the rendered manifests                    |
+| File                                          | What it is                                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `app/`, `edge/`                               | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml`     |
+| `cluster-dns.yaml`                            | The environment's names, for the cluster's own pods                                                |
+| `builder/`, `images.sh`                       | Builds the images of a commit inside the cluster and serves them there                             |
+| `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
+| `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
+| `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
+| `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
+| `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
+| `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
+| `public-egress.yaml`, `public-egress-test.sh` | Not applied: a way to the internet for four services, and the check of it                          |
+| `exposure-test.sh`                            | Shows which of the nodes' ports answer from where it runs                                          |
+| `postgres-log-test.sh`                        | Shows that slow and refused statements stay out of the database logs                               |
+| `local/`                                      | Not in Git: the cluster's identity, the releases and the rendered manifests                        |
 
 ## Before you start
 
@@ -119,7 +146,10 @@ Check these once for a cluster, and again after a change to its machines. Withou
 3. **K3s with its network policies on, the CloudNativePG operator, and a default storage class that keeps a copy of each
    volume on every node.** Here that is Longhorn with three copies. K3s's own `local-path` would tie each volume to one node,
    and [When a node stops](#when-a-node-stops) would no longer be true.
-4. **The scripts know this cluster.** `./cluster.sh pin <context>` records the kubeconfig's context and the cluster's
+4. **K3s encrypts Secrets in its store** ([`secrets-encryption: true`](https://docs.k3s.io/security/secrets-encryption)).
+   On a server node, `k3s secrets-encrypt status` says `Enabled`. Without it, a copy of the store or a snapshot shows every
+   secret. The key lies on the same disk, so a copy of the whole disk still does.
+5. **The scripts know this cluster.** `./cluster.sh pin <context>` records the kubeconfig's context and the cluster's
    identity in `local/cluster`. Every script, `smoke.ts` included, stops before its first change when it meets another.
    For anything by hand, use `./cluster.sh kubectl` with the usual arguments: it makes the same check first.
 
@@ -200,7 +230,8 @@ To make room on a system disk, remove images on that node, never in the registry
 
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
-again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
+again. It also names each network rule that is in the cluster and not in these files, or the other way round: `deploy.sh`
+applies rules and removes none. Delete a rule that is left over by its name. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
 fails if one reaches a log, or if a statement was not refused with the expected SQLSTATE. Statements are not logged, so no
 log names a slow query either.
 
@@ -226,13 +257,16 @@ starts a new file for every running container and deletes those closed 29 days a
 at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
-code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
-the PDS until it shows on the page. It leaves that member behind. Set `BROWSER` to a Chromium when Playwright has none.
+code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, searches the web, and writes a
+record straight to the PDS until it shows on the page. The search asks real engines, so it needs the internet, and an
+engine may refuse this address. It also sends the one picture on staging's list of known abuse, which is synthetic, and
+a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers.
+It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
 
 ## Open it
 
-None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
+None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac`, `ozone.k3s.unset.ac`, `groups.k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
 on the client, and give it the environment's CA:
 
 ```sh
@@ -240,26 +274,112 @@ on the client, and give it the environment's CA:
 curl --cacert local/edge-ca.crt --resolve k3s.unset.sh:443:<a node> https://k3s.unset.sh/health
 ```
 
-The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops in Mailpit:
+The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail and the API's stop in Mailpit:
 `./cluster.sh kubectl -n unset port-forward deploy/mailpit 8025`.
+
+## Before the names are public
+
+Today only Smokescreen can open a connection to the internet, and communities do not work: the group host accepts public addresses and
+publicly trusted certificates only, for the site's documents and members' PDSs alike, and has no setting for others. On
+the day this environment gets public names and certificates, and only if the owner has agreed to the first step:
+
+1. Read `public-egress.yaml` and apply it by hand: `./cluster.sh kubectl apply -f public-egress.yaml`. It opens https to public
+   addresses for the API, the PDS, Ozone and the group host, the services that have it on Compose, and to no private one.
+2. Prove it: `./public-egress-test.sh <router>:<port> <another machine>:<port> <the network's own public address>:<port>`. If
+   a line says `WRONG`, take the rule away again: `./cluster.sh kubectl -n unset delete networkpolicy public-egress`.
+3. Remove `PDS_DISABLE_SSRF_PROTECTION` and `OZONE_DEV_MODE`: with a way out, the network rules no longer stand in for them.
+4. Set `GROUP_HOST_URL=https://groups.k3s.unset.ac` in `app/api.env`, or the name it has by then, and deploy.
+5. If the simulated testers should come too, choose names with the label `staging` in each, such as `staging.example.org`
+   and `.staging.example.net`. [Their guard](../../../apps/personas/src/guard.ts) refuses all others, today's included, and stays as it is.
+   They still need manifests, and a way in for the bots that steer them.
+6. Before anyone else is let in, go through this list with made-up members. Stop at the first that fails.
+
+| #   | Do this                                                            | Expect                                                                               |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 1   | Member A founds a community                                        | It gets a handle under the community domain, and A is its admin                      |
+| 2   | Open that handle's `/.well-known/atproto-did`                      | The community's DID, also from outside the network                                   |
+| 3   | A tries to found another straight at the group host, without unset | Refused: only unset admits founders                                                  |
+| 4   | Member B joins an open community, then leaves                      | B is in the member list, then not                                                    |
+| 5   | B asks to join one that admits by request, and A lets B in         | B reads nothing for members before, and does after                                   |
+| 6   | A adds a card and a picture to the community's page and saves      | A visitor sees both, and the picture loads                                           |
+| 7   | A makes a tab for members only                                     | B sees it; a visitor and a member of another community do not, by its address either |
+| 8   | A removes B, and B reloads the open tab                            | B reads nothing of it on the next request                                            |
+| 9   | Restart `statefulset/group-host` and open the page again           | The page, its members and its picture are as before                                  |
+
+## Send mail to the outside
+
+This is off. Mailpit catches every message and has no way out. Switched on, it still catches every message, and also
+passes on those to the addresses you list, through a mail provider: Mailpit's
+[auto-relay](https://mailpit.axllent.org/docs/configuration/smtp-relay/), read for v1.35.1. All others stay inside, so the
+made-up members never write to anyone. Only Mailpit gets the provider's login.
+
+You need an account with a provider that takes mail on port 465 (TLS) or 587 (STARTTLS), and a sender address it lets
+that account use. Put three files in a folder outside the repository:
+
+- `url`: `smtps://<user>:<password>@<host>` for port 465, or `smtp://…` for 587. Write `@`, `:`, `/` and `%` in the user or
+  password as `%40`, `%3A`, `%2F` and `%25`.
+- `from`: the sender, one plain address. Every message to the outside carries it, and `[staging]` before its subject.
+- `recipients`: the addresses that get their mail, one on each line. Ask these people first.
+
+```sh
+./cluster.sh kubectl -n unset-keys create secret generic mail --from-file=url=<folder>/url \
+  --from-file=from=<folder>/from --from-file=recipients=<folder>/recipients
+./deploy.sh <the deployed commit>
+```
+
+`deploy.sh` stops if one of the three is not as described. Then delete the folder, and let one of the listed people ask
+for a code. If nothing arrives, `./cluster.sh kubectl -n unset logs deploy/mailpit` holds what the provider answered: the
+app is told that a message was sent once Mailpit has it. The network rule opens 465 and 587 at every public address,
+because a rule cannot name a host.
+
+To change a value, delete the Secret `mail`, create it again, run `deploy.sh`, and then
+`./cluster.sh kubectl -n unset rollout restart deploy/mailpit`, because a running Mailpit does not read it again. To switch
+it off, delete the Secret and run `deploy.sh`: that takes the login and the way out away.
 
 ## Differences from Compose
 
 - **The PDS's SSRF guard is off** (`app/pds.env`). It refuses private addresses, and here every name has one. The PDS's
   network rule lets it open connections to the edge, Mailpit and the cluster's DNS only, and it starts once the rule holds. With a public address, remove the setting.
+- **Ozone runs in its development mode** (`app/ozone.env`), for the same reason and held the same way: in the pinned version the
+  mode switches off only its guard against private addresses and its demand for https. Its rule leaves the PDS, the PLC
+  directory, its database, the edge and DNS. With public addresses, remove the setting.
 - **Handles are verified by DNS** that `../../services/atproto/handle-dns.ts` answers from the PDS, because the API's
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
-- **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
-  at the PDS counts by it, as on staging.
+  at the PDS counts by it: 6 at once and 2 a minute at each node, because each node's edge counts alone. The three
+  together allow no more than staging's one. With another number of nodes, change it in `edge/routes.yaml`.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. Each copy of the API can open 27 connections, and the `backend` role may hold 112: enough for two
+  its own memory. Each copy of the API can open 25 connections, and the `backend` role may hold 112: enough for two
   new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
-  to 150 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  to 142 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
   that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
-  themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
+  themselves; the edge to web and the PDS, the API to the plugin runner, RustFS and SearXNG, SearXNG to Smokescreen, and Tap's
+  connections do not.
+
+## Moderate
+
+[Ozone](../../services/ozone/README.md) runs here with staging's image and settings. Nobody can sign in to it until you say who
+moderates, by DID, which survives every later deployment:
+
+```sh
+./cluster.sh kubectl -n unset create configmap ozone-team --from-literal=OZONE_ADMIN_DIDS=<did>,<did>
+./cluster.sh kubectl -n unset rollout restart deployment/ozone
+```
+
+They sign in at `https://ozone.k3s.unset.ac` with their account here. Then set the priority of child-safety reports once
+([how](../../services/ozone/README.md#child-safety-reports-go-first)).
+
+A cluster from before Ozone has an edge certificate without its name. `secrets.sh` replaces no certificate, so take the old
+one out first, and restart the edge after the deployment:
+
+```sh
+./cluster.sh kubectl -n unset-keys patch secret material --type=json \
+  -p '[{"op":"remove","path":"/data/edge.crt"},{"op":"remove","path":"/data/edge.key"}]'
+./deploy.sh
+./cluster.sh kubectl -n unset-edge rollout restart daemonset/traefik
+```
 
 ## Approve a plugin, or switch it off
 
@@ -307,7 +427,7 @@ images of all our services on every node. `deploy.sh` does not wait for it: afte
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
   needs Postgres. When either is away, pages, sign-in and saves may fail although web answers.
-- **One copy and no data:** the indexer, the plugin runner, the image worker, the cache
+- **One copy and no data:** the indexer, the plugin runner, the image worker, SearXNG, Smokescreen, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
   Longhorn has the data on the other nodes, but these **do not move by themselves**: Kubernetes cannot know that the lost
@@ -323,20 +443,29 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 
 ## Recover
 
-| What you see                                                   | What to do                                                                                                                                                                                                                                                 |
-| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version, unless the script said that it stopped the API. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                 |
-| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                  |
-| The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart. |
-| The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                 |
-| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                       |
-| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                          |
-| A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                    |
-| Saving fails with `too many connections`                       | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                 |
-| Saving a page answers `busy`                                   | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                           |
-| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                        |
-| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                           |
-| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                        |
+| What you see                                                              | What to do                                                                                                                                                                                                                                                                                         |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`                                 | The API and web still run the earlier version, unless the script said that it stopped the API. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                         |
+| The migration reports `checksum_mismatch`                                 | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                                          |
+| The API's health answer shows `queueAway: 1`                              | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart.                                         |
+| The API is not ready, and the queue Valkey was just changed               | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                                                         |
+| Uploads are refused while the cache Valkey is away                        | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                                               |
+| Pages do not follow what members change                                   | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                                                  |
+| A pod stays at `ImagePullBackOff`                                         | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                                            |
+| Saving fails with `too many connections`                                  | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                                                         |
+| Saving a page answers `busy`                                              | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                                                                   |
+| `plugin-runner`, `image-worker`, `searxng` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                                                |
+| `deploy.sh` or `images.sh` says another one runs                          | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                                                                   |
+| Search finds nothing, or says it is unavailable                           | Ask what the engines answered: `./cluster.sh kubectl -n unset logs deploy/searxng`. Engines refuse an address that asks often; that passes. If all fail with `proxy error`, check `deploy/smokescreen`. After a restart of SearXNG, links to pictures from before it no longer work; search again. |
+| A secret is missing                                                       | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                                                |
+
+### Narrow web's rights on an existing queue
+
+`secrets.sh` never replaces a value, so a cluster made before web's user had a short list of commands keeps the wide
+rights. Once, for such a cluster: copy `material`, delete `valkey-queue.conf` from it, run `./secrets.sh`, which writes the
+file again with the same passwords, and restart the queue with
+`./cluster.sh kubectl -n unset rollout restart statefulset/valkey-queue`. For a few seconds each copy of web counts alone,
+and uploads and background jobs wait.
 
 ### Start a new database
 

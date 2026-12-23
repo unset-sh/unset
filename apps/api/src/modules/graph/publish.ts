@@ -14,7 +14,8 @@ export function createPublisher({ ports, own, ended, now }: Context) {
    * publicFriends preferences: each accepted follow or friendship as the same lexicon's record, keyed by the other
    * account's DID (packages/lexicons/lexicons/sh/unset/graph/follow.json), without one that has ended before its record says so. The private space stays the record; a copy is redone from it.
    * A list turned off is cleared only when `cleared` (its preference just changed, or a reconcile retries a clear that
-   * failed), so other steps cost no reads.
+   * failed), so other steps cost no reads. No copy is added while the member's account is inactive: the visit their return
+   * asks for adds it.
    */
   async function publish(me: Did, cleared = false): Promise<Outcome> {
     const repo = ports.published;
@@ -54,6 +55,7 @@ export function createPublisher({ ports, own, ended, now }: Context) {
       }
       for (const [rkey, record] of wanted) {
         if (present.has(rkey)) continue;
+        if (!(await ports.active(me))) break;
         const put = await repo.put(me, collection, rkey, record);
         if (!put.ok) return fail(put.failure);
       }

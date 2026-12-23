@@ -1,7 +1,15 @@
 // What the notification routes call (service.ts), and the store it keeps the inbox in, implemented by the postgres
 // adapter. No Elysia here.
 import type { Did } from "../../shared/identity/index.ts";
-import type { Entry, Notification, NotificationId, Reason, TakenBack } from "../../shared/notifications.ts";
+import type {
+  Entry,
+  ListedEntry,
+  ListPosition,
+  Notification,
+  NotificationId,
+  Reason,
+  TakenBack,
+} from "../../shared/notifications.ts";
 
 /** The browser this inbox is read as. The user id and session id never leave the API. */
 export type NotificationViewer = {
@@ -18,11 +26,12 @@ export type InboxList = {
   readonly waiting: boolean;
   readonly entries: readonly Entry[];
   readonly count: number;
-  readonly more: boolean;
+  /** The cursor of the next page; null when no older entries exist. */
+  readonly next: string | null;
 };
 
 export type NotificationsPort = {
-  /** `after` is the previous page's cursor: an entry id, or absent for the newest page. */
+  /** `after` is the previous page's `next`, or absent for the newest page. */
   list(
     headers: Headers,
     limit: number,
@@ -57,14 +66,14 @@ export type NotificationStore = {
   /**
    * What the member's choices list (modules/preferences/notification-settings): none of a sender they hide, and of any
    * but security none while their choices are not known. Dismissing and marking seen reach only what is listed.
-   * Newest first, `limit` entries; with `after`, only those sorting after that entry (none when it is gone).
+   * Newest first, `limit` entries; with `after`, only those sorting after that position.
    * `unseen` counts every counted entry the browser may see and has not seen, listed or not; 0 when none is listed.
    */
   list(
     viewer: NotificationViewer,
     limit: number,
-    after?: NotificationId,
-  ): Promise<{ readonly entries: Entry[]; readonly unseen: number }>;
+    after?: ListPosition,
+  ): Promise<{ readonly entries: ListedEntry[]; readonly unseen: number }>;
   /** Whether entries wait to be listed until the member's choices are known. */
   hasWaiting(viewer: NotificationViewer): Promise<boolean>;
   dismiss(viewer: NotificationViewer, ids: readonly NotificationId[]): Promise<Entry[]>;

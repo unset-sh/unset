@@ -21,11 +21,14 @@ export type Unpublished = {
 /** `withdraw` and `publish` with the publication recorded as owed around them. The caller holds the page's lock. */
 export function recordedCopies({
   unpublished,
+  active,
   withdraw,
   publish,
   moveLoose,
 }: {
   readonly unpublished: Unpublished;
+  /** Whether the member's account is active. While it is not, a publication stays owed. */
+  readonly active: (did: Did) => Promise<boolean>;
   readonly withdraw: (did: Did) => Promise<boolean>;
   readonly publish: (did: Did) => Promise<boolean>;
   /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
@@ -44,7 +47,7 @@ export function recordedCopies({
       // does this when the record was waiting for a sign-in: what fails now is the page job's again.
       const standing = await unpublished.owed(did).catch(() => null);
       const version = standing === null || standing.waits ? await expected(did) : standing.version;
-      if (version === undefined) return false;
+      if (version === undefined || !(await active(did))) return false;
       // Before the copies, as it can change a private card; what stays keeps nobody from their copy.
       const moved = await moveLoose(did);
       const published = await publish(did);

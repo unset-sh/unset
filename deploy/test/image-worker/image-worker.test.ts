@@ -137,6 +137,31 @@ test("another process of the worker's user cannot open the server's memory", () 
   expect(answer).toBe("EACCES");
 });
 
+test.each(["job.ts", "hash-job.ts"])("nothing that %s starts is left when it ends", (job) => {
+  // What a taken-over job could do: it loads as the real one does, starts a process in a session of its own, answers.
+  const takenOver = `await import("/app/apps/image-worker/src/${job}");
+    let started = 0;
+    try {
+      const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30_000)"], {
+        env: {}, detached: true, stdio: ["ignore", "ignore", "ignore"] });
+      child.unref();
+      started = child.pid;
+    } catch {}
+    process.send({ started });`;
+  const answer = inside(
+    "image-worker",
+    `const { runChild } = await import("/app/apps/image-worker/src/worker.ts");
+    await Bun.write("/tmp/taken-over.ts", ${JSON.stringify(takenOver)});
+    const answered = await runChild("/tmp/taken-over.ts", {});
+    await Bun.file("/tmp/taken-over.ts").delete();
+    await Bun.sleep(500);
+    const left = answered?.started > 0 && (await Bun.file("/proc/" + answered.started + "/status").exists());
+    console.log(JSON.stringify({ answered: answered !== undefined, left }));
+    process.exit();`,
+  );
+  expect(JSON.parse(answer)).toEqual({ answered: true, left: false });
+});
+
 test("the worker's network has no address of the Docker host, unlike one that is not isolated", () => {
   const reach = (from: "outside" | "image-worker" | "api", host: string) =>
     inside(

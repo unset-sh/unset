@@ -95,6 +95,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     // This sign-in may not read the member's private cards, so there is no whole page to edit.
     signInAgain: !own.ok && own.code === "profile.sign_in_again",
     versions: own.ok ? (own.versions ?? []) : [],
+    noPage: own.ok && own.noPage === true,
+    pageGone: own.ok && own.pageGone === true,
     publicCards: [],
     asPublic: false,
     previewAs: null,
@@ -108,8 +110,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
 export const actions = {
   save: async ({ request, locals }) => {
     const member = memberOf(locals);
-    return savePage(request, PROFILE_CODES, (documents) =>
-      services().accounts.saveDocuments(member.token, documents, locals.deadline),
+    return savePage(request, PROFILE_CODES, (documents, firstPage) =>
+      services().accounts.saveDocuments(member.token, documents, locals.deadline, firstPage),
     );
   },
 } satisfies Actions;

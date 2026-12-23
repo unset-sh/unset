@@ -1,6 +1,6 @@
 // The Authorizer port (shared/authz) decided from Postgres, as `backend`. Each decision reads the facts where they are
 // kept: app.member (Better Auth's accounts) says who owns a profile and an account, app.erased_member whose are gone,
-// app.erasure_pending whose are going, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
+// app.erasure_pending whose are going, appview.account whose the host of their account serves, app.plugin_installation what a plugin may do, and app.profile_level who sees a page. Only the level is written for
 // this: the choice itself is a record on the member's PDS. A fact that is missing denies; a read that fails or takes
 // too long is `unavailable`. Nothing here opens a page to followers, friends or chosen people: their spaces do.
 // Raw SQL, since one statement answers from several tables, through `compile`, so that a slow one is cancelled.
@@ -33,6 +33,10 @@ type Facts = {
   readonly erased: boolean;
   /** Their erasure began and has not ended: what is left of them is theirs alone, to finish it or to sign in and stay. */
   readonly erasing: boolean;
+  /** The host of their account reports it inactive: deactivated, suspended or taken down. */
+  readonly inactive: boolean;
+  /** The same of the member who asks. */
+  readonly askerInactive: boolean;
   readonly level: string | null;
   /** Whether the page's own record confirmed `level`; one it has not opens the page to nobody else. */
   readonly verified: boolean;
@@ -54,7 +58,12 @@ export function createPostgresAuthorizer({
    * closes everything of a member's, and `level` the one that says who else reads their page: a further reason to close
    * an account, or a restriction not yet carried out, joins the query there.
    */
-  const read = async (owner: string, plugin: string | null, operation: string | null): Promise<Facts> => {
+  const read = async (
+    owner: string,
+    asker: string | null,
+    plugin: string | null,
+    operation: string | null,
+  ): Promise<Facts> => {
     const [row] = await untilAbort(
       compile<Facts[]>(
         pool,
@@ -62,6 +71,8 @@ export function createPostgresAuthorizer({
         SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${owner}) AS owned,
           EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS erased,
           EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
+          EXISTS (SELECT 1 FROM appview.account WHERE did = ${owner} AND NOT active) AS inactive,
+          EXISTS (SELECT 1 FROM appview.account WHERE did = ${asker}::text AND NOT active) AS "askerInactive",
           l.visibility AS level, coalesce(l.verified, false) AS verified,
           EXISTS (SELECT 1 FROM app.plugin_installation
              WHERE did = ${owner} AND plugin = ${plugin}::text AND enabled
@@ -81,7 +92,12 @@ export function createPostgresAuthorizer({
       const operation =
         resource.kind === "installation" ? (OPERATION_NAMES.find((name) => grantOf(name) === action) ?? null) : null;
       try {
-        const { verified, level, ...facts } = await read(owner, plugin, operation);
+        const { verified, level, ...facts } = await read(
+          owner,
+          principal.kind === "member" ? principal.did : null,
+          plugin,
+          operation,
+        );
         const held = { ...facts, level: verified ? level : null };
         return allowed(principal, action, resource.kind, owner, held) ? "allow" : "deny";
       } catch {
@@ -117,7 +133,9 @@ const OWNER_ACTIONS: {
 /**
  * The rules, in order: what nobody owns is closed to all, and so is everything but the account of someone who has not
  * agreed to the terms since they deleted theirs; what is being erased is closed to everyone but its owner, their
- * plugins included, then the owner's own, then the page's level.
+ * plugins included, then the owner's own, then the page's level. A member whose account is inactive keeps their account
+ * and the sight of their own page: nothing is saved, no plugin may do anything for them, nobody else reads it, and they read others' as a
+ * visitor does.
  */
 function allowed(
   principal: Principal,
@@ -128,15 +146,16 @@ function allowed(
 ): boolean {
   if (!facts.owned || (facts.erased && (kind !== "account" || facts.erasing))) return false;
   const isOwner = principal.kind === "member" && principal.did === owner;
-  if (facts.erasing && (!isOwner || kind === "installation")) return false;
+  if ((facts.erasing || facts.inactive) && (!isOwner || kind === "installation")) return false;
   switch (kind) {
     case "account":
       return isOwner && Object.hasOwn(OWNER_ACTIONS.account, action);
     case "installation":
       return isOwner && facts.granted;
     case "profile": {
-      if (isOwner) return Object.hasOwn(OWNER_ACTIONS.profile, action);
-      const toMembers = principal.kind === "member" && (facts.level === "public" || facts.level === "signed-in");
+      if (isOwner) return Object.hasOwn(OWNER_ACTIONS.profile, action) && !(facts.inactive && action === "update");
+      const asMember = principal.kind === "member" && !facts.askerInactive;
+      const toMembers = asMember && (facts.level === "public" || facts.level === "signed-in");
       if (action === "read") return facts.level === "public" || toMembers;
       return action === "read_signed_in" && toMembers;
     }
@@ -145,7 +164,10 @@ function allowed(
   }
 }
 
-/** Each owner's standing for shared/authz/public-page.ts, in one statement. */
+/**
+ * Each owner's standing for shared/authz/public-page.ts, in one statement. An inactive member is `inactive` also when
+ * their page is closed for another reason: both keep the page from others, and only this one says how they read.
+ */
 export const createStandings =
   (pool: Pool, timeoutMs = TIMEOUT_MS) =>
   async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {
@@ -156,6 +178,8 @@ export const createStandings =
         db.execute(sql`
         SELECT o.did,
           CASE
+            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
+              AND EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active) THEN 'inactive'
             WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
               WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'

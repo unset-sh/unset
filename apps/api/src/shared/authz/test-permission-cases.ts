@@ -11,6 +11,8 @@ export type Happened =
   | "signed in"
   /** Their account was erased. */
   | "erased"
+  /** The host of their account reports it inactive: deactivated, suspended or taken down. */
+  | "inactive"
   /** Their page now says this `visibility`: one of the seven levels, or a value unset does not know. */
   | { readonly page: string }
   /** What they now let one plugin do; null once they removed it. */
@@ -19,8 +21,11 @@ export type Happened =
       readonly may: { readonly enabled: boolean; readonly operations: readonly PluginOperation[] } | null;
     };
 
-/** `owner`: the member the case is about. `member`: anyone else signed in. `visitor`: no session. */
-export type Asker = "owner" | "member" | "visitor";
+/**
+ * `owner`: the member the case is about. `member`: anyone else signed in. `inactive`: someone else signed in, whose own
+ * account its host reports inactive. `visitor`: no session.
+ */
+export type Asker = "owner" | "member" | "inactive" | "visitor";
 
 type Asked = {
   [K in ResourceKind]: {
@@ -41,7 +46,7 @@ export type PermissionCase = {
 };
 type Answer = Extract<Decision, "allow" | "deny">;
 
-const ASKERS: readonly Asker[] = ["owner", "member", "visitor"];
+const ASKERS: readonly Asker[] = ["owner", "member", "inactive", "visitor"];
 
 /** One case for each asker: those in `allowed` are allowed and every other one is denied. */
 const forEachAsker = (
@@ -65,7 +70,7 @@ const update = { kind: "profile", action: "update" } as const;
 const NOBODY: readonly Asker[] = [];
 const OWNER: readonly Asker[] = ["owner"];
 const MEMBERS: readonly Asker[] = ["owner", "member"];
-const EVERYONE: readonly Asker[] = ["owner", "member", "visitor"];
+const EVERYONE: readonly Asker[] = ["owner", "member", "inactive", "visitor"];
 
 /**
  * Who may read a page at each level, and its cards for signed-in members. Followers, friends and chosen people are not
@@ -124,6 +129,14 @@ const pages: PermissionCase[] = [
     readSignedIn: NOBODY,
     update: NOBODY,
   }),
+  // Their page is hidden from everyone else and nothing is saved; they still see it, and their account is theirs.
+  ...VISIBILITIES.flatMap((level) =>
+    profileAt(`an inactive member's page for ${level}`, ["signed in", { page: level }, "inactive"], {
+      read: OWNER,
+      readSignedIn: OWNER,
+      update: NOBODY,
+    }),
+  ),
   ...profileAt("a member back after an erasure", ["signed in", { page: "public" }, "erased", "signed in"], {
     read: OWNER,
     readSignedIn: OWNER,
@@ -145,6 +158,7 @@ const accounts = ACCOUNT_ACTIONS.flatMap((action) => {
     ...forEachAsker("an account", ["signed in"], asked, OWNER),
     ...forEachAsker("an account with a public page", ["signed in", { page: "public" }], asked, OWNER),
     ...forEachAsker("an account with no owner recorded", [], asked, NOBODY),
+    ...forEachAsker("an inactive account", ["signed in", { page: "public" }, "inactive"], asked, OWNER),
     ...forEachAsker("an erased account", ["signed in", "erased"], asked, NOBODY),
   ];
 });
@@ -170,6 +184,7 @@ const plugins = GRANTS.flatMap((action) => {
     ),
     ...forEachAsker("a grant narrowed since", ["signed in", plugin(GRANTS), plugin(others)], asked, NOBODY),
     ...forEachAsker("a plugin removed", ["signed in", plugin(GRANTS), { plugin: "one", may: null }], asked, NOBODY),
+    ...forEachAsker("an inactive member's plugin", ["signed in", plugin(GRANTS), "inactive"], asked, NOBODY),
     ...forEachAsker("an erased member's plugin", ["signed in", plugin(GRANTS), "erased"], asked, NOBODY),
   ];
 });

@@ -244,7 +244,10 @@ export async function addPicture(
   const images = await repo.listRecords(did, IMAGE_COLLECTION);
   if (!images.ok) return images;
   const same = images.records.find((image) => fileOf(image)?.file === uploaded.file.ref.$link);
-  if (same !== undefined) return { ok: true, record: { rkey: same.rkey, cid: same.cid } };
+  if (same !== undefined) {
+    await drafts.saved(did, [id]);
+    return { ok: true, record: { rkey: same.rkey, cid: same.cid } };
+  }
   const record = newImageRecord(uploaded.file, draft, now);
   if (record === undefined) return { ok: false, code: "record_invalid" };
   const rkey = repo.allocateRkey();
@@ -253,6 +256,7 @@ export async function addPicture(
     const { failure } = written;
     return failure === "conflict" || failure === "unconfirmed" ? { ok: false, code: failure } : { ok: false, failure };
   }
+  await drafts.saved(did, [id]);
   const cid = written.records[0]?.cid;
   return cid === undefined ? { ok: false, code: "unconfirmed" } : { ok: true, record: { rkey, cid } };
 }

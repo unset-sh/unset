@@ -12,6 +12,9 @@ import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { MAIN_PAGE } from "../shared/documents/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
+import { createFoundPictures } from "../modules/image/found-pictures.ts";
+import { REASON_TYPES } from "../shared/reports/report.ts";
+import type { HeldPictures } from "./held-pictures.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
@@ -19,11 +22,35 @@ import type { Stores } from "./stores.ts";
 /** A library image's address, the same in the repo and in the personal space. */
 const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
-export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps) {
+export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps, held: HeldPictures) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
-  // Anyone may read an avatar, so its conversion is kept; an upload's picture is new each time.
-  const avatarConverter = imageConverter === undefined ? undefined : keepConversions(imageConverter);
+  // Anyone may read an avatar, so its conversion is kept and has no place of an upload; an upload's picture is new
+  // each time.
+  const reader = createImageWorker(config, "reading");
+  const { list, reports } = held;
+  // One line for all of them, as the worker has one turn for reading.
+  const convert = reader === undefined ? undefined : keepConversions(reader);
+  const screened = (phase: "avatar" | "card", what: string) =>
+    createFoundPictures({
+      list,
+      convert,
+      verdicts: held.verdicts,
+      hashes: held.hashes,
+      flag:
+        reports === undefined
+          ? undefined
+          : (did) =>
+              reports({
+                subject: { kind: "account", did },
+                reasonType: REASON_TYPES.childSafetyCsam,
+                comment: `${what} matched the known-abuse hash list. Unset does not show it and kept no copy or evidence.`,
+                automated: true,
+              }),
+      matched: (flagged) => log.warn("picture.screen_matched", { phase, kind: flagged ? "flagged" : "not_flagged" }),
+    });
+  const screenedAvatar = screened("avatar", "An avatar this account set in another app");
+  const screenedPicture = screened("card", "A picture on this account's cards");
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
@@ -32,7 +59,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
       maxBytes: MAX_FILE_BYTES,
     }),
     identity,
-    convert: avatarConverter,
+    avatar: screenedAvatar,
   });
   const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
   // A cache miss or a lost write only means the picture is checked again.
@@ -65,7 +92,8 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   return {
     pictureCheck,
     imageConverter,
-    avatarConverter,
+    screenedAvatar,
+    screenedPicture,
     verdicts,
     libraryImages,
     privateImages,

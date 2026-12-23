@@ -132,6 +132,7 @@ const headOf = (did: Did) => `head${heads.get(did) ?? 0}`;
 const pageStore: PageStore = {
   latestCommit: async (did) => ({ ok: true, cid: headOf(did), rev: "3n3pfgfshrz2d" }),
   loadPage: async (did) => ({ ok: true, value: pages.get(did) ?? null }),
+  listRecords: async () => ({ ok: true, records: [] }),
   applyWrites: async (did, writes, swap) => {
     if (swap !== headOf(did)) return { ok: false, failure: "conflict" };
     heads.set(did, (heads.get(did) ?? 0) + 1);
@@ -170,6 +171,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     pause: async () => undefined,
   });
   const work = {
+    active: () => Promise.resolve(true),
     moves: {
       stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
       files: { read: async () => undefined },

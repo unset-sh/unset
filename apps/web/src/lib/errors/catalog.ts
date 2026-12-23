@@ -41,6 +41,8 @@ export const ERROR_CODES = {
   "prefs.conflict": { status: 409, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
+  /** The automatic text checks refused what was written, on a profile, in search or in a community; it does not say why. */
+  "profile.text_refused": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
@@ -95,6 +97,7 @@ export const ERROR_CODES = {
   // Reading an article's page for its card.
   "link.unreadable": { status: 422, public: true },
   "link.unavailable": { status: 503, public: true },
+  "link.busy": { status: 503, public: true },
   // Reporting an account to unset's moderators.
   "report.sign_in_again": { status: 403, public: true },
   "report.unavailable": { status: 503, public: true },

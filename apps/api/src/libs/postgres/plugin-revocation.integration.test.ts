@@ -16,6 +16,8 @@ import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { END_LEASES } from "./test-locks.ts";
+import { leaseOn } from "./work-lease.ts";
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
@@ -60,11 +62,12 @@ let writing: () => Promise<void>;
 let looking: () => Promise<void>;
 let removing: () => Promise<void>;
 const nothing = async () => {};
-/** Ends every lock held now, as when its connections went. */
+/** Ends every lock and lease held now, as when its connections went or its process slept. */
 const cutLocks = () =>
   postgres.sql(
     database,
-    "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database());
+     ${END_LEASES}`,
   );
 
 beforeEach(async () => {
@@ -139,7 +142,7 @@ const replica = (
     mayOpen: async () => "allow",
     data,
     serialize,
-    serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
+    serializeInstall: leaseOn({ pool: installs, log }, LockNamespace.pluginInstall),
   });
   const erased = createErasedMembers(main, { pool: locks, log }, (_did, work) => work(new AbortController().signal));
   const storedValues = createStoredValues({ store, catalog, data, serialize });

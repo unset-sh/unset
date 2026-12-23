@@ -203,6 +203,7 @@ function member(credentials: Credentials = "gone") {
           pages,
           publish: async () => true,
           owed: async () => false,
+          active: () => Promise.resolve(true),
           dropAvatar: async () => ({ ok: true, dropped: false }),
         },
         DID,

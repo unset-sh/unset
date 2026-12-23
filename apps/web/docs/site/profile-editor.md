@@ -131,7 +131,8 @@ says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where y
 - **Article**: the article form opens, because an article needs an address and a title before it can be saved. Pasting
   an https address, or leaving the field after typing one, fills the title, description, published date and cover from
   the page: web's `POST /me/link-previews` asks backend, which reads the page and its `og:image` through the egress guard,
-  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change.
+  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change. While the
+  API reads as many pages as it can, or another one for the same member, the form says so (`link.busy`).
   Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
   to the add tile.
 
@@ -322,8 +323,11 @@ a request to brand (see the web instructions in `apps/web/AGENTS.md`).
 ### How a save maps to the API
 
 The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
-`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. `toSend` chooses
-the entry for each card:
+`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. When the page's load
+said that the member has no page yet (`noPage`), the form also holds `firstPage`, without which the API makes none. When
+it said that the page is missing though they had one (`pageGone`), each conflict says to choose who sees the page, which
+makes it again; the drafts stay, so the choice is made in another tab.
+`toSend` chooses the entry for each card:
 
 | `op`      | When                                                         | Carries                                                    |
 | --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |

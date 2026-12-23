@@ -77,7 +77,8 @@ Redirects are followed only when a GET asks for them, and each hop is vetted aga
 
 One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
 arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
-connection.
+connection. Bun itself refuses an endless header or chunk extension. It passes over any number of interim answers (`103`)
+without telling the guard, so only the deadline bounds those.
 
 A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
 connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
@@ -164,7 +165,7 @@ and an expired token once each.
 
 **An account is inactive only when its PDS says so**: `active: false`, or `RepoNotFound`. After any other answer the
 account stays as hidden as it was and is asked about again. A PDS without `getRepoStatus` (501) has said nothing about
-the account, so it is asked again too.
+the account, so it is asked again too. That PDS is the one in the DID document as it is at that moment.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
@@ -271,6 +272,7 @@ What a failure means is the caller's choice. A limit never counts an action for 
 | Plugin runs' places                   | The run is refused                                                                       |
 | Reports once                          | The report is sent, possibly twice                                                       |
 | Picture check verdicts                | Checks the picture again                                                                 |
+| Known-abuse screen verdicts           | Asks the list again, of the hashes in Postgres                                           |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.
@@ -288,12 +290,12 @@ it refuses by itself (the table above), and the health answer inside the contain
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.
 
-| Limit                     | Window                              | Key                                                 |
-| ------------------------- | ----------------------------------- | --------------------------------------------------- |
-| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
-| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
-| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+| Limit                     | Window                          | Key                                                 |
+| ------------------------- | ------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                     | `trust-day:<action>:<did>:<date>`                   |
+| Pictures sent for drafts  | The UTC day                     | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the member's first | `agent-budget:<member>`                             |
+| Plugin notices, bookmarks | An hour from the plugin's first | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 
 - **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
   for ever. A refusal therefore reads the time left and gives such a count one more window.
@@ -310,11 +312,12 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
 retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
-run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
-their member's events ([below](#plugin-events)).
+run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), one runs plugins for
+their member's events ([below](#plugin-events)), and one screens pictures from other servers
+([domains.md](domains.md#pictures-and-uploads)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
-the exception: no row holds them.
+the exception: no row holds them. A picture's screening has none either: whoever views the picture next asks again.
 
 ```mermaid
 flowchart LR
@@ -469,8 +472,9 @@ What a sign-in beside the deletion of its account does is under [Account erasure
 
 unset's grants on communities (`libs/postgres/group-grants.ts`) follow the same rules in a smaller form. A renewal
 replaces only the grant it read, within the limits above, and deletes no other. Today nothing renews one: they are saved
-when a community is founded and revoked when the account is deleted. The save is tried for 4 s, because the community
-already exists by then, and is refused while the founder's account is being deleted.
+when a community is founded, and revoked when the member leaves the community or deletes the account. The save is tried
+for 4 s, because the community already exists by then, and is refused while the founder's account is being deleted. A
+grant that could not be saved is revoked at once, or by the same job as the others if the host does not answer.
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
@@ -482,18 +486,38 @@ Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with
 its `#atproto` key. For the signed-in member, unset:
 
-1. asks the member's PDS for service auth to the host, for `redeemAdmission` and for `provisionGroup`;
+1. asks the member's PDS for service auth to the host, for `redeemAdmission` and for `provisionGroup`, and reads the
+   host's metadata, so that all it needs is at hand before the next step;
 2. redeems its admission for them (`org.atgrp.internal.redeemAdmission`; a founder already is answered the same);
 3. calls `org.atgrp.internal.provisionGroup`, open to anyone who asks to join, as an OAuth client: the member's service
    auth names the founder, and the body carries unset's client assertion with a DPoP proof, as at the host's token
    endpoint. The answer holds a token response for the new group, kept as the member's grant on it;
 4. ends the founder status the admission gave (`org.atgrp.internal.removeFounder`, by unset's own service auth, which
-   the host takes from its operators), whatever step 3 did. A member founds only through unset and its checks, never by
-   calling `createGroup` on the host directly. Their groups stay.
+   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. A member founds through
+   unset and its checks, not by calling `createGroup` on the host directly. Their groups stay.
+
+The status is for the whole host, so between steps 2 and 4 the host also takes a `createGroup` of the member's own. If
+the host does not answer step 4, or the process stops before it, a job ends the status later (`community-founder-ends`,
+every five minutes): it asks the host for its founders (`org.atgrp.internal.listFounders`) and ends each that unset's
+own admission made more than two minutes ago. unset stores nothing for this, and leaves those an invite code or another
+operator admitted.
 
 The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
 name this host as its authorization server.
+
+## Whether a community is the host's (`libs/atproto/group-host/hosted.ts`)
+
+The host is the authority on its own groups, not on who anyone is. unset shows a DID as a community only when the DID's
+own document names the host as its data server, and its handle and DID name each other; the handle shown is that one, not
+the host's word. This holds for a community's page and everything under it, its pictures and avatar, the list anyone can
+find, and a member's own list. The shared identity resolver does the lookups and keeps them five minutes, so a new handle
+may take that long.
+
+While a lookup gets no answer the community is unavailable (`host_unreachable`), never "not found"; if only its handle
+cannot be asked for, the name it was last verified under is shown for up to an hour. A member's own list asks for ten at
+a time and waits three seconds in all. It leaves out what it could not check and says that it goes on (`more`), and fails
+only if nothing could be checked.
 
 ## Chat homeserver (`libs/chat-server`)
 
@@ -555,6 +579,11 @@ flowchart TD
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
   without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
   once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
+- **A member whose account is inactive** gets only what takes away: withdrawals, deletions and moves to fewer people. Before
+  anything is opened to more people or published, the try asks whether the account is active
+  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
+  counts leave the page out as above. When the account is active again the same statement queues the page
+  (`libs/postgres/account-checks.ts`), and that try does the rest.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
@@ -581,7 +610,9 @@ flowchart TD
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
-- **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
+- **Accounts are asked about at their own PDS** (`modules/account/account-checks.ts`), up to twenty every ten seconds: one
+  reported active again at once, and every member's once an hour, which finds a change Tap did not tell of
+  ([how long a status can be wrong](../../../docs/trust-boundaries.md)).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
 the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.
@@ -623,6 +654,11 @@ flowchart TD
   ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
+- **A visit to a member whose account is inactive only takes away.** It finishes what was ended, sends and applies endings
+  and removes stale list entries and public copies. It lets nobody in, sends no request or acceptance, adds no public
+  copy and makes no inbox. Whether it is active is asked again before each of these, and under the lock, since a visit
+  waits for that and for other people's servers; so is what a member asked for themselves. All of that is still in the members' spaces when the account is active again, and that asks
+  for a visit at once. Nobody can follow the member meanwhile.
 
 ### What a member ended
 
@@ -797,9 +833,14 @@ signatures and structure, backfills a repo when it is added and resends each eve
   stop, or a new connection, first waits for the event in hand. While 100 messages wait for the store, the rest stay with
   Tap.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
-  answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
+  answer as for an unknown account, except to its own member. Signed in, that member keeps their account (security,
+  notifications, export, deletion), the sight of their own page, signing in again and leaving a community. Until the
+  account is active again every other route that is not public refuses them (`shared/http/route-guards.ts`), Chat's
+  aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
+  (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
-  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too, and so does the hourly
+  look at every member's account, which can also find one inactive. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
@@ -834,7 +875,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
   100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
   answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
-  not replace it. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  not replace it. A row of a later revision than the PDS has now, stored over an hour ago, is left from before the repo
+  was put back to an earlier state: it is taken for one of the revision read, and removed or corrected like any other.
+  Tap is asked for what is missing before anything is removed, as an account without a row is not looked
   at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
 
 ## Chat media bucket (`libs/media-bucket`)

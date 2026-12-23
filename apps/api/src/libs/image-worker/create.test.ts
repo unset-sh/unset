@@ -62,7 +62,7 @@ test("a picture goes to the worker and its WebP comes back with size and hash", 
   expect(await converter(url())(PNG)).toEqual({
     ok: true,
     image: { webp: WEBP, width: 1, height: 1 },
-    pdq: { hash: HASH, quality: 87 },
+    pdqs: [{ hash: HASH, quality: 87 }],
   });
   expect(received).toEqual({ method: "POST", path: "/convert", bytes: PNG });
 });

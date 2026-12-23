@@ -1,16 +1,14 @@
 // A community's avatar, for the avatar route: the CID its about record names, as getGroup answers unset itself, then
 // that file from its meta space through org.atgrp.internal.getSpaceBlob, which the host serves only while the meta space
-// is one anyone may read. Only the very file the CID names, within the lexicon's 2,000,000 bytes, is answered: a WebP
-// without its metadata, or a PNG or JPEG another app wrote, re-encoded to WebP by the image worker.
+// is one anyone may read. Only the very file the CID names, within the lexicon's 2,000,000 bytes, is answered, once it is
+// screened, as WebP without its metadata.
 import { bytesMatchCid } from "@unset-sh/lexicons";
-import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../shared/identity/index.ts";
-import { isWebpFile } from "../../../shared/records/image.ts";
-import type { ImageConverter } from "../../../modules/image/upload.ts";
-import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
+import type { LibraryImagesPort, FoundPictureScreen } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
+import type { HostedGroups } from "./hosted.ts";
 import { metaSpace } from "./membership.ts";
 import { GET_SPACE_BLOB } from "./tabs.ts";
 
@@ -28,11 +26,14 @@ export type GroupAvatarOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly identity: ServiceIdentity;
+  /** Whether a DID is a group of this host, by its own document. */
+  readonly hosted: HostedGroups;
   /** The egress guard's libraryFetch, for getGroup. */
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at MAX_GROUP_AVATAR_BYTES. */
   readonly fileFetch: Fetch;
-  readonly convert?: ImageConverter | undefined;
+  /** What of the file may be shown, as WebP. */
+  readonly avatar: FoundPictureScreen;
 };
 
 /** The avatar of `group`, and only when its CID is `expected` if given. */
@@ -50,29 +51,24 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
 
   return async (group, expected) => {
     try {
+      const own = await options.hosted(group);
+      if (!own.ok) return own;
       const shown = await call(hostFetch, GET_GROUP, { group });
       if (shown.status >= 500) return { ok: false, reason: "unavailable" };
       if (!shown.ok) return { ok: false, reason: "not_found" };
-      const { group: view } = (await shown.json().catch(() => ({}))) as { group?: { avatar?: unknown } };
+      const { group: view } = (await shown.json().catch(() => ({}))) as {
+        group?: { did?: unknown; avatar?: unknown };
+      };
       const cid = view?.avatar;
-      if (typeof cid !== "string" || (expected !== undefined && cid !== expected))
+      if (view?.did !== group || typeof cid !== "string" || (expected !== undefined && cid !== expected))
         return { ok: false, reason: "not_found" };
       const file = await call(options.fileFetch, GET_SPACE_BLOB, { group, space: metaSpace(group), repo: group, cid });
       if (file.status >= 500) return { ok: false, reason: "unavailable" };
       if (!file.ok) return { ok: false, reason: "not_found" };
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (await isWebpFile(cid, bytes, MAX_GROUP_AVATAR_BYTES)) {
-        const stripped = stripMetadata(bytes);
-        return stripped.ok ? { ok: true, bytes: stripped.bytes } : { ok: false, reason: "failed" };
-      }
-      if (options.convert === undefined || bytes.length > MAX_GROUP_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
+      if (bytes.length > MAX_GROUP_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
         return { ok: false, reason: "failed" };
-      const converted = await options.convert(bytes);
-      if (converted.ok) return { ok: true, bytes: converted.image.webp };
-      return {
-        ok: false,
-        reason: converted.code === "busy" || converted.code === "unavailable" ? "unavailable" : "failed",
-      };
+      return await options.avatar(bytes, group);
     } catch {
       return { ok: false, reason: "unavailable" };
     }

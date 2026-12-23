@@ -287,14 +287,23 @@ const spacePages = (client: Client, did: Did, type: ListedSpaceType) =>
     listingAllowance(),
   );
 
-/** The member's space of `type`, or undefined when no page of their spaces names one. */
+/**
+ * The member's space of `type`, or undefined when no page of their spaces names one. Unset keys its own `self`. Another
+ * app may have made a second one, which a PDS can list first: taken for the member's, it would hide their blocks and
+ * private cards. So one keyed otherwise is used only where there is no `self`.
+ */
 export async function findSpace(
   client: Client,
   did: Did,
   type: SpaceType = PRIVATE_SPACE,
 ): Promise<string | undefined> {
-  for await (const [first] of spacePages(client, did, type)) if (first !== undefined) return first.space as string;
-  return undefined;
+  let other: string | undefined;
+  for await (const page of spacePages(client, did, type))
+    for (const { space } of page as { readonly space: string }[]) {
+      if (space === `at:space/${did}/${type}/self`) return space;
+      other ??= space;
+    }
+  return other;
 }
 
 /** Every space of `type` the member has. Unset makes one of each; another app with the grant may have made more. */

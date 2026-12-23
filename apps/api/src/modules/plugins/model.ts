@@ -73,7 +73,7 @@ export const SettingsBody = closed({
 export const SaveSettingsBody = closed({ version: InstallationVersion, values: SettingValues });
 export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
-export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
+export const SettingsUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 
 /**
  * `author`: the author's DID the member was shown; another author is `author_changed`. `kept`: what to do with what this
@@ -123,6 +123,8 @@ export const StoredList = closed({
       deleting: t.Boolean(),
     }),
   ),
+  /** There is more than is listed. */
+  more: t.Boolean(),
 });
 export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
 export const StoredUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);

@@ -44,6 +44,27 @@ describe("cumulative audience publication", () => {
     expect(w.chosen.keys()).toEqual(["close", "inherited"]);
   });
 
+  test("a member whose account becomes inactive opens nothing more, and what they closed is taken away everywhere", async () => {
+    const w = world({ card: "followers", hidden: "only-me" }, { hidden: "followers" });
+    let active = true;
+    const followers = {
+      ...w.audiences.followers,
+      applyWrites: async (...asked: Parameters<typeof w.audiences.followers.applyWrites>) => {
+        const written = await w.audiences.followers.applyWrites(...asked);
+        // Once the first of the three has the card.
+        active = !w.followers.keys().includes("card");
+        return written;
+      },
+    };
+    const stores = { private: w.source.repo, audiences: { ...w.audiences, followers }, mayOpen: async () => active };
+    expect(await publishAudience(DID, "public", stores)).toBe(false);
+    expect(w.followers.keys()).toEqual(["card"]);
+    for (const target of [w.friends, w.chosen]) expect(target.keys()).toEqual([]);
+    active = true;
+    expect(await publishAudience(DID, "public", { ...stores, audiences: w.audiences })).toBe(true);
+    for (const target of [w.followers, w.friends, w.chosen]) expect(target.keys()).toEqual(["card"]);
+  });
+
   test("a card made owner-only is removed from every old audience replica", async () => {
     const w = world({ hidden: "only-me" }, { hidden: "followers" });
     expect(await publishAudience(DID, "public", { private: w.source.repo, audiences: w.audiences })).toBe(true);
@@ -63,6 +84,7 @@ describe("cumulative audience publication", () => {
       store: {
         latestCommit: () => Promise.reject(new Error("not used")),
         loadPage: async () => ({ ok: true, value: stored }),
+        listRecords: () => Promise.reject(new Error("not used")),
         applyWrites: () => Promise.reject(new Error("not used")),
       },
       narrowings: {

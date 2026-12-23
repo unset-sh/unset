@@ -164,7 +164,7 @@ export function plugin({
     .get(
       "/me/page/documents",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: OwnedDocumentsBody,
           401: PageRefused[401],
@@ -182,7 +182,9 @@ export function plugin({
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
-            "when that cannot be told the answer is `busy` (503). `scope_missing` (403): the sign-in has no permission for " +
+            "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
+            "says so with `firstPage`. `pageGone`: the page is missing though the caller had one, and nothing can be " +
+            "saved to it until they choose who sees it. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -191,7 +193,7 @@ export function plugin({
         const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
         if (owned === "busy") return status(503, problem(503, "busy"));
         if (owned === "late") return status(503, problem(503, "pds_unreachable"));
-        const { open: read, closed: spaceRead, changes: unfinished } = owned;
+        const { open: read, closed: spaceRead, changes: unfinished, noPage, pageGone } = owned;
         // A sign-in without the space permission cannot tell whether an earlier one left private cards there, so it gets
         // no list without them: the member signs in again.
         const result = read.ok ? spaceRead : read;
@@ -222,6 +224,8 @@ export function plugin({
               own,
             ).map(marked),
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
+            ...(noPage ? { noPage: true as const } : {}),
+            ...(pageGone ? { pageGone: true as const } : {}),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));
@@ -392,7 +396,7 @@ export function plugin({
             "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
             "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
             "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
-            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "it is. An entry with `text` or `content` says in `audience` whom its " +
             "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
             "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
@@ -400,8 +404,10 @@ export function plugin({
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
             "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
             "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
-            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
-            "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, a `key` on a stored one, or a new one without it, is a " +
+            "400. Without a page only a save with `firstPage: true` makes one, from an editor that `GET` told `noPage`; any " +
+            "other entry but a delete is then a conflict, as a new card with `firstPage` is once there is a page. " +
+            "Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
             "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
@@ -447,6 +453,7 @@ export function plugin({
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
             deletes,
+            body.firstPage === true,
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
@@ -469,7 +476,7 @@ export function plugin({
     .get(
       "/me/page",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PageBody,
           401: PageRefused[401],
@@ -619,7 +626,7 @@ export function plugin({
     .get(
       "/me/pictures",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PicturesBody,
           401: PageRefused[401],

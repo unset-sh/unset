@@ -104,12 +104,15 @@ const OwnedCard = t.Union([
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
  * A card with nothing to show is listed too, so its lists and text may be empty, and a card whose kind this version
  * does not know is `{kind: "unknown", surface?}` with no body. `versions` holds the public copy of each card whose
- * private one in `cards` differs from it.
+ * private one in `cards` differs from it. `noPage`: the caller has no page yet, and one they closed or lost is not that:
+ * `pageGone` says that such a one is missing, and that choosing who sees it makes it again.
  */
 export const OwnedDocumentsBody = closed({
   // The public page's 100 and the private page's 100.
   cards: t.Array(OwnedCard, { maxItems: 200 }),
   versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
+  noPage: t.Optional(t.Literal(true)),
+  pageGone: t.Optional(t.Literal(true)),
 });
 
 /**
@@ -122,12 +125,14 @@ export const OwnedDocumentsBody = closed({
  * content (any kind but markdown), its other fields kept, and places it as `place` does; an optional `surface` changes
  * its surface in the same write, refused as a restyle's is, and an absent one keeps the stored surface. With an empty
  * rkey and CID it creates a card of the content's kind, its lists possibly empty, answered with its new rkey and CID.
- * A create may name its record `key`; one whose key already holds a card is a conflict and writes nothing. A
+ * A create names its record `key`, or is a 400; one whose key holds a card, or held one the caller deleted here, is a conflict and writes nothing. A
  * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
  * editor showed the card at (its own, else the page's); one that more people would read now is refused
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
  * `from`, on an entry that changes a stored card's layout, lists where the editor may find the card (null: no layout).
  * One found anywhere else but the new place was moved meanwhile: a conflict, and nothing of that entry is written.
+ * `firstPage`: the editor found the caller without a page (`OwnedDocumentsBody.noPage`), so this save may make their
+ * first. A community's tab does not read it.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -176,6 +181,7 @@ export const DocumentEditBody = closed({
     ]),
     { maxItems: 100 },
   ),
+  firstPage: t.Optional(t.Literal(true)),
 });
 
 export const SavedDocumentsBody = closed({
@@ -196,7 +202,7 @@ export const SavedDocumentsBody = closed({
 });
 
 /**
- * Whether every entry says of one card, once, what it is: a new card has no rkey and no CID, and may name its `key`; a
+ * Whether every entry says of one card, once, what it is: a new card has no rkey and no CID, and names its `key`; a
  * known one names the CID the editor opened, and no key. So a card is never both edited and deleted.
  */
 export function namesEachCardOnce(
@@ -205,7 +211,9 @@ export function namesEachCardOnce(
   const seen = new Set<string>();
   for (const { rkey, cid, key } of documents) {
     if ((rkey === "") !== (cid === "")) return false;
-    if (rkey !== "" && (seen.has(rkey) || key !== undefined)) return false;
+    // Without one, a create sent again after its answer was lost would make a second card.
+    if ((rkey === "") !== (key !== undefined)) return false;
+    if (rkey !== "" && seen.has(rkey)) return false;
     seen.add(rkey);
   }
   return true;

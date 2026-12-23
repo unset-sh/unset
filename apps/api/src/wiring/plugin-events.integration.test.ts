@@ -257,11 +257,12 @@ test("an event that waited is not run once its plugin was removed, switched off 
   ]) {
     runner.answerWith(undefined);
     await postgres.sql(database, "TRUNCATE app.plugin_switch");
-    for (const plugin of ["notes", "feed"]) await putInstallation(store, asUser(BOB), plugin, HELD);
+    await putInstallation(store, asUser(BOB), "notes", HELD);
+    await putInstallation(store, asUser(CAROL), "feed", HELD);
     await putInstallation(store, asUser(ALICE), "notes", HELD);
     const app = start();
     const [busy, at] = [moment(), moment()];
-    await app.raise(BOB, busy);
+    for (const did of [BOB, CAROL]) await app.raise(did, busy);
     await until(() => runsAt(busy).length === 2);
     await app.raise(ALICE, at);
     await until(async () => (await queued()).includes(at));
@@ -273,6 +274,77 @@ test("an event that waited is not run once its plugin was removed, switched off 
     await app.kill();
   }
 }, 120_000);
+
+test("a member's second event waits for their first without using up a try, and another member's runs meanwhile", async () => {
+  for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  const app = start();
+  const [mine, theirs] = [moment(), moment()];
+  await app.raise(BOB, mine);
+  await until(() => runsAt(mine).length === 1);
+  const [first] = runsAt(mine);
+  // It asks for its turn more often than it has tries.
+  await Bun.sleep(8_000);
+  await app.raise(ALICE, theirs);
+  await until(() => runsAt(theirs).length === 1, 2_000);
+  runsAt(theirs)[0]?.end();
+  expect([runsAt(mine).length, first?.closed()]).toEqual([1, false]);
+  expect(app.logged("jobs.failed")).toEqual([]);
+  // All its tries are left once its turn comes.
+  runner.answerWith({ ok: false, error: "unavailable" });
+  first?.end();
+  await until(() => app.logged("jobs.exhausted").length === 1, 45_000);
+  expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "plugin-event", attempt: 5 }]);
+  const second = runsAt(mine).slice(1);
+  expect(second).toHaveLength(5);
+  expect(second.every(({ plugin }) => plugin !== first?.plugin)).toBe(true);
+}, 90_000);
+
+test("an event whose turn never comes is given up after its tries, and reported", async () => {
+  for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
+  // It waits as long as four waits for another copy would take: 750 ms here.
+  const app = start({ elsewhereMs: 50 });
+  const at = moment();
+  await app.raise(BOB, at);
+  await until(() => app.logged("jobs.exhausted").length === 1);
+  expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "plugin-event", attempt: 5, kind: "NoTurnCame" }]);
+  expect(runsAt(at)).toHaveLength(1);
+}, 60_000);
+
+/** Bob's two events, `forMs` in the queue behind runs of Alice and Carol before the second first finds the other going. */
+async function busyAfter(forMs: number, elsewhereMs: number) {
+  for (const plugin of PLUGINS) await putInstallation(store, asUser(BOB), plugin, HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(CAROL), "feed", HELD);
+  const app = start({ elsewhereMs });
+  const [before, at] = [moment(), moment()];
+  for (const did of [ALICE, CAROL]) await app.raise(did, before);
+  await until(() => runsAt(before).length === 2);
+  await app.raise(BOB, at);
+  await Bun.sleep(forMs);
+  for (const run of runsAt(before)) run.end();
+  await until(() => runsAt(at).length === 1);
+  return { app, at };
+}
+
+test("the time an event was in the queue before its member was found busy is not time it waited for its turn", async () => {
+  // It may wait 6 s for its turn here.
+  const { app, at } = await busyAfter(7_000, 400);
+  await Bun.sleep(3_000);
+  expect(app.logged("jobs.failed")).toEqual([]);
+  runner.answerWith(DONE);
+  runsAt(at)[0]?.end();
+  await until(() => runsAt(at).length === 2);
+  expect(app.logged("jobs.failed")).toEqual([]);
+}, 60_000);
+
+test("an event asked for too long ago waits for no turn: its tries begin at once", async () => {
+  // It may be 6 s old here, whatever it waited for.
+  const { app } = await busyAfter(7_000, 50);
+  await until(() => app.logged("jobs.failed").length > 0);
+  expect(app.logged("jobs.failed")[0]).toMatchObject({ job: "plugin-event", attempt: 1, kind: "NoTurnCame" });
+  expect(await queued()).not.toContain("busySince");
+}, 60_000);
 
 test("a plugin that fails is not run again, and one the runner could not run is", async () => {
   await putInstallation(store, asUser(ALICE), "notes", HELD);
@@ -303,16 +375,18 @@ test("a runner that stays away ends the event after its tries, which is reported
   expect(runsAt(at)).toHaveLength(5);
 }, 90_000);
 
-/** A copy of the next image, whose packages are approved, with both its places taken by runs of `at`. */
+/**
+ * A copy of the next image, whose packages are approved, with both its workers taken by runs of `at`: Bob's `notes` and
+ * Carol's `feed`, since a member has one run at a time.
+ */
 async function nextImageBusy() {
-  for (const plugin of PLUGINS) {
-    await everyone(plugin, false, "next");
-    await putInstallation(store, asUser(BOB), plugin, HELD);
-  }
+  for (const plugin of PLUGINS) await everyone(plugin, false, "next");
+  await putInstallation(store, asUser(BOB), "notes", HELD);
+  await putInstallation(store, asUser(CAROL), "feed", HELD);
   await putInstallation(store, asUser(ALICE), "notes", HELD);
   const next = start({ image: "next", elsewhereMs: 200 });
   const at = moment();
-  await next.raise(BOB, at);
+  for (const did of [BOB, CAROL]) await next.raise(did, at);
   await until(() => runsAt(at).length === 2);
   return { next, at };
 }
@@ -339,7 +413,7 @@ test("an event whose package no copy has any more is given up after its tries, a
   await until(async () => (await queued()).includes(at));
   await next.kill();
   const earlier = start({ elsewhereMs: 50 });
-  // Bob's two and Alice's one.
+  // Bob's, Carol's and Alice's.
   await until(() => earlier.logged("jobs.exhausted").length === 3, 45_000);
   expect(earlier.logged("jobs.exhausted")[0]).toMatchObject({ job: "plugin-event" });
   expect(runsAt(at)).toEqual([]);
@@ -357,7 +431,7 @@ test("an event of a package this copy does not have is over once that package wa
   await everyone("feed", false);
   runner.answerWith(DONE);
   await settled(earlier);
-  // Only Bob's other plugin, whose package was still the approved one.
+  // Only Carol's, whose package was still the approved one.
   expect(earlier.logged("jobs.exhausted")).toHaveLength(1);
   expect(runsAt(at)).toEqual([]);
 }, 90_000);

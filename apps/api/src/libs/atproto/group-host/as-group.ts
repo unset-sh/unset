@@ -37,6 +37,12 @@ export type ActAsGroupOptions = {
 /** Calls the host as `group`, in `space`, for the member, until its token ends; `memberClient` makes a client of it. */
 export type GroupSession = Pick<OAuthSession, "fetchHandler">;
 export type ActAsGroup = (member: Did, group: Did, space: string) => Promise<MemberResult<GroupSession>>;
+/** The same, with what the host lets the member write: its token's scope. */
+export type ScopedAsGroup = (
+  member: Did,
+  group: Did,
+  space: string,
+) => Promise<MemberResult<GroupSession & { readonly scope: string }>>;
 
 class GroupTokens extends OAuthServerAgent {
   /** getGroupAuth, whose DPoP nonce challenge is a resource server's 401 (provision.ts `retryingNonce`). */
@@ -58,7 +64,7 @@ const refused = (status: number, error: unknown): MemberFailure => {
   return error === "GroupNotFound" ? "not_found" : "failed";
 };
 
-export function createActAsGroup(options: ActAsGroupOptions): ActAsGroup {
+export function createActAsGroup(options: ActAsGroupOptions): ScopedAsGroup {
   const hostFetch = boundAtprotoFetch(options.fetch);
   return async (member, group, space) => {
     const auth = await memberServiceAuth(options.pdsCall, options.did, member, GET_GROUP_AUTH);
@@ -85,7 +91,8 @@ export function createActAsGroup(options: ActAsGroupOptions): ActAsGroup {
         getSession: () => Promise.resolve(session),
         delStored: () => Promise.resolve(),
       } as unknown as SessionGetter;
-      return { ok: true, value: new OAuthSession(server, group as AtprotoDid, getter, writeCheckedFetch(hostFetch)) };
+      const acting = new OAuthSession(server, group as AtprotoDid, getter, writeCheckedFetch(hostFetch));
+      return { ok: true, value: Object.assign(acting, { scope: body.scope }) };
     } catch {
       return { ok: false, failure: "host_unreachable" };
     }

@@ -32,18 +32,25 @@ function sentBytes(documents: readonly DocumentDraft[]): number {
   return new TextEncoder().encode(body.toString()).length;
 }
 
-/** Saves the form's cards with `write`, and answers the editor: what was saved, or why nothing was. */
+/**
+ * Saves the form's cards with `write`, and answers the editor: what was saved, or why nothing was. `firstPage`: the
+ * member had no page when the editor was opened.
+ */
 export async function savePage(
   request: Request,
   codes: SaveCodes,
-  write: (documents: readonly DocumentDraft[]) => Promise<{ ok: true; save: DocumentSave } | Refusal>,
+  write: (
+    documents: readonly DocumentDraft[],
+    firstPage: boolean,
+  ) => Promise<{ ok: true; save: DocumentSave } | Refusal>,
 ) {
-  const documents = draftsOfForm(await request.formData());
+  const form = await request.formData();
+  const documents = draftsOfForm(form);
   if (documents === null) return fail(400, { error: messageOf(codes.invalid), save: null });
   if (sentBytes(documents) > MAX_SAVE_BYTES) {
     return fail(413, { error: messageOf("http.payload_too_large"), save: null });
   }
-  const saved = await write(documents);
+  const saved = await write(documents, form.get("firstPage") === "1");
   if (!saved.ok) {
     // A sign-in that ended, or one from before the save's scopes, stops the whole save: nothing was written, and the
     // page says to sign in again.

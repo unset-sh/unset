@@ -24,6 +24,6 @@ test("the server renders the plugin's frame without its source", () => {
       form: null,
     },
   });
-  expect(body).toContain('sandbox="allow-scripts"');
-  expect(body).not.toContain("/frame/");
+  expect(body).toContain('title="Hello plugin"');
+  expect(body).not.toContain("/wrapper/");
 });

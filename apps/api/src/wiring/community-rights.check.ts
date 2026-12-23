@@ -4,9 +4,11 @@
 // It starts its own container and removes it. It fails, not skips, without Docker and the Postgres PGHOST names.
 import { afterAll, beforeAll, expect, setDefaultTimeout, test } from "bun:test";
 import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
+import { createGroupFounders } from "../libs/atproto/group-host/founders.ts";
 import { createJoinForms } from "../libs/atproto/group-host/join-form.ts";
-import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
-import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
+import { createGroupMembership, metaSpace } from "../libs/atproto/group-host/membership.ts";
+import { createGroupFounding } from "../libs/atproto/group-host/provision.ts";
+import { createTabImages, writesCards } from "../libs/atproto/group-host/tab-images.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs, tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -17,6 +19,7 @@ import type { Logger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 import { wireTabLease } from "./communities.ts";
+import { createFounderEndPass } from "./founder-ends.ts";
 import { startGroupHost } from "./test-group-host.ts";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
@@ -45,15 +48,24 @@ type Answered = {
 };
 
 /** The API as `who` uses it; `between` sees each request to the host first. */
-function api(between?: Parameters<typeof host.through>[0]) {
+function api(between?: Parameters<typeof host.through>[0], active = true) {
   const lease = wireTabLease({ log: silent, memberServerLockPool: locks });
   const fetch = host.through(between);
-  const options = { url: host.url, did: host.did, identity: host.identity, pdsCall: host.pdsCall, fetch };
+  const options = {
+    url: host.url,
+    did: host.did,
+    identity: host.identity,
+    pdsCall: host.pdsCall,
+    hosted: host.hosted,
+    fetch,
+  };
   const acting = { ...options, asGroup: host.asGroup(fetch), stillHeld: lease.stillHeld };
   let who: Did;
   const app = internalApi(
     testDeps({
       sessions: { current: () => Promise.resolve({ did: who, expiresAt: new Date() }) },
+      // Their own accounts are in order unless said otherwise: the group host alone decides here.
+      authorizer: { may: () => Promise.resolve(active ? "allow" : "deny") },
       communities: createGroupDirectory(options),
       membership: createGroupMembership(acting),
       tabs: createCommunityTabs(options),
@@ -466,3 +478,189 @@ test("a host that answers every page slowly holds a request no longer than one d
   expect(answers.map(({ status }) => status)).toEqual([503, 503]);
   expect(performance.now() - started).toBeLessThan(15_000);
 }, 60_000);
+
+/** Whether the host starts a group for `member` when they ask it themselves. */
+const founds = (member: Did) =>
+  host
+    .ask(member, "org.atgrp.internal.createGroup", {
+      handle: `x${crypto.randomUUID().slice(0, 8)}.c.checks.unset.name`,
+      displayName: "Theirs",
+      joinPolicy: "open",
+    })
+    .then(
+      () => true,
+      () => false,
+    );
+/** A founding as the API runs it. The host cannot read this client's metadata, so it stops after the admission. */
+const founding = (fetch = host.through()) =>
+  createGroupFounding({
+    url: host.url,
+    did: host.did,
+    identity: host.identity,
+    client: host.client,
+    pdsCall: host.pdsCall,
+    scope: "atproto",
+    saveGrant: () => Promise.reject(new Error("nothing is founded here")),
+    endGrant: () => Promise.resolve(),
+    fetch,
+    log: silent,
+  });
+const RIDERS = { name: "riders", displayName: "Riders", joinPolicy: "open" } as const;
+
+test("a member founds on the host only through unset, also after an answer to the admission that was lost", async () => {
+  const [plain, unlucky] = [await host.newPerson(), await host.newPerson()];
+  let whileFounding: boolean | undefined;
+  const found = founding(
+    host.through(async (method) => {
+      if (method === "org.atgrp.internal.provisionGroup") whileFounding ??= await founds(plain);
+      return undefined;
+    }),
+  );
+  expect(await founds(plain)).toBe(false);
+  expect((await found(plain, RIDERS)).ok).toBe(false);
+  // For as long as a founding runs the host takes the member's own requests too: its founders are founders at large.
+  expect(whileFounding).toBe(true);
+  expect(await founds(plain)).toBe(false);
+
+  let redeemed: number | undefined;
+  const lost = founding(async (input, init) => {
+    const answer = await host.through()(input, init);
+    if (!new Request(input as Request).url.endsWith("redeemAdmission")) return answer;
+    redeemed = answer.status;
+    throw new TypeError("connection closed");
+  });
+  expect(await lost(unlucky, RIDERS)).toEqual({ ok: false, failure: "host_unreachable" });
+  expect(redeemed).toBe(200);
+  expect(await founds(unlucky)).toBe(false);
+});
+
+test("a founder the host kept is ended by the job, once the founding must be over", async () => {
+  const member = await host.newPerson();
+  const kept = founding(
+    host.through((method) =>
+      method === "org.atgrp.internal.removeFounder" ? new Response(null, { status: 503 }) : undefined,
+    ),
+  );
+  await kept(member, RIDERS);
+  expect(await founds(member)).toBe(true);
+  const founders = createGroupFounders({ ...host, fetch: host.through() });
+  const pass = (minutes: number) =>
+    createFounderEndPass({ log: silent, founders, now: () => new Date(Date.now() + minutes * 60_000) })(
+      AbortSignal.timeout(30_000),
+    );
+  await pass(0);
+  expect(await founds(member)).toBe(true);
+  await pass(3);
+  expect(await founds(member)).toBe(false);
+});
+
+test("unset, though the host's operator, is shown no more of a closed community than any stranger", async () => {
+  const { admin, stranger, group, send, at } = await community();
+  expect((await send(stranger, "GET", at)).body.about).toBeDefined();
+  expect((await send(stranger, "GET", `${at}/tabs/public`)).status).toBe(200);
+  for (const space of [metaSpace(group), tabSpace(group, "public")]) await host.closes(admin, group, space);
+  const shown = await send(stranger, "GET", at);
+  expect(shown.body).toEqual({ did: group, handle: expect.any(String) });
+  expect((await send(stranger, "GET", `${at}/tabs/public`)).status).toBe(502);
+});
+
+test("the host ends an app's grant as its member leaves or is put out, and that grant alone wrote nothing", async () => {
+  const { admin, second, member, group } = await community();
+  await host.setRoles(admin, group, member, ["member", "admin"]);
+  for (const [who, goes] of [
+    [second, () => host.ask(second, "org.atgrp.leaveGroup", { group })],
+    [member, () => host.putOut(admin, group, member)],
+  ] as const) {
+    const grant = await host.grantTo(who);
+    // On a community of their own, which they stay in, it goes on.
+    expect(await grant.renews()).toBe(true);
+    expect(await grant.writes()).toBe(false);
+    await host.joins(admin, grant.group);
+    await host.setRoles(who, grant.group, admin, ["member", "admin"]);
+    await goes();
+    expect(await grant.renews()).toBe(true);
+    if (who === second) await host.ask(who, "org.atgrp.leaveGroup", { group: grant.group });
+    else await host.putOut(admin, grant.group, who);
+    expect(await grant.renews()).toBe(false);
+  }
+});
+
+test("a tab's editor is told by what the host lets a role write: its cards, not some other record", async () => {
+  const { admin, member, group } = await community();
+  const space = tabSpace(group, "public");
+  const { grants, ...rest } = (await host.policyOf(admin, group, space)) as { grants: { role: string }[] };
+  const permission = `space:sh.unset.community?authority=${group}&skey=public&collection=com.example.other&action=create`;
+  const others = grants.filter(({ role }) => role !== "member");
+  const policy = { ...rest, grants: [...others, { role: "member", read: true, permissions: [permission] }] };
+  await host.askAsGroup(admin, group, space, "com.atproto.space.updateSpace", { space, policy });
+  const edits = async (who: Did) => {
+    const acting = await host.asGroup(host.through())(who, group, space);
+    if (!acting.ok) throw new Error(acting.failure);
+    return writesCards(acting.value.scope, group, space);
+  };
+  expect([await edits(admin), await edits(member)]).toEqual([true, false]);
+});
+
+test("an admin whose account is inactive is shown no one who asks to join, though their PDS still signs for them", async () => {
+  const { admin, stranger, group, send } = await community("approval");
+  const standing = `/me/communities/${group}`;
+  expect((await send(stranger, "PUT", standing)).body.status).toBe("pending");
+  expect((await send(admin, "GET", standing)).body).toMatchObject({ admits: true, requests: [{ did: stranger }] });
+  const { status, body } = await api(undefined, false)(admin, "GET", standing);
+  expect([status, body.status, body.admits, body.requests]).toEqual([200, "member", false, undefined]);
+});
+
+test("nobody asks to join a community whose settings the host keeps from them, and no request is left there", async () => {
+  const { admin, stranger, group, send } = await community("approval");
+  await host.closes(admin, group, metaSpace(group));
+  expect((await send(stranger, "GET", `/me/communities/${group}`)).body).not.toHaveProperty("joinPolicy");
+  expect((await send(stranger, "PUT", `/me/communities/${group}`)).status).toBe(503);
+  expect((await send(admin, "GET", `/me/communities/${group}`)).body.requests).toEqual([]);
+});
+
+/** A WebP file of one pixel's worth of nothing: its bytes only have to be told as WebP. */
+const WEBP = new TextEncoder().encode(
+  "RIFF\x1e\x00\x00\x00WEBPVP8X\n\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00VP8L\x00\x00\x00\x00",
+);
+
+test("a picture that no card on a tab shows is given to the tab's editors, not to those who only read it", async () => {
+  const { admin, second, member, group } = await community();
+  const store = await createTabStore({
+    url: host.url,
+    did: host.did,
+    pdsCall: host.pdsCall,
+    fetch: host.through(),
+    asGroup: host.asGroup(host.through()),
+    stillHeld: () => Promise.resolve(true),
+  })(admin, group, "members");
+  if (!store.ok) throw new Error(store.failure);
+  const uploaded = await store.value.uploadPicture(group, WEBP);
+  if (!uploaded.ok) throw new Error("not uploaded");
+  const rkey = "3jzfcijpj2z2c";
+  const record = {
+    $type: IMAGE_COLLECTION,
+    image: uploaded.file,
+    aspectRatio: { width: 1, height: 1 },
+    createdAt: new Date().toISOString(),
+  };
+  const write = { op: "create", collection: IMAGE_COLLECTION, rkey, record } as const;
+  const saved = await store.value.applyWrites(group, [write], "space");
+  if (!saved.ok) throw new Error("not saved");
+  const cid = saved.records[0]?.cid;
+  const picture = async (who: Did) => {
+    const fetch = host.through();
+    const read = createTabImages({
+      url: host.url,
+      did: host.did,
+      identity: host.identity,
+      pdsCall: host.pdsCall,
+      hosted: host.hosted,
+      fetch,
+      fileFetch: fetch,
+      asGroup: host.asGroup(fetch),
+    });
+    const shown = await read(group, rkey, cid ?? "", who, (file) => Promise.resolve(file));
+    return shown.ok ? "shown" : shown.reason;
+  };
+  expect([await picture(admin), await picture(second), await picture(member)]).toEqual(["shown", "shown", "not_found"]);
+});

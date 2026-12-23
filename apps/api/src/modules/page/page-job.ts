@@ -10,7 +10,7 @@ import type { Logger } from "../../shared/log/index.ts";
  * `pictures`: all of that is right, and pictures no public card shows are still in the public repo.
  * `unread`: the page could not be read, so its level may be out of date; `closed`: nor for a day, and it is its owner's
  * alone from now on. `unsettled`: a store or the page's lock failed, so its level may be out of date.
- * `waits`: its level is right, and the rest needs the member to sign in again.
+ * `waits`: its level is right, and the rest needs the member to sign in again, or their account to be active again.
  */
 export type PageSync = "done" | "cards" | "pictures" | "unread" | "closed" | "unsettled" | "waits";
 
@@ -19,7 +19,7 @@ export type PageTryPorts<Change> = {
   readonly begin: (did: Did) => Promise<(Change & { readonly tries: number }) | null>;
   /** Takes the page off the queue, unless something asked for it since `begin`. */
   readonly done: (change: Change) => Promise<void>;
-  /** Notes that the page needs only its member's sign-in, unless something asked for it since `begin`. */
+  /** Notes that the page needs only its member back, unless something asked for it since `begin`. */
   readonly waits: (change: Change) => Promise<void>;
   /** Puts the next try off, further each time, after a day of tries that left only pictures (loose-pictures.ts). */
   readonly rarely: (change: Change & { readonly tries: number }) => Promise<void>;
@@ -71,7 +71,7 @@ export const syncPage =
     failed,
   }: {
     readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
-    readonly finish: (did: Did) => Promise<PageFinished | "waits">;
+    readonly finish: (did: Did) => Promise<PageFinished>;
     /** Holds the unread page to the index if that is for fewer people, and closes it after a day; whether it closed. */
     readonly close: (did: Did) => Promise<boolean>;
     /** Drops what is still owed to the audiences of someone who has no page here. */

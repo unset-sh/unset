@@ -40,6 +40,30 @@ export function requestIdFetch(requestId: () => string | undefined, base: typeof
 /** Methods Bun's `fetch` sends again by itself when a reused connection closes before the answer. */
 const RESENT = new Set(["PUT", "DELETE"]);
 
+/** Nothing was sent: no server took the connection, or its name has no address. */
+const UNSENT = new Set(["ECONNREFUSED", "ENOTFOUND"]);
+
+/** A change whose answer was lost: it may have been done. */
+export class LostAnswer extends Error {}
+
+/**
+ * `fetch` that says of a change whose answer is lost that nobody can tell whether it was done, as when an API process
+ * dies on it. Calling it failed would have the member do it twice.
+ */
+export function lostAnswerFetch(base: typeof fetch = fetch): typeof fetch {
+  const told = async (input: RequestInfo | URL, init?: BunFetchRequestInit) => {
+    try {
+      return await base(input, init);
+    } catch (cause) {
+      const method = init?.method?.toUpperCase() ?? "GET";
+      const { code } = cause as { readonly code?: unknown };
+      if (method === "GET" || method === "HEAD" || (typeof code === "string" && UNSENT.has(code))) throw cause;
+      throw new LostAnswer("the answer to a change was lost", { cause });
+    }
+  };
+  return Object.assign(told, { preconnect: base.preconnect });
+}
+
 /**
  * `fetch` that sends each write once: a write whose answer is lost may have been done, and a second one could be refused
  * or undo a newer change. Bun resends only on a reused connection (docs/runtime/networking/fetch.mdx, 1.5.0) and has no
@@ -59,7 +83,7 @@ export function createBackendClient(options: {
 }) {
   const plain = sentOnceFetch(options.fetcher);
   const base = options.requestId === undefined ? plain : requestIdFetch(options.requestId, plain);
-  const fetcher = options.tls === undefined ? base : mutualTlsFetch(options.tls, base);
+  const fetcher = lostAnswerFetch(options.tls === undefined ? base : mutualTlsFetch(options.tls, base));
   const api = treaty<ServerApp>(options.url, {
     fetcher,
     // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.

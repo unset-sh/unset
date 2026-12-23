@@ -105,7 +105,7 @@ export const PublicUnavailable = Problem(503, ["pds_unreachable", "authorization
 export const EditRefused = t.Union([
   FieldProblem(400, ["text_invalid", "text_too_long", "name_reserved"], ["displayName", "description"]),
   FieldProblem(400, ["image_draft_missing", "image_too_large"], ["avatar"]),
-  Problem(400, ["invalid_request"]),
+  Problem(400, ["invalid_request", "content_refused"]),
 ]);
 export const WriteConflict = Problem(409, ["conflict"]);
 export const WriteFailed = Problem(502, ["failed"]);

@@ -26,7 +26,8 @@ const createPlugins = (ports: PluginPorts) =>
     ...ports,
     runner: {
       timeoutMs: ports.runner.timeoutMs,
-      run: (plugin, module, input, call) => ports.runner.run(plugin, module, input, lexiconCheckedCall(call)),
+      run: (plugin, module, input, call, signal, member) =>
+        ports.runner.run(plugin, module, input, lexiconCheckedCall(call), signal, member),
     },
   });
 
@@ -72,9 +73,10 @@ test("a run that throws is answered unavailable, and its error is logged", async
   expect(logged[0]).toBeInstanceOf(TypeError);
 });
 
-test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable, and others still run`, async () => {
+test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once waits for its turn, then is answered unavailable, and others still run`, async () => {
   const held: (() => void)[] = [];
   const plugins = createPlugins({
+    ownPlaceWaitMs: 300,
     catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
     packages: { file: async () => "export default () => null;" },
     store: {
@@ -97,10 +99,16 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
   const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null, OPENED));
   expect(await plugins.invoke(ALICE, "hello", null, OPENED)).toEqual({ ok: false, error: "unavailable" });
   const bob = plugins.invoke(BOB, "hello", null, OPENED);
+  const next = plugins.invoke(ALICE, "hello", null, OPENED);
   await Bun.sleep(0);
+  expect(held).toHaveLength(MAX_RUNS_PER_MEMBER + 1);
   held.splice(0).forEach((release) => release());
   const done: unknown[] = await Promise.all([...first, bob]);
   expect(done).toEqual(Array.from({ length: MAX_RUNS_PER_MEMBER + 1 }, () => ({ ok: true, value: null })));
+  // The one that waited has its turn once they end.
+  while (held.length === 0) await Bun.sleep(5);
+  held.splice(0).forEach((release) => release());
+  expect(await next).toEqual({ ok: true, value: null });
   // Finished runs free the member's places.
   const again = plugins.invoke(ALICE, "hello", null, OPENED);
   await Bun.sleep(0);
@@ -218,7 +226,7 @@ describe("a run's calls to Core", () => {
     clock = 0;
     const plugins = createPlugins(ports());
     const first = plugins.invoke(ALICE, "notes", null, OPENED);
-    const second = plugins.invoke(ALICE, "notes", null, OPENED);
+    const second = plugins.invoke(BOB, "notes", null, OPENED);
     await Bun.sleep(0);
     const [ended, late] = runs;
     if (ended === undefined || late === undefined) throw new Error("no runs");
@@ -226,7 +234,7 @@ describe("a run's calls to Core", () => {
     await first;
     expect(await ended.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     clock = 1_000 + RUN_GRACE_MS - 1;
-    expect(await late.call("sh.unset.plugin.profile.read", {})).toEqual(read);
+    expect(await late.call("sh.unset.plugin.profile.read", {})).toEqual({ ok: true, value: { did: BOB } });
     clock = 1_000 + RUN_GRACE_MS;
     expect(await late.call("sh.unset.plugin.profile.read", {})).toEqual(denied);
     late.end();
@@ -672,11 +680,14 @@ describe("an event run", () => {
     version: "1",
     release: "p.0",
   } as const;
-  const setup = (granted: string[], decision = "allow") => {
+  const setup = (granted: string[], decision = "allow", slots?: PluginPorts["slots"]) => {
+    const logged: unknown[] = [];
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
     const answers: unknown[] = [];
     const plugins = createPlugins({
+      ...(slots === undefined ? {} : { slots }),
+      log: { logError: (error) => void logged.push(error) },
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
@@ -705,7 +716,7 @@ describe("an event run", () => {
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
-    return { plugins, inputs, answers };
+    return { plugins, inputs, answers, logged };
   };
 
   test("runs only for a member who granted the event, as the authorizer agrees, and the plugin cannot call it", async () => {
@@ -728,6 +739,15 @@ describe("an event run", () => {
       expect(await yes.plugins.runEvent({ ...raised, ...other }, {})).toBe("elsewhere");
     expect(await yes.plugins.runEvent({ ...raised, version: "2", release: "another.0" }, {})).toBeNull();
     expect(yes.inputs).toHaveLength(1);
+  });
+
+  test("answers at once that the member's other run is still going, and that their runs cannot be counted", async () => {
+    const taken = { take: async () => null, give: async () => {} };
+    expect(await setup([CHANGED], "allow", taken).plugins.runEvent(raised, {})).toBe("busy");
+    const away = new Error("away");
+    const { plugins, logged } = setup([CHANGED], "allow", { ...taken, take: () => Promise.reject(away) });
+    expect(await plugins.runEvent(raised, {})).toEqual({ ok: false, error: "unavailable" });
+    expect(logged).toEqual([away]);
   });
 });
 

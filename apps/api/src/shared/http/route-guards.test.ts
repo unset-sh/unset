@@ -27,7 +27,14 @@ const app = (current: typeof session | null, decide: Authorizer) =>
   new Elysia()
     .use(authz({ sessions: { current: async () => current }, authorizer: decide }))
     .get("/caller", { caller: true }, ({ session }) => session.did)
-    .get("/account", { authz: { resource: "account", action: "read_notifications" } }, ({ session }) => session.did);
+    .get("/open", { caller: { whileInactive: "signing in" } }, ({ session }) => session.did)
+    .get("/inbox", { authz: { resource: "account", action: "read_notifications" } }, ({ session }) => session.did)
+    .get(
+      "/account",
+      { authz: { resource: "account", action: "read_notifications", whileInactive: "own account" } },
+      ({ session }) => session.did,
+    )
+    .get("/save", { authz: { resource: "profile", action: "update" } }, ({ session }) => session.did);
 
 const answer = async (target: ReturnType<typeof app>, path: string) => {
   const response = await target.handle(new Request(`http://backend${path}`));
@@ -49,7 +56,29 @@ describe("authz macros", () => {
     expect(asked).toEqual([[{ kind: "member", did: DID }, "read_notifications", { kind: "account", id: DID }]]);
     expect((await answer(app(session, authorizer("deny")), "/account")).status).toBe(403);
     expect((await answer(app(session, authorizer("unavailable")), "/account")).status).toBe(503);
-    expect(await answer(app(session, authorizer("deny")), "/caller")).toEqual({ status: 200, body: DID });
+    expect(await answer(app(session, authorizer("deny")), "/open")).toEqual({ status: 200, body: DID });
+  });
+
+  test("a route asks for an active member too, unless it says why not", async () => {
+    const active = ["update", { kind: "profile", id: DID }];
+    const inbox = ["read_notifications", { kind: "account", id: DID }];
+    for (const [path, needs] of [
+      ["/caller", [active]],
+      ["/inbox", [inbox, active]],
+      ["/save", [active]],
+      ["/account", [inbox]],
+      ["/open", []],
+    ] as const) {
+      const asked: unknown[] = [];
+      expect(await answer(app(session, authorizer("allow", asked)), path)).toEqual({ status: 200, body: DID });
+      expect({ path, asked }).toEqual({ path, asked: needs.map((need) => [{ kind: "member", did: DID }, ...need]) });
+    }
+    const inactive: Authorizer = { may: async (_who, action) => (action === "update" ? "deny" : "allow") };
+    const unknown: Authorizer = { may: async (_who, action) => (action === "update" ? "unavailable" : "deny") };
+    for (const path of ["/caller", "/inbox", "/save"]) {
+      expect({ path, status: (await answer(app(session, inactive), path)).status }).toEqual({ path, status: 403 });
+      expect({ path, status: (await answer(app(session, unknown), path)).status }).toEqual({ path, status: 503 });
+    }
   });
 });
 

@@ -101,7 +101,8 @@ export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /**
    * Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. With `over`, only
-   * when that is the version there now, or null for none; else it throws.
+   * when that is the version there now, or null for none; else it throws. So it does over a finished deletion, unless
+   * `over` names it or this is a deletion too: the row is what tells a card's first save, sent again, from a new card.
    */
   readonly begin: (did: Did, ask: Ask, over?: string | null) => Promise<Narrowing>;
   /**
@@ -122,6 +123,9 @@ export type Narrowings = {
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
 export const holds = (narrowing: Narrowing): boolean => narrowing.state !== "finished";
+
+/** The card's deletion is done. The row stays, and only a card seen there since takes its place. */
+export const isDeletedForGood = (narrowing: Narrowing): boolean => narrowing.deletes === true && !holds(narrowing);
 
 export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowing | undefined =>
   narrowings.find((each) => each.card === card && holds(each));
@@ -157,10 +161,14 @@ export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undef
 /**
  * Holds a card to `ask.level` before anything is asked of the member's PDS, which may take long to answer or not
  * answer. A change the card is held to already stays, at the stricter of the two levels. `known`: the changes on record.
+ * Others are shown the card now, so one that was deleted is there again.
  */
 export async function holdTo(narrowings: Narrowings, did: Did, known: readonly Narrowing[], ask: Ask): Promise<Hold> {
   const before = known.find((each) => each.card === ask.card);
-  if (before === undefined || !holds(before)) return { row: await narrowings.begin(did, ask), before };
+  if (before === undefined || !holds(before)) {
+    const over = before !== undefined && isDeletedForGood(before) ? before.version : undefined;
+    return { row: await narrowings.begin(did, ask, over), before };
+  }
   if (!narrows(before.level, ask.level)) return { row: before, before };
   const row = await narrowings.update(did, before, { level: ask.level });
   if (row === null) throw new Error("page narrowing replaced");

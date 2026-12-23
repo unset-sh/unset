@@ -4,25 +4,27 @@
 // tried widest first: Public is publicRead, so unset reads it as itself; the others are read with service auth the
 // viewer's PDS signs, so the host alone decides who reads a tab. A tab can hold pictures no card shows, or only one
 // kept for fewer people: the picture is given with a card shown on any tab the viewer reads (tabs.ts `cardsShown`),
-// or to someone whose roles write the tab it is on as the group, for the editor and its picture chooser. Only the very
+// or to someone whose roles write cards on the tab it is on as the group, for the editor and its picture chooser. Only the very
 // WebP the record names is answered, without its metadata, as public-image.ts does.
+import { ScopePermissions } from "@atproto/oauth-scopes";
 import { blobCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { TAB_NAMES } from "../../../modules/communities/tabs.ts";
-import { showsImage } from "../../../shared/documents/public-page.ts";
+import { CARD_COLLECTION, showsImage } from "../../../shared/documents/public-page.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
-import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
+import type { CommunityImagesPort, LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { memberServiceAuth } from "./membership.ts";
-import type { ActAsGroup } from "./as-group.ts";
+import type { ScopedAsGroup } from "./as-group.ts";
+import type { HostedGroups } from "./hosted.ts";
 import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
-import { cardsShown, GET_SPACE_BLOB, readTab, tabSpace } from "./tabs.ts";
+import { cardsShown, GET_SPACE_BLOB, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
@@ -35,9 +37,11 @@ export type TabImagesOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly identity: ServiceIdentity;
+  /** Whether a DID is a group of this host, by its own document. */
+  readonly hosted: HostedGroups;
   readonly pdsCall: PdsCall;
-  /** The host's token to write a tab as the group, which it gives only to those who may (as-group.ts). */
-  readonly asGroup: ActAsGroup;
+  /** The host's token to write a tab as the group, whose scope says what the asker may write there (as-group.ts). */
+  readonly asGroup: ScopedAsGroup;
   /** The egress guard's libraryFetch, for the record. */
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at the lexicon's largest file. */
@@ -46,9 +50,9 @@ export type TabImagesOptions = {
 
 /**
  * The file of `group`'s image record `rkey` at version `cid`, from Public or a tab the host lets `viewer` read, when a
- * card on any of those shows it or `viewer` edits the tab it is on.
+ * card on any of those shows it or `viewer` edits the tab it is on, and `screen` lets it through.
  */
-export type TabImages = (group: Did, rkey: string, cid: string, viewer: Did | undefined) => Promise<Read>;
+export type TabImages = CommunityImagesPort;
 
 export function createTabImages(options: TabImagesOptions): TabImages {
   const hostFetch = boundAtprotoFetch(options.fetch);
@@ -131,7 +135,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
 
   type May = { readonly kept: Kept; readonly tabs: readonly CommunityTab["tab"][] };
 
-  return async (group, rkey, cid, viewer) => {
+  return async (group, rkey, cid, viewer, screen) => {
     // One token for each method serves the whole request: the host decides anew on every call made with it.
     const tokens = new Map<string, ReturnType<Bearer>>();
     const asViewer: Bearer = (lxm) => {
@@ -160,21 +164,40 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       // Asked also when the picture is not there, so that both answers of "not found" take the same work. No answer
       // reads as no: "unavailable" here would tell anyone else that the picture is there.
       const space = kept?.at.space ?? tabSpace(group, "public");
-      const edits = viewer !== undefined && (await options.asGroup(viewer, group, space)).ok;
+      const acting = viewer === undefined ? undefined : await options.asGroup(viewer, group, space);
+      const edits = acting?.ok === true && writesCards(acting.value.scope, group, space);
       return kept !== undefined && edits ? { kept: kept.at, tabs: [kept.tab] } : { ok: false, reason: "not_found" };
     };
 
     try {
+      const own = await options.hosted(group);
+      if (!own.ok) return own;
       const may = await mayHave(viewer === undefined ? ["public"] : TAB_NAMES);
       if ("ok" in may) return may;
-      const file = await fileOf(group, may.kept).catch((): Read => ({ ok: false, reason: "unavailable" }));
-      // Asked again once the file is here, also when it did not come: until then nothing is said of it.
+      const screened = async () => {
+        const file = await fileOf(group, may.kept);
+        return file.ok ? screen(file) : file;
+      };
+      const file = await screened().catch((): Read => ({ ok: false, reason: "unavailable" }));
+      // Asked again once the file is here and screened, also when it is not: until then nothing is said of it.
       const still = await mayHave(may.tabs);
       return "ok" in still ? still : file;
     } catch {
       return { ok: false, reason: "unavailable" };
     }
   };
+}
+
+/** Whether a token of this scope puts cards on the tab, and so may show any picture kept there. */
+export function writesCards(scope: string, group: Did, space: string): boolean {
+  const permissions = new ScopePermissions(scope.split(" ").filter((token) => token !== ""));
+  const tab = { spaceType: TAB_SPACE_TYPE, authority: group, skey: space.slice(space.lastIndexOf("/") + 1) };
+  return (["create", "update"] as const).some((action) =>
+    permissions.allowsSpace(tab as Parameters<ScopePermissions["allowsSpace"]>[0], {
+      collection: CARD_COLLECTION,
+      action,
+    }),
+  );
 }
 
 type Unread = Extract<Read, { readonly ok: false }>;

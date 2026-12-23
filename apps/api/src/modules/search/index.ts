@@ -1,10 +1,10 @@
-// Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
-// authorizer. A query is never logged.
+// Web search for an active member, and people search for anyone. No resource is asked of the authorizer. A query is never logged.
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import {
   PeopleQuery,
+  PeopleRefused,
   PeopleResults,
   SearchCapabilities,
   SearchMedia,
@@ -15,6 +15,7 @@ import {
 } from "./model.ts";
 import {
   isSearchEngineSelection,
+  MAX_ENGINES_ASKED,
   MAX_PEOPLE_PAGE,
   type PeopleSearchPort,
   type SearchCapabilitiesPort,
@@ -60,7 +61,13 @@ export function plugin({
       "/search/capabilities",
       {
         caller: true,
-        response: { 200: SearchCapabilities, 401: SearchRefused[401], 403: SearchRefused[403], ...ALWAYS },
+        response: {
+          200: SearchCapabilities,
+          401: SearchRefused[401],
+          403: SearchRefused[403],
+          503: SearchRefused[503],
+          ...ALWAYS,
+        },
         detail: { summary: "Available search categories and filters", tags: ["search"] },
       },
       async () => {
@@ -125,8 +132,8 @@ export function plugin({
           description:
             "Up to 10 results for `q`, optional advertised `category`, and `page` (1–100), for a signed-in member. " +
             "Optional language (default or an advertised tag), freshness (anytime/day/week/month/year), and safeSearch (0/1/2) preserve native defaults when omitted. Unsupported choices return invalid_request. " +
-            "Optional engines is a comma-separated list of 1–500 unique advertised names in the selected category. Omitted uses instance-default sources in that category, excluding unavailable sources; date filters require support in the selected sources. " +
-            "Typed SearXNG !engine/!category and :language shortcuts retain upstream precedence over these options. " +
+            "Optional engines is a comma-separated list of 1–12 unique advertised names in the selected category. Omitted uses instance-default sources in that category, excluding unavailable sources, at most 12; date filters require support in the selected sources. " +
+            "Typed SearXNG !engine/!category and :language shortcuts retain upstream precedence over these options; of the sources they name, the first 12 are asked. " +
             "Each `url` is http or https. Signed media paths may be relayed through /search/media; original image URLs are destinations only. " +
             "`partial` means some sources failed; no total page count is known. " +
             "`search_unavailable` when the search provider is off, down or too slow.",
@@ -147,9 +154,10 @@ export function plugin({
             engines.some((name) => !categoryEngines.some((engine) => engine.name === name)))
         )
           return status(422, problem(422, "invalid_request"));
+        const defaults = categoryEngines.filter((engine) => engine.defaultEnabled);
         const selectedEngines =
           engines === undefined
-            ? categoryEngines.filter((engine) => engine.defaultEnabled)
+            ? defaults.slice(0, MAX_ENGINES_ASKED)
             : categoryEngines.filter((engine) => engines.includes(engine.name));
         if (
           selectedEngines.length === 0 ||
@@ -168,7 +176,8 @@ export function plugin({
           ...(query.safeSearch !== undefined ? { safeSearch: query.safeSearch } : {}),
           ...(engines !== undefined
             ? { engines }
-            : capabilities.engines.some(
+            : defaults.length > MAX_ENGINES_ASKED ||
+                capabilities.engines.some(
                   (engine) => !engine.available && engine.defaultEnabled && engine.categories.includes(category),
                 )
               ? { engines: selectedEngines.map((engine) => engine.name) }
@@ -188,8 +197,8 @@ export function plugin({
         query: PeopleQuery,
         response: {
           200: PeopleResults,
-          403: SearchRefused[403],
-          503: SearchRefused[503],
+          403: PeopleRefused[403],
+          503: PeopleRefused[503],
           ...ALWAYS,
         },
         detail: {
@@ -198,7 +207,7 @@ export function plugin({
             "Up to 24 members whose handle, display name or description holds `q`, handle prefixes first; without `q`, " +
             "everyone. Then by `order`: `updated` (the default), the latest profile edits; `joined`, the newest profiles by " +
             "the `createdAt` they record, a future or malformed one last. Every active member with an unset profile whose main " +
-            "page someone else may see; a page kept to its owner (owner-only, only-me or a level unset does not know) " +
+            "page someone else may see; a page kept to its owner (owner-only, only-me, a level unset does not know or has not confirmed) " +
             "leaves its member out. Only the public name, description and avatar are shown. Drawn from the AppView's index of public records, " +
             "so a profile not indexed yet is missing. `avatar` is the chosen picture's CID. Public: a signed-out " +
             "visitor may browse it. For a signed-in caller, people they blocked or muted are left out, and so is anyone " +

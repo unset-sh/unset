@@ -5,7 +5,14 @@ import { untilAbort } from "@unset-sh/server-kit";
 import { isRedirect, type RequestEvent, redirect } from "@sveltejs/kit";
 import type { Handle, HandleServerError, ServerInit } from "@sveltejs/kit/hooks";
 import { building, dev } from "$app/env";
-import { AppError, ERROR_CODES, messageForString, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import {
+  AppError,
+  ERROR_CODES,
+  type ErrorCode,
+  messageForString,
+  messageOf,
+  withErrorParam,
+} from "#lib/errors/index.ts";
 import { services, startServices } from "#lib/server/compose.ts";
 import {
   framedBySelf,
@@ -232,11 +239,11 @@ export const init: ServerInit = async () => {
   if (!building) await startServices();
 };
 
-/** What the gate answers for a caught error: a public catalog failure keeps its status and code, else 500. Only the code is sent. */
-function caught(error: unknown): Refusal {
+/** What a caught error is answered with: a public catalog failure keeps its status and code, else 500. Only the code is sent. */
+function failureOf(error: unknown): { readonly status: number; readonly code: ErrorCode } {
   services().log.logError(error);
-  if (error instanceof AppError && ERROR_CODES[error.code].public) return refuse(error.status, error.code);
-  return refuse(500, "internal.error");
+  if (error instanceof AppError && ERROR_CODES[error.code].public) return { status: error.status, code: error.code };
+  return { status: 500, code: "internal.error" };
 }
 
 /**
@@ -254,7 +261,7 @@ export const handle: Handle = async (input) => {
   try {
     const answer = await gate(input, policy).catch((error: unknown) => {
       if (isRedirect(error)) throw error; // SvelteKit builds it; server.ts still gives it the headers
-      return caught(error);
+      return failureOf(error);
     });
     const response = await notModified(event.request, finished(event, policy, answer));
     status = response.status;
@@ -332,7 +339,7 @@ function finished(event: RequestEvent, policy: RoutePolicy | undefined, answer: 
     html;
   headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
   // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
-  const kept = policy?.pluginFrame === true && headers.get("cache-control") === PLUGIN_FRAME_CACHE;
+  const kept = policy?.pluginFrame === "page" && headers.get("cache-control") === PLUGIN_FRAME_CACHE;
   // A 303 is not cacheable without explicit freshness (RFC 9110 §15.4.4); this keeps it so behind any cache.
   if (response.status >= 300 && response.status < 400 && !headers.has("cache-control")) {
     headers.set("cache-control", "no-store");
@@ -353,8 +360,13 @@ function finished(event: RequestEvent, policy: RoutePolicy | undefined, answer: 
     headers.set("content-security-policy", framedBySelf(csp));
     headers.set("x-frame-options", "SAMEORIGIN");
   }
-  if (policy?.pluginFrame === true) {
+  if (policy?.pluginFrame === "page") {
     headers.set("content-security-policy", PLUGIN_FRAME_CSP);
+    headers.set("x-frame-options", "SAMEORIGIN");
+  }
+  // A refusal names no policy, so it keeps the one of its group.
+  if (policy?.pluginFrame === "wrapper" && response.status === 200 && kit !== null) {
+    headers.set("content-security-policy", kit);
     headers.set("x-frame-options", "SAMEORIGIN");
   }
   return response;
@@ -372,13 +384,14 @@ const kitPolicy = (kit: string): string =>
 
 /**
  * An error a route did not answer itself, as the catalog text a page shows (kit's static error page prints the
- * message as given). SvelteKit's own errors are not logged; anything else is logged by code and class only.
+ * message as given). A public failure of ours keeps its status and words, as in the gate. SvelteKit's own
+ * errors are not logged; anything else is logged by code and class only.
  */
 export const handleError: HandleServerError = (caught) => {
   const reqId = caught.event.locals.reqId;
   if (caught.kind === "framework" || caught.kind === "validation")
     return { message: messageOf(caught.error.status === 404 ? "http.not_found" : "http.bad_request"), reqId };
   if (caught.kind === "app") return { ...caught.error, message: messageForString(caught.error.message), reqId };
-  services().log.logError(caught.error);
-  return { message: messageOf("internal.error"), reqId };
+  const { status, code } = failureOf(caught.error);
+  return { status, message: messageOf(code), reqId };
 };

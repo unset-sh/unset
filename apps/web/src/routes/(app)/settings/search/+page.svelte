@@ -13,6 +13,7 @@
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { effectiveSearchSources } from "#lib/search-sources.ts";
   import {
+    MAX_SEARCH_SOURCES,
     SEARCH_CATEGORIES,
     SEARCH_FRESHNESS,
     SEARCH_SAFE_SEARCH,
@@ -153,9 +154,9 @@
           <Field.Set>
             <Field.Legend>Search sources</Field.Legend>
             <Field.Description
-              >Choose the sources used for new searches. This is the catalog loaded by this instance; sources that need
-              missing credentials or failed to load are not listed. Temporary choices on the search page do not change
-              these defaults.</Field.Description
+              >Choose the sources used for new searches. One search asks up to {MAX_SEARCH_SOURCES} in its category, the first
+              ones chosen here. This is the catalog loaded by this instance; sources that need missing credentials or failed
+              to load are not listed. Temporary choices on the search page do not change these defaults.</Field.Description
             >
             <Field.Field
               ><Field.Label for="find-search-source">Find a source</Field.Label><Input

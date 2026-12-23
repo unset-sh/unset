@@ -258,7 +258,15 @@ async function world() {
   const host = startHost();
   host.holds(imageRecord);
   const identity = { signServiceJwt: () => Promise.resolve("unset") } as unknown as ServiceIdentity;
-  const community = { url: host.url, did: HOST, identity, pdsCall, fetch: loopbackFetch };
+  const community = {
+    url: host.url,
+    did: HOST,
+    identity,
+    pdsCall,
+    // The group's own document is no PDS or group host call, and is cached: not counted here.
+    hosted: () => Promise.resolve({ ok: true, handle: "riders.c.unset.test" } as const),
+    fetch: loopbackFetch,
+  };
   const pdsOf = (did: string) => Promise.resolve(new URL(everyone.find((each) => each.did === did)?.gate ?? ""));
   const publicProfiles = createPublicProfiles({
     fetch: loopbackFetch,
@@ -271,7 +279,12 @@ async function world() {
   });
   const authorizer = createPostgresAuthorizer({ pool, log });
   const publicPages = createPublicPages({ authorizer, standings: createStandings(pool) });
-  const libraryImages = createPublicImages({ fetch: loopbackFetch, fileFetch: loopbackFetch, identity: { pdsOf } });
+  const libraryImages = createPublicImages({
+    fetch: loopbackFetch,
+    fileFetch: loopbackFetch,
+    identity: { pdsOf },
+    avatar: (bytes) => Promise.resolve({ ok: true, bytes }),
+  });
   const membership = createGroupMembership({
     ...community,
     asGroup: () => Promise.resolve({ ok: false, failure: "forbidden" }),
@@ -464,6 +477,8 @@ test("what each page reads", async () => {
   await host.stop();
 
   for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
+  // Whether an account is active is read in the statements that decide, so those count as index reads; a signed-in
+  // reader of someone else's page, and each route of a community, asks it once more, about the reader.
   // How long an answer takes must not tell a stranger that there are cards kept from them.
   const callsOf = (what: string) => rows.find((each) => each.what === what)?.calls;
   expect(callsOf("member page with no card for followers, stranger")).toEqual(
@@ -471,24 +486,24 @@ test("what each page reads", async () => {
   );
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
-    ["member page, visitor", 0, 0, 2, 6],
-    ["member page, signed-in stranger", 7, 0, 2, 11],
-    ["member page, follower", 13, 0, 2, 11],
+    ["member page, visitor", 0, 0, 5, 3],
+    ["member page, signed-in stranger", 7, 0, 7, 7],
+    ["member page, follower", 13, 0, 7, 7],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
     ["member page, its owner", 8, 0, 2, 3],
-    ["the editor's list of cards, its owner", 8, 0, 0, 4],
-    ["public picture, visitor", 2, 0, 3, 5],
-    ["public picture, follower", 2, 0, 3, 7],
-    ["followers' picture, follower", 16, 0, 3, 12],
-    ["what web asks beside a member's page, follower", 11, 0, 0, 8],
-    ["member page with no card for followers, stranger", 7, 0, 2, 11],
-    ["member page with no card for followers, follower", 13, 0, 2, 11],
-    ["page for followers, follower", 11, 0, 1, 8],
-    ["member page not in the index, visitor", 13, 0, 2, 6],
-    ["public picture not in the index, visitor", 15, 0, 3, 5],
+    ["the editor's list of cards, its owner", 8, 0, 1, 3],
+    ["public picture, visitor", 2, 0, 6, 2],
+    ["public picture, follower", 2, 0, 6, 4],
+    ["followers' picture, follower", 16, 0, 10, 6],
+    ["what web asks beside a member's page, follower", 11, 0, 4, 6],
+    ["member page with no card for followers, stranger", 7, 0, 7, 7],
+    ["member page with no card for followers, follower", 13, 0, 7, 7],
+    ["page for followers, follower", 11, 0, 4, 6],
+    ["member page not in the index, visitor", 13, 0, 5, 3],
+    ["public picture not in the index, visitor", 15, 0, 6, 2],
     ["community page, visitor", 0, 5, 0, 0],
-    ["community page, member, Members tab", 4, 9, 0, 6],
-    ["community picture on the Members tab, member", 2, 10, 1, 2],
+    ["community page, member, Members tab", 4, 9, 2, 6],
+    ["community picture on the Members tab, member", 2, 10, 2, 2],
   ]);
 }, 300_000);
