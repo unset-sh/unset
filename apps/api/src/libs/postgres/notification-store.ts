@@ -280,12 +280,21 @@ async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePe
 }
 
 /**
+ * When this browser could first see the entry `n`: once it arrived, or a day after the member asked for it here. The
+ * order of the list and the seen marks go by this, so marking the inbox seen meanwhile does not cover it.
+ */
+const shownAt = (viewer: NotificationViewer, n: ReturnType<typeof sql>) => sql`
+  CASE WHEN ${n}.requester_session_id = ${viewer.sessionId}::uuid
+       THEN greatest(${n}.arrived_at, ${n}.created_at + make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+       ELSE ${n}.arrived_at END`;
+
+/**
  * The member's entries that are not for another browser, dismissed in this one or past the keep window, each with what the member chose for its
  * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
  * choices are not known: the entry waits.
  */
 const entriesFor = (viewer: NotificationViewer) => sql`
-  SELECT n.*, ${LISTED} AS listed, n.requester_session_id IS NOT DISTINCT FROM ${viewer.sessionId}::uuid AS own,
+  SELECT n.*, ${shownAt(viewer, sql`n`)} AS shown_at, ${LISTED} AS listed, n.requester_session_id IS NOT DISTINCT FROM ${viewer.sessionId}::uuid AS own,
          n.counted AND (s.name IS NULL
            OR coalesce((c.choices -> coalesce(s.own, s.name) ->> 'badge')::boolean, true)) AS on_badge
     FROM app.notification n
@@ -340,10 +349,10 @@ export function createNotificationStore(pool: Pool) {
       const rows = await db.execute<Row & { unseen: number }>(sql`
         WITH visible AS (
           SELECT n.*,
-                 coalesce(n.arrived_at <= ss.seen_at, false)
+                 coalesce(n.shown_at <= ss.seen_at, false)
                    -- A security notice one session saw is still new to the member's others, as with dismissing it.
                    OR (n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])
-                       AND coalesce(n.arrived_at <= ac.seen_at, false)) AS seen
+                       AND coalesce(n.shown_at <= ac.seen_at, false)) AS seen
             FROM (${entriesFor(viewer)}) n
             LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
             LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
@@ -358,10 +367,10 @@ export function createNotificationStore(pool: Pool) {
           FROM tallied n
          -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
          WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
-                 SELECT 1 FROM app.notification c
+                 SELECT 1 FROM (SELECT o.id, o.user_id, ${shownAt(viewer, sql`o`)} AS shown_at FROM app.notification o) c
                   WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
-                    AND (n.arrived_at < c.arrived_at OR (n.arrived_at = c.arrived_at AND n.id > c.id))))
-         ORDER BY n.arrived_at DESC, n.id
+                    AND (n.shown_at < c.shown_at OR (n.shown_at = c.shown_at AND n.id > c.id))))
+         ORDER BY n.shown_at DESC, n.id
          LIMIT ${limit}::int
       `);
       return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
@@ -383,9 +392,9 @@ export function createNotificationStore(pool: Pool) {
 
     async dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]> {
       const chosen = sql`
-        WITH visible AS (SELECT v.id, v.own, v.arrived_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
+        WITH visible AS (SELECT v.id, v.own, v.shown_at FROM (${entriesFor(viewer)}) v WHERE v.listed)
         SELECT v.id, v.own FROM visible v
-         WHERE v.arrived_at <= (SELECT u.arrived_at FROM visible u WHERE u.id = ${upTo}::uuid)`;
+         WHERE v.shown_at <= (SELECT u.shown_at FROM visible u WHERE u.id = ${upTo}::uuid)`;
       return rowsOf(await db.execute<Row>(dismissing(viewer, chosen)));
     },
 
@@ -393,26 +402,26 @@ export function createNotificationStore(pool: Pool) {
      * Moves the seen marks forward to `upTo`, an entry this browser may see, and never back. An id this browser
      * may not see matches no row, so no mark moves. One statement, so two browsers marking at once take row locks
      * in the statement's order. An entry before it that waits unlisted (`entriesFor`) was not shown, so it holds the
-     * marks back. A mark is when `upTo` arrived, so an entry that arrives later is new, whatever time it tells of.
+     * marks back. A mark is when `upTo` could first be seen, so an entry that arrives later is new, whatever time it tells of.
      */
     async markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
       await db.execute(sql`
         WITH shown AS (
-          SELECT n.arrived_at FROM (${entriesFor(viewer)}) n
+          SELECT n.shown_at FROM (${entriesFor(viewer)}) n
            WHERE n.listed AND n.id = ${upTo}::uuid
              AND app.hold_user(${viewer.userId}::uuid) = 'here'
         ), covered AS (
-          SELECT shown.arrived_at FROM shown
+          SELECT shown.shown_at FROM shown
            WHERE NOT EXISTS (SELECT 1 FROM (${entriesFor(viewer)}) w
-                              WHERE w.listed IS NULL AND w.arrived_at <= shown.arrived_at)
+                              WHERE w.listed IS NULL AND w.shown_at <= shown.shown_at)
         ), session_mark AS (
           INSERT INTO app.notification_session_seen (session_id, seen_at)
-          SELECT ${viewer.sessionId}::uuid, covered.arrived_at FROM covered
+          SELECT ${viewer.sessionId}::uuid, covered.shown_at FROM covered
           ON CONFLICT (session_id) DO UPDATE
             SET seen_at = greatest(app.notification_session_seen.seen_at, excluded.seen_at)
         )
         INSERT INTO app.notification_account_seen (user_id, seen_at)
-        SELECT ${viewer.userId}::uuid, covered.arrived_at FROM covered
+        SELECT ${viewer.userId}::uuid, covered.shown_at FROM covered
         ON CONFLICT (user_id) DO UPDATE
           SET seen_at = greatest(app.notification_account_seen.seen_at, excluded.seen_at)
       `);

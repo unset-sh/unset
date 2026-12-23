@@ -219,6 +219,50 @@ describe("notification store", () => {
     expect(left.entries.filter((entry) => entry.seen).map((entry) => entry.reason)).toEqual(["new_follower"]);
   });
 
+  test("marking the inbox seen where a notice is hidden marks it seen neither there later nor in another browser", async () => {
+    const store = createNotificationStore(backend);
+    const asking = member(at(0));
+    const other = member(at(0), asking.userId);
+    const { userId } = asking;
+    await store.insert(
+      userId,
+      { reason: "account_deletion_requested", requesterSessionId: asking.sessionId },
+      undefined,
+    );
+    await store.insert(userId, { reason: "new_follower", topic: "bob.test" }, undefined);
+    const newest = async (viewer: typeof asking) => (await store.list(viewer, 10)).entries[0]?.id as NotificationId;
+    await store.markSeen(asking, await newest(asking));
+    expect((await store.list(asking, 10)).unseen).toBe(0);
+    const seenIn = async (viewer: typeof asking) =>
+      (await store.list(viewer, 10)).entries.map(({ reason, seen }) => [reason, seen]);
+    expect(await seenIn(other)).toEqual([
+      ["new_follower", true],
+      ["account_deletion_requested", false],
+    ]);
+    // A day later it is shown there, as new and first, and what was seen stays so.
+    await admin(`UPDATE app.notification SET created_at = created_at - interval '25 hours', arrived_at = arrived_at - interval '25 hours'
+                  WHERE user_id = '${userId}'`);
+    await admin(
+      `UPDATE app.notification_session_seen SET seen_at = seen_at - interval '25 hours' WHERE session_id = '${asking.sessionId}'`,
+    );
+    await admin(
+      `UPDATE app.notification_account_seen SET seen_at = seen_at - interval '25 hours' WHERE user_id = '${userId}'`,
+    );
+    expect(await seenIn(asking)).toEqual([
+      ["account_deletion_requested", false],
+      ["new_follower", true],
+    ]);
+    expect((await store.list(asking, 10)).unseen).toBe(1);
+    // It pages from there, and is seen once it is marked.
+    expect((await store.list(asking, 10, await newest(asking))).entries.map(({ reason }) => reason)).toEqual([
+      "new_follower",
+    ]);
+    await store.markSeen(asking, await newest(asking));
+    expect((await store.list(asking, 10)).unseen).toBe(0);
+    await store.insert(userId, { reason: "new_follower", topic: "cleo.test" }, undefined);
+    expect((await store.list(asking, 10)).unseen).toBe(1);
+  });
+
   test("a notice that arrives late is new, whatever time it tells of", async () => {
     const store = createNotificationStore(backend);
     const mine = member(at(0));

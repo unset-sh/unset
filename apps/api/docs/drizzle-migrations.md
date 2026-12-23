@@ -101,6 +101,9 @@ about 31 seconds first. A database ahead of the release is accepted, so an older
 A database from before `ledger_read` (2026-12-22) reports `ledger_unreadable`, since that migration grants the reading.
 The chat door makes no such check.
 
+While the release from before `notice_arrival` (2026-12-23) still runs beside a later one, a notice it is storing at that
+moment can count as seen before it was shown. A new environment starts empty and has no such moment.
+
 The same check reads who may take an advisory lock. Postgres gives that to every login, and only the superuser can take
 it back, so the step that makes the database does (`packages/db/src/advisory-locks.ts` lists the rights), and a migration
 gives each process its own:
