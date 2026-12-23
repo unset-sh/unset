@@ -1,0 +1,87 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d7c9007e-e197-46b3-a9c6-616aeea93eed",
+  "prevIds": [
+    "e138b493-998a-43b5-a6e7-2cf84feb08a6",
+    "ff33d6b9-2d18-461f-8e01-5a1a51515b4b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "appview",
+        "reader_turn"
+      ],
+      "writes": [
+        "s|tbl|appview.reader_turn",
+        "n|tbl|appview.reader_turn",
+        "e|tbl|appview.reader_turn",
+        "n|rel|appview.reader_turn",
+        "n|type|appview.reader_turn",
+        "n|rel|appview.reader_turn_pkey"
+      ],
+      "reads": [
+        "n|sch|appview"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "name": "reader_turn",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "reader_turn",
+        "name": "channel",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "reader_turn",
+        "name": "turn",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "reader_turn",
+        "name": "reader_turn_pkey",
+        "columns": [
+          "channel"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}
