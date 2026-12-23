@@ -150,6 +150,32 @@ describe("an inbox left half made", () => {
   });
 });
 
+describe("a first profile", () => {
+  const ways = [
+    ["on a server without spaces", "MethodNotImplemented", 501],
+    ["with a sign-in that lacks the permission", "ScopeMissingError", 403],
+    ["while the server is down", "InternalServerError", 503],
+  ] as const;
+  for (const step of ["listSpaces", "createSpace"]) {
+    test.each(ways)(`%s is not published until the private space is there (${step})`, async (_way, error, status) => {
+      await agreed();
+      pds.refuse(`com.atproto.space.${step}`, error, status);
+      const refused = await saveName("River");
+      pds.allow(`com.atproto.space.${step}`);
+      expect({ saved: refused === "saved", stored: await stored(PROFILE) }).toEqual({ saved: false, stored: null });
+      expect(await saveName("River")).toBe("saved");
+      expect(await spaces("sh.unset.space.private")).toBe(1);
+    });
+  }
+
+  test("is not asked for a space again once it is there", async () => {
+    await put(PROFILE, { displayName: "Before" });
+    await agreed();
+    pds.refuse("com.atproto.space.listSpaces", "MethodNotImplemented", 501);
+    expect(await saveName("River")).toBe("saved");
+  });
+});
+
 test("after a move to another PDS the profile stays, and the inbox is made there once", async () => {
   await agreed();
   await saveName("River");
