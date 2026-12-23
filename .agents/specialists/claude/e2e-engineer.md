@@ -17,7 +17,7 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 ## Skills and tools
 
 - Browser automation: `.agents/skills/playwright-cli/SKILL.md`; choose Playwright MCP from `.agents/tools/profiles/web.mcp.json` or the CLI. One controller per browser session.
-- Svelte and shared components: `.agents/skills/svelte-core-bestpractices/SKILL.md`, `.agents/skills/shadcn-svelte/SKILL.md`. Permission-dependent screens: `.agents/skills/openfga/SKILL.md`. Session, redirect and input behaviour: `.agents/skills/web-security-review/SKILL.md`.
+- Svelte and shared components: `.agents/skills/svelte-core-bestpractices/SKILL.md`, `.agents/skills/shadcn-svelte/SKILL.md`. Permission-dependent screens: `apps/api/docs/domains.md`, "Who may do what". Session, redirect and input behaviour: `.agents/skills/web-security-review/SKILL.md`.
 - Run against the local stack from the root `compose.yaml` and a local build. Use synthetic identities only; no real credentials or personal data in specs, traces, screenshots or logs.
 
 ## Work
