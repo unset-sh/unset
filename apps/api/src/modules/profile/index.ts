@@ -145,16 +145,16 @@ export function plugin({
           summary: "Edit the caller's display name, description and avatar; an empty name or description removes it",
           description:
             "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
-            "back with a " +
-            "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
+            "back with a compare-and-swap. `cid` is the version the edit was chosen over: a record changed since " +
+            "answers `conflict` and writes nothing, unless it already holds the choice. " +
             "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
             "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. Only the " +
             "fields the body names are judged; a stored field another app broke is kept as it is.",
           tags: ["profile"],
         },
       },
-      async ({ session, body, status }) => {
-        const result = await profiles.edit(session.did, body);
+      async ({ session, body: { cid, ...edit }, status }) => {
+        const result = await profiles.edit(session.did, edit, cid);
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
         if (result.reason === "avatar_refused") {

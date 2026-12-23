@@ -17,6 +17,11 @@
   import { applyAction, deserialize } from "$app/forms";
   import { offerSave, signOut } from "#lib/shell/unsaved.ts";
   import type { Attachment } from "svelte/attachments";
+  import { openedVersion } from "#lib/opened-version.svelte.ts";
+  import NewerProfile from "#lib/profile/newer-profile.svelte";
+  import type { OwnProfile } from "#lib/server/accounts/index.ts";
+  import { untrack } from "svelte";
+  import { resolve } from "$app/paths";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -35,6 +40,14 @@
   let saving = false;
   const unsaved = () => edited && !saving && !signOut.leaving;
 
+  /** The profile the form was opened on, whose version its save names. */
+  const opened = openedVersion<Pick<OwnProfile, "cid" | "displayName" | "description">>({
+    read: () => data.profile,
+    first: untrack(() => form?.current ?? form?.opened ?? null),
+    unsaved: () => edited || form?.values !== undefined,
+    same: (one, other) => one.displayName === other.displayName && one.description === other.description,
+  });
+
   let profileForm = $state<HTMLFormElement>();
   /** Sign out's save: the form's own action, without leaving the page, which shows a refusal as a save would. */
   async function saveNow(): Promise<boolean> {
@@ -47,6 +60,8 @@
     const result = response === null ? null : deserialize(await response.text());
     if (result?.type === "success") return true;
     if (result !== null) await applyAction(result);
+    // Nothing reloaded the page, so what the profile has now comes with the refusal.
+    if (form?.current !== undefined) opened.current = form.current;
     return false;
   }
   $effect(() => (edited ? offerSave(saveNow) : undefined));
@@ -72,7 +87,7 @@
           <span class="relative flex shrink-0 rounded-xl">
             <MemberAvatar did={data.profile.did} size={64} avatar={data.profile.avatar ?? null} />
           </span>
-          <AvatarPicker chosen={data.profile.avatar !== undefined} />
+          <AvatarPicker chosen={data.profile.avatar !== undefined} version={data.profile.cid} />
         </div>
         <p class="break-all text-sm">{data.profile.did}</p>
         <Separator class="my-6" />
@@ -85,8 +100,9 @@
         oninput={() => (edited = true)}
         onsubmit={() => (saving = true)}
       >
-        <input type="hidden" name="displayNameWas" value={data.profile?.displayName ?? ""} />
-        <input type="hidden" name="descriptionWas" value={data.profile?.description ?? ""} />
+        <input type="hidden" name="displayNameWas" value={opened.current?.displayName ?? ""} />
+        <input type="hidden" name="descriptionWas" value={opened.current?.description ?? ""} />
+        <input type="hidden" name="cidWas" value={opened.current?.cid ?? ""} />
         <Field.Group>
           <Field.Field data-invalid={nameError !== null ? true : undefined}>
             <Field.Label for="displayName">Display name</Field.Label>
@@ -94,7 +110,7 @@
               id="displayName"
               name="displayName"
               type="text"
-              value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
+              value={form?.values?.displayName ?? opened.current?.displayName ?? ""}
               maxlength={PROFILE_LIMITS.displayName.units}
               {@attach field === "displayName" ? focus : undefined}
               autocomplete="nickname"
@@ -111,7 +127,7 @@
             <Textarea
               id="description"
               name="description"
-              value={form?.values?.description ?? data.profile?.description ?? ""}
+              value={form?.values?.description ?? opened.current?.description ?? ""}
               maxlength={PROFILE_LIMITS.description.units}
               {@attach field === "description" ? focus : undefined}
               rows={4}
@@ -124,7 +140,14 @@
             {#if descriptionError !== null}<Field.Error id="description-error">{descriptionError}</Field.Error>{/if}
           </Field.Field>
           {#if formError !== null}<Alert.Root variant="destructive" tabindex={-1} {@attach focus}
-              ><Alert.Description>{formError}</Alert.Description></Alert.Root
+              ><Alert.Description>
+                <p>{formError}</p>
+                {#if form?.current}<NewerProfile
+                    profile={form.current}
+                    href={resolve("/(app)/settings/profile")}
+                    onuse={() => (edited = false)}
+                  />{/if}
+              </Alert.Description></Alert.Root
             >{/if}
           {#if form?.saved}<p role="status" tabindex="-1" {@attach focus}>Saved.</p>{/if}
         </Field.Group>

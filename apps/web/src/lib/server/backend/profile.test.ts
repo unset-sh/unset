@@ -170,9 +170,9 @@ describe("backend profile characterization", () => {
       const profile = { did: DID };
       const { accounts, seen } = over(200, profile);
       const signal = deadline();
-      expect(await accounts.editProfile(TOKEN, { avatar }, signal)).toEqual({ ok: true, profile });
+      expect(await accounts.editProfile(TOKEN, { avatar, cid: "cid" }, signal)).toEqual({ ok: true, profile });
       expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/profile", method: "PATCH" });
-      expect(seen[0]?.body).toEqual({ avatar });
+      expect(seen[0]?.body).toEqual({ avatar, cid: "cid" });
       expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
       expect(seen[0]?.headers.has("cookie")).toBe(false);
       expect(seen[0]?.signal).toBe(signal);
@@ -185,7 +185,10 @@ describe("backend profile characterization", () => {
       { code: "image_too_large", expected: "picture.too_large" },
     ]) {
       const { accounts } = over(400, { ...problem(400, code), field: "avatar" });
-      expect(await accounts.editProfile(TOKEN, { avatar: DRAFT }, deadline())).toEqual({ ok: false, code: expected });
+      expect(await accounts.editProfile(TOKEN, { avatar: DRAFT, cid: "" }, deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
     }
   });
 
@@ -209,7 +212,9 @@ describe("backend profile characterization", () => {
       throw new TypeError("synthetic backend unavailable");
     });
     await expect(accounts.profile(TOKEN, deadline())).rejects.toThrow("service.unavailable");
-    await expect(accounts.editProfile(TOKEN, { avatar: null }, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.editProfile(TOKEN, { avatar: null, cid: "" }, deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
     await expect(accounts.listedMembers("ai-search", deadline())).rejects.toThrow("service.unavailable");
   });
 });

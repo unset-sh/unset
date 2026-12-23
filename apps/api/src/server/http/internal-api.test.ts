@@ -200,7 +200,7 @@ describe("route access", () => {
       query: "code=x&state=y",
       nonce: NONCE,
     },
-    "PATCH /me/profile": { displayName: "Alice" },
+    "PATCH /me/profile": { displayName: "Alice", cid: "" },
     "PATCH /me/page": { visibility: "public" },
     "POST /xrpc/com.atproto.space.confirmRegistration": { space: "at:space/x", token: "t", challenge: "c" },
     "POST /xrpc/com.atproto.space.notifySpaceUpdate": { space: "at:space/x", token: "t", update: {} },

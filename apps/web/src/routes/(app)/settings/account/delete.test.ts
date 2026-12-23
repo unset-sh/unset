@@ -52,7 +52,7 @@ async function run(confirm: string, records?: "delete") {
 
 beforeEach(() => {
   calls.length = 0;
-  profile = { ok: true, profile: { did: DID, handle: "alice.example.com" } };
+  profile = { ok: true, profile: { did: DID, cid: "cid", handle: "alice.example.com" } };
   deleted = { ok: true };
 });
 
@@ -83,7 +83,7 @@ describe("deleting the account", () => {
   });
 
   test("without a verified handle the DID is what confirms it", async () => {
-    profile = { ok: true, profile: { did: DID } };
+    profile = { ok: true, profile: { did: DID, cid: "cid" } };
     expect(isActionFailure((await run("alice.example.com")).outcome)).toBe(true);
     expect(isRedirect((await run(DID)).outcome)).toBe(true);
   });

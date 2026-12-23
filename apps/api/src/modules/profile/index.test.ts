@@ -23,7 +23,7 @@ describe("the caller's profile", () => {
   test("without a session both are refused, and the profile is never read", async () => {
     const app = internalApi(testDeps({ sessions: { current: async () => null } }));
     expect((await app.handle(new Request("http://backend/me/profile"))).status).toBe(401);
-    expect((await patch(app, { displayName: "x" })).status).toBe(401);
+    expect((await patch(app, { displayName: "x", cid: "" })).status).toBe(401);
   });
 
   test("the profile read is the session's DID, whatever the request names", async () => {
@@ -39,17 +39,19 @@ describe("the caller's profile", () => {
               ok: true,
               profile: {
                 did,
+                cid: "cid",
                 handle: "alice.example.com",
                 displayName: "Alice",
               },
             };
           },
-          edit: async (did, { displayName }) => {
+          edit: async (did, { displayName }, cid) => {
             asked.push(did);
             return {
               ok: true,
               profile: {
                 did,
+                cid: `${cid}+`,
                 ...(displayName === undefined ? {} : { displayName }),
               },
             };
@@ -61,11 +63,12 @@ describe("the caller's profile", () => {
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual({
       did: ME,
+      cid: "cid",
       handle: "alice.example.com",
       displayName: "Alice",
     });
-    const written = await patch(app, { displayName: "Ada", did: OTHER });
-    expect(await written.json()).toEqual({ did: ME, displayName: "Ada" });
+    const written = await patch(app, { displayName: "Ada", cid: "cid", did: OTHER });
+    expect(await written.json()).toEqual({ did: ME, cid: "cid+", displayName: "Ada" });
     expect(asked).toEqual([ME, ME]);
   });
 
@@ -109,7 +112,7 @@ describe("the caller's profile", () => {
           },
         }),
       );
-      const response = await patch(app, { [field]: "x" });
+      const response = await patch(app, { [field]: "x", cid: "" });
       expect(response.status).toBe(400);
       expect(await problemOf(response)).toEqual({
         type: "about:blank",
@@ -123,8 +126,8 @@ describe("the caller's profile", () => {
 
   test("an edit that names no field is refused before anything is read", async () => {
     const app = internalApi(testDeps({ sessions: signedIn, authorizer: allowed }));
-    const response = await patch(app, {});
-    expect(response.status).toBe(422);
+    // Nor one that does not name the version it was chosen over.
+    for (const body of [{}, { cid: "" }, { displayName: "x" }]) expect((await patch(app, body)).status).toBe(422);
   });
 
   test("each write failure has its status", async () => {
@@ -143,7 +146,7 @@ describe("the caller's profile", () => {
           profiles: { edit: async () => ({ ok: false, reason }) },
         }),
       );
-      const response = await patch(app, { displayName: "x" });
+      const response = await patch(app, { displayName: "x", cid: "" });
       expect(response.status).toBe(status);
       expect(((await problemOf(response)) as { code: string }).code).toBe(reason);
     }
@@ -164,7 +167,7 @@ describe("the caller's profile", () => {
     );
     for (const response of [
       await app.handle(new Request(`http://backend/me/profile?did=${OTHER}`)),
-      await patch(app, { displayName: "x" }),
+      await patch(app, { displayName: "x", cid: "" }),
     ]) {
       expect(response.status).toBe(403);
       expect(((await problemOf(response)) as { code: string }).code).toBe("forbidden");
@@ -189,7 +192,7 @@ describe("the caller's profile", () => {
     );
     for (const response of [
       await app.handle(new Request("http://backend/me/profile")),
-      await patch(app, { displayName: "x" }),
+      await patch(app, { displayName: "x", cid: "" }),
     ]) {
       expect(response.status).toBe(503);
       expect(((await problemOf(response)) as { code: string }).code).toBe("authorization_unavailable");

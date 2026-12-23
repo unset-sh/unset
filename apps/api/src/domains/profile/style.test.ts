@@ -55,7 +55,7 @@ type Failure = "conflict" | "scope_missing" | "pds_unreachable" | "session_ended
 /** A repo holding one look, whose version changes with every write. */
 function repo(record: unknown, failure?: Failure) {
   const held = { record, cid: record === null ? null : ("cid-0" as string | null), writes: 0 };
-  const records: RecordStore<Readonly<Record<string, unknown>>, "conflict" | "stored"> = {
+  const records: RecordStore<Readonly<Record<string, unknown>>> = {
     load: async () =>
       failure === undefined || failure === "conflict"
         ? { ok: true, value: held.record, cid: held.cid }

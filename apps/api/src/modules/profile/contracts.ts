@@ -13,6 +13,8 @@ export type ProfileView = {
   readonly description?: string;
   readonly avatar?: string;
 };
+/** The caller's own profile, with the version an edit of it names. */
+export type OwnProfileView = ProfileView & { readonly cid: string };
 export type ProfileField = "displayName" | "description";
 export type ProfileEdit = { readonly [F in ProfileField]?: string } & { readonly avatar?: string | null };
 type ProfileReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
@@ -30,8 +32,13 @@ type EditRefusal =
   | { readonly reason: ProfileWriteFailure };
 
 export type ProfilesPort = {
-  get(did: Did): Promise<{ ok: true; profile: ProfileView } | { ok: false; reason: ProfileReadFailure }>;
-  edit(did: Did, edit: ProfileEdit): Promise<{ ok: true; profile: ProfileView } | ({ ok: false } & EditRefusal)>;
+  get(did: Did): Promise<{ ok: true; profile: OwnProfileView } | { ok: false; reason: ProfileReadFailure }>;
+  /** `cid`: the version the edit was chosen over, as `get` answered it. */
+  edit(
+    did: Did,
+    edit: ProfileEdit,
+    cid: string,
+  ): Promise<{ ok: true; profile: OwnProfileView } | ({ ok: false } & EditRefusal)>;
 };
 
 /**

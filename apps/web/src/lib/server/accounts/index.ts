@@ -35,6 +35,8 @@ export type Profile = HandleNames & {
   /** A new member, still under the new-account limits: shown as a tag beside the name. */
   readonly newMember?: true;
 };
+/** The member's own profile with the version of its record, empty before there is one. */
+export type OwnProfile = Profile & { readonly cid: string };
 
 /**
  * One card in a save, in the page's reading order. An edit writes a text card's words: with an empty rkey and CID it
@@ -514,7 +516,7 @@ export type Accounts = {
   acceptLegal(token: string, versions: LegalVersions, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Asks the member's sign-in server again, now, whether their email is confirmed. */
   checkEmail(token: string, deadline: AbortSignal): Promise<{ ok: true; email: EmailStatus } | Refusal>;
-  profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: Profile } | Refusal>;
+  profile(token: string, deadline: AbortSignal): Promise<{ ok: true; profile: OwnProfile } | Refusal>;
   /** The member's limits as a new member, looked at again now. */
   trust(token: string, deadline: AbortSignal): Promise<{ ok: true; trust: Trust } | Refusal>;
   /** A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. */
@@ -555,11 +557,12 @@ export type Accounts = {
     cid: string | undefined,
     deadline: AbortSignal,
   ): Promise<{ ok: true; bytes: ArrayBuffer } | Refusal>;
+  /** `cid` is the version the edit was chosen over: a profile changed since is `profile.conflict`. */
   editProfile(
     token: string,
-    edit: ProfileEdit,
+    edit: ProfileEdit & Pick<OwnProfile, "cid">,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; profile: Profile } | Refusal>;
+  ): Promise<{ ok: true; profile: OwnProfile } | Refusal>;
   /**
    * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
    * of a kind web does not know as `unknown`.

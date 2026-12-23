@@ -1,7 +1,10 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
+import type { ComponentProps } from "svelte";
 import Page from "./+page.svelte";
 
+const { refreshAll } = vi.hoisted(() => ({ refreshAll: vi.fn<() => Promise<void>>() }));
+vi.mock("$app/navigation", () => ({ refreshAll, beforeNavigate: () => undefined, goto: () => undefined }));
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/profile") } }));
 
 type Props = Parameters<typeof Page>[1];
@@ -11,4 +14,43 @@ test("a profile that failed to load says so with Try again", () => {
   render(Page, { props: { data, form: null } as unknown as Props });
   expect(screen.getByText("Your profile couldn't be loaded")).toBeInTheDocument();
   expect(screen.getByRole("link", { name: /Try again/ })).toHaveAttribute("href", "/settings/profile");
+});
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const opened = { did: DID, displayName: "Alice", cid: "opened" };
+const props = (profile: object, form: object | null = null) =>
+  ({ data: { profile, error: null }, form }) as unknown as ComponentProps<typeof Page>;
+const sent = () =>
+  Object.fromEntries(new FormData(document.querySelector<HTMLFormElement>("#profile-form") ?? undefined));
+
+test("a profile read again takes the opened one's place, unless it holds other words while some are unsaved", async () => {
+  const view = render(Page, { props: props(opened) });
+  await view.rerender(props({ ...opened, cid: "second", displayName: "Bea" }));
+  expect(sent()).toMatchObject({ displayName: "Bea", displayNameWas: "Bea", cidWas: "second" });
+  await fireEvent.input(screen.getByLabelText("Display name"), { target: { value: "Mine" } });
+  // A new avatar alone moves the version on; the words the form was opened on are still the profile's.
+  await view.rerender(props({ ...opened, cid: "third", displayName: "Bea", avatar: "picture" }));
+  expect(sent()).toMatchObject({ displayName: "Mine", displayNameWas: "Bea", cidWas: "third" });
+  await view.rerender(props({ ...opened, cid: "fourth", displayName: "Theirs" }));
+  expect(sent()).toMatchObject({ displayName: "Mine", displayNameWas: "Bea", cidWas: "third" });
+});
+
+test("an avatar chosen over an older profile says so, and the next try is made over the one shown", async () => {
+  const view = render(Page, { props: props({ ...opened, avatar: "picture" }) });
+  const asked: unknown[] = [];
+  const answers = [new Response("profile.conflict", { status: 409 }), new Response(null, { status: 204 })];
+  vi.stubGlobal("fetch", (_: string, init: { body: FormData }) => {
+    asked.push(init.body.get("cid"));
+    return Promise.resolve(answers.shift());
+  });
+  refreshAll.mockImplementation(() => view.rerender(props({ ...opened, avatar: "theirs", cid: "newer" })));
+  try {
+    await fireEvent.click(screen.getByRole("button", { name: "Remove picture" }));
+    await screen.findByText(/Your profile changed somewhere else, so your avatar was not saved\./);
+    await fireEvent.click(screen.getByRole("button", { name: "Remove picture" }));
+    await screen.findByText("Your generated avatar is back.");
+    expect(asked).toEqual(["opened", "newer"]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
