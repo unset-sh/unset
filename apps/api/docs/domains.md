@@ -288,10 +288,12 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   counts. A change another app makes after that read and before the write to the other store is not seen: the two stores
   share no commit.
 - Moving or deleting a card makes no page in the repo. Where a move has to move the repo's head and there is no page to
-  write again, it writes the profile again as it is (`moveHead`). The scan rule `page-made-on-purpose` keeps every other
-  write of a page to an update.
+  write again, it writes the profile again as it is (`moveHead`).
+  The scan rule `page-made-on-purpose` keeps every other write of a page to an update.
 - A new card is not made at the key of one the member deleted here, whose row in `app.page_narrowing` stays (`finished`):
-  it is an earlier save sent again, and so a conflict. A card another app deleted leaves no such row.
+  it is an earlier save sent again, and so a conflict. So every new card names its key. Asking who sees a deleted card
+  does not replace the row (`page-narrowings.ts` `begin`), unless another app has put a card there again. A card another
+  app deleted leaves no such row.
 - That choice and the write belong to one revision of the repo. The save names the head read before the page it was
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.

@@ -123,6 +123,8 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
           WHERE ${over === undefined}
+            AND NOT (page_narrowing.state = 'finished' AND page_narrowing.own_level IS NOT DISTINCT FROM ${DELETED}
+                     AND EXCLUDED.own_level IS DISTINCT FROM ${DELETED})
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       if (row === undefined) throw new NarrowingReplaced();
       return narrowingOf(row);

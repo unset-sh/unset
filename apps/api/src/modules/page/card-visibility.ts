@@ -18,6 +18,7 @@ import {
   heldPage,
   holds,
   holdTo,
+  isDeletedForGood,
   letGo,
   type Narrowing,
   type Narrowings,
@@ -425,6 +426,13 @@ function fewestOf(
 }
 
 /**
+ * The version a change to a card that is there takes the place of, when `row` is a finished deletion: another app made
+ * the card again (`Narrowings.begin`). Undefined for any other row, which a change simply replaces.
+ */
+const overDeletion = (row: Narrowing | undefined): string | undefined =>
+  row !== undefined && isDeletedForGood(row) ? row.version : undefined;
+
+/**
  * The member's change to a card that cannot be read, for `reason`: one to fewer people is recorded all the same, and the
  * page job makes it later; one to more people changes nothing. When neither is certain, or the member chose between
  * two versions, the level is recorded, since it can only close the card, and the change is `unsure`.
@@ -438,6 +446,8 @@ async function recordUnread(
   reason: StoreFailure,
 ): Promise<VisibilityChange> {
   const { rkey, cid, level } = ask;
+  // Deleted for good, as far as anyone can tell now.
+  if (overDeletion(row) !== undefined) return { ok: false, reason };
   // A card that follows its page is as open as a card can be.
   const change = level === null ? "wider" : changeUnread(level, await shownLevel?.(did, rkey), row);
   if (level === null || change === "wider") return { ok: false, reason };
@@ -505,13 +515,17 @@ export async function setCardVisibility(
     return { ok: false, reason: "not_found" };
   if (cid !== null && !known.includes(cid)) return { ok: false, reason: "conflict" };
   const record = (state: Pick<Narrowing, "level">) =>
-    narrowings.begin(did, {
-      card: rkey,
-      level: state.level,
-      ownLevel: level,
-      withPage: by === "page",
-      sourceCid: open.copy?.cid ?? row?.sourceCid ?? null,
-    });
+    narrowings.begin(
+      did,
+      {
+        card: rkey,
+        level: state.level,
+        ownLevel: level,
+        withPage: by === "page",
+        sourceCid: open.copy?.cid ?? row?.sourceCid ?? null,
+      },
+      overDeletion(row),
+    );
 
   if (!matching && by !== "choice") {
     // The page alone never closes a card that is public now because of a copy it left behind.
@@ -798,6 +812,7 @@ type Closing = {
   readonly cid: string;
   readonly entry: Entry;
   readonly copied: boolean;
+  readonly over: string | undefined;
 };
 
 /**
@@ -831,7 +846,8 @@ function closable(
     if (bytes > BATCH_BYTES) break;
     const place = entriesOf(did, closed.page, rkey).at;
     const entry = leveled((place === undefined ? open.entries[at] : closed.entries[place]) as Entry, level);
-    picked.push({ rkey, level, asked, value, cid: source.cid, entry, copied: copy !== undefined });
+    const over = overDeletion(row);
+    picked.push({ rkey, level, asked, value, cid: source.cid, entry, copied: copy !== undefined, over });
   }
   return picked;
 }
@@ -870,10 +886,10 @@ async function closeTogether(
 
   const tried = picked.map(({ rkey }) => rkey);
   const changes = new Map<string, Narrowing>();
-  for (const { rkey, asked, level, cid } of picked)
+  for (const { rkey, asked, level, cid, over } of picked)
     changes.set(
       rkey,
-      await narrowings.begin(did, { card: rkey, level: asked, ownLevel: level, withPage: true, sourceCid: cid }),
+      await narrowings.begin(did, { card: rkey, level: asked, ownLevel: level, withPage: true, sourceCid: cid }, over),
     );
   // Refused as it stands, each card is tried by itself. With no answer, or no turn left, all of them wait.
   const stopped = (reason: StoreFailure | "conflict" | "unconfirmed") =>

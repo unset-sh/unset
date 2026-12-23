@@ -4705,6 +4705,46 @@ describe("when the member's page is not there", () => {
     }
   });
 
+  describe("a deleted card's key, asked again who sees it", () => {
+    const card = { ...NEW, key: "3jzfcijpj2z2k" };
+    const show = (w: World, cid: string | undefined) =>
+      w.ask(`/me/page/cards/${card.key}/visibility`, "PUT", { cid, visibility: "only-me" });
+    const deleted = async () => {
+      const w = await world([]);
+      const [made] = (await save(w, [card])).body.saved as { rkey: string; cid: string }[];
+      await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }]);
+      await settle(w);
+      return { w, cid: made?.cid };
+    };
+
+    test.each([true, false])("stays deleted, with their PDS away: %p", async (away) => {
+      const { w, cid } = await deleted();
+      w.gate.setAway(away);
+      const answer = await show(w, cid);
+      w.gate.setAway(false);
+      expect(answer.status).toBe(away ? 503 : 404);
+      expect(answer.body).not.toHaveProperty("unfinished");
+      await settle(w);
+      expect((await save(w, [card])).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+      expect(await texts(w)).toEqual([]);
+    });
+
+    test("closes a card another app has put there since", async () => {
+      const { w } = await deleted();
+      const path = `${CARD_COLLECTION}/${card.key}`;
+      w.open.put(path, { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "back" } });
+      const page = w.open.records.get(PAGE);
+      w.open.put(PAGE, { ...page, cards: [{ uri: `at://${w.owner}/${path}` }] });
+      await w.index();
+      expect((await w.everyone()).visitor).toEqual(["back"]);
+      expect((await show(w, await w.open.cid(path))).status).toBe(200);
+      expect((await w.everyone()).visitor).toEqual([]);
+      await settle(w);
+      expect(w.open.records.has(path)).toBe(false);
+      expect(w.closed.records.has(path)).toBe(true);
+    });
+  });
+
   test.each([
     { left: "a page in their space", level: "only-me" },
     { left: "a page in their space", level: "public" },
