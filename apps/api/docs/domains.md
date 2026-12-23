@@ -401,8 +401,13 @@ A picture whose copy cannot be proven stays public. The answer to the change and
 say so (`picturesPublic`), for as long as something is owed and the repo has a picture none of its cards shows. That is logged as `page.pictures_public` with a count and a reason,
 and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
-share no commit, so another app can still delete the copy after it was read back. A record of another app's outside
-unset's cards that uses a picture is not seen: that picture leaves the repo all the same.
+share no commit, so another app can still delete the copy after it was read back.
+
+Unset never changes or deletes a record of another app outside its cards, and does not look for one that uses the
+picture: Unset's own picture record leaves the repo all the same. A record that names the file itself keeps it: the PDS
+serves a file to anyone for as long as any record in the repo refers to it, so that picture can still be read there. A
+record that only points at the address of Unset's picture record stays as it is too, but what it points at is gone, and
+the file with it unless another public record names it (both on a real PDS in `card-move.check.ts`).
 
 A picture can come back the same way, as an editor's Undo sends the card as it was. A save that names a picture of the
 member's own its card does not list takes it from the store the card is in, or copies it there from the other one, in

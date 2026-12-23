@@ -16,7 +16,7 @@ import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/s
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { agentOf, callsThrough, identity, newAccount } from "../libs/atproto/accounts.check.ts";
+import { agentOf, callsThrough, identity, newAccount, PDS } from "../libs/atproto/accounts.check.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
@@ -27,6 +27,8 @@ import { createPublicImages } from "../libs/atproto/public-image.ts";
 const KEY = "3jzfcijpj2z2a";
 const PICTURE = "3jzfcijpj2z2p";
 const NOW = "2026-12-22T12:00:00.000Z";
+/** A record type of another app. */
+const ALBUM_COLLECTION = "com.example.album";
 const FIRST = "first words";
 const NEWER = "newer words";
 /** One black pixel. */
@@ -223,6 +225,25 @@ async function member(start: Place, bytes: Uint8Array = WEBP, readers = false) {
         record: { $type: "com.example.note", text: "aside" },
         validate: false,
       }),
+    /** Another app keeps the picture in a record of its own: by its `file`, or by the `address` of Unset's record. */
+    pinElsewhere: async (by: "file" | "address") => {
+      const picture = by === "file" ? { file: uploaded.file } : { subject: image };
+      const record = { $type: ALBUM_COLLECTION, picture };
+      await direct.com.atproto.repo.createRecord({ repo: did, collection: ALBUM_COLLECTION, record, validate: false });
+    },
+    albums: async () => {
+      const { data } = await direct.com.atproto.repo.listRecords({ repo: did, collection: ALBUM_COLLECTION });
+      return data.records.map(({ uri, cid, value }) => ({ uri, cid, value }));
+    },
+    /** What the PDS answers anyone, signed in to nothing, who asks for the picture's file: null when it has none. */
+    fileForAnyone: async () => {
+      const query = new URLSearchParams({ did, cid: uploaded.file.ref.$link });
+      const answer = await fetch(`${PDS}/xrpc/com.atproto.sync.getBlob?${query}`);
+      if (answer.ok) return new Uint8Array(await answer.arrayBuffer());
+      const { error } = (await answer.json()) as { error?: string };
+      if (error !== "BlobNotFound") throw new Error(`getBlob answered ${answer.status} ${error}`);
+      return null;
+    },
     /** Another app puts other words in the copy in `place`, by the PDS's own call; false when there is none. */
     changeElsewhere: async (place: Place): Promise<boolean> => {
       const space = place === "private" ? await findSpace(client, did) : undefined;
@@ -417,6 +438,28 @@ describe("the picture of a card that left the repo", () => {
       if (kept === null) throw new Error("no file in the space");
       expect(await bytesMatchCid(named, kept)).toBe(true);
       expect(Buffer.from(kept).equals(bytes)).toBe(true);
+    },
+    60_000,
+  );
+});
+
+describe("a record of another app that uses the picture of a card that left the repo", () => {
+  test.each([
+    ["names its file, which anyone can still read", "file", true],
+    ["names the address of Unset's record, and the file goes with that", "address", false],
+  ] as const)(
+    "is left as it is when it %s",
+    async (_name, by, readable) => {
+      const m = await member("public", WITH_XMP, true);
+      await m.pinElsewhere(by);
+      const before = await m.albums();
+      expect(before).toHaveLength(1);
+      expect(await m.fileForAnyone()).toEqual(WITH_XMP);
+      expect(await m.move("only-me")).toMatchObject({ ok: true });
+      expect(await m.work()).toBe("done");
+      expect(await m.files()).toMatchObject({ inRepo: 0 });
+      expect(await m.albums()).toEqual(before);
+      expect(await m.fileForAnyone()).toEqual(readable ? WITH_XMP : null);
     },
     60_000,
   );
