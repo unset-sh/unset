@@ -2,7 +2,7 @@
 import { briefly, inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
-import type { Ended, Closing, Seen } from "./contracts.ts";
+import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
   closedAudiences,
@@ -44,7 +44,7 @@ import {
 
 const FOLLOWERS = "sh.unset.space.followers";
 /** Noted with an unfollow whose follow was only found while finishing it: it is gone, and `other` still to be told. */
-const UNTOLD = "untold";
+const UNTOLD = TO_TELL.unfollow;
 /** How long a removal goes on telling someone whose server does not answer. Who is let in never rests on it. */
 export const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
 

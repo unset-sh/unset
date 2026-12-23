@@ -1,7 +1,7 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
-import type { Ended } from "./contracts.ts";
+import { type Ended, TO_TELL } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
 import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
@@ -22,7 +22,7 @@ import {
 } from "./types.ts";
 
 /** Noted with a block that is not finished: `other` followed the member, and is still to be told that this is over. */
-const FOLLOWED = "followed";
+const FOLLOWED = TO_TELL.block;
 
 /** How long lifting a block waits to read when the other person last asked to be friends. */
 const ASKED_PATIENCE_MS = 2_000;

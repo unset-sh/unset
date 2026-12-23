@@ -187,3 +187,38 @@ test("a write that was sent twice leaves its note, although the list is right", 
   expect(await asked?.stands(false)).toBe(true);
   expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
 });
+
+test.each([
+  ["block", "followed"],
+  ["unfollow", "untold"],
+] as const)("asked for again, a %s keeps that someone is still to be told", async (action, attempt) => {
+  const ended = createAccessEnded(pool);
+  const again = async (record?: { at: string } | null) => {
+    const begun = await ended.begin({ ...ask(), actions: [action], records: { [action]: record } });
+    return begun?.ended[0] ?? expect.unreachable();
+  };
+  const first = await again(null);
+  expect(first.attempt).toBe(null);
+  await ended.update(first, { state: "pending", attempt });
+  const second = await again(null);
+  expect(second).toMatchObject({ attempt, state: "pending" });
+  expect(second.version).not.toBe(first.version);
+  // Unread, there may be nothing left either.
+  expect(await again()).toMatchObject({ attempt });
+  // Another record is another thing to end, with everything about it still to be found out.
+  expect(await again({ at: new Date().toISOString() })).toMatchObject({ attempt: null });
+});
+
+test.each([
+  ["end_friendship", "pending", "followed"],
+  ["unfollow", "settling", "some version"],
+  ["block", "pending", "last"],
+] as const)("asked for again, what else a %s knew is over (%s, %s)", async (action, state, attempt) => {
+  const ended = createAccessEnded(pool);
+  const [first] = (await ended.begin({ ...ask(), actions: [action] }))?.ended ?? [];
+  if (first === undefined) return expect.unreachable();
+  await ended.update(first, { state, attempt });
+  expect((await ended.begin({ ...ask(), actions: [action] }))?.ended).toMatchObject([
+    { state: "pending", attempt: null },
+  ]);
+});
