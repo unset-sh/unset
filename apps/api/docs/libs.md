@@ -21,7 +21,7 @@ mail lib, for one, implements `SendMail` from `modules/security/confirmation/con
 ## Shared clients, handed to features
 
 `main.ts` is the composition root. It builds each shared client once from the configuration, through the factory in
-`libs/<system>/create.ts` (`createDatabase`, `createValkeys`, `createAuthz`) or the lib's own file
+`libs/<system>/create.ts` (`createDatabase`, `createValkeys`) or the lib's own file
 (`createAuthDatabase`), and hands each feature the clients it uses as plain parameters: a feature's plugin is a
 function of its clients that returns a named `new Elysia({ name })`. `libs/index.ts` names the record of shared
 clients (`Clients`).
@@ -570,6 +570,10 @@ when a community is founded, and revoked when the member leaves the community or
 for 4 s, because the community already exists by then, and is refused while the founder's account is being deleted. A
 grant that could not be saved is revoked at once, or by the same job as the others if the host does not answer.
 
+One that does not open is never deleted for it. As its member leaves or deletes the account it moves to
+`app.group_grant_end` still sealed to its old row, so `seal:rewrap` counts it as failed for the 24 hours it is kept at
+most.
+
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
 [`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).
@@ -607,14 +611,18 @@ its `#atproto` key. For the signed-in member, unset:
    auth names the founder, and the body carries unset's client assertion with a DPoP proof, as at the host's token
    endpoint. The answer holds a token response for the new group, kept as the member's grant on it;
 4. ends the founder status the admission gave (`org.atgrp.internal.removeFounder`, by unset's own service auth, which
-   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. A member founds through
+   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. The host ends anyone's
+   status when asked (group-host v0.13.0 `founders.rs` `remove_founder`), so unset first reads in its list of founders
+   that unset's own admission gave this one; someone who was a founder before stays one. A member founds through
    unset and its checks, not by calling `createGroup` on the host directly. Their groups stay.
 
 The status is for the whole host, so between steps 2 and 4 the host also takes a `createGroup` of the member's own. If
-the host does not answer step 4, or the process stops before it, a job ends the status later (`community-founder-ends`,
-every five minutes): it asks the host for its founders (`org.atgrp.internal.listFounders`) and ends each that unset's
-own admission made more than two minutes ago. unset stores nothing for this, and leaves those an invite code or another
-operator admitted.
+the host does not answer step 4, or not who let the member in, or the process stops before it, a job ends the status
+later (`community-founder-ends`, every five minutes): it asks the host for its founders
+(`org.atgrp.internal.listFounders`) and ends each that unset's own admission made more than two minutes ago. unset
+stores nothing for this, and leaves those an invite code or another operator admitted. Of a list longer than 1,000 the
+rest is not read, and the log says so (`community.founder_kept`, kind `FounderListCut`). Limit: reading who let someone
+in and ending it are two calls, so a status another operator gives in between goes too.
 
 The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
@@ -653,7 +661,7 @@ Some of what a page needs happens in other places than Postgres: at the member's
 their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
 inside the API.
 
-Three tables remember what is left; the queue holds DIDs and nothing else.
+Four tables remember what is left; the queue holds DIDs and nothing else.
 
 | Table                  | A row means                                                                                    | Ends when                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
@@ -752,6 +760,13 @@ flowchart TD
   the member back sooner, on purpose: a member whose space host is away would otherwise be visited at every notice. One
   cut short because the process stops did not fail, and is due at once. Nothing is given up, and `graphOldestS` in
   `/health` is how long the member owed a visit the longest has been.
+- **A follower whose server is away fails no visit.** Somebody ended their follow, or was being let in, and only their
+  own record says whether that holds. Their server alone is asked again after 30 seconds, then twice as long each time up
+  to an hour (`modules/graph/place.ts`), and the member stays open to what everyone else does. A visit that comes sooner,
+  whoever caused it, does not ask that server about the follow and leaves its time as it was. It still reads what the
+  follower left in the inbox, as it does for every writer. The times lie in the row's `place`, for at most 100 followers
+  of a member, each under a digest of the two DIDs. A friend's notice that needs a read of their server still fails the
+  visit.
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
@@ -802,6 +817,10 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   seen to.
 - PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
   `applyWrites`). A record that another app writes between the last read and the delete goes with it.
+- An unfollow deletes the member's own follow first, having kept in their records whom it tells. Whatever a removal asks
+  of the other person's server comes after the member's own part and gets three seconds a call while the member waits
+  (`briefly` in `shared/change-time.ts`); the visit gives it longer. Until that visit a new follow of the same person
+  can fail as if their server were away.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
@@ -818,8 +837,14 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
   block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
 - An unblock finishes the block first, and then brings back what it always did.
-- The chat side of a block is written by the request alone. When that fails the member is told, and their next chat ticket
-  adds it.
+- The chat side of a block follows once the person is off every list, in the same turn. Until chat has it the block's row
+  stands with nothing else left to do, and the member's visits ask chat again. The member hears that the block holds and
+  something still waits, never that it failed. An unblock does not wait for it.
+- A block asks only the member's own server until the person is off every list. Telling them that they follow no more
+  comes after, and the row notes that it is owed.
+- Whoever is taken off the followers for a follow they ended may have followed again meanwhile. When their server cannot
+  say so, they stay off, and their ending stands as `settling` until it does. A newer follow lists them again then,
+  unless either of the two ended anything since.
 - A visit finishes what its member ended before it does anything else.
 - Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
   who signs in again after losing the grant is found.
@@ -917,13 +942,20 @@ signatures and structure, backfills a repo when it is added and resends each eve
   before.
 - An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
   lexicon, a collection that is not public, or text Postgres cannot hold) is refused before it is stored, acknowledged,
-  and logged by reason, never by content. A record refused by its
-  lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
-  public and its `visibility` must apply.
+  and logged by reason, never by content. A refused
+  record still deletes its earlier copy, one too large to parse too: Tap writes which record it is before the record
+  itself. A refused main page is stored as written, since a missing page reads as public and its `visibility` must
+  apply. One that cannot be read, being too large or without a record or CID, is stored without a CID and with a
+  level nobody knows, so only its owner sees it until its next write or the next comparison. Limit: which record a too
+  large one is about is read from the order Tap's pinned version writes its fields in, so look at `event.ts` when Tap
+  is updated: in another order such an event is acknowledged and its earlier copy stays until the next comparison.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
   after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
   SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
-  and again for as long as the event fails, however often Tap sends it.
+  and again for as long as the event fails, however often Tap sends it. The wait doubles from one look to the next, up
+  to 8 minutes, and starts over once the event is stored or another process reads. Whichever process reads, the page
+  job looks at the account's main page then (`appview.page_change`), also when a try at it is running. Limit: while an
+  event keeps failing, a main page made private in another app can be shown for up to about eight minutes longer.
 - Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
   transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
   (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next

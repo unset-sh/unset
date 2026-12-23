@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import type { ServiceIdentity } from "../atproto/service-identity.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { REASON_TYPES } from "../../shared/reports/report.ts";
+import { Secret } from "@unset-sh/server-kit";
+import { loadServiceIdentity, type ServiceIdentity } from "../atproto/service-identity.ts";
+import { ozoneAt } from "../atproto/ozone.fake.ts";
 import { createServiceReports } from "./service-report.ts";
 
 const MOD = "did:web:ozone.unset.test";
@@ -76,6 +78,15 @@ describe("createServiceReports", () => {
     });
   });
 
+  test("marks a report that was sent before", async () => {
+    const { asked, file } = ozone();
+    const report = { subject: { kind: "account" as const, did: OWNER }, reasonType: REASON_TYPES.childSafetyCsam };
+    await file({ ...report, automated: true, again: true });
+    expect(JSON.parse(asked[0]?.init?.body as string)).toMatchObject({
+      modTool: { name: "unset", meta: { isAutomated: true, sentAgain: true } },
+    });
+  });
+
   test("a refusal is refused, a server failure or no answer unavailable", async () => {
     const account = {
       subject: { kind: "account" as const, did: OWNER },
@@ -90,5 +101,27 @@ describe("createServiceReports", () => {
       fetch: () => Promise.reject(new Error("down")),
     });
     expect(await down({ ...account, automated: false })).toBe("unavailable");
+  });
+
+  test("unset's own document is one Ozone takes a report from", async () => {
+    const own = await loadServiceIdentity("https://unset.test", new Secret("1f".repeat(32)));
+    if (own === undefined) throw new Error("no identity");
+    const document = own.document();
+    const answered = async (published: object | undefined) => {
+      const taker = ozoneAt({ did: MOD, documentOf: (did) => (did === own.did ? published : undefined) });
+      const file = createServiceReports({
+        origin: "http://ozone:3000",
+        moderationDid: MOD,
+        identity: own,
+        fetch: taker.fetch,
+      });
+      const report = { subject: { kind: "account" as const, did: OWNER }, reasonType: REASON_TYPES.other };
+      return [await file({ ...report, automated: true }), taker.reports.map(({ reportedBy }) => reportedBy)];
+    };
+    expect(await answered(document)).toEqual(["filed", ["did:web:unset.test"]]);
+    expect(await answered({ ...document, alsoKnownAs: [] })).toEqual(["unavailable", []]);
+    expect(await answered({ ...document, service: [] })).toEqual(["unavailable", []]);
+    expect(await answered({ ...document, verificationMethod: [] })).toEqual(["unavailable", []]);
+    expect(await answered(undefined)).toEqual(["unavailable", []]);
   });
 });

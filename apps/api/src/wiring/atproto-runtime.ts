@@ -11,6 +11,7 @@ import {
 import type { GrantOptions } from "../libs/atproto/oauth/grant.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
+import { serviceDid } from "../libs/atproto/service-identity.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { askForPrivateSpace } from "../libs/atproto/pds/private-space-check.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
@@ -61,6 +62,7 @@ export async function createAtprotoRuntime(
     ttlMs: config.IDENTITY_CACHE_TTL_S * 1000,
     absentTtlMs: config.IDENTITY_ABSENT_TTL_S * 1000,
     max: config.IDENTITY_CACHE_MAX,
+    ownDid: serviceDid(config.WEB_ORIGIN),
     isMember: (did) => createMembers(pool).has(did),
     onUnexpected: (error) => log.logError(error),
   });

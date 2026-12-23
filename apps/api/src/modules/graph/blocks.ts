@@ -21,6 +21,9 @@ import {
   type Outcome,
 } from "./types.ts";
 
+/** Noted with a block that is not finished: `other` followed the member, and is still to be told that this is over. */
+const FOLLOWED = "followed";
+
 /** How long lifting a block waits to read when the other person last asked to be friends. */
 const ASKED_PATIENCE_MS = 2_000;
 
@@ -65,24 +68,31 @@ export function createBlocks(
    * them out of the member's followers, friends and people chosen, and what either was told about the other out of their
    * notifications. The member's own follow and friendship with them are ended beside it (./graph.ts). The notice that
    * tells a follower is best effort: an account that blocked the member first refuses it, and has ended its side.
+   *
+   * Only the member's own server is asked until `other` is off every list. What comes after asks others too: leaving
+   * the notice, and looking up the handle that notifications name `other` by.
    */
-  async function finishBlock({ actor: me, other, askedAt, version }: Ended): Promise<Outcome<Finished>> {
+  async function finishBlock(each: Ended): Promise<Outcome<Finished>> {
+    const { actor: me, other, askedAt, version, attempt } = each;
     const kept = await own.put(me, BLOCK, other, { $type: BLOCK, subject: other, createdAt: askedAt });
     if (!kept.ok) return fail(kept.failure);
     const barred = await members.bar(me, [other]);
     if (!barred.ok) return fail(barred.failure);
-    // A failure here is answered at the end: what the block takes away goes first.
-    const untold = await untellBoth(me, other);
+    // Only a follower is told: anyone else would learn of the block from a notice about nothing. That they were one is
+    // noted before they are off the list, or a try cut off in between would leave nobody to tell.
     const followers = await members.list(me, "sh.unset.space.followers");
-    // Only a follower is told: anyone else would learn of the block from a notice about nothing. Told before they are
-    // off the list, or a try cut off in between would leave nobody to tell.
-    if (followers.ok && followers.value.includes(other)) await notify(me, other, "follower-removed", askedAt, version);
+    const followed = attempt === FOLLOWED || (followers.ok && followers.value.includes(other));
+    // Not noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
+    // ast-grep-ignore: no-silent-catch
+    if (followed) await ended.update(each, { state: "pending", attempt: FOLLOWED }).catch(() => false);
     const off = await takeOff(me, other);
+    const untold = await untellBoth(me, other);
     if (!off.ok) return off;
+    if (followed) await notify(me, other, "follower-removed", askedAt, version);
     return untold ? DONE : fail("failed");
   }
 
-  /** Keeps a block on the chat side; with chat down it fails, and the blocker's next chat ticket adds it. */
+  /** Keeps a block on the chat side; with chat down it fails, to be tried again (./removals.ts). */
   const blockInChat = async (me: Did, other: Did): Promise<Outcome> =>
     (await ports.chat?.(me, other, true)) === false ? fail("failed") : OK;
 

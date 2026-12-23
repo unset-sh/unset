@@ -250,6 +250,10 @@ describe("backend relationships characterization", () => {
     expect(
       await over(503, problem(503, "authorization_unavailable")).accounts.relationship(TOKEN, DID, deadline()),
     ).toEqual({ ok: false, code: "graph.unavailable" });
+    expect(await over(503, problem(503, "busy")).accounts.setSafety(TOKEN, DID, "block", true, deadline())).toEqual({
+      ok: false,
+      code: "graph.unavailable",
+    });
     expect(
       await over(403, problem(403, "scope_missing")).accounts.report(TOKEN, DID, "spam", undefined, deadline()),
     ).toEqual({ ok: false, code: "report.sign_in_again" });

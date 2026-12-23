@@ -100,6 +100,22 @@ const verified = (handle: string) => ({ status: "verified", handle }) as unknown
 const lastKnown = (handle: string) => ({ status: "last_known", handle }) as unknown;
 const names = (did: string, ...handles: string[]) => json(didDocument(did, PDS, handles));
 
+describe("unset's own DID", () => {
+  test("is no account, whatever its document names, and is not asked for", async () => {
+    expect((await identity().resolve(ALICE)).did).toBe(ALICE);
+    asked = [];
+    const resolver = identity({ ownDid: ALICE });
+    expect(await outcome(resolver.resolve(ALICE))).toBe("not_found");
+    expect(await outcome(resolver.oauth.resolve(ALICE))).toBe("not_found");
+    expect(await outcome(resolver.oauth.resolve(ALICE, { noCache: true }))).toBe("not_found");
+    expect(await outcome(resolver.pdsOf(ALICE))).toBe("not_found");
+    expect(await resolver.handleOf(ALICE)).toEqual({ status: "invalid" });
+    expect(asked).toEqual([]);
+    expect(await outcome(resolver.resolve(ALICE_HANDLE))).toBe("not_found");
+    expect(await outcome(resolver.oauth.resolve(ALICE_HANDLE))).toBe("not_found");
+  });
+});
+
 describe("a handle", () => {
   test("counts when it names the account and the account names it", async () => {
     const found = await identity().resolve(ALICE_HANDLE);

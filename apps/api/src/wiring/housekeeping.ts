@@ -22,6 +22,7 @@ import type { ChatAccounts } from "./chat-accounts.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePluginLeftovers } from "./plugin-leftovers.ts";
 import type { PluginWiring } from "./plugins.ts";
+import { wireEvidenceReports } from "./evidence-reports.ts";
 import type { Stores } from "./stores.ts";
 import type { Uploads } from "./uploads.ts";
 
@@ -29,22 +30,29 @@ const HOURLY = "0 * * * *";
 const DAILY = "20 4 * * *";
 const EVERY_FIVE_MINUTES = "*/5 * * * *";
 
+/** How long a match may wait for its report before the hourly pass warns. */
+const UNREPORTED_WARN_S = 60 * 60;
+
 /** How long an ended session waits for a door that is not configured: 30 days. */
 const SESSION_END_KEEP_MS = 30 * 24 * 60 * 60 * 1000;
 
 export function wireHousekeeping(
   { log, pool, authDatabase, stateStore, notificationStore, liveGrants, client, groupGrantEnds }: Stores,
-  { evidenceStore }: Uploads,
+  { evidenceStore, evidenceReports }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
   { storedValues, settleConsents }: PluginWiring,
-  { groupFounders }: Pick<Communities, "groupFounders">,
+  { groupFounders, communityMembership }: Pick<Communities, "groupFounders" | "communityMembership">,
   sweepPictureHashes: (options?: { readonly signal?: AbortSignal }) => Promise<number>,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
-  if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
+  if (jobs !== undefined) {
+    const revoke = createGrantRevocation(client);
+    wireGrantEnds({ log, ends: groupGrantEnds, revoke, standing: communityMembership?.standing }, jobs);
+  }
   if (jobs !== undefined && groupFounders !== undefined) wireFounderEnds({ log, founders: groupFounders }, jobs);
+  if (jobs !== undefined && evidenceReports !== undefined) wireEvidenceReports(evidenceReports, jobs);
   jobs?.start({
     name: "oauth-state",
     sweeps: [{ id: "expired", cron: HOURLY }],
@@ -68,7 +76,10 @@ export function wireHousekeeping(
   const cleanups = [
     startCleanup({
       // A package waiting over 7 days for a moderator is warned about, never destroyed by age.
+      // One whose report was never taken is named each hour, for the last time in the pass that may destroy it.
       sweep: async () => {
+        const { count, oldestS } = await evidenceStore.unreported();
+        if (oldestS > UNREPORTED_WARN_S) log.warn("evidence.unreported", { count, reason: "overdue" });
         const destroyed = await evidenceStore.expire();
         const stale = await evidenceStore.stale();
         if (stale > 0) log.warn("evidence.review_stale", { count: stale });
@@ -155,6 +166,9 @@ export function wireHousekeeping(
   );
   return {
     stop: () => Promise.all(cleanups.map((cleanup) => cleanup.stop())),
+    /** How long the oldest match has waited for its report to be taken; undefined when Postgres does not say. */
+    evidenceUnreportedS: () =>
+      evidenceStore.unreported().then(({ oldestS }) => oldestS, warnOf(log, "evidence.unreported_unread")),
     /** Community grants kept past their 24 hours; undefined when Postgres does not say. */
     grantsOverdue: () => groupGrantEnds.overdue().catch(warnOf(log, "community.overdue_unread")),
     /** Erased members whose plugins' leftovers are not cleaned a week on; undefined when Postgres does not say. */

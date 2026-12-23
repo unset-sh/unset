@@ -19,6 +19,11 @@ describe("unset's service identity", () => {
     expect(await loadServiceIdentity("http://127.0.0.1:5173", KEY)).toBeUndefined();
   });
 
+  test("names our own PDS where we run one", async () => {
+    const identity = await loadServiceIdentity("https://staging.unset.sh", KEY, { pds: "https://pds.unset.test/" });
+    expect(identity?.document().service[0]?.serviceEndpoint).toBe("https://pds.unset.test");
+  });
+
   test("refuses a key that isn't 32 bytes of hex", async () => {
     await expect(loadServiceIdentity("https://staging.unset.sh", new Secret("not-a-key"))).rejects.toBeInstanceOf(
       ConfigError,
@@ -26,8 +31,12 @@ describe("unset's service identity", () => {
   });
 
   test("publishes its #atproto key and signs service auth that key verifies", async () => {
-    const identity = await loadServiceIdentity("https://staging.unset.sh", KEY, () => 1_800_000_000_000);
+    const identity = await loadServiceIdentity("https://staging.unset.sh", KEY, { now: () => 1_800_000_000_000 });
     if (identity === undefined) throw new Error("no identity");
+    expect(identity.document()).toMatchObject({
+      alsoKnownAs: ["at://staging.unset.sh"],
+      service: [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: "https://staging.unset.sh" }],
+    });
     const [method] = identity.document().verificationMethod;
     expect(method?.id).toBe("did:web:staging.unset.sh#atproto");
 

@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { generateKeyPairSync } from "node:crypto";
 import { connect, createServer, type AddressInfo } from "node:net";
-import { openSealed, sealTo } from "@unset-sh/seal";
+import { createJweSealer, openSealed, parseKeyring, sealTo } from "@unset-sh/seal";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createEvidenceKeeper } from "../modules/image/evidence.ts";
 import { createPictureScreen, parseHeldList } from "../modules/image/safety.ts";
@@ -21,6 +21,9 @@ import { createTrustStore } from "../libs/postgres/trust-store.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createDraftStore } from "../libs/valkey/image-drafts.ts";
 import { internalApi } from "../app.ts";
+import { silent } from "../libs/postgres/test-log.ts";
+import type { ServiceReport } from "../shared/reports/report.ts";
+import { createEvidenceReports } from "../wiring/evidence-reports.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -73,7 +76,34 @@ let check: Awaited<ReturnType<PictureCheck>>;
 let converting: () => Promise<void>;
 let evidenceDown: boolean;
 let flagged: Did[];
+/** What Ozone answers a report sent as the picture arrives. */
+let answered: "filed" | "unavailable" | "refused";
 let used: number;
+
+/** What the job that reports again sent. */
+let resent: ServiceReport[];
+let clock: number;
+const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
+if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createJweSealer(keyring);
+const reports = () =>
+  createEvidenceReports({
+    log: silent,
+    sealer,
+    packages: createEvidenceStore(backend),
+    report: async (report) => {
+      resent.push(report);
+      return answered;
+    },
+    now: () => new Date(clock),
+  });
+/** The job's runs of the next `minutes`, one each minute. */
+async function passes(minutes: number) {
+  for (let minute = 0; minute < minutes; minute += 1) {
+    clock += 60_000;
+    await reports().pass(new AbortController().signal);
+  }
+}
 
 const draftKeys = async () => (await valkey.send("KEYS", [`image-draft*:${ME}*`])) as string[];
 const drafts = async () => (await draftKeys()).filter((key) => key.startsWith("image-draft:")).length;
@@ -118,12 +148,14 @@ function api() {
           list: parseHeldList(`${LISTED} test-list`),
           keep: createEvidenceKeeper({
             seal: (id, bytes) => sealTo(publicKey, bytes, sealedContext("evidence.package.sealed", id)),
+            owe: reports().owe,
             store: (evidence) => (evidenceDown ? Promise.reject(new Error("down")) : store.keep(evidence)),
           }),
           flag: async (did) => {
             flagged.push(did);
-            return "filed";
+            return answered;
           },
+          reported: (id) => store.reported(id),
         }),
         drafts: draftStore,
       }),
@@ -172,6 +204,9 @@ beforeEach(async () => {
   check = "clear";
   converting = async () => {};
   evidenceDown = false;
+  answered = "filed";
+  resent = [];
+  clock = Date.now();
   counting = async () => {};
   const kept = await draftKeys();
   if (kept.length > 0) await valkey.send("DEL", kept);
@@ -213,6 +248,78 @@ describe("a picture on the known-abuse list", () => {
     await upload();
     await eraseRows(backend, { did: ME });
     expect([await count("evidence.package"), await count("app.member_trust")]).toEqual([1, 0]);
+  });
+});
+
+describe("a picture on the known-abuse list that Ozone did not hear of", () => {
+  beforeEach(() => {
+    hash = LISTED;
+  });
+
+  test.each(["unavailable", "refused"] as const)(
+    "is reported again, ever more seldom, until Ozone takes it: %s",
+    async (answer) => {
+      answered = answer;
+      expect(await upload()).toBe("422 refused");
+      await passes(4);
+      expect(resent).toEqual([]);
+      const sentBy: number[] = [];
+      for (let minute = 5; minute <= 90; minute += 1) {
+        await passes(1);
+        if (resent.length > sentBy.length) sentBy.push(minute);
+      }
+      expect(sentBy.slice(1).map((minute, n) => minute - (sentBy[n] ?? 0))).toEqual([5, 10, 20, 40]);
+      expect(resent[0]).toMatchObject({ subject: { kind: "account", did: ME }, automated: true, again: true });
+
+      answered = "filed";
+      const before = resent.length;
+      await passes(24 * 60);
+      expect(resent.length).toBe(before + 1);
+      expect(await createEvidenceStore(backend).unreported()).toEqual({ count: 0, oldestS: 0 });
+      expect(await postgres.sql(database, "SELECT unreported IS NULL FROM evidence.package")).toBe("t");
+    },
+    60_000,
+  );
+
+  test("is not reported again once Ozone took it", async () => {
+    await upload();
+    await passes(30);
+    expect([flagged, resent]).toEqual([[ME], []]);
+  });
+
+  test("is sent once by two copies of the API, and names nobody in the database", async () => {
+    answered = "unavailable";
+    await upload();
+    expect(await postgres.sql(database, "SELECT p::text FROM evidence.package p")).not.toContain(ME);
+    clock += 6 * 60_000;
+    answered = "filed";
+    const { signal } = new AbortController();
+    await Promise.all([reports().pass(signal), reports().pass(signal)]);
+    expect(resent.length).toBe(1);
+  });
+
+  test("is still reported after the member deleted their account", async () => {
+    answered = "unavailable";
+    await upload();
+    await eraseRows(backend, { did: ME });
+    answered = "filed";
+    await passes(10);
+    expect(resent.length).toBe(1);
+  });
+
+  test("waits for a key the process does not have", async () => {
+    answered = "unavailable";
+    await upload();
+    const other = parseKeyring(JSON.stringify({ active: "k9", keys: { k9: Buffer.alloc(32, 9).toString("base64") } }));
+    if (other === undefined) throw new Error("test keyring did not parse");
+    const id = await postgres.sql(database, "SELECT id FROM evidence.package");
+    const lost = await createJweSealer(other).seal(
+      new TextEncoder().encode(ME),
+      sealedContext("evidence.package.unreported", id),
+    );
+    await postgres.sql(database, `UPDATE evidence.package SET unreported = '${lost}'`);
+    await passes(10);
+    expect([resent, (await createEvidenceStore(backend).unreported()).count]).toEqual([[], 1]);
   });
 });
 

@@ -1,5 +1,6 @@
 // Changing the member's preferences (the record is in shared/records/preferences.ts): an edit is written over what is stored,
 // keeping every other section and the fields other apps own.
+import { isBusy } from "../../shared/busy.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import {
   PICTURE_CHOICES,
@@ -129,11 +130,12 @@ export function createPreferences(
         over: (existing: unknown) => merged(edit, existing, now()),
         touches: (existing: unknown) => touched(edit, existing),
       };
-      // Only a turn that could not be had throws, and then nothing was written.
-      const changed = await serialize(did, () => changeRecord(store, did, change)).catch(() => ({
-        ok: false as const,
-        reason: "failed" as const,
-      }));
+      // Only a turn that could not be had throws, and then nothing was written. One that did not come in time is `busy`,
+      // which the server around the routes answers.
+      const changed = await serialize(did, () => changeRecord(store, did, change)).catch((error: unknown) => {
+        if (isBusy(error)) throw error;
+        return { ok: false as const, reason: "failed" as const };
+      });
       return changed.ok
         ? { ok: true as const, preferences: readPreferences(changed.record) }
         : { ok: false as const, reason: changed.reason };

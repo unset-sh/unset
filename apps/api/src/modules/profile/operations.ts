@@ -2,7 +2,7 @@
 // sees it. The record lives in their repo behind the ProfileStore port (./store.ts).
 import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { DraftPictures } from "../../shared/documents/own-documents.ts";
+import type { DraftPicture, DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import {
   type ProfileField,
@@ -153,6 +153,7 @@ export function createProfiles(options: ProfilesOptions) {
         if (!space.ok) return { ok: false, reason: space.failure };
       }
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
+      let draft: DraftPicture | undefined;
       if (typeof raw.avatar === "string") {
         const file = await options.pictures.draft(did, raw.avatar);
         if (file === "unavailable") return { ok: false, reason: "avatar_refused", code: "drafts_unavailable" };
@@ -162,6 +163,7 @@ export function createProfiles(options: ProfilesOptions) {
         const uploaded = await options.pictures.upload(did, file.webp);
         if (!uploaded.ok) return { ok: false, reason: uploaded.failure };
         picture = uploaded.file;
+        draft = file;
       }
       const fields = [...Object.keys(parsed.edit), ...(picture === undefined ? [] : ["avatar"])];
       const saved = await store.save(did, { cid, fields }, (existing) => {
@@ -169,7 +171,7 @@ export function createProfiles(options: ProfilesOptions) {
         return picture === undefined ? record : withAvatar(record, picture);
       });
       if (!saved.ok) return { ok: false, reason: saved.failure };
-      if (typeof raw.avatar === "string") await options.pictures.saved(did, [raw.avatar]);
+      await draft?.saved();
       return { ok: true, profile: await profileOf(did, saved) };
     },
   };

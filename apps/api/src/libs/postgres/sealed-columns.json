@@ -45,5 +45,8 @@
   "evidence.package.sealed": {
     "rowKey": "id",
     "form": "sealTo"
+  },
+  "evidence.package.unreported": {
+    "rowKey": "id"
   }
 }

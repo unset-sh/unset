@@ -18,17 +18,24 @@ const ALICE = "did:plc:alice" as Did;
 const BOB = "did:plc:bob" as Did;
 /** As many members as it takes to use every place for calls, each with all of their own. */
 const MANY = Array.from({ length: MAX_CALLS_IN_FLIGHT / MAX_CALLS_PER_MEMBER }, (_, i) => `did:plc:many${i}` as Did);
-type Socket = Bun.ServerWebSocket<undefined>;
 type Received = { type: string; id?: number; input?: unknown; result?: unknown };
-/** What the runner does with each message from the API. */
-let onMessage: (ws: Socket, message: Received) => void;
-let onClose: () => void;
+type Socket = Bun.ServerWebSocket<Doing>;
+/** What the runner does with one socket. */
+type Doing = { readonly onMessage: (ws: Socket, message: Received) => void; readonly onClose: () => void };
+/**
+ * What the runner does with each message from the API, and when a socket closes. A socket keeps what was set when it
+ * opened, so what is still under way after one test never reaches the next.
+ */
+let onMessage: Doing["onMessage"];
+let onClose: Doing["onClose"];
 const fake = Bun.serve({
   port: 0,
-  fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 404 })),
+  fetch: (request, server) =>
+    server.upgrade(request, { data: { onMessage, onClose } }) ? undefined : new Response(null, { status: 404 }),
   websocket: {
-    message: (ws: Socket, raw) => onMessage(ws, JSON.parse(String(raw)) as Received),
-    close: () => onClose(),
+    data: {} as Doing,
+    message: (ws, raw) => ws.data.onMessage(ws, JSON.parse(String(raw)) as Received),
+    close: (ws) => ws.data.onClose(),
   },
 });
 afterAll(() => fake.stop(true));
@@ -311,10 +318,10 @@ describe("a run ends", () => {
     const [reached, closed] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     onMessage = () => ((runs += 1), reached.resolve());
     expect(await runner.run(PLUGIN, "m", null, nobody, AbortSignal.abort(), ALICE)).toEqual(down);
+    onClose = () => closed.resolve();
     const stopping = new AbortController();
     const run = runner.run(PLUGIN, "m", null, nobody, stopping.signal, ALICE);
     await reached.promise;
-    onClose = () => closed.resolve();
     stopping.abort();
     expect(await run).toEqual(down);
     await closed.promise;

@@ -5,6 +5,8 @@ import { handle } from "../tap/consume.ts";
 import type { TapEvent } from "../tap/event.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
 import { LockNamespace } from "./lock.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { createPageChanges } from "./page-changes.ts";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { silent } from "./test-log.ts";
@@ -299,6 +301,21 @@ describe("the index compared with a member's PDS", () => {
       [KEYS.same]: { rev: READ, value: text("old") },
       [KEYS.later]: { rev: NEWER, value: text("later") },
     });
+  });
+
+  test("a page doubted while a try at it runs, or waits for hours, is looked at again at once", async () => {
+    const pages = createPageChanges(db.backend);
+    await store().doubt(OWNER);
+    const running = await pages.begin(OWNER as Did);
+    if (running === null) throw new Error("the page was not due");
+    expect(await pages.due(10)).toEqual([]);
+    await store().doubt(OWNER);
+    await pages.done(running);
+    expect(await pages.due(10)).toEqual([OWNER as Did]);
+    expect((await pages.begin(OWNER as Did))?.tries).toBe(2);
+    await db.owner`UPDATE appview.page_change SET due_at = now() + interval '6 hours' WHERE did = ${OWNER}`;
+    await store().doubt(OWNER);
+    expect(await pages.due(10)).toEqual([OWNER as Did]);
   });
 
   test("a page made public and private again stays private when the public version comes late", async () => {

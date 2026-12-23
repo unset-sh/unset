@@ -108,6 +108,20 @@ describe("seal:rewrap", () => {
     expect(await aside?.open()).toEqual({ authMethod: { method: "none" }, n: 1 });
   });
 
+  test("the account of a match nobody has the report of yet moves too", async () => {
+    const id = crypto.randomUUID();
+    const context = sealedContext("evidence.package.unreported", id);
+    const under = (ring: Keyring) => createJweSealer(ring.namedByKey());
+    const owed = await under(onlyA).seal(new TextEncoder().encode("whose"), context);
+    await admin(`INSERT INTO evidence.package (id, sealed, manifest, unreported)
+      VALUES ('${id}', 'b1.${"A".repeat(43)}.${"A".repeat(16)}.AAAA', '{}', '${owed}')`);
+
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
+
+    const moved = await admin("SELECT unreported FROM evidence.package");
+    expect(new TextDecoder().decode(await under(onlyB).unseal(moved, context))).toBe("whose");
+  });
+
   test("a second run finds nothing to move", async () => {
     await store(onlyA).set("state-again", { n: 1 });
     const first = recorder();

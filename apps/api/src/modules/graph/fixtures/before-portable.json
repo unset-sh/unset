@@ -733,7 +733,6 @@
       "members.remove [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.space.chosen\",[\"did:plc:cccccccccccccccccccccccc\"]]",
       "members.remove [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.space.followers\",[\"did:plc:cccccccccccccccccccccccc\"]]",
       "members.remove [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.space.friends\",[\"did:plc:cccccccccccccccccccccccc\"]]",
-      "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.block\",\"did:plc:cccccccccccccccccccccccc\"]",
       "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.follow\",\"did:plc:cccccccccccccccccccccccc\"]",
       "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.follow\",\"did:plc:cccccccccccccccccccccccc\"]",
       "own.get [\"did:plc:aaaaaaaaaaaaaaaaaaaaaaaa\",\"sh.unset.graph.friend\",\"did:plc:cccccccccccccccccccccccc\"]",

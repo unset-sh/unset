@@ -293,7 +293,7 @@ const emptyCache = async () => {
   await valkey.send("EVAL", [
     'for _, key in ipairs(redis.call("KEYS", ARGV[1])) do redis.call("DEL", key) end',
     "0",
-    `picture-screen:${prefix}*`,
+    `picture-screen:*:${prefix}*`,
   ]);
 };
 const FIFTY = Array.from({ length: 50 }, (_, index) => `3jzfcijpj2z${String(index + 10)}`);

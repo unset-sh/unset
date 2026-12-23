@@ -21,6 +21,7 @@ import { stepsField, withSteps } from "./shared/log/steps.ts";
 import { type InternalApiDeps, internalApi } from "./app.ts";
 import { apiDocumentation } from "./openapi.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
+import { createPlaces } from "./shared/http/places.ts";
 import { createUploadPlaces } from "./shared/http/upload-places.ts";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const);
@@ -37,7 +38,8 @@ const UPLOAD = "POST /me/images";
  * with an empty 413 before the application runs.
  *
  * Larger bodies: a picture upload (modules/image), preferences source overrides (modules/preferences), and the chat
- * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
+ * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Whose they are is known only once they
+ * are read, so few are held at once (LARGE_BODIES_HELD). Bun's socket cap is the largest, so
  * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
  */
 const LARGE_BODIES: Readonly<Record<string, number>> = {
@@ -45,6 +47,13 @@ const LARGE_BODIES: Readonly<Record<string, number>> = {
   [UPLOAD]: MAX_UPLOAD_BYTES,
   "POST /chat-door/space-copies": SPACE_COPY_FILE_LENGTH + 8192,
 };
+/**
+ * How many larger bodies each of these routes holds at once, from the first byte to the answer: a body stays in memory
+ * while it is handled. A picture has places of its own (shared/http/upload-places.ts).
+ */
+export const LARGE_BODIES_HELD = 6;
+/** How long the next one waits, as an upload does: well short of what web and the chat door give the whole call. */
+const LARGE_BODY_WAIT_MS = 4_000;
 const SOCKET_BODY_BYTES = MAX_UPLOAD_BYTES;
 
 const endpointOf = (request: Request) => `${request.method} ${new URL(request.url).pathname}`;
@@ -85,27 +94,53 @@ const underRequestId =
   (request: Request, ...rest: unknown[]) =>
     withRequestId(requestIdOf(request.headers), () => withSteps(() => withAsker(() => handle(request, ...rest))));
 
-/** The internal API with its request log, not yet listening. `limits`: how long an upload waits and a body may take. */
+/** The internal API with its request log, not yet listening. `limits`: how long a large body waits and any may take. */
 export function createServer(deps: InternalApiDeps, log: Logger, limits?: { waitMs?: number; bodyMs?: number }) {
   const started = new WeakMap<Request, number>();
+  const places = new Map(
+    Object.keys(LARGE_BODIES)
+      .filter((endpoint) => endpoint !== UPLOAD)
+      .map((endpoint) => [endpoint, createPlaces(LARGE_BODIES_HELD, limits?.waitMs ?? LARGE_BODY_WAIT_MS)]),
+  );
+  /** How each request with a large body gives its place back. */
+  const held = new WeakMap<Request, () => void>();
+  const givingBack =
+    (handle: (request: Request, ...rest: unknown[]) => Response | Promise<Response>) =>
+    async (request: Request, ...rest: unknown[]) => {
+      try {
+        return await handle(request, ...rest);
+      } finally {
+        held.get(request)?.();
+      }
+    };
   const api = internalApi(deps, log, createUploadPlaces(limits));
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
     .wrap(underRequestId)
+    .wrap(givingBack)
     .onRequest(async (context) => {
       const { request, set, status } = context;
       const begun = performance.now();
       started.set(request, begun);
       const cap = bodyCap(request);
-      const refuse = (code: 400 | 413) => {
+      const refuse = (code: 400 | 413 | 503) => {
         set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+        if (code === 503) return status(503, problem(503, "busy"));
         return code === 413
           ? status(413, problem(413, "payload_too_large"))
           : status(400, problem(400, "invalid_request"));
       };
-      if ((declaredBodyLength(request) ?? 0) > cap) return refuse(413);
+      const declared = declaredBodyLength(request);
+      if ((declared ?? 0) > cap) return refuse(413);
       // The picture route reads its own body, once it knows whose it is (shared/http/upload-places.ts).
       if (endpointOf(request) === UPLOAD) return;
+      const place = places.get(endpointOf(request));
+      // One that declares no length may turn out as large.
+      if (place !== undefined && request.body !== null && (declared ?? cap) > MAX_REQUEST_BODY_BYTES) {
+        const giveBack = await place(request.signal);
+        if (giveBack === null) return refuse(503);
+        held.set(request, giveBack);
+      }
       const whole = await withBody(request, cap, limits?.bodyMs ?? BODY_MS);
       if (typeof whole === "string") return refuse(whole === "too_large" ? 413 : 400);
       // Elysia parses `context.request` (dist/adapter/web-standard/parse.mjs, 2.0.0-rc.10).

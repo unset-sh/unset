@@ -7,6 +7,7 @@ import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import { untilStopped } from "../shared/change-time.ts";
 import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
 import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
@@ -22,7 +23,7 @@ const LOOK = 500;
 const VISIT_MS = 5 * 60_000;
 
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
-export type GraphJobPorts = Omit<GraphPorts, "serialize" | "chat">;
+export type GraphJobPorts = Omit<GraphPorts, "serialize">;
 
 type GraphJobDeps = {
   readonly log: Logger;
@@ -67,17 +68,20 @@ function visitPorts(
     ),
   });
   const ports = portsUnder({ stillHeld: may });
-  const { published, tell, untell } = ports;
+  const { published, tell, untell, chat } = ports;
   return {
     ...ports,
-    serialize: (did, work) => {
+    serialize: (did, work, about) => {
       signal.throwIfAborted();
-      return lease.run(did, work, async () => !signal.aborted && (await stays(me)));
+      return lease.run(did, work, async () => !signal.aborted && (await stays(me)), about);
     },
     own: asking(ports.own, "put", "remove"),
     foreign: asking(ports.foreign, "create", "put", "remove"),
     members: asking(ports.members, "ensure", "add", "remove", "bar"),
     ...(published === undefined ? {} : { published: asking(published, "put", "remove") }),
+    ...(chat === undefined
+      ? {}
+      : { chat: async (did, other, on) => (await may(did)) && (await may(other)) && (await chat(did, other, on)) }),
     tell: async (to, ...what) => {
       if (await may(to)) await tell(to, ...what);
     },
@@ -119,7 +123,9 @@ export function wireGraphJob(
         return true;
       },
       reconcile: (did, place, signal) =>
-        createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place),
+        untilStopped(signal, VISIT_MS, () =>
+          createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place),
+        ),
       report: (ok, tries) =>
         ok ? log.info("graph.sync_done", { attempt: tries }) : log.warn("graph.sync_failed", { attempt: tries }),
     },

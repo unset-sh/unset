@@ -55,16 +55,25 @@ export const EmailRefused = Problem(401, ["no_session", "session_ended"]);
 /** The PDS did not answer in time; the cached answer stays. */
 export const EmailUnavailable = Problem(503, ["pds_unreachable"]);
 
-/** unset's own did:web document (libs/atproto/service-identity.ts): its `#atproto` key, public by design. */
+/** unset's own did:web document (libs/atproto/service-identity.ts): its `#atproto` key, handle and PDS, public by design. */
 export const ServiceDidDocument = closed({
   "@context": t.Array(t.String({ format: "uri" }), { minItems: 1 }),
   id: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
+  alsoKnownAs: t.Array(t.String({ pattern: "^at://[a-z0-9.-]+$" }), { minItems: 1, maxItems: 1 }),
   verificationMethod: t.Array(
     closed({
       id: t.String({ pattern: "^did:web:[a-z0-9.-]+#atproto$" }),
       type: t.Literal("Multikey"),
       controller: t.String({ pattern: "^did:web:[a-z0-9.-]+$" }),
       publicKeyMultibase: t.String({ pattern: "^z[1-9A-HJ-NP-Za-km-z]+$" }),
+    }),
+    { minItems: 1, maxItems: 1 },
+  ),
+  service: t.Array(
+    closed({
+      id: t.Literal("#atproto_pds"),
+      type: t.Literal("AtprotoPersonalDataServer"),
+      serviceEndpoint: t.String({ pattern: "^https://[a-z0-9.:-]+$" }),
     }),
     { minItems: 1, maxItems: 1 },
   ),

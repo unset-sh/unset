@@ -15,14 +15,14 @@ export function createServiceReports(options: {
   readonly identity: ServiceIdentity;
   readonly fetch: Fetch;
 }): NonNullable<ServiceReportPort> {
-  return async ({ subject, reasonType, comment, automated }) => {
+  return async ({ subject, reasonType, comment, automated, again = false }) => {
     const body = {
       reasonType,
       subject: subjectRef(subject),
       ...(comment === undefined || comment === "" ? {} : { reason: fitComment(comment) }),
       modTool: {
         name: "unset",
-        ...(automated ? { meta: { isAutomated: true } } : {}),
+        ...(automated ? { meta: { isAutomated: true, ...(again ? { sentAgain: true } : {}) } } : {}),
       },
     };
     try {
