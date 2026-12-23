@@ -34,12 +34,12 @@ function store() {
       down = value;
     },
     buckets: {
-      async take(bucket: SharedBucket): Promise<RateVerdict> {
+      async take(bucket: SharedBucket, cost: number): Promise<RateVerdict> {
         asked.push(bucket);
         if (down) throw new Error("down");
         const left = tokens.get(bucket.key) ?? bucket.capacity;
-        if (left < 1) return { ok: false, retryAfterS: 1 };
-        tokens.set(bucket.key, left - 1);
+        if (left < cost) return { ok: false, retryAfterS: 1 };
+        tokens.set(bucket.key, left - cost);
         return { ok: true };
       },
     },
@@ -111,6 +111,27 @@ describe("shared limits", () => {
     expect(await limiter.consume("login", { ip: ip("9.9.9.9") })).toEqual({ ok: true });
     expect((await limiter.consume("login", { ip: ip("9.9.9.9") })).ok).toBe(false);
     expect(down()).toBe(3);
+  });
+
+  test("a_costly_request_takes_its_cost_from_the_store_the_site_ceiling_and_process_memory", async () => {
+    const visitor = { ip: ip("9.9.9.9") };
+    expect((await setup({ shared: store() }).limiter.consume("login", visitor, 3)).ok).toBe(false);
+    const wide: PolicyTable = {
+      default: [{ capacity: 9, refillPerSec: 1, scope: "ip" }, SITE],
+    };
+    const memory = (table: PolicyTable) => createRateLimiter(table, { maxKeys: 10, onError: () => {}, now: () => 0 });
+    const limiter = createLimiter(wide, {
+      local: memory(wide),
+      ceilings: memory(ceilingsOf(wide)),
+      shared: { buckets: store().buckets, key: KEY },
+      onSharedDown: () => expect.unreachable(),
+    });
+    expect(await limiter.consume("default", visitor, 2)).toEqual({ ok: true });
+    expect((await limiter.consume("default", visitor, 2)).ok).toBe(false);
+    const failing = store();
+    failing.fail(true);
+    expect((await setup({ shared: failing }).limiter.consume("login", visitor, 3)).ok).toBe(false);
+    expect((await setup().limiter.consume("login", visitor, 3)).ok).toBe(false);
   });
 
   test("a_new_day_names_new_buckets", async () => {

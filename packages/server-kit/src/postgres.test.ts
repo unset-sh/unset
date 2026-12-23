@@ -33,7 +33,7 @@ test("the default user and pool size apply, and the connection names every optio
 
 test("plain TCP reaches only a service name or a loopback literal", () => {
   expect(load({ PG_HOST: "127.0.0.1" }).PG_SSLMODE).toBe("disable");
-  for (const host of ["localhost.internal", "10.0.0.5", "db.example.org"]) {
+  for (const host of ["localhost", "localhost.internal", "10.0.0.5", "db.example.org"]) {
     expect(() => load({ PG_HOST: host })).toThrow(ConfigError);
     expect(load({ PG_HOST: host, PG_SSLMODE: "verify-full" }).PG_SSLMODE).toBe("verify-full");
   }

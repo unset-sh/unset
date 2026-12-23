@@ -35,7 +35,15 @@ describe("pool config", () => {
   });
 
   test("sslmode_disable_refused_for_dotted_or_ip_host", () => {
-    for (const host of ["db.example.org", "10.0.0.5", "203.0.113.7", "postgres.internal", "db.local", "1postgres"]) {
+    for (const host of [
+      "db.example.org",
+      "10.0.0.5",
+      "203.0.113.7",
+      "postgres.internal",
+      "db.local",
+      "1postgres",
+      "localhost",
+    ]) {
       expect(() => loadPool({ PG_HOST: host })).toThrow(ConfigError);
     }
     expect(loadPool({ PG_HOST: "postgres" }).PG_SSLMODE).toBe("disable");

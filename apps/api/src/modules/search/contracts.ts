@@ -7,8 +7,13 @@ import type { Person } from "./people.ts";
 export const MAX_QUERY = 256;
 /** At most this many results come back. */
 export const MAX_RESULTS = 10;
-/** A temporary selection of search sources, using their advertised names. */
+/** The most sources the catalog lists. */
 export const MAX_SEARCH_ENGINES = 500;
+/**
+ * The most sources one search asks: as many as the largest category asks by default ("other"). SearXNG holds it for the
+ * ones a query names (deploy/services/searxng/extension/unset_engine_limit.py), and web counts by it.
+ */
+export const MAX_ENGINES_ASKED = 12;
 export const MAX_SEARCH_ENGINE_NAME = 100;
 export const SEARCH_CATEGORIES = [
   "web",
@@ -35,12 +40,12 @@ export type SearchFilters = {
   readonly safeSearch?: SafeSearch;
   readonly engines?: readonly string[];
 };
-/** Shared boundary check; membership in the current category is checked against capabilities by the route. */
+/** A temporary selection of search sources, using their advertised names. Shared boundary check; membership in the current category is checked against capabilities by the route. */
 export function isSearchEngineSelection(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
     value.length > 0 &&
-    value.length <= MAX_SEARCH_ENGINES &&
+    value.length <= MAX_ENGINES_ASKED &&
     value.every(
       (name: unknown) =>
         typeof name === "string" &&
