@@ -21,17 +21,19 @@ const reads = (request: Request): boolean => request.method === "GET" || request
 type Asking = Pick<RequestEvent, "request" | "cookies" | "locals">;
 
 /**
- * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. A cookie it
+ * The member this request's session cookie belongs to, or undefined; throws when backend cannot say. `asksBackend`: no
+ * answer kept from an earlier read will do (RoutePolicy `sessionNow`). A cookie it
  * renews or removes is kept on `locals` too, for an answer no route gives (hooks.server.ts).
  */
 export async function memberOf(
   { request, cookies, locals }: Asking,
   deadline: AbortSignal,
+  asksBackend = false,
 ): Promise<Member | undefined> {
   const token = cookieValue(request.headers.get("cookie"), "session");
   if (token === null) return undefined;
   const { accounts, sessions } = services();
-  const kept = reads(request) ? sessions.fresh(token) : undefined;
+  const kept = reads(request) && !asksBackend ? sessions.fresh(token) : undefined;
   const found = kept ?? (await accounts.memberOf(token, deadline));
   if (found === null) {
     sessions.forget(token);

@@ -25,6 +25,8 @@ export type RoutePolicy = Readonly<{
    * /setup/email. `onboarding`: as required, without the email gate. `optional`: anyone may see it. Absent: no read.
    */
   session?: "required" | "onboarding" | "optional";
+  /** The session is asked of backend on every request, never answered from the last few seconds' reads. */
+  sessionNow?: true;
   /**
    * The route's posts that are taken for whoever is signed in, and why: each form action by name, `default` for a post
    * without one. Every other post must name the member its window was opened for (#lib/shell/opened-for.ts `asOpened`),

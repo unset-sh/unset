@@ -53,6 +53,7 @@ test("signing out in one tab takes every other tab to the signed-out page, typed
 test("the tab signing out says first that another tab has unsaved words, and staying keeps them", async () => {
   await type(one);
   await two.goto(`${ORIGIN}/settings/account`);
+  await expect(two.getByRole("main").getByText("Signs out every tab of this browser.").first()).toBeVisible();
   await signOutButton(two).click();
   const question = two.getByRole("alertdialog", { name: "Sign out in every tab?" });
   await expect(question).toBeVisible();
@@ -79,6 +80,48 @@ test("opening the signed-out page while signed in moves no other tab", async () 
   await two.goto(`${ORIGIN}/signed-out`);
   expect((await asked).status()).toBe(204);
   await expect(name(one)).toHaveValue("Ada, typed before");
+});
+
+const cover = (tab: Page) => tab.getByText("Checking that you're still signed in.");
+
+test("a tab that hears of a sign-out while the network is away is covered with its words, not emptied", async () => {
+  await type(one);
+  await one.evaluate(() => window.scrollTo(0, 40));
+  await one.route("**/session", (route) => route.abort());
+  // Opening this page tells the others, though nobody signed out.
+  await two.goto(`${ORIGIN}/signed-out`);
+  await expect(cover(one)).toBeVisible();
+  await expect(name(one)).toBeHidden();
+  await one.screenshot({ path: test.info().outputPath("covered.png") });
+  await one.unroute("**/session");
+  await one.evaluate(() => window.dispatchEvent(new Event("online")));
+  await expect(name(one)).toHaveValue("Ada, typed before");
+  await expect(cover(one)).toHaveCount(0);
+  await expect(name(one)).toBeFocused();
+  expect(await one.evaluate(() => window.scrollY)).toBe(40);
+});
+
+test("a tab awake again after an hour, with no network yet, shows nothing, and leaves once it is back", async () => {
+  await mute(two);
+  await one.clock.install();
+  await one.reload();
+  await signOut(two);
+  await context.setOffline(true);
+  await one.clock.fastForward("01:00:00");
+  await expect(cover(one)).toBeVisible();
+  await expect(name(one)).toBeHidden();
+  await context.setOffline(false);
+  await one.waitForURL(`${ORIGIN}/signed-out`);
+});
+
+test("a tab in view that missed the message finds out by itself", async () => {
+  await mute(two);
+  await one.clock.install();
+  await one.reload();
+  await expect(name(one)).toBeVisible();
+  await signOut(two);
+  await one.clock.runFor("02:01");
+  await one.waitForURL(`${ORIGIN}/signed-out`);
 });
 
 test("a tab that missed the message leaves when it is shown again", async () => {
