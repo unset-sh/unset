@@ -32,3 +32,5 @@ ff101255ce6aa1d040c7305c36c8259a2dc0d20d:apps/chat-server-policy/test/policy.tes
 
 # deploy/test/atproto/atproto.test.ts: the example public key in the atproto cryptography spec
 e55b79c6e978ec55df9ed1b2f56960bbfb5922b9:deploy/test/atproto/atproto.test.ts:generic-api-key:387
+# 2026-12-23: a made-up record key in a test.
+4f8727f5a8b0e538ad33af14b6c81b0c696fc38b:apps/api/src/app-tests/upload-places.test.ts:generic-api-key:110
