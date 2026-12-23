@@ -131,12 +131,13 @@ describe("a full pool", () => {
 });
 
 describe("a query past its deadline", () => {
-  test("ends on the server too", async () => {
+  test("ends on the server too, well before the login's own two-second limit", async () => {
+    const started = performance.now();
     const query = compile(pool, createDb(pool).execute(sql`SELECT pg_sleep(30), 'past-its-deadline'`));
     const work = failureOf(untilAbort(query, AbortSignal.timeout(300)));
     await running("past-its-deadline");
     expect(await work).toMatchObject({ code: "store.deadline" });
-    for (let tries = 0; tries < 100; tries++) {
+    while (performance.now() - started < 1500) {
       const left = await postgres.sql(
         "postgres",
         `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND state = 'active' AND query LIKE '%past-its-deadline%'`,

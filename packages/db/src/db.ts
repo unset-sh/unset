@@ -11,7 +11,11 @@ export function createDb(pool: Pool) {
 }
 
 export type Db = ReturnType<typeof createDb>;
-/** What `db.transaction` hands its callback. */
+/**
+ * What `db.transaction` hands its callback. A transaction the server refused stored nothing. One whose connection was
+ * lost may have been stored, since the answer to its COMMIT is lost too, so its outcome is unknown. That holds with
+ * SQLSTATE 57P01 as well: a server shut down while it waits for a replica has already committed.
+ */
 export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 
 /**
