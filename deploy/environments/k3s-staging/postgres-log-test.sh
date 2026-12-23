@@ -30,18 +30,27 @@ SQL
     failed=1
     continue
   fi
+  # Read whole before it is searched: a log that could not be read must not count as one without the values.
+  if ! lines=$(kubectl -n unset logs "$pod" -c postgres --since-time="$start"); then
+    echo "UNCLEAR $cluster: its log could not be read"
+    failed=1
+    continue
+  fi
   # The line asked for at a level that is logged must be there, or an empty search would prove nothing.
-  if ! kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -q -- "control-$mark"; then
+  if ! grep -q -- "control-$mark" <<< "$lines"; then
     echo "UNCLEAR $cluster: the line it should hold is not in the log"
     failed=1
-  elif found=$(kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -oE "(slow|bound|refused|key)-$mark" | sort -u) && [[ -n $found ]]; then
+  elif found=$(grep -oE "(slow|bound|refused|key)-$mark" <<< "$lines" | sort -u) && [[ -n $found ]]; then
     echo "WRONG   $cluster: the log holds the value of these statements:" ${found//-$mark/}
     failed=1
   else
     echo "ok      $cluster: no statement, value or refused key is in the log"
   fi
 done
-if kubectl -n cnpg-system logs deployment/cnpg-controller-manager --since-time="$start" | grep -q -- "$mark"; then
+if ! lines=$(kubectl -n cnpg-system logs deployment/cnpg-controller-manager --since-time="$start"); then
+  echo "UNCLEAR operator: its log could not be read"
+  failed=1
+elif grep -q -- "$mark" <<< "$lines"; then
   echo "WRONG   the operator's log holds a value"
   failed=1
 else

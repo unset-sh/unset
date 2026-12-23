@@ -329,10 +329,14 @@ test("deploy.sh changes nothing when it cannot read ids", async () => {
 });
 
 test.each([
-  ["42704 23505", 0, "ok      postgres"],
-  ["42704 42501 42P01 42P01", 1, "UNCLEAR postgres: it refused 42704 42501 42P01 42P01"],
-  ["", 1, "UNCLEAR postgres: it refused nothing"],
-])("postgres-log-test.sh passes only if its statements were refused as meant: %p", async (refused, code, says) => {
+  ["42704 23505", "", 0, "ok      postgres"],
+  ["42704 42501 42P01 42P01", "", 1, "UNCLEAR postgres: it refused 42704 42501 42P01 42P01"],
+  ["", "", 1, "UNCLEAR postgres: it refused nothing"],
+  // The connection breaks after the first lines, so what is missing says nothing.
+  ["42704 23505", "logs db-1", 1, "UNCLEAR postgres: its log could not be read"],
+  ["42704 23505", "logs deployment/cnpg", 1, "UNCLEAR operator: its log could not be read"],
+])("postgres-log-test.sh passes only on expected refusals and whole logs: %p, broken %p", async (...row) => {
+  const [refused, broken, code, says] = row;
   writeFileSync(join(repo, "bin/sleep"), "#!/bin/sh\n", { mode: 0o755 });
   writeFileSync(
     join(repo, "bin/kubectl"),
@@ -343,9 +347,10 @@ case "$*" in
   *" exec "*) grep -o "control-made-up-[0-9]*" > "$FAKE_LOG"; for each in $FAKE_REFUSED; do echo "ERROR:  $each" >&2; done ;;
   *"logs db-1"*) cat "$FAKE_LOG" ;;
 esac
+[[ -z $FAKE_BROKEN || $* != *"$FAKE_BROKEN"* ]]
 `,
   );
-  const done = await run(script("postgres-log-test.sh"), { FAKE_REFUSED: refused });
+  const done = await run(script("postgres-log-test.sh"), { FAKE_REFUSED: refused, FAKE_BROKEN: broken });
   expect(done.out).toContain(says);
   expect(done.code).toBe(code);
 });
