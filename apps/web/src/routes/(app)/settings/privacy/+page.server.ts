@@ -13,6 +13,7 @@ import type {
   Visibility,
 } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions } from "./$types";
@@ -84,7 +85,7 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     sensitivePictures: preferences?.ok === true ? preferences.preferences.sensitivePictures : null,
     people,
     error: read.ok ? null : shown(read, cookies),
-    search: search.ok ? search.choices : null,
+    search: search.ok ? only(search.choices, "searchEngines", "aiSearch", "title", "description") : null,
     searchError: search.ok ? null : shown(search, cookies),
     siteListed,
   };
@@ -219,6 +220,6 @@ export const actions = {
         searchValues: parsed,
       });
     }
-    return { searchSaved: saved.choices };
+    return { searchSaved: only(saved.choices, "searchEngines", "aiSearch", "title", "description") };
   },
 } satisfies Actions;

@@ -3,6 +3,7 @@
 import { fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
@@ -19,7 +20,11 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   if (!pictures.ok) refusalCode(pictures, cookies);
   return {
     did: member.did,
-    pictures: pictures.ok ? pictures.pictures : null,
+    pictures: pictures.ok
+      ? pictures.pictures.map((each) =>
+          only(each, "file", "width", "height", "createdAt", "records", "uses", "deleting"),
+        )
+      : null,
     // The avatar is the profile record's own file, not a library picture; its tile opens the avatar editor.
     avatar: profile?.ok === true ? (profile.profile.avatar ?? null) : null,
     /** The version of the profile the avatar is read from; empty lets the first save read it again. */
@@ -46,7 +51,7 @@ export const actions = {
     const records = form.getAll("record").filter((record) => typeof record === "string");
     const deleted = await services().accounts.deletePicture(member.token, file, records, locals.deadline);
     if (!deleted.ok) return fail(ERROR_CODES[deleted.code].status, { error: shown(deleted, cookies) });
-    return deleted.held === undefined ? { deleted: true } : { held: deleted.held, file };
+    return deleted.held === undefined ? { deleted: true } : { held: only(deleted.held, "again", "reason"), file };
   },
   /** Shows a picture again whose deletion is not done. */
   keep: async ({ request, locals, cookies }) => {

@@ -482,6 +482,26 @@ describe("what a browser never receives", () => {
       for (const word of [...PRIVATE, new URL(api.url).host, token]) expect(body).not.toContain(word);
     },
   );
+
+  test.each(["/home", "/me/@anna.example.com", "/settings/profile", "/settings/blocked"])(
+    "%s leaves out a field of the API's answer that no page names",
+    async (path) => {
+      const person = { did: didOf("ben"), handle: "ben.example.com", displayName: "Ben", unnamed: "for-the-server" };
+      special = (call) => {
+        if (call.path === "/me/hidden") return json({ blocked: [person], muted: [person] });
+        return call.path === "/me/profile"
+          ? json({ ...person, did: didOf("anna"), handle: "anna.example.com" })
+          : undefined;
+      };
+      const headers = cookieOf(tokenOf("anna"));
+      const answers = [await web.call(path, { headers }), await web.call(`${path}/__data.json`, { headers })];
+      for (const { status, body } of answers) {
+        expect(status).toBe(200);
+        expect(body).toContain("Ben");
+        expect(body).not.toContain("for-the-server");
+      }
+    },
+  );
 });
 
 describe("security headers", () => {
