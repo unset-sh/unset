@@ -447,6 +447,17 @@ export const member = app
   .view("member", { did: text().notNull() })
   .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
 
+/**
+ * Whose account is erased (`gone`) or being erased (`going`): the one place that reads both tables together. Reads ask
+ * this. A write that names a member asks `app.hold_account` (migration account_leaving), which also keeps an erasure
+ * from passing it. `going` ends with the erasure's rows: from then on nothing of theirs may be kept, finished or not.
+ */
+export const accountLeaving = app.view("account_leaving", { did: text().notNull(), state: text().notNull() }).as(sql`
+  SELECT did, 'gone' AS state FROM app.erased_member
+  UNION ALL
+  SELECT p.did, 'going' FROM app.erasure_pending p
+   WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)`);
+
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
 
