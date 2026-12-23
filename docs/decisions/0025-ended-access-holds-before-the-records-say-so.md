@@ -43,7 +43,8 @@ someone is being put on a list which has not been checked since.
   look has succeeded.
 - **Another app may have changed it.** Which record the member means is read before the row is written, for at most two
   seconds, and kept in it. When any try finds another one, whatever its date, that record stays, the row is marked as a
-  conflict and keeps the person out, and only the member's next choice ends it. When it could not be read in time, a
+  conflict and keeps the person out, and only letting them in again ends it. A choice that is older than the ending, is
+  refused or fails leaves it as it was, and so does a no to a request of theirs. When it could not be read in time, a
   record made after the ask counts as another.
 - **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
   telling them. The list is right by then, and the row still ends on what the records say.

@@ -127,7 +127,10 @@ follow or ask anew. Nobody follows, or asks to be friends with, someone they blo
 
 The person is not told of the block, so their own side keeps looking as it did: a request looks like one nobody has
 answered yet, and a follow looks made. They get the answers of someone who was only taken off the followers, also when the
-owner takes no requests or their server is away. They ask anew by withdrawing the request first, or by unfollowing.
+owner takes no requests, or when their server is away or refuses one step: unset makes the same reads and writes for them,
+and where anyone else is put on the followers list, they are taken off it. **Known limit:** a server that takes one of
+those two changes and not the other still answers them differently, and so may the time it takes. They ask anew by
+withdrawing the request first, or by unfollowing.
 
 The block is finished before it is lifted, whoever made it. If another app wrote it, or finishing it stopped half-way, the
 friendship, the member's own follow and the places on their lists end first. The block stays when that fails. It also
@@ -150,7 +153,8 @@ A request that has already left cannot be called back. What each kind does when 
     database is tried for five seconds. So **access given late ends at the 10 minute look**, or later when the server does not
     answer that visit or the owner is signed out.
   - **Known limit:** a server that stood still between checking the proof and writing can be later than that. The 24 hour look
-    covers a day of it. After that the ordinary visits, one a day at least, still take off anyone blocked, and anyone on the
+    covers a day of it. So what unset promises is this: **who was taken off a list stays off it, unless a server finishes
+    a write more than 24 hours after it was sent.** After that the ordinary visits, one a day at least, still take off anyone blocked, and anyone on the
     friends list who is no friend. A follower or someone chosen who was only taken off stays listed until taken off again.
   - A late lifting of the bar lets the person write to the inbox, where unset shows nothing of theirs. The next ordinary
     visit bars them again, within a day.
@@ -158,9 +162,10 @@ A request that has already left cannot be called back. What each kind does when 
   drops that turn's lock too, chat can stay open until the blocker next opens chat, which closes it for everyone they blocked.
 
 In the records, unset leaves a `graph.answer` for them that is `denied` and says `until` when everything they asked is
-answered, also what arrives later, because the asker's app sends a waiting request again on each visit. It names the
-waiting request in `requestId` too, as a clock that is ahead dates it later than that; one without an identity is named by
-its version (CID). If their server was away at the
+answered, also what arrives later, because the asker's app sends a waiting request again on each visit. `until` is the time
+of the unblock by unset's own clock, never a date the other person wrote. As a clock that is ahead dates a request later
+than that, the answer names one in `requestId` too: the newest of those dated ahead, or else the waiting one. One without
+an identity is named by its version (CID). If their server was away at the
 unblock, the first request read with a date still ahead is taken for the old one, and named then. **Known limit:** when
 that date has passed before anyone reads the request, it is shown as a new one. It lets nobody in by itself.
 
