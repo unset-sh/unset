@@ -382,16 +382,21 @@ the stored set is touched:
    in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Refuse
    too when this browser has started another sign-in since (`replaced`, below). Then make the browser's session
    (`admit`), or for a reconnect look once more that the session which asked is still there, and refuse it then if the
-   browser started another sign-in in the meantime.
-8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
+   browser started another sign-in in the meantime. "Sign in again", started from a session, needs that session alive
+   too, and a sign-in started before the member asked for a deletion makes no account after it: both are `expired`.
+8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`. The same
+   transaction asks again whether this sign-in is still the browser's open one and its session is still there
+   (`app.admits_grant`), so one that was overtaken since step 7 stores nothing. It locks the browser, then the member,
+   then the session, the order a deletion takes them in.
 9. Let go of the turn, end the old set at its server and delete its row there.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
-whichever lands last. Web keeps one nonce for the browser (ten minutes after its last visit to the form), and
+whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
 every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
 that one has just made a session the browser does not send along, its answer is still on the way, and the session ends
 there. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
-Limits: two first visits at once, before either has its nonce, are two browsers here, and signing out drops the nonce.
+Signing out ends the open one first (`endSignIns`), so an answer still on its way signs nobody in. Web takes a sign-in
+form only with the nonce the browser kept, so two first visits at once end up as one browser.
 When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
 browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
 A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
@@ -410,7 +415,10 @@ end. What a process that dies leaves behind:
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
-and after seven days deletes the row anyway. The last sign-out and an erasure take waiting rows with them.
+and after seven days deletes the row anyway. A last sign-out puts its set there too (`retire`) before it asks the server,
+outside the account's turn: a set whose server is away can only be ended from then on, never used. A set that does not
+open, because its key is missing, stays where it is and is reported, at a sign-out and in the hourly pass. An account's
+deletion asks for each once and keeps none.
 
 A signed-in member whose grant ended reconnects (`grant.reconnect`) in the same order, but keeps their session. The state
 names the session that asked, and step 7 makes none: it goes on only while this browser still holds that one, else
