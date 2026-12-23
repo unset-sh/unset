@@ -11,6 +11,7 @@ import type { StepUp } from "../../modules/security/passkey/contracts.ts";
 import type { CodeRefusal, ConfirmationsPort, Gate, SendMail } from "../../modules/security/confirmation/contracts.ts";
 import type { CodeAttempts } from "./code-attempts.ts";
 import {
+  asCaller,
   CHAT_RESET_S,
   chatResetKey,
   codeDayKey,
@@ -357,7 +358,9 @@ export function createConfirmations(
         if ((await twoFactorOf(await context, found.user.id))?.verified === true) return "already_set" as const;
         // An app started and never proven is started again: the plugin replaces its secret and codes.
         await noSessionSwap(found);
-        const started = await auth.api.enableTwoFactor({ headers, body: { method: "totp" } });
+        const started = await asCaller(auth, headers, () =>
+          auth.api.enableTwoFactor({ headers, body: { method: "totp" } }),
+        );
         if (started.method !== "totp" || started.totpURI === undefined || started.backupCodes === undefined)
           throw new Error("confirmations: the plugin enabled no authenticator");
         return { uri: labelled(started.totpURI, label), backupCodes: started.backupCodes };
@@ -374,7 +377,7 @@ export function createConfirmations(
         return counted(found.user.id, async () => {
           try {
             return await usedOnce(await context, found.user.id, code, () =>
-              auth.api.verifyTOTP({ headers, body: { code } }),
+              asCaller(auth, headers, () => auth.api.verifyTOTP({ headers, body: { code } })),
             );
           } catch (error) {
             if (refusal(error) === "INVALID_CODE") return false;
@@ -400,7 +403,7 @@ export function createConfirmations(
     async newBackupCodes(headers) {
       const result = await gated(headers, async (found) => {
         if ((await twoFactorOf(await context, found.user.id))?.verified !== true) return "not_found" as const;
-        return (await auth.api.generateBackupCodes({ headers, body: {} })).backupCodes;
+        return (await asCaller(auth, headers, () => auth.api.generateBackupCodes({ headers, body: {} }))).backupCodes;
       });
       return Array.isArray(result) ? { ok: true, backupCodes: result } : { ok: false, reason: result };
     },
@@ -478,8 +481,12 @@ export function createConfirmations(
           }
           try {
             if (method === "authenticator")
-              return await usedOnce(ctx, found.user.id, code, () => auth.api.verifyTOTP({ headers, body: { code } }));
-            await auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } });
+              return await usedOnce(ctx, found.user.id, code, () =>
+                asCaller(auth, headers, () => auth.api.verifyTOTP({ headers, body: { code } })),
+              );
+            await asCaller(auth, headers, () =>
+              auth.api.verifyBackupCode({ headers, body: { code, disableSession: true } }),
+            );
             return true;
           } catch (error) {
             const code = refusal(error);

@@ -12,8 +12,9 @@
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
 import type { PasskeySummary, PasskeysPort } from "../../modules/security/passkey/contracts.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import { bearsNoCertificate } from "./attestation.ts";
-import { chatResetKey, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
+import { asCaller, chatResetKey, readSession, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {
   changeGate,
   confirmationState,
@@ -119,13 +120,15 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     async startAssertion(headers) {
       const found = await readSession(auth, headers);
       if (found === null) return { ok: false, reason: "no_session" };
-      if (((await auth.api.listPasskeys({ headers })) as Stored[]).length === 0) {
+      if (((await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[]).length === 0) {
         return { ok: false, reason: "passkey_missing" };
       }
       const { headers: answer, response } = await auth.api.generatePasskeyAuthenticationOptions({
         headers,
         returnHeaders: true,
       });
+      // The plugin names none when its own read of the session failed, and these would invite any passkey.
+      if (!response.allowCredentials?.length) throw new StoreError("store.unavailable");
       return { ok: true, assertion: { options: { ...response }, ceremony: await ceremonyOf(answer) } };
     },
 
@@ -135,11 +138,13 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
     async finishAssertion(headers, { ceremony, response, chatReset }) {
       if (!COOKIE_OCTET.test(ceremony)) return "refused";
       try {
-        await auth.api.verifyPasskeyAuthentication({
-          headers: await withCeremony(headers, ceremony),
-          // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
-          body: { response: response as unknown as AssertionResponse },
-        });
+        await asCaller(auth, headers, async () =>
+          auth.api.verifyPasskeyAuthentication({
+            headers: await withCeremony(headers, ceremony),
+            // The plugin checks the shape (@simplewebauthn/server `verifyAuthenticationResponse`); a bad one is refused.
+            body: { response: response as unknown as AssertionResponse },
+          }),
+        );
       } catch (error) {
         const code = refusal(error);
         // better-auth.ts's `afterVerification` already kept the confirmation; the chat reset is kept here.
@@ -171,7 +176,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
 
     async list(headers) {
       try {
-        const passkeys = (await auth.api.listPasskeys({ headers })) as Stored[];
+        const passkeys = (await asCaller(auth, headers, () => auth.api.listPasskeys({ headers }))) as Stored[];
         return { ok: true, passkeys: passkeys.map(summary) };
       } catch (error) {
         if (isSession(refusal(error))) return { ok: false, reason: "no_session" };
@@ -183,11 +188,13 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
       const gate = await changeGate(auth, headers);
       if (gate !== null) return { ok: false, reason: gate };
       try {
-        const { headers: answer, response } = await auth.api.generatePasskeyRegistrationOptions({
-          headers,
-          query: userName === undefined ? {} : { name: userName },
-          returnHeaders: true,
-        });
+        const { headers: answer, response } = await asCaller(auth, headers, () =>
+          auth.api.generatePasskeyRegistrationOptions({
+            headers,
+            query: userName === undefined ? {} : { name: userName },
+            returnHeaders: true,
+          }),
+        );
         // The plugin sets the challenge's id as a signed cookie; web keeps it and sends it back (finishRegistration).
         const ceremony = await ceremonyOf(answer);
         // The plugin names the account by the member's email in `displayName`, here the placeholder `.invalid` address.
@@ -211,10 +218,12 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
           alone,
           headers,
           async () =>
-            (await auth.api.verifyPasskeyRegistration({
-              headers: await withCeremony(headers, ceremony),
-              body: { response, ...(name === undefined ? {} : { name }) },
-            })) as Stored,
+            (await asCaller(auth, headers, async () =>
+              auth.api.verifyPasskeyRegistration({
+                headers: await withCeremony(headers, ceremony),
+                body: { response, ...(name === undefined ? {} : { name }) },
+              }),
+            )) as Stored,
         );
         if (typeof added === "string") return { ok: false, reason: added };
         return { ok: true, passkey: summary(added) };
@@ -241,7 +250,9 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
       if (state === "passkey_missing") return { ok: false, reason: "not_found" };
       if (state === "passkey_required") return { ok: false, reason: state };
       try {
-        const { passkey } = (await auth.api.updatePasskey({ headers, body: { id, name } })) as { passkey: Stored };
+        const { passkey } = (await asCaller(auth, headers, () =>
+          auth.api.updatePasskey({ headers, body: { id, name } }),
+        )) as { passkey: Stored };
         return { ok: true, passkey: summary(passkey) };
       } catch (error) {
         const reason = refused(error);
@@ -258,7 +269,7 @@ export function createPasskeys(auth: Auth, alone: MethodChanges): PasskeysPort {
       if (state === "passkey_missing") return "not_found";
       if (state === "passkey_required") return state;
       try {
-        await auth.api.deletePasskey({ headers, body: { id } });
+        await asCaller(auth, headers, () => auth.api.deletePasskey({ headers, body: { id } }));
         return "ok";
       } catch (error) {
         const reason = refused(error);

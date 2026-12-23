@@ -14,7 +14,7 @@ import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
-import { type Auth, readSession } from "./better-auth.ts";
+import { asCaller, type Auth, readSession } from "./better-auth.ts";
 
 export { createAuth, TELEMETRY_VARIABLES, telemetryVariablesSet } from "./better-auth.ts";
 export { createAuthDatabase } from "./database.ts";
@@ -202,7 +202,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     email,
     async signOut(headers) {
       try {
-        const result = await auth.api.atprotoSignOut({ headers });
+        const result = await asCaller(auth, headers, () => auth.api.atprotoSignOut({ headers }));
         return result.ok ? "ok" : "failed";
       } catch (error) {
         if (unauthorized(error)) return "no_session";
@@ -216,7 +216,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       const me = await readSession(auth, headers);
       if (me === null) return { ok: false, reason: "no_session" };
       try {
-        const rows = await auth.api.listSessions({ headers });
+        const rows = await asCaller(auth, headers, () => auth.api.listSessions({ headers }));
         const sessions = rows
           .map((row): SessionSummary => ({
             id: row.id,
@@ -245,9 +245,11 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       if (me === null) return "no_session";
       if (id === me.session.id) return "current";
       try {
-        const target = (await auth.api.listSessions({ headers })).find((row) => row.id === id);
+        const target = (await asCaller(auth, headers, () => auth.api.listSessions({ headers }))).find(
+          (row) => row.id === id,
+        );
         if (target === undefined) return "not_found";
-        await auth.api.revokeSession({ headers, body: { token: target.token } });
+        await asCaller(auth, headers, () => auth.api.revokeSession({ headers, body: { token: target.token } }));
         return "ok";
       } catch (error) {
         if (notFresh(error)) return "sign_in_again";
@@ -265,7 +267,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
         .map((row) => row.id);
       await options.disconnectAgents(me.user.id);
       try {
-        await auth.api.revokeOtherSessions({ headers });
+        await asCaller(auth, headers, () => auth.api.revokeOtherSessions({ headers }));
       } catch (error) {
         if (unauthorized(error)) return "no_session";
         throw error;

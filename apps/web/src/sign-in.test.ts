@@ -1907,12 +1907,15 @@ describe("signing out", () => {
     expect((await here.call("/signed-out")).body).toContain("You are signed out of unset");
   });
 
-  test("a_failed_sign_out_is_a_retryable_503_and_keeps_the_cookie", async () => {
+  test.each([
+    [500, "This is unavailable right now. Try again soon."],
+    [503, messageOf("logout.failed")],
+  ] as const)("a_sign_out_answered_%i_is_a_retryable_503_and_keeps_the_cookie", async (status, title) => {
     const browser = await signedIn();
-    state.broken = 500;
+    state.broken = status;
     const answer = await browser.call("/logout", { form: {} });
     expect(answer.status).toBe(503);
-    expect(answer.body).toContain("<title>This is unavailable right now. Try again soon.</title>");
+    expect(answer.body).toContain(`<title>${title}</title>`);
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
 

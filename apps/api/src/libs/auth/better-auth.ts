@@ -313,3 +313,23 @@ export async function readSession(auth: Auth, headers: Headers) {
     throw error;
   }
 }
+
+/** The codes Better Auth 1.7.30 and its plugins refuse a call with when they found no session. */
+const SESSIONLESS = new Set<unknown>(["UNAUTHORIZED", "SESSION_REQUIRED", "INVALID_TWO_FACTOR_COOKIE"]);
+
+/**
+ * Runs a Better Auth call that finds the caller's session for itself. When its own read fails it says there is none
+ * (dist/api/routes/session.mjs, `getSessionFromCtx`), which would sign the member out while the database is away. So
+ * that refusal stands only once the database says so too; otherwise this throws StoreError.
+ */
+export async function asCaller<T>(auth: Auth, headers: Headers, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const refused = error instanceof APIError && SESSIONLESS.has((error.body as { code?: unknown } | undefined)?.code);
+    if (refused && (await readSession(auth, headers)) !== null) {
+      throw new StoreError("store.unavailable", { cause: error });
+    }
+    throw error;
+  }
+}
