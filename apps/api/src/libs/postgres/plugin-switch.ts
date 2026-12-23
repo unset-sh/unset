@@ -4,7 +4,7 @@
 import { createDb } from "@unset-sh/db";
 import { pluginSwitch } from "@unset-sh/db/schema";
 import { and, desc, eq } from "drizzle-orm";
-import type { PluginSwitch } from "../../modules/plugins/broker.ts";
+import type { PluginSwitch } from "../../modules/plugins/contracts.ts";
 import type { Pool } from "./pool.ts";
 
 /**
