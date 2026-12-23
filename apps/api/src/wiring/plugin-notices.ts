@@ -6,7 +6,7 @@
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
 import type { NotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
-import type { NotificationStore } from "../modules/notifications/store.ts";
+import type { NotificationStore } from "../modules/notifications/contracts.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../modules/plugins/broker.ts";
 
 export type PluginNoticePorts = {

@@ -56,10 +56,12 @@ export { onProcessEvents, type ProcessLog, type ProcessOptions, type Stop } from
 export { scrub } from "./scrub.ts";
 export {
   NO_BODY_BYTES,
+  askProbe,
   CERT_WARN_DAYS,
   certificateDaysLeft,
   type Heartbeat,
   heartbeat,
+  type ProbeAnswer,
   probeAnswer,
   watchCertificate,
 } from "./probe.ts";

@@ -408,7 +408,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       });
       let avatar: Record<string, unknown> | undefined;
       if (webp !== null) {
-        const uploaded = await uploadAsGroup(session, webp);
+        const uploaded = await uploadAsGroup(session, group, webp);
         if (!uploaded.ok) return "code" in uploaded ? uploaded : failed(hostFailure(uploaded.failure));
         avatar = { ...uploaded.file };
       }
