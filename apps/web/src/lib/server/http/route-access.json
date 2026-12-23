@@ -361,10 +361,7 @@
     "limit": "default",
     "writeLimit": "signInAgain",
     "maxBody": 1024,
-    "session": "required",
-    "takesAnyMember": {
-      "default": "signs the member signed in now in again"
-    }
+    "session": "required"
   },
   "/login/continue": {
     "group": "public",

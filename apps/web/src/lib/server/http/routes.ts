@@ -394,9 +394,6 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "signInAgain",
     maxBody: 1024,
     session: "required",
-    takesAnyMember: {
-      default: "signs the member signed in now in again",
-    },
   },
   // Reads this browser's own Strict cookie, so it is private and never stored. No script: a meta refresh and a link.
   // The load sets the private cache header, because a public group does not.
