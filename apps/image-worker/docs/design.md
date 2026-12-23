@@ -37,9 +37,9 @@ other formats may have 70. Some of the largest AVIF grids do not finish within t
 answered `failed`. Measure again when sharp or libvips changes.
 
 With the API in front, six members each sending a 70 megapixel JPEG of about 30 MB at once, until every one is a draft,
-took the API to between 632 and 954 MB of its 1 GiB and this service to between 248 and 340 MB (arm64, both under staging's
-limits without swap). The API converts two at a time (`UPLOADS_AT_ONCE`). In the twelve runs with
-counted answers it came above 900 MB only when four or more pictures had been refused as busy and sent again.
+took the API to between 542 and 614 MB of its 1 GiB and this service to between 248 and 304 MB (five runs, arm64, both under
+staging's limits without swap). About 155 MB of the API's share is there without uploads, and one such picture takes it to
+270 MB. The API converts two at a time (`UPLOADS_AT_ONCE`).
 `deploy/test/image-worker/uploads.test.ts` repeats it and fails above 85% of either limit.
 
 ## Perceptual hash (`src/pdq.ts`)
