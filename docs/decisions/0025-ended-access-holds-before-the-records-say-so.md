@@ -59,7 +59,7 @@ and nothing tells the other person that a row exists: to someone blocked, a new 
 ## Consequences
 
 Postgres does more, the data servers hardly any. Counted on PDS 0.6.0 with transaction statements included, a follow takes
-37 statements where it took 10, taking a follower off 24 where it took 10, and a view of a page by someone else 16 where
+31 statements where it took 10, taking a follower off 23 where it took 10, and a view of a page by someone else 16 where
 it took 12. The requests to data servers stay at 12 for a follow and 5 for taking a follower off. A page view takes 13;
 it took 11 when the credential of a view within the last ten seconds was used again. An unfollow and the end of a
 friendship read the record they mean once more.

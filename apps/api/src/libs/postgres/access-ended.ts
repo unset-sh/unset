@@ -126,15 +126,15 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
       };
     },
     async versions(one, other) {
-      const [since, erased] = await Promise.all([endedVersions(pool, one, other), isErased(pool, [one, other])]);
+      const { since, erased } = await standing(pool, one, other);
       return erased ? `${since} erased` : since;
     },
     async admitting({ owner, person, list, since, made }) {
       const action = ADMIT[list];
       const asked = await pool.begin(async (tx) => {
         await holdAccounts(tx, [owner, person]);
-        if (await isErased(tx, [owner, person])) return null;
-        if ((await endedVersions(tx, owner, person)) !== since) return null;
+        const now = await standing(tx, owner, person);
+        if (now.erased || now.since !== since) return null;
         const [row] = (await tx`
           INSERT INTO app.access_ended AS held (actor, other, action, asked_at, attempt)
           VALUES (${owner}, ${person}, ${action}, clock_timestamp(), ${made})
@@ -161,13 +161,11 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         stands: async (settled) => {
           const found = await pool.begin(async (tx) => {
             await holdAccounts(tx, [owner, person]);
-            if (await isErased(tx, [owner, person])) return "ended";
-            const [row] = (await tx`
-              SELECT state FROM app.access_ended WHERE actor = ${owner} AND other = ${person} AND action = ${action}
-                AND version = ${asked.version}::uuid`) as { state: string }[];
+            const now = await standing(tx, owner, person, { action, version: asked.version });
+            if (now.erased) return "ended";
             // Another attempt took its place, or it was checked already.
-            if (row === undefined) return (await endedVersions(tx, owner, person)) === since ? "left" : "ended";
-            if (row.state === "stale") return "ended";
+            if (now.note === null) return now.since === since ? "left" : "ended";
+            if (now.note === "stale") return "ended";
             if (!asked.alone || !settled) return "left";
             await forget(tx);
             return "checked";
@@ -237,8 +235,11 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
  * name the same two people never wait for each other.
  */
 export async function holdAccounts(sql: Pool, dids: readonly Did[]): Promise<void> {
-  for (const did of [...new Set(dids)].sort())
-    await sql`SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(${did}))`;
+  const ordered = [...new Set(dids)].sort();
+  // Taken as the inner query hands them out, which is in order.
+  await sql`
+    SELECT pg_advisory_xact_lock(${LockNamespace.memberRows}::int4, hashtext(did))
+      FROM (SELECT did FROM unnest(${ordered}::text[]) WITH ORDINALITY AS held (did, place) ORDER BY place OFFSET 0) AS held`;
 }
 
 /** What puts `person` on `lists` of `owner` and is not checked yet lets them in no more. */
@@ -249,13 +250,31 @@ async function outdated(sql: Pool, owner: Did, person: Did, lists: readonly Admi
      WHERE actor = ${owner} AND other = ${person} AND action = ANY(${lists.map((list) => ADMIT[list])}::text[])`;
 }
 
-/** What the two had ended by now, as `/ended` versions. */
-async function endedVersions(sql: Pool, one: Did, other: Did): Promise<string> {
+/**
+ * How things stand between two people: what they had ended by now, as `/ended` versions, whether either account is
+ * erased or being erased, and the state of `note` about them, null when it is not there.
+ */
+async function standing(
+  sql: Pool,
+  one: Did,
+  other: Did,
+  note?: { readonly action: string; readonly version: string },
+): Promise<{ readonly since: string; readonly erased: boolean; readonly note: string | null }> {
+  const dids = [one, other];
   const [row] = (await sql`
-    SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') AS versions FROM app.page_narrowing
-     WHERE did IN (${one}, ${other}) AND card = ${ENDED}`) as { versions: string }[];
-  if (row === undefined) throw new Error("versions not read");
-  return row.versions;
+    SELECT
+      (SELECT coalesce(string_agg(version::text, ' ' ORDER BY did), '') FROM app.page_narrowing
+        WHERE did = ANY(${dids}::text[]) AND card = ${ENDED}) AS since,
+      EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${dids}::text[]))
+        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${dids}::text[])) AS erased,
+      (SELECT state FROM app.access_ended WHERE actor = ${one} AND other = ${other}
+          AND action = ${note?.action ?? null}::text AND version = ${note?.version ?? null}::uuid) AS note`) as {
+    since: string;
+    erased: boolean;
+    note: string | null;
+  }[];
+  if (row === undefined) throw new Error("standing not read");
+  return row;
 }
 
 /** Whether the account of any of `dids` is erased, or being erased. */
