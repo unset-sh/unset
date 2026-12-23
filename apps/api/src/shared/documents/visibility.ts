@@ -1,6 +1,6 @@
 // Who sees a member's profile: the `visibility` of their main page (sh.unset.actor.page, key `self`). Absent means
 // public, an unknown value owner-only. The choice is mirrored to the authorizer (packages/authz `profile-visibility`);
-// readers hold a page to the stricter of the two, and `sync` (operations.ts) reconciles the tuples with the record.
+// readers hold a page to the stricter of the two, and `sync` (operations.ts) reconciles the recorded level with the record.
 import { isVisibility } from "@unset-sh/authz/visibility";
 export { VISIBILITIES, type Visibility, cardVisibility, narrows } from "@unset-sh/authz/visibility";
 import type { Visibility } from "@unset-sh/authz/visibility";

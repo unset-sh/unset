@@ -1,5 +1,5 @@
 // Changing who sees a profile: the member's page, the authorizer's copy of its level and the recorded change, which is in
-// Postgres. The member's PDS and OpenFGA stand in, and fail when a test says so.
+// Postgres. The member's PDS and the levels stand in, and fail when a test says so.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -100,7 +100,7 @@ function world(
         if (options.factFails?.(level) || factFailures < (options.factFailsTimes ?? 0)) {
           factFailures += 1;
           events.push(`fact ${level} failed`);
-          throw new Error("openfga down");
+          throw new Error("postgres down");
         }
         events.push(`fact ${level}`);
       },

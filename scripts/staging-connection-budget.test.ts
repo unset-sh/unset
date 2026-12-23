@@ -35,7 +35,6 @@ const POOLS: Record<string, () => number> = {
   indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,
-  openfga: () => Number(compose.services.openfga?.environment?.OPENFGA_DATASTORE_MAX_OPEN_CONNS),
 };
 
 test("every pool, plus a second API mid-restart and superuser slots, fits under max_connections", () => {
@@ -88,11 +87,7 @@ test("the fixed pools counted here are the ones the API makes", async () => {
 
 test("every service that reaches the app Postgres is counted", () => {
   const onPostgres = Object.entries(compose.services)
-    .filter(
-      ([, service]) =>
-        service.environment?.PG_HOST === "postgres" || service.environment?.OPENFGA_DATASTORE_ENGINE === "postgres",
-    )
-    .map(([name]) => name)
-    .filter((name) => name !== "openfga-migrate");
+    .filter(([, service]) => service.environment?.PG_HOST === "postgres")
+    .map(([name]) => name);
   expect(onPostgres.filter((name) => !(name in POOLS))).toEqual([]);
 });

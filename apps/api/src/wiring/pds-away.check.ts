@@ -1,7 +1,7 @@
 // A member chooses fewer people, or deletes a card or a picture, while their PDS is stopped (docs/decisions/0023),
 // checked on a real PDS: the routes, the page's stores and the page job as the API wires them, with the index, the
 // changes and the levels in the Postgres PGHOST names. The PDS runs in the container PDS_CONTAINER names, which this
-// stops and starts, so it must be one nobody else uses. Only the sign-ins, OpenFGA, the job's queue and the follow
+// stops and starts, so it must be one nobody else uses. Only the sign-ins, the job's queue and the follow
 // records stand in.
 //   PDS_CONTAINER=my-pds SPACES_PDS=http://127.0.0.1:2583 SPACES_PLC=http://127.0.0.1:2582 SPACES_HANDLE_DOMAIN=.test \
 //     SPACES_OPEN_SIGN_UP=true bun test ./apps/api/src/wiring/pds-away.check.ts
@@ -238,7 +238,7 @@ async function world() {
         },
       },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool) }),
       publicProfiles: { read: (...asked) => publicProfiles.read(...asked) },
       narrowings: api.narrowings,
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),

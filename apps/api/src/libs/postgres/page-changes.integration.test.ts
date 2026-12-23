@@ -81,7 +81,6 @@ describe("a try at a queued page", () => {
 
   test.each([
     ["a member's change", () => queue.enqueue(DID)],
-    ["work about to start", () => queue.ahead(DID)],
     ["the older release's change", byOlderRelease.queue],
     ["the older release's worker", byOlderRelease.lease],
   ] as const)("leaves the page queued for %s that came while it ran", async (_what, meanwhile) => {
@@ -98,41 +97,6 @@ describe("a try at a queued page", () => {
     await queue.enqueue(DID);
     expect(await queue.due(10)).toEqual([DID]);
     expect((await begin()).tries).toBe(2);
-  });
-});
-
-describe("a page queued ahead of the work", () => {
-  test("is not due while that runs, is due after, and goes once it has finished", async () => {
-    const mine = await queue.ahead(DID);
-    expect(await queue.due(10)).toEqual([]);
-    expect(await wait()).toBeLessThan(120);
-    await queue.finished(mine);
-    expect(await queued()).toBe("");
-  });
-
-  const nothing = (): Promise<unknown> => Promise.resolve();
-  const enqueued = (): Promise<unknown> => queue.enqueue(DID);
-  const otherWork = (): Promise<unknown> => queue.ahead(DID);
-  test.each([
-    ["before it", enqueued, nothing],
-    ["during it", nothing, enqueued],
-    ["by other work before it", otherWork, nothing],
-    ["by other work during it", nothing, otherWork],
-    ["by the older release during it", nothing, byOlderRelease.queue],
-  ] as const)("stays queued when it was queued %s", async (_when, before, during) => {
-    await before();
-    const mine = await queue.ahead(DID);
-    await during();
-    await queue.finished(mine);
-    expect(await queued()).toBe(`${DID}:0`);
-  });
-
-  test("is not finished by the first work for work that came after", async () => {
-    const first = await queue.ahead(DID);
-    const second = await queue.ahead(DID);
-    await queue.finished(second);
-    await queue.finished(first);
-    expect(await queued()).toBe(`${DID}:0`);
   });
 });
 
@@ -202,7 +166,6 @@ describe("how long the oldest page has waited", () => {
 
   test.each([
     ["the API", () => queue.enqueue(DID)],
-    ["a level on its way", () => queue.ahead(DID)],
     ["the indexer of this or the release before", byOlderRelease.queue],
   ])("counts a page that waited for a sign-in again once %s asks for it", async (_who, ask) => {
     await queue.enqueue(DID);

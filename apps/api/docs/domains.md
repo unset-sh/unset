@@ -6,11 +6,38 @@ params:
 ---
 
 Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves. What it says
-of `src/domains/`, OpenFGA, plugin runs and hourly sweeps describes today
+of `src/domains/`, plugin runs and hourly sweeps describes today
 ([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
 source files carry a one-line header and point here for the longer contract.
+
+## Who may do what
+
+`may(principal, action, resource)` (`src/shared/authz`) answers `allow`, `deny` or `unavailable`, and anything but `allow`
+is refused. It decides about a member's profile, their account and each plugin they installed. The answer comes from one
+read of Postgres (`libs/postgres/authorizer.ts`):
+
+| Fact                                     | Where it is kept                                                 |
+| ---------------------------------------- | ---------------------------------------------------------------- |
+| Who owns a profile and an account        | `app.member`, a view of Better Auth's account rows               |
+| Whose account is erased, or being erased | `app.erased_member`, `app.erasure_pending`                       |
+| Who sees a page: everyone, or signed in  | `app.profile_level`, once the page's own record has confirmed it |
+| What a plugin may do for a member        | `app.plugin_installation`: enabled, and the operations it holds  |
+
+- **A missing fact denies.** A read that fails or takes longer than half a second is `unavailable`.
+- **The page record on the member's PDS decides who sees a page.** The recorded level never opens more than it, and
+  `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
+- **Writing a level:** take the page's lock and ask `readingNow` before reading the page. Fewer people is recorded before
+  the page record is written, more people after it.
+- **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
+  a page for followers, friends or chosen people included. It also decides for people without an account here.
+- **Every permission is written out** in `shared/authz/test-permission-cases.ts`, allowed and denied.
+
+Organisations, roles and communities have no permissions here until a feature writes them. Alex's rules for them
+(2026-11-30) hold: a grant on an organisation's object counts only for that organisation's members (no outside guests
+for now), and an object's or role's organisation is fixed once created. Open question for Alex: must community
+moderators be members of the community's organisation?
 
 ## Profile cards and the page commit
 
@@ -447,19 +474,16 @@ the calls that arrive on that run's WebSocket (`libs/plugin-sandbox`). The runne
 session.
 
 The plugin reaches Core only through its run, which answers an operation only while the run lasts and was granted it, after
-three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
-it agrees; and the member may do it on the resource. A write that waited its turn is checked again right before it is
+two more checks: the installation record (the authority) is enabled and holds the operation, and the member may do it on
+the resource. A write that waited its turn is checked again right before it is
 made, in the turn a removal's delete also takes; a notice is checked again right before it is delivered. A member with an erasure on record (`app.erasure_pending`) has no
 installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
-a lease of its own on Valkey, which expires with the longest run. Installing writes the record first, so until the projection
-agrees every call is refused (unless Postgres decides, as it does by default: then the record is all there is to agree). When the projection write fails, the earlier record (or none) is put back and its
-tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
-one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
-apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
-either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
-although the member was told it failed. Removing switches the plugin off in the
-record, revokes the grants, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
-installed but off, whoever decides, and removing again finishes the job.
+a lease of its own on Valkey, which expires with the longest run. Installing is one write, the record, which is in force at once. Installs and removals of one plugin for
+one member run one at a time, so that a removal never deletes what another tab has just installed. That lock comes from its own pool,
+apart from the plugin-data locks a removal takes inside it.
+Removing switches the plugin off in the
+record, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
+installed but off, and removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -653,7 +677,6 @@ queues, so a new one needs its line here first.
 | `door.push`, `retired_challenge`, `passkey_challenge`                       | Not exported                                                                                                                  | Cascaded with `door.browser`                                           | With the browser's chat session                                                                                   | Set by P05    |
 | `door.jti`                                                                  | Not exported (a used ticket; names no member)                                                                                 | Not applicable                                                         | A minute past the ticket's expiry, at the next ticket                                                             | Set by P05    |
 | Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted                                                                  | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |
-| OpenFGA facts                                                               | Not exported (derived)                                                                                                        | `forgetMember`                                                         | Until deletion                                                                                                    | Set by P05    |
 | Valkey `image-draft:`, `image-draft-size:`                                  | Not exported (a picture not saved yet)                                                                                        | Expires on its own                                                     | A day                                                                                                             | Not backed up |
 | Valkey `image-drafts-day:`, `trust-day:`                                    | Not exported (counts of one day)                                                                                              | Expires on its own                                                     | Two days                                                                                                          | Not backed up |
 | Valkey `agent-budget:`                                                      | Not exported (a count of one hour; the key has the user id and a plain hash of the agent)                                     | Expires on its own                                                     | An hour                                                                                                           | Not backed up |

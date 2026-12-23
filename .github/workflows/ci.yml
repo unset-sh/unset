@@ -78,7 +78,7 @@ jobs:
     with:
       install: true
       # The repository-wide half of `bun run check` (package.json). The other half, each workspace's check and tests,
-      # runs in the workspaces matrix, and a bare root `bun test` would need Postgres, OpenFGA, Valkey and Synapse,
+      # runs in the workspaces matrix, and a bare root `bun test` would need Postgres, Valkey and Synapse,
       # which this job lacks (docs/testing.md).
       command: bun run check:repo
 
@@ -146,7 +146,6 @@ jobs:
       command: ${{ matrix['command'] }}
       timeout-minutes: ${{ matrix['timeout-minutes'] }}
       postgres-image: ${{ matrix['postgres-image'] }}
-      openfga-image: ${{ matrix['openfga-image'] }}
       valkey-image: ${{ matrix['valkey-image'] }}
 
   # A staging push only: runs the indexer from the API image image-staging-api.yml pushed for this

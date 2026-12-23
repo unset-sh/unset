@@ -229,7 +229,6 @@ it, nothing is requested from that site.
 | `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
 | `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
 | `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |

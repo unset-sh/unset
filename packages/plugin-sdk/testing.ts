@@ -1,7 +1,7 @@
 // A Core for a plugin's own tests and the dev runner: it answers every operation as Core does for one member, from
 // memory, checking each input against its lexicon. What it does not model: other members' profiles, the hourly
 // notice and bookmark windows (it counts each for the whole fake), bookmarks the member saved themselves, Core's
-// bookmark keys (its own are stable but not the lexicon's hash) and OpenFGA. Past the calls a run may make it answers
+// bookmark keys (its own are stable but not the lexicon's hash) and who decides permissions. Past the calls a run may make it answers
 // `denied`, as Core does.
 import {
   type Input,
