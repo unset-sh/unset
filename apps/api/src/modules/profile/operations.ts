@@ -92,6 +92,10 @@ export type ProfilesOptions = {
   readonly handleOf: (did: Did) => Promise<string | undefined>;
   /** An ISO 8601 time, for a first profile's createdAt. */
   readonly now: () => string;
+  /** Finds or makes the member's private space, which a member's server must be able to keep. */
+  readonly privateSpace: (
+    did: Did,
+  ) => Promise<{ readonly ok: true } | { readonly ok: false; readonly failure: StoreFailure }>;
   /** Whether the account is one of Unset's own, which may take a reserved display name. */
   readonly official: (did: Did) => boolean;
   /** The member's picture drafts, and the upload of one draft's WebP to their PDS, for a chosen avatar. */
@@ -135,6 +139,7 @@ export function createProfiles(options: ProfilesOptions) {
      * Changes the fields the edit names, removing any left empty after trimming; other fields are kept.
      * `avatar` names a picture draft to show, or null for no chosen picture; left out, the avatar is kept.
      * `cid` is the version the edit was chosen over: a record changed since, in any field, is a conflict.
+     * A first profile makes someone a member, so it is written only once their private space is there.
      */
     async edit(
       did: Did,
@@ -143,6 +148,10 @@ export function createProfiles(options: ProfilesOptions) {
     ): Promise<{ ok: true; profile: OwnProfile } | ({ ok: false } & EditRefusal)> {
       const parsed = parseEdit(raw, options.official(did));
       if (!parsed.ok) return { ok: false, reason: "field_refused", field: parsed.field, code: parsed.code };
+      if (cid === "") {
+        const space = await options.privateSpace(did);
+        if (!space.ok) return { ok: false, reason: space.failure };
+      }
       let picture: StoredBlob | null | undefined = raw.avatar === null ? null : undefined;
       if (typeof raw.avatar === "string") {
         const file = await options.pictures.draft(did, raw.avatar);
@@ -194,7 +203,7 @@ const RETRY_MS = [100, 400] as const;
  * recorded (shared/documents/narrowing.ts) before anything else and holds from then on: a failure after that leaves it to
  * the page job's `resume`, and nothing here goes back to the wider level. A widening reaches the page first, then
  * the authorizer. Each level is tried three times. Readers (modules/profile/visible-cards.ts) hold a page to the
- * stricter of its record, the unfinished change and the authorizer's tuples; `sync` reconciles the tuples. The page
+ * stricter of its record, the unfinished change and the recorded level; `sync` reconciles that level. The page
  * record is public on the network, so another app may still show its cards. A save swaps on the repo head read before
  * its page: whatever was written meanwhile, a newer level most of all, refuses it.
  */
@@ -342,7 +351,7 @@ export function createProfileVisibility(options: VisibilityOptions) {
 
     /**
      * Reconciles the authorizer with the page: records the level its record holds now, or the stricter one of an
-     * unfinished change, so a failed write or a change another app made reaches the tuples. False when the page or the
+     * unfinished change, so a failed write or a change another app made takes effect. False when the page or the
      * authorizer could not answer.
      */
     async sync(did: Did): Promise<boolean> {

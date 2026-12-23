@@ -35,7 +35,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
 exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
-lowercase path of `[a-z0-9-]` segments (no underscores). A field Core does not know is refused, so a manifest written for a
+lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
 
 ## Operations
@@ -64,6 +64,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
+  so on are answered as sent and not shown again, whatever their text.
 - **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
   permissions again, before the run started, the event runs nothing. The next event does.
 
@@ -84,13 +86,15 @@ Each has a `key` (`[a-z][a-zA-Z0-9]{0,39}`), a `label`, an optional `description
 
 The backend reads them with `core.call("sh.unset.plugin.settings.read", {})`, which answers `{ values }` with every key
 filled in: a toggle the member never set is `false`, text is `""`, a choice is its first entry. Options live with the
-plugin's storage and count toward its size limit. `packages/plugin-contract/settings.ts` is the rule.
+plugin's storage and count toward its size limit. A form saves only to the installation it was opened with: once the
+plugin was added again or its permissions changed, it is refused and nothing is saved. `packages/plugin-contract/settings.ts` is the rule.
 
 ## The backend
 
 One bundled ES module whose default export is `(input, core) => result` (`packages/plugin-sdk`). Input and result are
 JSON. `core.call(operation, input)` is typed: a wrong operation name or input is a compile error. It answers
-`{ ok: true, value }` or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
+`{ ok: true, value }`, where `value` is what the operation's lexicon says and `{}` when it has nothing to say (`notify`,
+`storage.write`, `bookmark.remove`), or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
 `denied` (the member did not grant it, or changed or removed your plugin since the run began), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call: a run goes on only under the choices it began with, so any change the member saves, even
 one that grants more, ends what that run may still do. The next run has the new choices.
@@ -193,9 +197,10 @@ it, nothing is requested from that site.
 
 - **Check.** `unset-plugin validate <folder>` (from `@unset-sh/plugin-sdk`) reads the folder as Core will and says why it would
   refuse it.
-- **Test.** `fakeCore({ manifest })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
+- **Test.** `fakeCore({ manifest, granted })` from `@unset-sh/plugin-sdk/testing` answers every operation as Core does for one
   member, from memory: it checks inputs against their lexicons, refuses undeclared and ungranted operations, keeps
-  storage and options, and records `calls` and `notices`. Pass `granted`, `profile`, `stored` or `settings` to set the
+  storage and options, and records `calls` and `notices`. It grants nothing you do not list in
+  `granted`: pass `manifest.operations` for a member who agreed to everything. Pass `profile`, `stored` or `settings` to set the
   scene. `packages/plugins/hello/backend.test.ts` is an example.
 - **Run in the real isolate.** `unset-plugin-dev <folder> '{"action":"get"}'` (from `@unset-sh/plugin-runner`) runs the backend once in
   workerd against the fake Core and prints each call and its answer, your `console.log` output, the error and stack of
@@ -207,10 +212,15 @@ it, nothing is requested from that site.
   new operations are not granted until the member ticks them in Settings > Plugins.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
-  author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. Settings
-  sends the author the member was shown, and Core records it only if the plugin offered is still by that author, checked
-  under the install lock. Installations from before the author was kept keep running; recording an author for one also
-  needs a fresh confirmation.
+  author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
+  earlier author's plugin stored, its options and the places in its page are then deleted first: the new one starts with
+  nothing, and while that deletion fails it stays off. Core switches the plugin off, deletes, then switches it on. If
+  Core stops between deleting and switching on, what the first author's plugin kept is gone and the plugin is off, still
+  under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it
+  only if the plugin offered is still by that author, checked under the install lock. An installation that names no
+  author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
+- **Stored values.** The API starts with plugins only when it also has its key to their stored values
+  (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
 ## Where the plugin code lives
 
@@ -219,7 +229,6 @@ it, nothing is requested from that site.
 | `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
 | `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
 | `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |

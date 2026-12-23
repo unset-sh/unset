@@ -7,7 +7,6 @@ resources:
   - setup.yaml
   - ../../../services/postgres/kubernetes.yaml
   - ../../../services/valkey/kubernetes.yaml
-  - ../../../services/openfga/kubernetes.yaml
   - ../../../services/rustfs/kubernetes.yaml
   - ../../../services/mailpit/kubernetes.yaml
   - ../../../services/atproto/kubernetes.yaml
@@ -15,7 +14,7 @@ resources:
 generatorOptions:
   labels: { unset.sh/phase: config }
 configMapGenerator:
-  # UNSET_COMMIT, the OpenFGA ids and the plugin package id come from local/.
+  # UNSET_COMMIT and the plugin package id come from local/.
   - { name: release, literals: [UNSET_ENV=prod] }
   - name: postgres-client
     literals:
@@ -35,6 +34,8 @@ configMapGenerator:
       - TAP_COLLECTION_FILTERS=sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so Tap lists every repo it hosts.
       - TAP_FULL_NETWORK=true
+      # At `info` it logs the DID of each repo it reads (indigo cmd/tap/resyncer.go).
+      - TAP_LOG_LEVEL=warn
       # Members' repos are fetched from the PDS by its public name, through the edge.
       - SSL_CERT_FILE=/run/secrets/edge-ca.crt
   - { name: handle-dns, literals: [HANDLE_DOMAIN=.k3s.unset.name, "PDS_URL=http://pds:2583"] }
@@ -53,7 +54,6 @@ configMapGenerator:
   - { name: plugin-data-files, files: [../../../services/rustfs/plugin-data/api-policy.json] }
   - { name: plugin-publish, files: [../../../services/unset/plugin-store/publish.ts] }
   - { name: await-policy, files: [../../../services/unset/await-policy.ts] }
-  - { name: openfga-setup, files: [../../../services/openfga/create-store.ts] }
   - { name: pds-setup, files: [../../chatbrowser/pds-accounts.ts] }
 patches:
   # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried

@@ -9,6 +9,7 @@ export {
   type Input,
   isEvent,
   isOperation,
+  isOutput,
   LIMITS,
   OPERATION_NAMES,
   type OperationName,

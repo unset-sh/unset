@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-export type ServiceName = "postgres" | "openfga" | "valkey";
+export type ServiceName = "postgres" | "valkey";
 
 export type ServiceSpec = {
   /** The image, pinned by digest. */
@@ -47,7 +47,6 @@ export type MatrixRow = {
   command: string;
   "timeout-minutes": number;
   "postgres-image": string;
-  "openfga-image": string;
   "valkey-image": string;
 };
 
@@ -85,7 +84,6 @@ function row(config: CiWorkspaces, id: string, command: string, job: AlongsideJo
     command,
     "timeout-minutes": job.timeoutMinutes,
     "postgres-image": image("postgres"),
-    "openfga-image": image("openfga"),
     "valkey-image": image("valkey"),
   };
 }

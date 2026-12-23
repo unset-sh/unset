@@ -77,9 +77,11 @@ export type Notification = {
   readonly text?: string;
   /**
    * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
-   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it, unless `once` is true.
    */
   readonly plugin?: string;
+  /** With `plugin` and `dedupeKey` only: an entry sent before under the key stays as it is, and this one is dropped. */
+  readonly once?: boolean;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
   /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */

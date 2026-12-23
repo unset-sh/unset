@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { consentOf, grantOf, isEvent, isOperation, parseInput } from "./index.ts";
+import { consentOf, grantOf, isEvent, isOperation, isOutput, OPERATION_NAMES, parseInput } from "./index.ts";
 
 test("each operation is named by its lexicon and needs its own grant", () => {
   expect(isOperation("sh.unset.plugin.profile.read")).toBe(true);
@@ -32,6 +32,15 @@ test("a call's input is checked against its lexicon", () => {
   expect(parseInput("sh.unset.plugin.notify", notice)).toEqual(notice);
   for (const bad of [{ href: "javascript:x()" }, { href: "a b" }, { dedupeKey: "" }, { topic: "a\tb" }])
     expect(parseInput("sh.unset.plugin.notify", { text: "x", ...bad })).toBeNull();
+});
+
+test("every call answers a JSON object, an empty one when it has nothing to say, and an event answers nothing", () => {
+  for (const operation of OPERATION_NAMES.filter((name) => !isEvent(name)))
+    for (const wrong of [undefined, null, [], "done", 1]) expect(isOutput(operation, wrong)).toBe(false);
+  for (const operation of ["notify", "storage.write", "bookmark.remove"] as const)
+    expect(isOutput(`sh.unset.plugin.${operation}`, {})).toBe(true);
+  expect(isOutput("sh.unset.plugin.storage.read", {})).toBe(false);
+  expect(isOutput("sh.unset.plugin.event.profileChanged", {})).toBe(false);
 });
 
 test("an event is granted like an operation, and is no call", () => {

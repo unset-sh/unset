@@ -81,6 +81,7 @@
       title={data.title}
       settings={data.settings}
       values={data.values}
+      version={data.version}
       saved={form !== null && "settingsSaved" in form}
       error={(form !== null && "settingsError" in form ? form.settingsError : null) ?? null}
     />

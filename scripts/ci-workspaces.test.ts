@@ -98,10 +98,9 @@ describe(".github/ci-workspaces.json", () => {
   });
 
   test("leaves the image empty for a service an entry does not start", () => {
-    const [authz] = matrixRows(config, ["authz"], names);
-    expect(authz?.["openfga-image"]).toBe(config.services.openfga.image);
-    expect(authz?.["postgres-image"]).toBe("");
-    expect(authz?.["valkey-image"]).toBe("");
+    const [db] = matrixRows(config, ["db"], names);
+    expect(db?.["postgres-image"]).toBe(config.services.postgres.image);
+    expect(db?.["valkey-image"]).toBe("");
   });
 
   test("docs/testing.md lists every entry's services", () => {
