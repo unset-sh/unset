@@ -145,9 +145,10 @@ export type Narrowings = {
   /**
    * Ends `held` for good, as everyone may see the card or page again, unless a later ask replaced it. What the index has
    * from up to its `rev`, or `upTo` if that is later, stays hidden: the row stays for that, `finished`, and its new version
-   * is answered. With neither it is forgotten, and the answer is null. The member's REOPENED row gets a new version.
+   * is answered. With neither, or with null for `upTo`, it is forgotten, and the answer is null. The member's REOPENED row
+   * gets a new version.
    */
-  readonly clear: (did: Did, held: Narrowing, upTo?: string) => Promise<string | null>;
+  readonly clear: (did: Did, held: Narrowing, upTo?: string | null) => Promise<string | null>;
   /** Records the head a commit to the public repo is built on, before it is sent. */
   readonly sending: (did: Did, head: string) => Promise<void>;
   /** The head of the last commit sent to the public repo; undefined for none. */

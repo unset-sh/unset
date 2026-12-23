@@ -223,7 +223,7 @@ is not done and to try again, and nobody else is shown the card meanwhile.
 - **A repo put back to an earlier state.** What a finished change hid stays hidden, also when the PDS answers with the old
   copy. The first save after that is a new commit with a later revision, though. If the old public copy is still in the
   repo then, others are shown it from its next change on, and Unset does not tell the member. They close or delete the
-  card again.
+  card again. If they open it to everyone instead, that copy is shown at once.
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
 `unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo

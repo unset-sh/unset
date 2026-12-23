@@ -671,7 +671,10 @@ export async function setCardVisibility(
   if (!narrowing && change !== undefined) {
     // The index may still hold a public version from before; it stays hidden. All of them, when this wrote the card anew.
     if (asked === "public") {
-      await narrowings.clear(did, change, keep === undefined ? open.rev : undefined);
+      // A copy that is there at a revision by which it was seen gone is one of a repo that was put back. It is the one the
+      // member opens, so nothing hides it any more.
+      const putBack = keep !== undefined && change.rev !== null && open.rev !== undefined && open.rev <= change.rev;
+      await narrowings.clear(did, change, putBack ? null : keep === undefined ? open.rev : undefined);
       change = undefined;
     } else change = await record({ level: asked });
   }

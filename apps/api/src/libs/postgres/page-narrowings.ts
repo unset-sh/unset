@@ -187,7 +187,7 @@ export function createPageNarrowings(pool: Pool): Narrowings &
     async clear(did, held, upTo) {
       const theirs = sql`did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
         AND page_narrowing.state = ${held.state}`;
-      const last = sql`greatest(rev, ${upTo ?? null}::text)`;
+      const last = upTo === null ? sql`NULL::text` : sql`greatest(rev, ${upTo ?? null}::text)`;
       const [kept] = await db.execute<{ version: string }>(sql`
         WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state),
         kept AS (
