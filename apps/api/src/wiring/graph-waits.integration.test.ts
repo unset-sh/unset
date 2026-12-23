@@ -180,29 +180,36 @@ describe.each([
   }, 90_000);
 });
 
-test("the last place is for blocks and removals", async () => {
-  const on = api();
-  const FANS = ["l", "m"].map(member) as [Did, Did];
-  // On our server, so these two may take all places but the last; their writes do not arrive for now.
-  const holds = world.hold("com.atproto.space.applyWrites");
-  const first = on.graph.ask(FANS[0], FRIEND, "follow");
-  await holds.left;
-  const second = world.hold("com.atproto.space.applyWrites");
-  const next = on.graph.ask(FANS[1], FRIEND, "follow");
-  await second.left;
-  const follow = timed(on.graph.ask(ME, FRIEND, "follow"));
-  const block = await timed(on.graph.block(ELSE, FRIEND));
-  expect(block.answer).toEqual({ ok: true, value: { waiting: false } });
-  expect(block.ms).toBeLessThan(SOON_MS);
-  expect((await follow).answer).toEqual({ ok: false, failure: "busy" });
-  expect(world.listOf(FRIEND, "sh.unset.space.followers")).not.toContain(ME);
-  holds.arrive();
-  second.arrive();
-  expect(await Promise.all([first, next])).toEqual([
-    { ok: true, value: "accepted" },
-    { ok: true, value: "accepted" },
-  ]);
-}, 30_000);
+test.each([
+  ["ours", ELSE],
+  ["another", ELSEWHERE],
+])(
+  "the last place is for a block or removal by a member on any server: %s",
+  async (_whose, blocker) => {
+    const on = api();
+    const FANS = ["l", "m"].map(member) as [Did, Did];
+    // On our server, so these two may take all places but the last; their writes do not arrive for now.
+    const holds = world.hold("com.atproto.space.applyWrites");
+    const first = on.graph.ask(FANS[0], FRIEND, "follow");
+    await holds.left;
+    const second = world.hold("com.atproto.space.applyWrites");
+    const next = on.graph.ask(FANS[1], FRIEND, "follow");
+    await second.left;
+    const follow = timed(on.graph.ask(ME, FRIEND, "follow"));
+    const block = await timed(on.graph.block(blocker, FRIEND));
+    expect(block.answer).toEqual({ ok: true, value: { waiting: false } });
+    expect(block.ms).toBeLessThan(SOON_MS);
+    expect((await follow).answer).toEqual({ ok: false, failure: "busy" });
+    expect(world.listOf(FRIEND, "sh.unset.space.followers")).not.toContain(ME);
+    holds.arrive();
+    second.arrive();
+    expect(await Promise.all([first, next])).toEqual([
+      { ok: true, value: "accepted" },
+      { ok: true, value: "accepted" },
+    ]);
+  },
+  30_000,
+);
 
 test("visits of the graph job to members whose servers never answer leave places, and end when the job is stopped", async () => {
   const on = api();

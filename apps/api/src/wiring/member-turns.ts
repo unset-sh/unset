@@ -1,6 +1,6 @@
 // Turns on what a member keeps on their own data server. Each holds a database connection while servers answer, so a
 // server may have one place at a time in a pool, and none has the last places: those are for members whose server is
-// ours, which most are, and for blocks and removals. Who gets no place soon is told "busy", with nothing changed.
+// ours, which most are, and the very last for blocks and removals, wherever the member's server is. Who gets no place soon is told "busy", with nothing changed.
 import type { Identity } from "../libs/atproto/identity.ts";
 import { type LockNamespace, type LockPool, type Share, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { inChangeTime } from "../shared/change-time.ts";
@@ -49,14 +49,15 @@ export function memberTurns({ log, config, identity }: TurnStores) {
     );
   }
 
-  async function shareOf(dids: readonly string[], { leaves = 0, job = false }: TurnKind): Promise<Share> {
+  /** `toOurs`: whether members on other servers leave a place to those on ours. */
+  async function shareOf(dids: readonly string[], leaves: number, job: boolean, toOurs: boolean): Promise<Share> {
     if (ours === undefined) return { servers: [], leaves };
     const asked = dids.map(parseDid).filter((did) => did !== null);
     const others = new Set(await Promise.all(asked.map(serverOf)));
     others.delete(ours);
     return {
       servers: [...others].map((server) => (job ? `job ${server}` : server)),
-      leaves: leaves + (others.size > 0 ? 1 : 0),
+      leaves: leaves + (toOurs && others.size > 0 ? 1 : 0),
     };
   }
 
@@ -71,10 +72,8 @@ export function memberTurns({ log, config, identity }: TurnStores) {
       const { other, removal = false } = about;
       const leaves = removal ? (kind.removalsLeave ?? kind.leaves) : kind.leaves;
       const turn = async () => {
-        const share = await shareOf([...who(key), ...(other === undefined ? [] : [other])], {
-          ...kind,
-          ...(leaves === undefined ? {} : { leaves }),
-        });
+        const asked = [...who(key), ...(other === undefined ? [] : [other])];
+        const share = await shareOf(asked, leaves ?? 0, kind.job === true, !removal);
         return withAdvisoryLock({ pool: lock, log }, namespace, key, work, {
           keepAlive: true,
           queueMs: kind.job === true ? JOB_PLACE_MS : PLACE_MS,

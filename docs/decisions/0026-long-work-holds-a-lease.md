@@ -81,8 +81,8 @@ hold up everyone (`apps/api/src/wiring/member-turns.ts`):
 - **A server that is not ours has one place at a time** in each pool, whether it is the member's or that of the person
   they follow. Ours is the one in `SIGN_UP_SERVER`; without that setting no server has a share. Servers nobody can name
   count as one. The graph job counts its visits apart from the requests.
-- **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, and members on other
-  servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
+- **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, wherever the member's
+  server is, and for anything else members on other servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
   one, and two for a member on another server.
 - **Who gets no place in three seconds is told `busy`,** and nothing was changed. A block or removal is on record by then
   and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
