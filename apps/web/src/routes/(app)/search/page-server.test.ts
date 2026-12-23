@@ -14,7 +14,8 @@ vi.mock("#lib/server/search.ts", async (original) => ({
   searchPreferences,
 }));
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ limiter: { consume } }) }));
-vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", "") }));
+// While it renders a page, SvelteKit's resolve() answers relative to the request (kit 3.5.3 runtime/app/paths/server.js).
+vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", ".") }));
 const filterCaps = {
   languages: ["en", "fr"],
   freshness: ["anytime", "day", "week", "month", "year"],
@@ -173,7 +174,7 @@ describe("search page load", () => {
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0&engines=brave",
+      location: "./search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     await load(event("q=garden&category=news&page=3&language=fr&freshness=month&safeSearch=0"));
@@ -216,7 +217,7 @@ describe("search page load", () => {
     });
     await expect(load(event("q=garden"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2&engines=brave",
+      location: "./search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     const explicit = await load(event("q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0"));

@@ -1,0 +1,28 @@
+# Mail to the outside, off until its Secret exists (README, Send mail to the outside). Mailpit then goes on catching
+# every message, and passes those to the addresses on the list to the provider. deploy.sh adds this to ../app.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources: [network.yaml]
+patches:
+  - target: { kind: Deployment, name: mailpit }
+    patch: |-
+      # As for the others that ask for public names (../app/kustomization.yaml).
+      - { op: add, path: /spec/template/spec/dnsConfig, value: { options: [{ name: ndots, value: "1" }] } }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MP_SMTP_RELAY_CONFIG, value: /run/secrets/relay/relay.json }
+      # Errors only: at its start it would log the list below, which holds real people's addresses.
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: MP_QUIET, value: "true" } }
+      # Not `allowed-recipients` in that file: Mailpit asks it only for messages released by hand (v1.35.1
+      # internal/smtpd/relay.go, autoRelayMessage).
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: MP_SMTP_RELAY_MATCHING, valueFrom: { secretKeyRef: { name: mail-relay, key: matching } } }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: relay, mountPath: /run/secrets/relay, readOnly: true }
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: relay
+          secret: { secretName: mail-relay, defaultMode: 0440, items: [{ key: relay.json, path: relay.json }] }
