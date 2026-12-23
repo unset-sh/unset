@@ -353,7 +353,8 @@ PDS and agent's consent in the app; every session, app's grant and app password 
 plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again. Tap reads the PDS afresh.
 
 **Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
-still knows what members chose since, so every page that is not public there stays closed until its member chooses again,
+still knows what members chose since, so every page that is not public there, or not confirmed yet, stays closed until its
+member chooses again,
 and a card they closed in the app since stays hidden in its older versions. Every other page is shown only once its record
 has been read again. **If that database is lost, those choices are lost with it:** a page that was public at the backup is
 public again. Tell all members before you open the edge, by e-mail or wherever they can read it: "We had to restore a backup of <time>. What
@@ -369,7 +370,8 @@ you changed since is gone. Please look at who can see your profile and each card
   chooses again.
 - An account deleted on the PDS alone, and what moderators decided since: takedowns must be made again.
 - Somebody who deleted their account and signed up again under the same DID is deleted again.
-- The group host's record of who was signed out everywhere, and which apps are told of changes in a space.
+- On the group host: who was let in or put out of a community since, and which apps are told of changes in a space. A pass
+  for a space that it gave out after the backup goes on until it runs out.
 - An access token that the PDS gave out before goes on until it runs out, two hours at most. The edge is closed meanwhile
   for as long as the restore takes, not longer.
 
@@ -386,12 +388,17 @@ you changed since is gone. Please look at who can see your profile and each card
 
 - **In Docker, all of it,** restic included: `bun run check:k3s-backup`, from the repository
   root, with made-up members and a PDS that goes on writing. Run it after a change to the backup.
-- **On this cluster, all but restic,** whose image no node had: in a namespace of its own on 23 December 2026, with a
-  plain copy in restic's place. The databases, the PDS and the group host were deleted with their volumes. Once
-  empty ones stood, the Jobs took 17 seconds: 93 tables with the same rows and rights, 8 accounts with their passwords and pictures, and the
-  group host with its keys. An account deleted after the backup was due for deletion again, and its sessions had ended.
-- **Not tried:** restic's own steps and the store on this cluster, RustFS's volume, a community on the group host, the API
-  deleting those accounts after a restore, and any amount of data like a real site's.
+- **On this cluster, `restore.sh` whole, but without restic,** whose image no node had: on 23 December 2026 in namespaces of its
+  own, with a plain copy in restic's place, made-up members, and stand-ins for the API, web, the indexer, Tap and Traefik.
+  - The last list could not be taken: it stopped, closed. With the named choice it went on.
+  - An account deleted while the last backup ran was due for deletion, and the edge stayed closed until it was gone.
+  - It was killed while loading and while switching. The first needed a new name, the same `start` finished the second.
+  - Nobody was signed in afterwards, in the app or on the PDS, whose sessions of before were refused.
+  - A page made private after the backup was public on the restored PDS and stayed its member's alone in the app.
+  - `back` brought the state of before, and `open` opened it.
+- **Not tried:** restic's own steps and the store on this cluster, a community on the restored group host, the API itself
+  deleting those accounts, `deploy.sh` between the two steps (its services were applied by hand), a database that is really
+  lost, and any amount of data like a real site's.
 
 ## Open it
 
