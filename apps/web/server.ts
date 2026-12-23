@@ -238,8 +238,9 @@ function serve(req: IncomingMessage, res: ServerResponse): void {
     void agentCall(req, res, note.agentLane, reqId).catch((error: unknown) => {
       if (res.destroyed) return; // the agent left, which ends its call
       log.logError(error);
-      if (!res.headersSent) res.writeHead(500, { "content-type": "text/plain; charset=utf-8" });
-      res.end();
+      // Cut off, so the agent does not take the part it has for the whole answer.
+      if (res.headersSent) return void res.destroy();
+      res.writeHead(500, { "content-type": "text/plain; charset=utf-8" }).end();
     });
     return;
   }
