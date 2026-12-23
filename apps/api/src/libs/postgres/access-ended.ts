@@ -220,6 +220,14 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
         RETURNING 1`);
       return moved.length > 0;
     },
+    async tellLater({ actor, other, action }) {
+      // One statement for whichever version there is: an ask that comes right after it keeps the note (`begin`).
+      const noted = await db.execute(sql`
+        UPDATE app.access_ended SET attempt = ${TO_TELL[action]}
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND state = 'pending'
+        RETURNING 1`);
+      return noted.length > 0;
+    },
     async clear({ actor, other, action, version }) {
       const gone = await db.execute(sql`
         DELETE FROM app.access_ended

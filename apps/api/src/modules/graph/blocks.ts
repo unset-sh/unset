@@ -83,8 +83,9 @@ export function createBlocks(
     // noted before they are off the list, or a try cut off in between would leave nobody to tell.
     const followers = await members.list(me, "sh.unset.space.followers");
     const followed = attempt === FOLLOWED || (followers.ok && followers.value.includes(other));
-    // Not noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
-    if (followed) await ended.update(each, { state: "pending", attempt: FOLLOWED }).catch(() => false);
+    // The same block asked for again meanwhile takes over, and finds them off the list, so the note is for that one. Not
+    // noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
+    if (followed) await ended.tellLater(each).catch(() => false);
     const off = await takeOff(me, other);
     const untold = await askElsewhere(() => untellBoth(me, other), false);
     if (!off.ok) return off;

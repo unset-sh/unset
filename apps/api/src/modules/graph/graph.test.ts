@@ -362,6 +362,62 @@ describe("ending something with somebody whose server is slow", () => {
     expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
   });
 
+  test("a follow that is gone right before it is deleted is not deleted, and the rest is done", async () => {
+    const { ports, list } = await both();
+    const { own } = ports;
+    const deleted: string[] = [];
+    const graph = createGraph({
+      ...ports,
+      own: {
+        ...own,
+        put: async (did, collection, rkey, record) => {
+          const kept = await own.put(did, collection, rkey, record);
+          if (collection === "sh.unset.graph.delivery") await own.remove(A, "sh.unset.graph.follow", B);
+          return kept;
+        },
+        remove: (did, collection, rkey) => {
+          deleted.push(collection);
+          return own.remove(did, collection, rkey);
+        },
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    expect(deleted).not.toContain("sh.unset.graph.follow");
+    expect(list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
+  test("one nobody had seen is told of also when it is ended again before that is noted", async () => {
+    const made = await both();
+    const { own, ended } = made.ports;
+    let looks = 0;
+    const graph = createGraph({
+      ...made.ports,
+      isElsewhere: () => Promise.resolve(true),
+      own: {
+        ...own,
+        get: (did, collection, rkey) =>
+          did === A && collection === "sh.unset.graph.follow" && looks++ === 0
+            ? Promise.resolve({ ok: true, value: null })
+            : own.get(did, collection, rkey),
+        put: async (did, collection, rkey, record) => {
+          if (collection === "sh.unset.graph.delivery")
+            await ended.begin({
+              actor: A,
+              other: B,
+              askedAt: made.ports.now(),
+              actions: ["unfollow"],
+              records: { unfollow: null },
+            });
+          return own.put(did, collection, rkey, record);
+        },
+      },
+    });
+    await graph.end(A, B, "follow");
+    expect(await own.get(A, "sh.unset.graph.follow", B)).toEqual({ ok: true, value: null });
+    expect((await made.graph.reconcile(A)).ok).toBe(true);
+    expect(made.list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
   test("a follow another app makes while one made here is taken back is not deleted", async () => {
     const { ports } = world();
     const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };
@@ -1089,6 +1145,35 @@ describe("blocks and mutes", () => {
     notices.untell = untell;
     expect(await graph.block(A, B)).toEqual({ ok: true, value: { waiting: false } });
     expect(told()).toHaveLength(1);
+  });
+
+  test("a block asked for again right after the follower was seen on the list still tells them", async () => {
+    const { graph, ports, list, spaces } = world();
+    await graph.ask(B, A, "follow");
+    let again = false;
+    const first = createGraph({
+      ...ports,
+      isElsewhere: () => Promise.resolve(true),
+      members: {
+        ...ports.members,
+        list: async (did, type) => {
+          const read = await ports.members.list(did, type);
+          if (!again && did === A && type === "sh.unset.space.followers") {
+            again = true;
+            await ports.ended.begin({ actor: A, other: B, askedAt: ports.now(), actions: ["block"] });
+          }
+          return read;
+        },
+      },
+    });
+    await first.block(A, B);
+    expect(again).toBe(true);
+    // The first one takes them off all the same.
+    expect([...list(A, "sh.unset.space.followers")]).toEqual([]);
+    expect((await graph.reconcile(A)).ok).toBe(true);
+    const told = [...spaces.keys()].filter((key) => key.startsWith(`${inboxOf(B)} ${A} sh.unset.graph.notice`));
+    expect(told).toHaveLength(1);
+    expect(await ports.ended.between(A, B)).toEqual([]);
   });
 
   test("a block that could neither take the member off the other's followers nor tell them is finished by a retry", async () => {

@@ -210,6 +210,35 @@ test.each([
 });
 
 test.each([
+  ["block", "followed"],
+  ["unfollow", "untold"],
+] as const)(
+  "a %s asked for again at that moment has it noted that someone is still to be told",
+  async (action, attempt) => {
+    const ended = createAccessEnded(pool);
+    const again = async () => (await ended.begin({ ...ask(), actions: [action] }))?.ended[0] ?? expect.unreachable();
+    const noted = async () => (await ended.between(ACTOR, OTHER)).map((each) => "attempt" in each && each.attempt);
+    const first = await again();
+    const second = await again();
+    expect(await ended.tellLater(first)).toBe(true);
+    expect(await noted()).toEqual([attempt]);
+    // In either order, and with nobody waiting for the other.
+    for (let round = 0; round < 20; round += 1) {
+      for (const each of await ended.between(ACTOR, OTHER)) if ("version" in each) await ended.clear(each);
+      const held = await again();
+      await Promise.all(round % 2 ? [ended.tellLater(held), again()] : [again(), ended.tellLater(held)]);
+      expect(await noted()).toEqual([attempt]);
+    }
+    // What only waits for something else is left as it is, and so is what is over.
+    const last = await again();
+    await ended.update(last, { state: "conflict", attempt: null });
+    expect([await ended.tellLater(second), await noted()]).toEqual([false, [null]]);
+    await ended.clear(last);
+    expect([await ended.tellLater(last), await noted()]).toEqual([false, []]);
+  },
+);
+
+test.each([
   ["end_friendship", "pending", "followed"],
   ["unfollow", "settling", "some version"],
   ["block", "pending", "last"],
