@@ -1068,11 +1068,87 @@ describe("blocks and mutes", () => {
     expect(await graph.side(A, B, "follow")).toEqual({ ok: true, value: "accepted" });
   });
 
+  /** Leaves B `count` notices from `from` that they follow B no more. */
+  const leaveEndings = ({ spaces }: World, from: Did, count: number) => {
+    for (let n = 0; n < count; n++)
+      spaces.set(`${inboxOf(B)} ${from} sh.unset.graph.notice n${n}`, {
+        $type: "sh.unset.graph.notice",
+        subject: B,
+        kind: "follow-ended",
+        createdAt: `2026-12-01T00:00:0${n}Z`,
+      });
+  };
+  /** Has `answer` answer each read of the records of `did`, and counts them. */
+  const readsOf = ({ ports }: World, did: Did, answer: GraphPorts["own"]["get"]) => {
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const { get } = own;
+    const reads = { count: 0 };
+    own.get = (who, collection, rkey) => {
+      if (who !== did) return get(who, collection, rkey);
+      reads.count += 1;
+      return answer(who, collection, rkey);
+    };
+    return reads;
+  };
+
+  test("a follow-ended notice from someone who never followed asks nothing of their server", async () => {
+    const w = world();
+    leaveEndings(w, C, 5);
+    const reads = readsOf(w, C, () => Promise.resolve({ ok: false, failure: "pds_unreachable" }));
+    expect(await w.graph.inbox(B)).toEqual({ ok: true, value: { requests: [], notices: [] } });
+    // Nor does their server being away have the member's next visit wait.
+    expect((await w.graph.reconcile(B)).ok).toBe(true);
+    expect(reads.count).toBe(0);
+  });
+
+  test("a follower's slow server is asked no more once the time of one inbox read is up", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "follow");
+    leaveEndings(w, A, 5);
+    const reads = readsOf(w, A, () => {
+      setSystemTime(Date.now() + 5_000);
+      return Promise.resolve({
+        ok: true,
+        value: { value: { subject: B, state: "accepted", createdAt: "2027-01-01T00:00:00Z" } },
+      });
+    });
+    try {
+      expect((await w.graph.inbox(B)).ok).toBe(true);
+    } finally {
+      setSystemTime();
+    }
+    expect(reads.count).toBe(2);
+    expect([...w.list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
+  test("a follower's server that never answers holds an inbox read up for its time and no longer", async () => {
+    const w = world();
+    await w.graph.ask(A, B, "follow");
+    leaveEndings(w, A, 5);
+    readsOf(w, A, () => new Promise(() => undefined));
+    jest.useFakeTimers();
+    try {
+      let answered: unknown = "waiting";
+      void w.graph.inbox(B).then((load) => (answered = load));
+      for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+      expect(answered).toBe("waiting");
+      jest.advanceTimersByTime(8_000);
+      for (let turn = 0; turn < 200; turn++) await Promise.resolve();
+      expect(answered).toEqual({ ok: true, value: { requests: [], notices: [] } });
+    } finally {
+      jest.useRealTimers();
+    }
+    expect([...w.list(B, "sh.unset.space.followers")]).toEqual([A]);
+  });
+
   test("an old follow-ended notice never lists a follower who was already taken off, even when a read fails", async () => {
-    const { graph, list, ports } = world();
+    const { graph, list, gone, ports } = world();
     await graph.ask(A, B, "follow");
+    // B's side is left to finish, though another app took A off the list already.
+    gone.add(B);
     await graph.end(A, B, "follow");
-    expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
+    gone.delete(B);
+    list(B, "sh.unset.space.followers").delete(A);
     const own = ports.own as { get: GraphPorts["own"]["get"] };
     const get = own.get;
     let reads = 0;

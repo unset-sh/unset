@@ -6,7 +6,7 @@ import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
 import { type Ref, refOf } from "./handshake.ts";
-import { isAnswered, nameOf, ofAttempt, unnamed } from "./ended.ts";
+import { isAnswered, lostFollowers, nameOf, ofAttempt, unnamed } from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -215,6 +215,7 @@ export function createInbox(
     requestId?: string,
     peerRequestId?: string,
     ref?: Ref,
+    until?: number,
   ): Promise<Outcome<boolean | "later" | "quiet" | "waits">> {
     if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
       const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
@@ -228,7 +229,7 @@ export function createInbox(
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
-    if (kind === "follow-ended") return followEnded(me, from, at);
+    if (kind === "follow-ended") return followEnded(me, from, at, until);
     const held = await own.get(me, FOLLOW, from);
     if (!held.ok) return fail(held.failure);
     const created = field(held.value?.value, "createdAt");
@@ -255,21 +256,36 @@ export function createInbox(
    * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
    * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
    * holding up the rest of it. `sure`: it is known that the follow of then is gone (`settleUnfollow`).
+   *
+   * Anyone may leave such a notice, and the server that is asked is theirs. So one from somebody who is not listed, and
+   * whose follow did not end here either, asks it nothing, and a server is not waited for past `until`.
    */
-  async function followEnded(me: Did, from: Did, at: string, sure = false): Promise<Outcome<boolean | "later">> {
+  async function followEnded(
+    me: Did,
+    from: Did,
+    at: string,
+    until = Date.now() + READ_BUDGET_MS,
+    sure = false,
+  ): Promise<Outcome<boolean | "later">> {
+    const theirFollow = async () => {
+      const left = until - Date.now();
+      const late = { ok: false, failure: "pds_unreachable" } as const;
+      return left <= 0 ? late : within(own.get(from, FOLLOW, me), left, late);
+    };
     const watching = await watch(me, from);
-    const theirs = await own.get(from, FOLLOW, me);
+    const listed = await members.list(me, "sh.unset.space.followers");
+    if (!listed.ok) return fail(listed.failure);
+    const wasListed = listed.value.includes(from);
+    if (!sure && !wasListed && !lostFollowers(await ended.of(me), me).has(from)) return { ok: true, value: false };
+    const theirs = await theirFollow();
     if (!theirs.ok && (!sure || theirs.failure === "pds_unreachable"))
       return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
     const since = theirs.ok ? field(theirs.value?.value, "createdAt") : undefined;
     if (theirs.ok && theirs.value !== null && (typeof since !== "string" || since > at))
       return { ok: true, value: false };
-    const listed = await members.list(me, "sh.unset.space.followers");
-    if (!listed.ok) return fail(listed.failure);
-    const wasListed = listed.value.includes(from);
     const dropped = await members.remove(me, "sh.unset.space.followers", [from]);
     if (!dropped.ok) return fail(dropped.failure);
-    const again = await own.get(from, FOLLOW, me);
+    const again = await theirFollow();
     if (!again.ok && sure) return { ok: true, value: true };
     if (!again.ok) {
       if (wasListed) {
@@ -289,7 +305,7 @@ export function createInbox(
 
   /** Takes whoever unfollowed the member off their list, where the follower's own request could not. */
   async function settleUnfollow({ actor, other: me, askedAt }: Ended): Promise<Outcome> {
-    const applied = await followEnded(me, actor, askedAt, true);
+    const applied = await followEnded(me, actor, askedAt, undefined, true);
     if (!applied.ok) return applied;
     return applied.value === "later" ? fail("pds_unreachable") : OK;
   }
@@ -493,6 +509,7 @@ export function createInbox(
             ? String(field(record.value, "peerRequestId"))
             : undefined,
           field(record.value, "portable") === true ? refOf(record.value) : undefined,
+          until,
         );
         if (!applied.ok) return applied;
         if (applied.value === "later") later = true;
