@@ -287,7 +287,7 @@ export function plugin({
             body.keep === true ? "choice" : "member",
           );
           if (result.ok) {
-            // A card for signed-in members reaches them through the page's viewer tuples, recorded here if never before.
+            // A card for signed-in members reaches them through the page's level, recorded here if never before.
             if (result.visibility === "signed-in") await pages.sync(did);
             const published = await audiences.publish(did);
             if (published) {

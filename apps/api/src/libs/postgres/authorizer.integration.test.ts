@@ -1,6 +1,6 @@
 // What the Postgres decision does beside a change, during an erasure and when the database is slow, as the API's own
 // role. The rules themselves are in shared/authz/test-permission-cases.ts, which
-// libs/openfga/permissions.integration.test.ts runs on it.
+// permissions.integration.test.ts runs on it.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ownProfile, principalOf, type ProfileVisibility } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
@@ -258,6 +258,13 @@ describe("a member being erased", () => {
     expect(await read(did)).toBe("allow");
   });
 
+  test("a level still held for an erased member is deleted", async () => {
+    const did = await member("public");
+    await admin(`INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+    await levels.forgetMember(did);
+    expect(await admin(`SELECT count(*) FROM app.profile_level WHERE did = '${did}'`)).toBe("0");
+  });
+
   test("an account that is gone closes the page, with or without a record of the erasure", async () => {
     const did = await member("public");
     await admin(`DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${did}')`);
@@ -273,28 +280,17 @@ describe("a level copied from the index", () => {
   };
   const stranger = principalOf({ did: parseDid(`did:plc:${"z".repeat(24)}`) as Did });
 
-  test("opens the page to nobody but its owner until the record confirms it, and says that is why", async () => {
+  test("opens the page to nobody but its owner until the record confirms it", async () => {
     const did = await copied("public");
     const asked = [
       [VISITOR, "read"],
       [stranger, "read"],
       [stranger, "read_signed_in"],
     ] as const;
-    for (const [who, action] of asked)
-      expect(await authorizer.answer(who, action, ownProfile(did))).toEqual({ decision: "deny", unverified: true });
+    for (const [who, action] of asked) expect(await authorizer.may(who, action, ownProfile(did))).toBe("deny");
     expect(await authorizer.may(principalOf({ did }), "read", ownProfile(did))).toBe("allow");
-    // Denied whatever the level, so the level is not why.
-    expect(await authorizer.answer(stranger, "update", ownProfile(did))).toEqual({
-      decision: "deny",
-      unverified: false,
-    });
-    expect(await authorizer.answer(VISITOR, "read", ownProfile(await copied("signed-in")))).toEqual({
-      decision: "deny",
-      unverified: false,
-    });
     await record(did, "public");
-    for (const [who, action] of asked)
-      expect(await authorizer.answer(who, action, ownProfile(did))).toEqual({ decision: "allow", unverified: false });
+    for (const [who, action] of asked) expect(await authorizer.may(who, action, ownProfile(did))).toBe("allow");
   });
 
   test("is counted apart from those confirmed and those missing, erased members and outsiders in none", async () => {
@@ -318,8 +314,10 @@ describe("no answer from the database", () => {
     const did = await member("public");
     const hurried = createPostgresAuthorizer({ pool, log, timeoutMs: 100 });
     lines.length = 0;
-    const blocked = admin(`BEGIN; LOCK TABLE app.profile_level IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(0.6); COMMIT`);
-    await Bun.sleep(150);
+    const blocked = admin(`BEGIN; LOCK TABLE app.profile_level IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1.5); COMMIT`);
+    const locked =
+      "SELECT count(*) FROM pg_locks WHERE relation = 'app.profile_level'::regclass AND mode = 'AccessExclusiveLock' AND granted";
+    while ((await admin(locked)) !== "1") await Bun.sleep(10);
     const started = performance.now();
     expect(await hurried.may(VISITOR, "read", ownProfile(did))).toBe("unavailable");
     expect(performance.now() - started).toBeLessThan(400);

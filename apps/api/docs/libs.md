@@ -6,7 +6,7 @@ params:
   doc_kind: explanation
 ---
 
-`src/libs/` holds our adapters to outside systems: Postgres, OpenFGA, Valkey, mail, the PDS, the chat homeserver and
+`src/libs/` holds our adapters to outside systems: Postgres, Valkey, mail, the PDS, the chat homeserver and
 the rest. Ports and adapters calls them adapters; Elysia's project layout calls the folder `libs`. Each folder keeps a
 short header saying what it is for. This page holds the longer explanations behind some of them, how shared clients are
 registered, and the rule every queue between services follows.
@@ -349,8 +349,9 @@ returns after the commit.
   and cause stay out, because a database error can hold a member's data.
 - **`jobsExhausted`** counts the jobs that gave up in the last 24 hours, at most 100 of each kind. A later success does not
   lower it. The health answer waits a second for it at most, then leaves it out.
-- **Shutdown** aborts the runs and waits up to five seconds, before the process ends. The job is done by the other copy
-  or after the restart.
+- **Shutdown** comes in two parts. `stopWork` aborts the runs and waits up to five seconds; the job is done by the other
+  copy or after the restart. `stop` leaves the queue once the last request has ended, so one that finishes meanwhile can
+  still ask for a job. A plugin event under way to the queue is waited for, as no row holds it.
 
 BullMQ needs [ioredis](https://github.com/redis/ioredis), because Bun's client gives up after about 30 seconds without a
 server. Nothing else uses it. A finished job is kept for 15 minutes, at most 120,000 of them, and a failed one for a
@@ -510,8 +511,8 @@ for each device. Each token lives only for the call that uses it.
 
 ## Page work
 
-Some of what a page needs happens in other places than Postgres: at the member's PDS, in their audiences' spaces, and in
-OpenFGA. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
+Some of what a page needs happens in other places than Postgres: at the member's PDS and in
+their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
 inside the API.
 
 Three tables remember what is left; the queue holds DIDs and nothing else.
@@ -554,15 +555,15 @@ flowchart TD
 - **The page's lease is held throughout** (`shared/documents/page-lease.ts`), for five minutes at most. A try waits 20 seconds
   for it, longer than a killed process's lease lasts. A process that lost the lease is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
-- **What one try does** (`modules/page/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
-  narrows the page, finishes unfinished changes, brings both stores to the level the page record holds, moves the cards
+- **What one try does** (`modules/page/page-job.ts` `syncPage`): it finishes unfinished changes, records the level
+  the page record holds, moves the cards
   that level puts elsewhere, reading public pictures through the same Ozone check as the API, and publishes the audiences'
   copies when a card moved or a publication is owed.
 - **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
   its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
   (`page.closed_unread`) until it can be read.
-- **Recording a level queues the page beforehand,** due a minute later, and takes that back once both stores have the
-  level (`wiring/authz.ts`, `page-changes.ts` `ahead` and `finished`), unless anything else queued the page.
+- **A level is recorded in one statement** (`libs/postgres/authorizer.ts`), and the later read of the page record wins. A
+  level whose own record has not confirmed it opens the page to nobody else.
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
 - **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so

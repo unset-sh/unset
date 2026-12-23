@@ -71,7 +71,6 @@ if (import.meta.main) {
     },
     packages: { file: () => Promise.resolve("module") },
     store: installations,
-    projection: { project: nothing },
     runner: createPluginRunner({ url: options.runner, timeoutMs: 20_000 }),
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
     core: {
@@ -91,12 +90,21 @@ if (import.meta.main) {
     mayOpen: () => Promise.resolve("allow"),
     data: memoryData(new Map()),
   });
-  const raise = wirePluginEvents({ log, installations, plugins }, jobs);
-  process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
+  const events = wirePluginEvents({ log, installations, plugins }, jobs);
+  // As main.ts stops.
+  process.on("SIGTERM", () => {
+    const stop = async () => {
+      await jobs.stopWork();
+      await events.raised();
+      await jobs.stop();
+      process.exit(0);
+    };
+    void stop();
+  });
   // An event raised before the queue was first reached is dropped, as in an outage.
   while ((await jobs.exhausted()) === undefined) await Bun.sleep(20);
   for await (const line of console) {
     const [member = "", at = ""] = line.split("/");
-    raise(parseDid(member) as Did, CHANGED, new Date(at));
+    events.raise(parseDid(member) as Did, CHANGED, new Date(at));
   }
 }

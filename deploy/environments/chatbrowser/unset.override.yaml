@@ -36,7 +36,6 @@ services:
     image: unset-chatbrowser-api:dev
     env_file:
       - ../../environments/chatbrowser/secrets/chat.env
-      - ../../environments/chatbrowser/secrets/openfga.env
     environment:
       <<: [*dev, *postgres]
       UNSET_SERVICE: backend
@@ -49,8 +48,6 @@ services:
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       WEB_ORIGIN: https://local.unset.sh
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
-      OPENFGA_URL: http://openfga:8080
-      OPENFGA_KEY_FILE: /run/secrets/openfga_key
       PLC_URL: https://plc.local.unset.sh/
       MODERATION_SERVICE_DID: did:web:ozone.local.unset.sh
       OZONE_URL: http://ozone:3000
@@ -91,7 +88,6 @@ services:
       - better_auth_secret
       - seal_keyring
       - atproto_oauth_keyset
-      - openfga_key
       - pds_ca_cert
       - chat_ticket_signing_key
       - chat_erase_signing_key
@@ -100,7 +96,6 @@ services:
     networks: [app, data, pds, chat, media-delete, images]
     depends_on:
       migrate: { condition: service_completed_successfully }
-      openfga: { condition: service_healthy }
 
   web:
     image: unset-chatbrowser-web:dev

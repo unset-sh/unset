@@ -1,6 +1,6 @@
 // The staging configuration keeps the health and metrics ports internal: the indexer keeps its health check, no
-// service publishes a host port, Traefik routes to neither metrics port, and health.test.ts tests OpenFGA with
-// staging's own metrics flags. It also carries the PDS and Tap settings that ../atproto proves on running containers.
+// service publishes a host port, and Traefik does not route to Synapse's metrics port.
+// It also carries the PDS and Tap settings that ../atproto proves on running containers.
 import { expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -22,8 +22,7 @@ test("the indexer keeps the image's health check", () => {
   expect(services.indexer?.healthcheck?.disable).not.toBe(true);
 });
 
-test("openfga and synapse publish no port", () => {
-  expect(services.openfga?.ports).toBeUndefined();
+test("synapse publishes no port", () => {
   expect(services.synapse?.ports).toBeUndefined();
 });
 
@@ -44,12 +43,12 @@ test("Tap and the indexer read the same admin password from a secret file", () =
   expect(services.indexer?.environment?.TAP_ADMIN_PASSWORD_FILE).toBe(secret.target);
 });
 
-test("traefik routes to neither metrics port", () => {
-  const routed = (text: string) => /openfga:2112|synapse:9000/.test(text);
+test("traefik does not route to synapse's metrics port", () => {
+  const routed = (text: string) => /synapse:9000/.test(text);
   const files = readdirSync(join(staging, "traefik")).filter((name) => name.endsWith(".yaml"));
   expect(files).toContain("web.yaml");
   expect(files.filter((file) => routed(readFileSync(join(staging, "traefik", file), "utf8")))).toEqual([]);
-  for (const planted of ["url: http://openfga:2112", "url: http://synapse:9000"]) expect(routed(planted)).toBe(true);
+  expect(routed("url: http://synapse:9000")).toBe(true);
 });
 
 test("traefik routes to the public services alone, and the API takes no caller without a certificate", () => {
@@ -81,11 +80,4 @@ test("traefik routes to the public services alone, and the API takes no caller w
   // Outside dev and test the API refuses to start without this CA (apps/api/src/config.ts).
   expect(services.api?.environment?.UNSET_ENV).toBe("prod");
   expect(services.api?.environment?.INTERNAL_TLS_CLIENT_CA_FILE).toBe("/run/secrets/api_client_ca");
-});
-
-test("the health stack runs openfga with staging's metrics flags", () => {
-  const flags = (command: string[] | undefined) => (command ?? []).filter((arg) => arg.startsWith("--metrics-"));
-  const tested = read(join(import.meta.dir, "compose.yaml")).services.openfga?.command;
-  expect(flags(services.openfga?.command)).toEqual(["--metrics-enabled=true", "--metrics-addr=0.0.0.0:2112"]);
-  expect(flags(tested)).toEqual(flags(services.openfga?.command));
 });

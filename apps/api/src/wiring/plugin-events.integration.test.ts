@@ -276,6 +276,27 @@ test.each(["kill", "terminate"] as const)(
   60_000,
 );
 
+test("an event raised just before the process stops is run by the next one", async () => {
+  runner.answerWith(DONE);
+  await store.save(ALICE, "notes", HELD);
+  const first = start();
+  await settled(first);
+  const at = moment();
+  // Whose plugins hold the event cannot be read until after the stop began.
+  const locked = postgres.sql(
+    database,
+    "BEGIN; LOCK TABLE app.plugin_installation IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1); COMMIT",
+  );
+  await Bun.sleep(200);
+  await first.raise(ALICE, at);
+  await Bun.sleep(200);
+  expect(await first.terminate()).toBe(0);
+  await locked;
+  expect(first.logged("plugin.event_raise_failed")).toEqual([]);
+  start();
+  await until(() => runsAt(at).length === 1);
+}, 60_000);
+
 /** The texts in the member's inbox, oldest first. */
 const inbox = async (did: Did) =>
   (

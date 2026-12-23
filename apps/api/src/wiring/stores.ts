@@ -1,4 +1,4 @@
-// What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, OpenFGA, the two Valkeys,
+// What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, who decides permissions, the two Valkeys,
 // unset's service identity and the public read of members' pages.
 import { exitOnConfigError } from "@unset-sh/server-kit";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
@@ -31,12 +31,8 @@ export async function wireStores({ config, log }: Base) {
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );
-  // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
-  const { authz, authorizer, publicPages, facts, queued, pluginProjection, finishComparison } = wireAuthz(
-    config,
-    log,
-    pool,
-  );
+  // Every decision on who may do what goes through `authorizer`; each page change records the level it reads.
+  const { authorizer, publicPages, facts } = wireAuthz(log, pool);
   const valkeys = createValkeys(config);
   const { cache: valkey, queue: queueValkey, queueOptions } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
@@ -62,13 +58,9 @@ export async function wireStores({ config, log }: Base) {
     serviceIdentity,
     publicGuard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
     groupGrants: createGroupGrantStores<SavedSession>({ pool, sealer: runtime.sealer, log }),
-    authz,
     authorizer,
     publicPages,
     facts,
-    queued,
-    pluginProjection,
-    finishComparison,
     valkeys,
     valkey,
     queueValkey,

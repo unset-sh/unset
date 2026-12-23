@@ -7,7 +7,6 @@ resources:
   - setup.yaml
   - ../../../services/postgres/kubernetes.yaml
   - ../../../services/valkey/kubernetes.yaml
-  - ../../../services/openfga/kubernetes.yaml
   - ../../../services/rustfs/kubernetes.yaml
   - ../../../services/mailpit/kubernetes.yaml
   - ../../../services/atproto/kubernetes.yaml
@@ -15,7 +14,7 @@ resources:
 generatorOptions:
   labels: { unset.sh/phase: config }
 configMapGenerator:
-  # UNSET_COMMIT, the OpenFGA ids and the plugin package id come from local/.
+  # UNSET_COMMIT and the plugin package id come from local/.
   - { name: release, literals: [UNSET_ENV=prod] }
   - name: postgres-client
     literals:
@@ -55,7 +54,6 @@ configMapGenerator:
   - { name: plugin-data-files, files: [../../../services/rustfs/plugin-data/api-policy.json] }
   - { name: plugin-publish, files: [../../../services/unset/plugin-store/publish.ts] }
   - { name: await-policy, files: [../../../services/unset/await-policy.ts] }
-  - { name: openfga-setup, files: [../../../services/openfga/create-store.ts] }
   - { name: pds-setup, files: [../../chatbrowser/pds-accounts.ts] }
 patches:
   # The callers of public names ask for them as written. By default a name with fewer than five dots is first tried

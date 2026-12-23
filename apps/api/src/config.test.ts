@@ -60,24 +60,6 @@ describe("plugins", () => {
   });
 });
 
-describe("OpenFGA URL", () => {
-  const holds = (config: Record<string, unknown>) =>
-    backendConfig.rules.find((rule) => rule.key === "OPENFGA_URL")?.holds(config as never) ?? false;
-
-  test("dev_and_test_may_use_plain_http", () => {
-    for (const env of ["dev", "test"]) {
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(true);
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    }
-  });
-
-  test("prod_refuses_plain_http", () => {
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(false);
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    expect(holds({ OPENFGA_URL: "http://openfga.internal/" })).toBe(false);
-  });
-});
-
 describe("OAuth deployment settings", () => {
   const rule = () => backendConfig.rules.find((entry) => entry.key === "WEB_ORIGIN");
 
@@ -260,7 +242,7 @@ describe("the indexer", () => {
   test("logs in as `indexer` unless told otherwise, and holds nothing of the API's", () => {
     expect(indexerConfig.fields.PG_USER.default).toBe("indexer");
     const keys = Object.keys(indexerConfig.fields);
-    for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
+    for (const key of ["PG_AUTH_PASSWORD", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
       expect(keys).not.toContain(key);
   });
 });

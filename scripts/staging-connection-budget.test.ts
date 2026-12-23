@@ -37,7 +37,6 @@ const POOLS: Record<string, () => number> = {
   indexer: () => setting("indexer", indexerConfig, "PG_POOL_MAX"),
   "chat-door": () => setting("chat-door", chatDoorConfig, "PG_POOL_MAX"),
   migrate: () => 2,
-  openfga: () => Number(compose.services.openfga?.environment?.OPENFGA_DATASTORE_MAX_OPEN_CONNS),
 };
 
 test("every pool, of three APIs mid-restart, and the superuser slots fit under max_connections", () => {
@@ -66,12 +65,8 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
 
 test("every service that reaches the app Postgres is counted", () => {
   const onPostgres = Object.entries(compose.services)
-    .filter(
-      ([, service]) =>
-        service.environment?.PG_HOST === "postgres" || service.environment?.OPENFGA_DATASTORE_ENGINE === "postgres",
-    )
-    .map(([name]) => name)
-    .filter((name) => name !== "openfga-migrate");
+    .filter(([, service]) => service.environment?.PG_HOST === "postgres")
+    .map(([name]) => name);
   expect(onPostgres.filter((name) => !(name in POOLS))).toEqual([]);
 });
 
@@ -125,12 +120,11 @@ test("on K3s the pools of three APIs, one still stopping, fit what their logins 
   expect(asBackend).toBeLessThanOrEqual(limits.backend ?? 0);
   expect(asAuth).toBeLessThanOrEqual(limits.backend_auth ?? 0);
 
-  // This environment has no chat door, and deploy.sh has rolled OpenFGA before it starts on the API.
+  // This environment has no chat door.
   expect(workloads.map(({ metadata }) => metadata.name)).not.toContain("chat-door");
   const indexer = set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX"));
-  const openfga = (named("openfga").replicas ?? 1) * set("openfga", "OPENFGA_DATASTORE_MAX_OPEN_CONNS");
   const [MIGRATE, SUPERUSER] = [2, 3];
   const postgres = await Bun.file(join(root, "services", "postgres", "kubernetes.yaml")).text();
   const most = Number(/max_connections: "(\d+)"/.exec(postgres)?.[1]);
-  expect(asBackend + asAuth + indexer + openfga + MIGRATE + SUPERUSER).toBeLessThanOrEqual(most);
+  expect(asBackend + asAuth + indexer + MIGRATE + SUPERUSER).toBeLessThanOrEqual(most);
 });

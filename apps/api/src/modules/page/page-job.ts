@@ -6,9 +6,9 @@ import type { PageFinished } from "./finish-narrowings.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 /**
- * How one try at a page ended. `cards`: its level is right in both stores, and a card or a copy is not where it belongs.
+ * How one try at a page ended. `cards`: its level is right, and a card or a copy is not where it belongs.
  * `unread`: the page could not be read, so its level may be out of date; `closed`: nor for a day, and it is its owner's
- * alone from now on. `unsettled`: a store or the page's lock failed, so OpenFGA may hold another level than Postgres.
+ * alone from now on. `unsettled`: a store or the page's lock failed, so its level may be out of date.
  * `waits`: its level is right, and the rest needs the member to sign in again.
  */
 export type PageSync = "done" | "cards" | "unread" | "closed" | "unsettled" | "waits";
@@ -49,16 +49,14 @@ export const reportPageTry =
   };
 
 /**
- * One page's sync, all of it under the page's own lock: OpenFGA is brought to the level Postgres holds, which needs
- * nothing from the member's PDS, then the page's unfinished changes are carried on, both stores brought to the level its
- * record holds, its cards moved to match and what its audiences are owed published (modules/page/finish-narrowings.ts).
- * A page that stays unread for a day is closed: its level is a day old, and the index the page is shown from is no
- * better, since both missed the same change. Postgres closes it whether OpenFGA answers or not.
+ * One page's sync, all of it under the page's own lock: the page's unfinished changes are carried on, it is held to the
+ * level its record has, its cards moved to match and what its audiences are owed published
+ * (modules/page/finish-narrowings.ts). A page that stays unread for a day is closed: its level is a day old, and the
+ * index the page is shown from is no better, since both missed the same change.
  */
 export const syncPage =
   ({
     whose,
-    repair,
     finish,
     close,
     forget,
@@ -66,7 +64,6 @@ export const syncPage =
     failed,
   }: {
     readonly whose: (did: Did) => Promise<"member" | "erased" | "outsider">;
-    readonly repair: (did: Did) => Promise<void>;
     readonly finish: (did: Did) => Promise<PageFinished | "waits">;
     /** Closes the page once it has gone unread for a day; whether it did. */
     readonly close: (did: Did) => Promise<boolean>;
@@ -76,28 +73,17 @@ export const syncPage =
     readonly failed: () => void;
   }) =>
   async (did: Did, signal: AbortSignal): Promise<PageSync> => {
-    const repaired = () =>
-      repair(did).then(
-        () => true,
-        () => {
-          failed();
-          return false;
-        },
-      );
     try {
       const work = async (): Promise<PageSync> => {
         // The lock can take longer to get than the process has left.
         signal.throwIfAborted();
-        const owner = await whose(did);
-        if (owner !== "member") await forget(did);
-        if (owner === "outsider") return "done";
-        const settled = await repaired();
-        if (owner === "erased") return settled ? "done" : "unsettled";
+        if ((await whose(did)) !== "member") {
+          await forget(did);
+          return "done";
+        }
         const finished = await finish(did);
         if (finished !== "unread") return finished;
-        if (!(await close(did))) return settled ? "unread" : "unsettled";
-        await repaired();
-        return "closed";
+        return (await close(did)) ? "closed" : "unread";
       };
       return await locked(did, work, signal);
     } catch {

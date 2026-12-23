@@ -64,10 +64,8 @@ COPY tsconfig.base.json /app/
 COPY apps/api/tsconfig.json ./
 # The sources; Dockerfile.dockerignore keeps the tests and fakes out.
 COPY apps/api/src src
-# packages/authz, which the server imports through the workspace link: its sources, without their tests, and the
-# model they were tested with.
+# packages/authz, which the server imports through the workspace link: its sources, without their tests.
 COPY packages/authz/src /app/packages/authz/src
-COPY packages/authz/model /app/packages/authz/model
 # The card board's size limits the page save checks (@unset-sh/card-grid).
 COPY packages/card-grid/src /app/packages/card-grid/src
 # The config loader and log scrubber every entrypoint imports (@unset-sh/server-kit).

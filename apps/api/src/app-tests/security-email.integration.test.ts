@@ -46,7 +46,6 @@ async function startApi(): Promise<Api> {
     secret: new Secret(SECRET),
     webOrigin: "http://127.0.0.1:5173",
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),

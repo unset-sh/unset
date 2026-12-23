@@ -5,7 +5,7 @@ Status: proposed. Date: 2026-12-22.
 ## Context
 
 Making a card or a page less open takes several writes: the audiences' spaces, the member's personal space, their public
-repo, and the page level that Postgres and OpenFGA decide by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
+repo, and the page level that Postgres decides by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
 answer lost, or be the last thing a process does.
 
 Before this decision a change that failed part way left the public copy in place, and nothing that read the repo or the

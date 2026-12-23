@@ -4,7 +4,6 @@
 import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
-import { openFgaFields } from "./libs/openfga/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
@@ -14,7 +13,6 @@ import {
   int,
   isDevOrTest,
   list,
-  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
@@ -256,12 +254,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
   /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 3 }),
   ...sealFields,
-  ...openFgaFields,
-  /**
-   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
-   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
-   */
-  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.

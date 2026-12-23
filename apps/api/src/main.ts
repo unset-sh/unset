@@ -8,7 +8,6 @@ import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgr
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
-import { authzSeed } from "./libs/openfga/create.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
@@ -74,8 +73,6 @@ const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugi
 const clients = {
   db: stores.database,
   authDatabase: stores.authDatabase,
-  authorizer: stores.authorizer,
-  openfgaSeed: authzSeed(config),
   valkey: stores.valkeys,
 };
 
@@ -105,9 +102,13 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
+    await Promise.all([jobs?.stopWork(), housekeeping.stop(), stores.finishRenewals()]);
   },
-  stores.finishComparison,
+  // A request that finishes meanwhile can still ask for a job, so the queue is left last.
+  async () => {
+    await plugins.pluginEventsRaised();
+    await jobs?.stop();
+  },
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
