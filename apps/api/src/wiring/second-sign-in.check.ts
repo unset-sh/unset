@@ -202,7 +202,8 @@ describe("a second sign-in", () => {
     });
     open.push(auth);
     const sessions = sessionsOver(api, auth);
-    const nonce = `${"A".repeat(42)}Q`;
+    // A browser of its own: the sign-ins of `signInOver` all come from one that has started none by name.
+    const nonce = `${"B".repeat(42)}Q`;
     /** What the server sends the browser back with, once the member agreed. */
     const agreed = async (started: { ok: boolean; url?: string } | "no_session") => {
       if (started === "no_session" || started.url === undefined) throw new Error("not started");
