@@ -21,7 +21,7 @@ type Profile = sh.unset.actor.profile.Main;
 - `lexicons/sh/unset/<name>.json`: the schemas, laid out by NSID, with `lexicons.json` in this package beside
   them (the `@atproto/lex` per-package layout). The package, its generated code and the `sh.unset`
   documents are MIT (`LICENSE`; `lexicons/LICENSE` covers the documents where they are copied on their own), except
-  the upstream `com.atproto` documents below, which keep their own licence.
+  the upstream `com.atproto` and `community.lexicon` documents below, which keep their own licence.
 - `src/gen/`: git-ignored types and validators written by `lex build` (<https://www.npmjs.com/package/@atproto/lex>), with the module
   lines sorted by `scripts/sort-generated.ts`, since the builder writes them in the order the file system lists the schemas.
   A clean checkout and a second run give the same bytes (`scripts/generate.test.ts`). They import only `@atproto/lex-schema` at run time.
@@ -36,7 +36,12 @@ No other package imports `@atproto/lex-*` (the root `.dependency-cruiser.cjs`). 
 `lexicons/com/atproto/` holds the published documents our schemas refer to and the methods the API calls with a generated
 type. Each is identified by the CID in `lexicons.json`; none is edited here, and each keeps its upstream licence. They sit
 in `lexicons/` so `lex build` can resolve references to them, and `src/atproto.ts` exports them as
-`@unset-sh/lexicons/atproto`, apart from the `sh.unset` entry point. To add one, run `lex install <nsid>` (`@atproto/lex`,
+`@unset-sh/lexicons/atproto`, apart from the `sh.unset` entry point.
+
+`lexicons/community/lexicon/` holds Lexicon Community's documents (<https://tangled.org/lexicon.community/lexicons>, MIT) on the
+same terms, exported by `src/community.ts` as `@unset-sh/lexicons/community`.
+
+To add an upstream document, run `lex install <nsid>` (`@atproto/lex`,
 a dev dependency) in a copy of this folder, bring the new files and `lexicons.json` back, and record the shapes with
 `bun scripts/lexicon-compat.ts --update`. In this folder itself `lex install` deletes every file in
 `lexicons/` that `lexicons.json` does not list, which includes all the `sh.unset` documents, so restore them from Git
