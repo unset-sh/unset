@@ -5,7 +5,7 @@ import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { isRecordFile, parseImageRecord } from "../../shared/records/image.ts";
-import type { ScreenedAvatarPort } from "../../modules/image/contracts.ts";
+import type { FoundPictureScreen } from "../../modules/image/contracts.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import { parseDid } from "../../shared/identity/index.ts";
@@ -26,7 +26,7 @@ export type PublicImageOptions = {
   readonly fileFetch: Fetch;
   readonly identity: Pick<Identity, "pdsOf">;
   /** What of an avatar's file may be shown, as WebP. */
-  readonly avatar: ScreenedAvatarPort;
+  readonly avatar: FoundPictureScreen;
 };
 
 export function createPublicImages(options: PublicImageOptions) {

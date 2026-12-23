@@ -12,7 +12,7 @@ import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { MAIN_PAGE } from "../shared/documents/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
-import { createScreenedAvatars } from "../modules/image/avatars.ts";
+import { createFoundPictures } from "../modules/image/found-pictures.ts";
 import { REASON_TYPES } from "../shared/reports/report.ts";
 import type { HeldPictures } from "./held-pictures.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
@@ -29,24 +29,27 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   // each time.
   const reader = createImageWorker(config, "reading");
   const { list, reports } = held;
-  const screenedAvatar = createScreenedAvatars({
-    list,
-    convert: reader === undefined ? undefined : keepConversions(reader),
-    verdicts: held.verdicts,
-    flag:
-      reports === undefined
-        ? undefined
-        : (did) =>
-            reports({
-              subject: { kind: "account", did },
-              reasonType: REASON_TYPES.childSafetyCsam,
-              comment:
-                "An avatar this account set in another app matched the known-abuse hash list. Unset does not show it and kept no copy or evidence.",
-              automated: true,
-            }),
-    matched: (flagged) =>
-      log.warn("picture.screen_matched", { phase: "avatar", kind: flagged ? "flagged" : "not_flagged" }),
-  });
+  // One line for all of them, as the worker has one turn for reading.
+  const convert = reader === undefined ? undefined : keepConversions(reader);
+  const screened = (phase: "avatar" | "card", what: string) =>
+    createFoundPictures({
+      list,
+      convert,
+      verdicts: held.verdicts,
+      flag:
+        reports === undefined
+          ? undefined
+          : (did) =>
+              reports({
+                subject: { kind: "account", did },
+                reasonType: REASON_TYPES.childSafetyCsam,
+                comment: `${what} matched the known-abuse hash list. Unset does not show it and kept no copy or evidence.`,
+                automated: true,
+              }),
+      matched: (flagged) => log.warn("picture.screen_matched", { phase, kind: flagged ? "flagged" : "not_flagged" }),
+    });
+  const screenedAvatar = screened("avatar", "An avatar this account set in another app");
+  const screenedPicture = screened("card", "A picture on this account's cards");
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
@@ -87,6 +90,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
     pictureCheck,
     imageConverter,
     screenedAvatar,
+    screenedPicture,
     verdicts,
     libraryImages,
     privateImages,

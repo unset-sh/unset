@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { NetGuardError } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { didDocument, identityOver } from "./identity.fake.ts";
-import type { ScreenedAvatarPort } from "../../modules/image/contracts.ts";
+import type { FoundPictureScreen } from "../../modules/image/contracts.ts";
 import { createPublicImages } from "./public-image.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -183,7 +183,7 @@ describe("an avatar read", () => {
       { ok: false, reason: "not_found" },
     ] as const;
     for (const answer of answers) {
-      const avatar: ScreenedAvatarPort = async (...asked) => (screened.push(asked), answer);
+      const avatar: FoundPictureScreen = async (...asked) => (screened.push(asked), answer);
       const images = createPublicImages({ fetch, fileFetch: fetch, identity, avatar });
       expect(await images.readAvatar(DID, PNG_CID)).toEqual(answer);
     }

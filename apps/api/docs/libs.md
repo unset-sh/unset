@@ -271,7 +271,7 @@ What a failure means is the caller's choice. A limit never counts an action for 
 | Plugin runs' places                   | The run is refused                                                                       |
 | Reports once                          | The report is sent, possibly twice                                                       |
 | Picture check verdicts                | Checks the picture again                                                                 |
-| Known-abuse screen verdicts           | Screens the avatar again                                                                 |
+| Known-abuse screen verdicts           | Screens the picture again                                                                |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.
@@ -311,11 +311,12 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
 retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
-run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
-their member's events ([below](#plugin-events)).
+run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), one runs plugins for
+their member's events ([below](#plugin-events)), and one screens pictures from other servers
+([domains.md](domains.md#pictures-and-uploads)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
-the exception: no row holds them.
+the exception: no row holds them. A picture's screening has none either: whoever views the picture next asks again.
 
 ```mermaid
 flowchart LR

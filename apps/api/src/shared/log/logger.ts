@@ -219,6 +219,9 @@ const EVENTS = [
   // A new picture matched the known-abuse list (modules/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
+  // The job that screens pictures on cards (modules/image/page-pictures.ts) left one for a later view: its account's
+  // share of the hour, or everyone's, was used up (kind).
+  "picture.screen_limited",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
@@ -235,6 +238,7 @@ const EVENTS = [
   "graph.list_long",
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",
+  "image.screen_later_failed",
   "evidence.handle_failed",
   "trust.refund_failed",
   "chat.block_sync_failed",

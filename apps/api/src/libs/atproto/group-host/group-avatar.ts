@@ -4,7 +4,7 @@
 // screened, as WebP without its metadata.
 import { bytesMatchCid } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
-import type { LibraryImagesPort, ScreenedAvatarPort } from "../../../modules/image/contracts.ts";
+import type { LibraryImagesPort, FoundPictureScreen } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
@@ -30,7 +30,7 @@ export type GroupAvatarOptions = {
   /** The guarded fetch for the file, capped at MAX_GROUP_AVATAR_BYTES. */
   readonly fileFetch: Fetch;
   /** What of the file may be shown, as WebP. */
-  readonly avatar: ScreenedAvatarPort;
+  readonly avatar: FoundPictureScreen;
 };
 
 /** The avatar of `group`, and only when its CID is `expected` if given. */

@@ -44,10 +44,11 @@ export type CommunityImagesPort = (
 ) => ReturnType<LibraryImagesPort["read"]>;
 
 /**
- * An avatar's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse
- * screen cleared it for `account` (avatars.ts). `not_found` for one it refused, so the generated avatar shows.
+ * A picture's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse
+ * screen cleared it for `account` (found-pictures.ts). `not_found` for one it refused, `unavailable` for one it had no
+ * turn for.
  */
-export type ScreenedAvatarPort = (
+export type FoundPictureScreen = (
   bytes: Uint8Array,
   account: Did,
 ) => Promise<
@@ -57,3 +58,19 @@ export type ScreenedAvatarPort = (
 
 /** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
 export type CommunityAvatarsPort = (group: Did, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;
+
+/**
+ * Where a card's picture was read: `owner`'s repo or personal space, or a tab of the community `owner`, as `viewer` may
+ * read it.
+ */
+export type PictureAt = { readonly owner: Did; readonly rkey: string; readonly cid: string } & (
+  { readonly store: "repo" | "space" } | { readonly store: "tab"; readonly viewer: Did | undefined }
+);
+
+/** `FoundPictureScreen` for a card's picture, which is screened later when it had no turn (page-pictures.ts). */
+export type PagePictureScreen = (bytes: Uint8Array, at: PictureAt) => ReturnType<FoundPictureScreen>;
+
+/** One screening counted for `account` this hour, which `giveBack` takes back, or whose share of the hour is used up. */
+export type ScreenCounts = {
+  readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
+};

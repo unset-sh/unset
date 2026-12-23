@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
-import type { ScreenedAvatarPort } from "../../../modules/image/contracts.ts";
+import type { FoundPictureScreen } from "../../../modules/image/contracts.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createGroupAvatars } from "./group-avatar.ts";
 
@@ -14,7 +14,7 @@ const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 type Host = {
   group?: () => Response;
   file?: () => Response;
-  screen?: (bytes: Uint8Array) => Awaited<ReturnType<ScreenedAvatarPort>>;
+  screen?: (bytes: Uint8Array) => Awaited<ReturnType<FoundPictureScreen>>;
 };
 
 function avatars(host: Host = {}) {

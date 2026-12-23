@@ -10,6 +10,7 @@ import { countOne, uncountOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../modules/image/served.ts";
 import type { ConvertedImage } from "../../shared/records/image.ts";
+import type { ScreenCounts } from "../../modules/image/contracts.ts";
 import type { DraftStore, StillSignedIn } from "../../modules/image/upload.ts";
 
 /** How long a draft lasts. */
@@ -52,21 +53,45 @@ export function createDraftStore(
 // Short, so a label or takedown applied in Ozone stops a picture within minutes.
 const VERDICT_S = 300;
 
-/** How long the known-abuse screen's verdict on an avatar is kept. A new list asks again at once. */
+/** How long the known-abuse screen's verdict on a picture is kept. A new list asks again at once. */
 const SCREENED_S = 30 * DAY_S;
 
-/** The known-abuse screen's verdicts on avatars (modules/image/avatars.ts), each good for the `list` it was given by. */
+/** The known-abuse screen's verdicts on pictures from other servers (modules/image/found-pictures.ts), each good for the `list` it was given by. */
 export function createScreenVerdicts(client: ValkeyClient, list: string): CheckVerdicts {
-  return verdictsOf(client, `picture-screen:${list}`, SCREENED_S);
+  return verdictsOf(client, (hash) => `picture-screen:${list}:${hash}`, SCREENED_S);
+}
+
+const HOUR_MS = 60 * 60 * 1000;
+
+/** Pictures the screening job may take in an hour: for one account, and in all. */
+export type ScreenLimits = { readonly account: number; readonly all: number };
+const SCREENS_AN_HOUR: ScreenLimits = { account: 300, all: 3_000 };
+
+/** The screening job's counts (modules/image/page-pictures.ts), on the queue Valkey, which evicts nothing. */
+export function createScreenCounts(
+  queue: ValkeyClient,
+  { account, all }: ScreenLimits = SCREENS_AN_HOUR,
+): ScreenCounts {
+  const countOf = (whose: string) => `picture-screens:${whose}`;
+  return {
+    async start(did) {
+      const [own, every] = [countOf(did), countOf("all")] as const;
+      if (!(await countOne(queue, own, account, HOUR_MS)).ok) return "account";
+      if ((await countOne(queue, every, all, HOUR_MS)).ok) {
+        return { giveBack: async () => void (await Promise.all([uncountOne(queue, own), uncountOne(queue, every)])) };
+      }
+      await uncountOne(queue, own);
+      return "all";
+    },
+  };
 }
 
 /** Picture check verdicts by record and file hash (modules/image/served.ts `CheckVerdicts`), kept five minutes. */
 export function createCheckVerdicts(client: ValkeyClient): CheckVerdicts {
-  return verdictsOf(client, "picture-check", VERDICT_S);
+  return verdictsOf(client, (hash) => `picture-check:${hash}`, VERDICT_S);
 }
 
-function verdictsOf(client: ValkeyClient, kind: string, seconds: number): CheckVerdicts {
-  const key = (hash: string) => `${kind}:${hash}`;
+function verdictsOf(client: ValkeyClient, key: (hash: string) => string, seconds: number): CheckVerdicts {
   return {
     async get(hash) {
       const verdict = await client.get(key(hash));

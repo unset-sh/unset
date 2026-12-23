@@ -1,4 +1,4 @@
-// The known-abuse screen for avatars unset did not make: one another app wrote is matched against the same list as an
+// The known-abuse screen for pictures unset did not make, avatars and those on cards: one another app wrote is matched against the same list as an
 // upload (safety.ts), by the hashes the image worker answers when it converts it. A match is not shown and unset's
 // moderators are told, once for each account and file. No evidence is sealed: the picture was not sent to unset, and
 // all that is known of the request is who looks at it. See docs/domains.md.
@@ -6,18 +6,18 @@ import { createHash } from "node:crypto";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../shared/identity/index.ts";
 import { isWebp } from "../../shared/records/image.ts";
-import type { ScreenedAvatarPort } from "./contracts.ts";
+import type { FoundPictureScreen } from "./contracts.ts";
 import { type HeldList, type MatchFlag, nearestMatch } from "./safety.ts";
 import type { CheckVerdicts } from "./served.ts";
 import type { AvatarConverter } from "./upload.ts";
 
-type Shown = Awaited<ReturnType<ScreenedAvatarPort>>;
+type Shown = Awaited<ReturnType<FoundPictureScreen>>;
 
 /** The key of the screen's verdict on one account's file. */
 export const screenedFile = (account: Did, bytes: Uint8Array) =>
   createHash("sha256").update(`${account} `).update(bytes).digest("hex");
 
-export function createScreenedAvatars(deps: {
+export function createFoundPictures(deps: {
   /** Without a list nothing is shown, as nothing is uploaded; an empty one, on test origins, matches nothing. */
   readonly list: HeldList | undefined;
   readonly convert: AvatarConverter | undefined;
@@ -25,7 +25,7 @@ export function createScreenedAvatars(deps: {
   /** Verdicts already given, by `screenedFile`; without one, or when it cannot answer, the file is screened again. */
   readonly verdicts: CheckVerdicts | undefined;
   readonly matched?: (flagged: boolean) => void;
-}): ScreenedAvatarPort {
+}): FoundPictureScreen {
   const { list, convert, flag, verdicts } = deps;
   const running = new Map<string, Promise<Shown>>();
 

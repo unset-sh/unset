@@ -27,6 +27,7 @@ import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
+import { wirePagePictures } from "./wiring/page-pictures.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { pluginBookmarkLimit } from "./wiring/plugin-bookmarks.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
@@ -52,6 +53,7 @@ const jobs = wireJobs(stores);
 const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
 const uploads = wireUploads(stores, images, heldPictures);
 const communities = wireCommunities(stores, images, graph);
+const pagePictures = wirePagePictures(stores, images, communities.routes, jobs);
 // Bookmarks in the member's private space, each member's changes taking turns across replicas.
 const bookmarks = createBookmarks({
   own: createPrivateRecords(stores.pdsCall),
@@ -91,6 +93,7 @@ const deps = {
   ...graph.routes,
   ...pages.routes,
   ...communities.routes,
+  ...pagePictures,
   ...plugins.routes,
   ...moderation.routes,
   ...chat.routes,

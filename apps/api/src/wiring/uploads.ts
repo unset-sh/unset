@@ -5,7 +5,7 @@ import { boxPublicKey, sealTo } from "@unset-sh/seal";
 import { createEvidenceStore } from "../libs/postgres/evidence-store.ts";
 import { sealedContext } from "../libs/postgres/sealed-columns.ts";
 import { createDraftStore } from "../libs/valkey/image-drafts.ts";
-import { screenedFile } from "../modules/image/avatars.ts";
+import { screenedFile } from "../modules/image/found-pictures.ts";
 import { createEvidenceKeeper } from "../modules/image/evidence.ts";
 import { createPictureScreen } from "../modules/image/safety.ts";
 import { createImageUploads } from "../modules/image/upload.ts";
