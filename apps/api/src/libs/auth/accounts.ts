@@ -35,6 +35,7 @@ export function createAccounts(
       const asked = await memberOf();
       if (asked === null) return "no_session";
       let started = false;
+      let recordsLeft = false;
       const remove = async (lost: AbortSignal): Promise<DeleteOutcome> => {
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
@@ -49,6 +50,11 @@ export function createAccounts(
         if (stop.aborted) throw new Error("account: a lock is lost");
         if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";
+        if (typeof cleared === "object") {
+          recordsLeft = true;
+          // How many places only: a collection's name is whatever the app that made it chose.
+          log.warn("account.records_left", { count: cleared.left });
+        }
         started = true;
         const token = randomBytes(32).toString("base64url");
         await keepVerification((await auth.$context).internalAdapter, {
@@ -59,7 +65,7 @@ export function createAccounts(
         await deletingWith({ request }, () =>
           asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } })),
         );
-        return "ok";
+        return recordsLeft ? "ok_records_left" : "ok";
       };
       try {
         return await alone(asked.did, remove);
@@ -72,7 +78,8 @@ export function createAccounts(
         if (error instanceof ErasureIncomplete) {
           // The step only: no DID, user id or localpart.
           log.warn("account.erase_incomplete", { reason: error.step });
-          return error.step === "start" ? "failed" : "unfinished";
+          if (error.step === "start") return "failed";
+          return recordsLeft ? "unfinished_records_left" : "unfinished";
         }
         throw error;
       }

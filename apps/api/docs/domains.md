@@ -591,14 +591,26 @@ search leaves out until they sign in again, and its access to their AT Protocol 
 stays on their sign-in server. Its records, the private space on their PDS included, stay there too unless the member
 asks for `DELETE /me/account?records=delete`: then what unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted. The answer says whether trying again
-can help: `records_failed`, or `records_refused` when the PDS does not let this sign-in delete something there. The
-account can always be deleted without its records.
+can help: `records_failed`, or `records_refused` when the PDS does not let this sign-in delete something that a new
+sign-in may. The account can always be deleted without its records.
+
+Some records no sign-in may delete: one another app made of a type unset.sh does not write there, or one of a type
+unset.sh has stopped asking for (`sh.unset.actor.preferences` and `sh.unset.notification.settings` in a private space).
+Signing in again would not change that, so it holds up neither the other records nor the account. The record stays, the
+answer has `recordsLeft: true` (200, or 202), the page after the deletion says that some records had to stay, and
+`account.records_left` logs in how many places, without a name or an address. A place is one collection in one space or
+in the public repo, or one other person's inbox. Whether a sign-in may is decided by the permissions asked for today
+(`maySignInDelete`), never by the refusal alone. Records of other apps' own types in the member's own spaces are not
+unset.sh's to delete, and are not counted.
 
 The requests and notices a member left in other people's inboxes are in the member's own repo. Their own PDS deletes
 them, one `com.atproto.space.clearRecords` for each inbox, so nobody else's server can hold a deletion up. That needs only
 the `delete` a sign-in asks for. A sign-in cannot list whose inboxes the member wrote to (`read_self`), so they are found
 through the member's own graph records and lists. A notice to someone none of these name any more, such as after an ended
 follow, is found by the delivery record kept for it; one left before unset kept these stays in the member's repo.
+
+A PDS clears an inbox whole or not at all. When the member's repo also has a record of another app there, the request and
+the notices with a delivery record are deleted one by one, and the inbox counts as a place that kept something.
 
 Each collection is emptied from its first page until nothing is listed, so no way of paging hides a record and those
 written meanwhile go too. A server that still lists what it deleted fails the try. One try takes at most 60 seconds and

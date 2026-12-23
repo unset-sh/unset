@@ -321,8 +321,20 @@ describe("backend accounts", () => {
     expect(await deleted.accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
       ok: true,
       finished: true,
+      recordsLeft: false,
     });
-    expect(await over(202).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({ ok: true, finished: false });
+    expect(await over(202).accounts.deleteAccount(TOKEN, deadline(), false)).toEqual({
+      ok: true,
+      finished: false,
+      recordsLeft: false,
+    });
+    for (const [status, finished] of [
+      [200, true],
+      [202, false],
+    ] as const) {
+      const { accounts } = over(status, { finished, recordsLeft: true });
+      expect(await accounts.deleteAccount(TOKEN, deadline(), true)).toEqual({ ok: true, finished, recordsLeft: true });
+    }
     expect([deleted.seen[0]?.method, deleted.seen[0]?.url, deleted.seen[0]?.headers.get("authorization")]).toEqual([
       "DELETE",
       "http://backend.internal:3000/me/account",

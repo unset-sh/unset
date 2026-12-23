@@ -471,6 +471,7 @@ describe("erasing what a member wrote", () => {
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
     const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
     let { meanwhile } = behaviour;
+    const lists = new Set([`${FOLLOWERS} members`]);
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
       const after = query.get("cursor");
@@ -523,6 +524,13 @@ describe("erasing what a member wrote", () => {
           return Response.json({ members: rkeys.map((did) => ({ did, read: true, write: false, ...more })), ...rest });
         }
         case "space.listRecords": {
+          if (query.get("collection") === null) {
+            const there = [...kept].filter(([at]) => at.startsWith(`${query.get("space")} `) && !lists.has(at));
+            const records = there.flatMap(([at, rkeys]) =>
+              rkeys.map((rkey) => ({ collection: at.slice(at.indexOf(" ") + 1), rkey, cid: CID })),
+            );
+            return Response.json({ records });
+          }
           const at = `${query.get("space")} ${query.get("collection")}`;
           const { rkeys, ...rest } = page(at, query);
           const deep = behaviour.deep?.(at) === true;
@@ -547,6 +555,8 @@ describe("erasing what a member wrote", () => {
         case "space.clearRecords": {
           world.inboxes.push(String(body.space));
           const there = [...kept.keys()].filter((at) => at.startsWith(`${String(body.space)} `));
+          if (there.some((at) => at.endsWith(" com.example.note")))
+            return Response.json({ error: "ScopeMissingError", message: "Missing required scope" }, { status: 403 });
           for (const at of there) kept.delete(at);
           // The PDS answers once it has told the owner's server, which may keep it waiting; it tells nobody of nothing.
           if (behaviour.silent === true && there.length > 0) throw new TypeError("connection reset");
@@ -588,7 +598,6 @@ describe("erasing what a member wrote", () => {
       tokenSetRemains: async () => true,
       log: silent,
     });
-    const lists = new Set([`${FOLLOWERS} members`]);
     return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
@@ -659,7 +668,7 @@ describe("erasing what a member wrote", () => {
   test("tries that run out of time get through a long list of followers, none of whose inboxes is cleared twice", async () => {
     const { world, pdsCall, left } = store({}, { [`${FOLLOWERS} members`]: PEOPLE }, []);
     const erase = createMemberRecordsCleanup(pdsCall);
-    const tries: string[] = [];
+    const tries: unknown[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 8) {
       // Clearing 250 inboxes takes 250 calls, and a few to read the list.
       world.calls = world.asked + 125;
@@ -675,12 +684,28 @@ describe("erasing what a member wrote", () => {
     expect(world.inboxes.length).toBeGreaterThan(again);
   });
 
+  test("an inbox that kept another app's record is still counted by a later try, which no longer finds whose it is", async () => {
+    const [other] = PEOPLE as [string];
+    const note = noticesTo(other).replace("sh.unset.graph.notice", "com.example.note");
+    const { world, pdsCall, left } = store({}, { [note]: ["theirs"] });
+    const erase = createMemberRecordsCleanup(pdsCall);
+    const tries: unknown[] = [];
+    while (typeof tries.at(-1) !== "object" && tries.length < 5) {
+      world.calls = world.asked + 120;
+      tries.push(await erase(ME));
+    }
+    expect(tries.slice(0, 2)).toEqual(["failed", "failed"]);
+    expect(tries.at(-1)).toEqual({ left: 1 });
+    // Theirs, and the notice whose delivery is not on record.
+    expect(left()).toBe(2);
+  });
+
   test("goes on where it stopped, and is done only when nothing is left", async () => {
     const { world, pdsCall, left } = store();
     const erase = createMemberRecordsCleanup(pdsCall);
     expect(left()).toBe(500);
     // Each try gets 120 calls; clearing 250 inboxes takes 250.
-    const tries: string[] = [];
+    const tries: unknown[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 5) {
       world.calls = world.asked + 120;
       const before = left();

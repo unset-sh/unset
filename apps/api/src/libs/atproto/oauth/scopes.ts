@@ -156,6 +156,19 @@ export const SCOPE = [
 /** Whether sign-in asks for the plugin spaces. */
 export const ASKS_FOR_PLUGIN_SPACES = SCOPE.split(" ").includes(PLUGIN_SPACES_SCOPE);
 
+/**
+ * Whether a sign-in with `scope`, today's when left out, may delete `collection` of the member's own: in their space of
+ * `spaceType`, or in their public repo. What it may not, no new sign-in changes.
+ */
+export function maySignInDelete(collection: string, spaceType?: string, scope = SCOPE): boolean {
+  const permissions = new ScopePermissions(scope.split(" "));
+  if (spaceType === undefined) return permissions.allowsRepo({ collection, action: "delete" });
+  return permissions.allowsSpace(
+    { spaceType, authority: "self", skey: "self" } as Parameters<ScopePermissions["allowsSpace"]>[0],
+    { collection, action: "delete" } as Parameters<ScopePermissions["allowsSpace"]>[1],
+  );
+}
+
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
 const repoWrite = (collection: string): Requirement[] =>
   (["create", "update", "delete"] as const).map((action) => ({

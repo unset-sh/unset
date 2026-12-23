@@ -178,6 +178,9 @@ const EVENTS = [
   // The retry, every five minutes, of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
+  // A member's records were deleted from their PDS but for those no sign-in of ours may delete (libs/auth/accounts.ts):
+  // in how many places as count. No DID, collection or key.
+  "account.records_left",
   "account.erasure_retry_failed",
   // The hourly removal of sign-ups that never agreed to the terms (libs/auth/user-erasure.ts): how many went, and a
   // run or one removal that failed (the step as reason). No DID or user id.

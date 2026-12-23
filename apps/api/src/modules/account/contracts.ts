@@ -11,20 +11,30 @@ export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | 
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
  * deleted. `records_refused`: the same, because this sign-in may not delete them, so trying again does not help. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
  * record and the member is signed out everywhere, but a step did not finish (modules/account/erasure.ts); the retry
- * finishes it without them.
+ * finishes it without them. `ok_records_left` and `unfinished_records_left`: the same as without, but some records on
+ * PDSs stay, which no sign-in of ours may delete.
  */
-export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "records_refused" | "failed";
+export type DeleteOutcome =
+  | "ok"
+  | "ok_records_left"
+  | "unfinished"
+  | "unfinished_records_left"
+  | "no_session"
+  | "records_failed"
+  | "records_refused"
+  | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
- * `refused`: their PDS does not let this sign-in delete something.
+ * `refused`: their PDS does not let this sign-in delete something that a new one may. `left`: everything went but what no
+ * sign-in of ours may delete, in so many places; that says nothing of what it is.
  * It starts no further call once `stop` aborts.
  */
 export type MemberRecordsPort = (
   did: Did,
   stop?: AbortSignal,
-) => Promise<"ok" | "session_ended" | "refused" | "failed">;
+) => Promise<"ok" | { readonly left: number } | "session_ended" | "refused" | "failed">;
 
 /**
  * A deletion request that has waited, as it is kept, and whether its turn is lost: another copy may take a cancel then,
