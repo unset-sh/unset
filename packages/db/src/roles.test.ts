@@ -7,11 +7,31 @@ import { createHash, createHmac, randomBytes } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { alterRolePasswordSql, ROSTER, type RosterEntry, scramVerifier, syncRolePasswords } from "./roles.ts";
+import type { Connection } from "@unset-sh/server-kit";
+import { SQL } from "bun";
+import {
+  alterRolePasswordSql,
+  type PasswordSyncOptions,
+  ROSTER,
+  type RosterEntry,
+  scramVerifier,
+  syncRolePasswords as syncIn,
+} from "./roles.ts";
 import { randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const PASSWORD = randomBytes(24).toString("base64url");
 const dir = mkdtempSync(join(tmpdir(), "backend-roles-"));
+/** The sync in a session of its own, where the command gives it the migration's. */
+async function syncRolePasswords(options: Omit<PasswordSyncOptions, "session"> & { readonly connection: Connection }) {
+  const { connection, ...rest } = options;
+  const session = new SQL({ adapter: "postgres", ...connection, max: 1, connectionTimeout: 5 });
+  try {
+    return await syncIn({ ...rest, session });
+  } finally {
+    await session.close({ timeout: 0 }).catch(() => undefined);
+  }
+}
+
 /** Nothing listens on port 1: a sync that got as far as connecting would report `database`. */
 const NOWHERE = {
   hostname: "127.0.0.1",

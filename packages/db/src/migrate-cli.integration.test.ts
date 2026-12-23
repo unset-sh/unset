@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { MIGRATIONS, migrate } from "./migrate.ts";
 import { runCommand } from "./migrate-cli.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
-import { ROSTER } from "./roles.ts";
+import { ROSTER, syncRolePasswords } from "./roles.ts";
 import { adminConnection, type RuntimeRole, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -53,6 +53,36 @@ test("a run gives the database's own rights to the processes alone, also with no
   });
   const sorted = (acl: string) => acl.replace(/[{}]/g, "").split(",").toSorted();
   expect(sorted(await rights())).toEqual(sorted(migrated));
+}, 20_000);
+
+test("a run whose session ends stops there: it sets no password and does not call itself done", async () => {
+  const database = await postgres.migratedDatabase();
+  const admin = adminConnection(database);
+  // Another password for the first login, which only a run without its lock would set.
+  const other = mkdtempSync(join(tmpdir(), "unset-command-other-"));
+  for (const { passwordFrom } of ROSTER) writeFileSync(join(other, passwordFrom), "another-password-of-32-characters");
+  const stored = () => postgres.sql(database, "SELECT string_agg(rolpassword, ',' ORDER BY rolname) FROM pg_authid");
+  try {
+    await postgres.changingRoles(async () => {
+      const before = await stored();
+      let sync: unknown;
+      const result = await migrate({
+        ...optionsFor(database),
+        beforeUnlock: async (session) => {
+          await admin`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
+                       WHERE datname = ${database} AND application_name = 'migrate'`;
+          await Bun.sleep(100);
+          sync = await syncRolePasswords({ session, secretsDir: other });
+        },
+      });
+      expect(sync).toMatchObject({ ok: false, reason: "database" });
+      expect(result).toMatchObject({ ok: false, exit: 1, reason: "connection_lost" });
+      expect(await stored()).toBe(before);
+    });
+  } finally {
+    await admin.close();
+    rmSync(other, { recursive: true, force: true });
+  }
 }, 20_000);
 
 test("another run cannot start while this one is still setting the role passwords", async () => {

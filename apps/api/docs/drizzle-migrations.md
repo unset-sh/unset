@@ -84,7 +84,10 @@ arguments `/app/packages/db/src/migrate-cli.ts`, the `PG_*` configuration, and t
 Running it again is safe after any of these. A run cut off midway leaves nothing applied; Postgres may hold its lock
 until the statement it was running ends, and the next run waits up to a minute for it.
 
-The role passwords are read and set before the lock is released, so two runs never interleave them. The lock does not
+A run works in one session, which holds its lock. When that session ends, the run stops with `connection_lost` before
+the next statement and never connects again.
+
+The role passwords are read and set in that session before the lock is released, so two runs never interleave them. The lock does not
 know which files are newer: the run that takes it last wins. Rotate a password only when no other run can overlap
 ([staging](../../../deploy/environments/staging/README.md)).
 

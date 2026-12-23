@@ -37,8 +37,8 @@ export async function runCommand(options: MigrateOptions & { readonly passwordsD
   let passwords: PasswordSyncResult | undefined;
   const result = await migrate({
     ...options,
-    beforeUnlock: async () => {
-      passwords = await syncRolePasswords({ connection: options.connection, secretsDir: options.passwordsDir });
+    beforeUnlock: async (session) => {
+      passwords = await syncRolePasswords({ session, secretsDir: options.passwordsDir });
     },
   });
   if (!result.ok) {

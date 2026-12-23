@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Connection } from "@unset-sh/server-kit";
-import { SQL } from "bun";
+import { type ReservedSQL, SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate as drizzleMigrate } from "drizzle-orm/bun-sql/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
@@ -39,8 +39,8 @@ export type MigrateOptions = {
   /** False only in the migrate image, which holds no `-- query:` file (sqlLint's QueryFiles). */
   readonly checkQueryFiles: boolean;
   readonly log: MigrateLogger;
-  /** Work done after a successful run while its lock is still held, so two runs never interleave it. */
-  readonly beforeUnlock?: () => Promise<void>;
+  /** Work done after a successful run in the session that still holds its lock, so two runs never interleave it. */
+  readonly beforeUnlock?: (session: SQL) => Promise<void>;
   /** How long to wait for another run's lock. Default 60 s. */
   readonly lockWaitMs?: number;
   /** Waits between connection attempts while Postgres starts. Default 1, 2, 4, 8, 16 s (31 s in all). */
@@ -160,23 +160,35 @@ export async function migrate(options: MigrateOptions): Promise<MigrateResult> {
   if (!Array.isArray(migrations)) return report(options.log, migrations);
   const client = await connect(options.connection, "migrate", options.retryDelaysMs);
   if (client === null) return report(options.log, failure(1, "connect_failed"));
+  let session: ReservedSQL | undefined;
   try {
-    return report(options.log, await migrateAsMigrator(client, migrations, options));
+    // One session for the whole run, since the lock is the session's. The pool would open another when it ends and go on
+    // without the lock; a reserved one refuses every later statement.
+    session = await client.reserve();
+    return report(options.log, await migrateAsMigrator(session, migrations, options));
   } catch (error) {
-    // A query outside the migrations failed (the connection dropped): a fixed reason and the SQLSTATE, no message.
-    return report(options.log, failure(1, "database", { sqlstate: sqlstateOf(error) }));
+    // A query outside the migrations failed: a fixed reason and the SQLSTATE, no message.
+    const lost = session !== undefined && !(await answers(session));
+    return report(options.log, failure(1, lost ? "connection_lost" : "database", { sqlstate: sqlstateOf(error) }));
   } finally {
+    void session?.release();
     // Ending the session also releases the advisory lock if a query above threw before the explicit unlock.
     await client.close();
   }
 }
+
+const answers = (session: SQL): Promise<boolean> =>
+  session`SELECT 1`.then(
+    () => true,
+    () => false,
+  );
 
 async function migrateAsMigrator(client: SQL, migrations: Migration[], options: MigrateOptions) {
   const [who] = await client<{ ok: boolean }[]>`SELECT current_user = 'migrator' AS ok`;
   if (who?.ok !== true) return failure(1, "not_migrator");
   if (!(await lock(client, options.lockWaitMs ?? 60_000))) return failure(1, "lock_timeout");
   const result = await migrateLocked(client, migrations, options.dir);
-  if (result.ok) await options.beforeUnlock?.();
+  if (result.ok) await options.beforeUnlock?.(client);
   await client`SELECT pg_advisory_unlock(${MIGRATE_LOCK_ID})`;
   return result;
 }

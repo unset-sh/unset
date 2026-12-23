@@ -7,9 +7,9 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { SQL } from "bun";
+import type { SQL } from "bun";
 import { sqlstateOf } from "./db.ts";
-import { type Connection, defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
+import { defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
 
 /** PostgreSQL 18's default scram_iterations. */
 const ITERATIONS = 4096;
@@ -60,8 +60,8 @@ export type PasswordSyncResult =
     };
 
 export type PasswordSyncOptions = {
-  /** A connection as `migrator`, which created the roster roles and so may set their passwords. */
-  readonly connection: Connection;
+  /** The run's own session, as `migrator`, which created the roster roles. It holds the run's lock: if it ends, so does this. */
+  readonly session: SQL;
   /** The folder holding the password files (Compose: /run/secrets). */
   readonly secretsDir: string;
   readonly roster?: readonly RosterEntry[];
@@ -153,15 +153,9 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
   if (!(passwords instanceof Map)) return passwords;
   const without = roster.filter((r) => !roles.includes(r)).map((r) => r.name);
 
-  const client = new SQL({
-    adapter: "postgres",
-    ...options.connection,
-    max: 1,
-    connectionTimeout: 5,
-    connection: { application_name: "migrate", lock_timeout: LOCK_WAIT },
-  });
   try {
-    return await client.begin(async (tx): Promise<PasswordSyncResult> => {
+    return await options.session.begin(async (tx): Promise<PasswordSyncResult> => {
+      await tx.unsafe(`SET LOCAL lock_timeout = '${LOCK_WAIT}'`);
       const names = roles.map((role) => role.name);
       const found = await tx<{ rolname: string }[]>`
         SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ${tx([...names, ...without])}`;
@@ -183,8 +177,5 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
   } catch (error) {
     const sqlstate = sqlstateOf(error);
     return sqlstate === undefined ? { ok: false, reason: "database" } : { ok: false, reason: "database", sqlstate };
-  } finally {
-    // The outcome is already decided; a close that fails leaves nothing to undo.
-    await client.close({ timeout: 0 }).catch(() => undefined);
   }
 }
