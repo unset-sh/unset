@@ -33,6 +33,19 @@ function adminUrl(): string {
   return admin.href;
 }
 
+/** The rights both environments give web's user; what one of them says alone would be tested nowhere. */
+async function webRights(): Promise<string[]> {
+  const environments = new URL("../../../../../../deploy/environments/", import.meta.url);
+  const rights = await Promise.all(
+    ["k3s-staging/secrets.sh", "staging/README.md"].map(async (file) => {
+      const text = await Bun.file(new URL(file, environments)).text();
+      return /user web on #.*?(~rl:[^"`]*)["`]/.exec(text)?.[1];
+    }),
+  );
+  if (rights[0] === undefined || rights[0] !== rights[1]) throw new Error("the environments give web different rights");
+  return rights[0].split(" ");
+}
+
 const bucket = (capacity: number, refillPerSec = 0.001) => ({
   key: `rl:test:${randomUUID()}`,
   capacity,
@@ -89,14 +102,34 @@ describe("valkey buckets", () => {
     expect((await a.take(one)).ok).toBe(false);
   });
 
-  test("an_acl_user_limited_to_rl_keys_takes", async () => {
+  test("the_acl_user_of_the_environments_takes_and_can_do_nothing_else", async () => {
     const client = new RedisClient(adminUrl());
     const username = `web-${randomUUID()}`;
     const secret = randomUUID();
-    await client.send("ACL", ["SETUSER", username, "on", `>${secret}`, "~rl:*", "+@all", "-@dangerous"]);
+    await client.send("ACL", ["SETUSER", username, "on", `>${secret}`, ...(await webRights())]);
     try {
       const web = await connected({ username, password: secret });
       expect(await web.take(bucket(1))).toEqual({ ok: true });
+      const asWeb = new URL(url);
+      asWeb.username = username;
+      asWeb.password = secret;
+      const direct = new RedisClient(asWeb.href, { enableOfflineQueue: false });
+      const own = "rl:own";
+      const foreign = "bull:own";
+      try {
+        await direct.connect();
+        for (const [command, ...args] of [
+          ["SCAN", "0"],
+          ["FUNCTION", "LOAD", "x"],
+          ["SCRIPT", "FLUSH"],
+          ["SET", own, "x"],
+          ["HSET", foreign, "t", "1"],
+          ["PUBLISH", own, "x"],
+        ] as const)
+          await expect(direct.send(command, [...args]), command).rejects.toThrow(/NOPERM|No permissions/i);
+      } finally {
+        direct.close();
+      }
       const stranger = await connected({ username: `other-${username}`, password: secret });
       await expect(stranger.take(bucket(1))).rejects.toThrow();
     } finally {
