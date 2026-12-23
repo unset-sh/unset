@@ -56,8 +56,11 @@ export type BuiltRecord<C extends string> =
   { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly code: C };
 
 export type SaveOutcome<C extends string> =
-  /** `rev` is the commit's revision (a TID, so revisions sort by time), absent when the PDS wrote nothing new. */
-  | { readonly kind: "saved"; readonly rev?: string }
+  /**
+   * `cid` is the record's version now; `rev` is the commit's revision (a TID, so revisions sort by time), absent when
+   * the PDS wrote nothing new.
+   */
+  | { readonly kind: "saved"; readonly cid: string; readonly rev?: string }
   | { readonly kind: "refused"; readonly code: C }
   /** The record changed between our read and our write (another tab or client); nothing was written. */
   | { readonly kind: "conflict" };
@@ -72,11 +75,11 @@ export async function saveRecord<C extends string>(
   ctx: PdsContext | null,
   did: Did,
   at: RecordAddress,
-  build: (existing: unknown) => BuiltRecord<C>,
+  build: (existing: unknown, cid: string | null) => BuiltRecord<C>,
 ): Promise<PdsResult<SaveOutcome<C>>> {
   const stored = await loadRecord(pdsCall, ctx, did, at);
   if (stored.kind !== "ok") return stored;
-  const built = build(stored.value === null ? null : stored.value.value);
+  const built = build(stored.value?.value ?? null, stored.value?.cid ?? null);
   if (!built.ok) return { kind: "ok", value: { kind: "refused", code: built.code } };
   // A record that is there but came without its CID cannot be swapped on, and null would say there is none.
   if (stored.value !== null && stored.value.cid === null)
@@ -98,7 +101,8 @@ export async function saveRecord<C extends string>(
           } as com.atproto.repo.putRecord.$InputBody,
         });
         // A PDS answers no commit when the record was already exactly this.
-        return body.commit === undefined ? { kind: "saved" } : { kind: "saved", rev: body.commit.rev };
+        const saved = { kind: "saved", cid: body.cid } as const;
+        return body.commit === undefined ? saved : { ...saved, rev: body.commit.rev };
       } catch (error: unknown) {
         if (isRefusal(error, INVALID_SWAP)) return { kind: "conflict" };
         throw writeFailure(error);

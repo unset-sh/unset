@@ -18,19 +18,22 @@ export type Built<R, E extends string> =
   { readonly ok: true; readonly record: R } | { readonly ok: false; readonly code: E };
 
 export type RecordStore<R, E extends string> = {
-  /** The stored record's value, or null when the member has none. */
+  /** The stored record's value and version, both null when the member has none. */
   load(
     did: Did,
-  ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
+  ): Promise<
+    | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
+    | { readonly ok: false; readonly failure: StoreFailure }
+  >;
   /**
    * Reads the record, builds the new one from it and writes it back only if it has not changed since (compare-and-swap
-   * at the PDS).
+   * at the PDS). `build` is given its version too; the answer holds the one written.
    */
   save(
     did: Did,
-    build: (existing: unknown) => Built<R, E>,
+    build: (existing: unknown, cid: string | null) => Built<R, E>,
   ): Promise<
-    | { readonly ok: true }
+    | { readonly ok: true; readonly cid: string }
     | { readonly ok: false; readonly failure: StoreFailure | "conflict" }
     | { readonly ok: false; readonly code: E }
   >;

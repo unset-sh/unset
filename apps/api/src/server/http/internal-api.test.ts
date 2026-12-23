@@ -207,7 +207,7 @@ describe("route access", () => {
     "PUT /me/legal": { terms: "2026-12-01", privacy: "2026-12-01" },
     "PATCH /me/preferences": { friendRequests: "anyone" },
     "PATCH /me/notification-settings": { changes: [{ source: "people", show: false }] },
-    "PATCH /me/style": { accent: "blue" },
+    "PATCH /me/style": { accent: "blue", cid: "" },
     "POST /me/inbox/answers": {
       did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
       kind: "friend",

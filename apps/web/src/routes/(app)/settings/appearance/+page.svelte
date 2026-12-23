@@ -22,16 +22,18 @@
 
   let { data, form }: PageProps = $props();
 
+  /** The look and the version of it, which its save names. */
+  type OwnStyle = PageStyle & { readonly cid: string };
   /** The answers' fields, whichever of them the last save gave. */
   type Answer = {
     saved?: Theme;
     unchanged?: boolean;
     error?: string;
-    styleSaved?: PageStyle;
+    styleSaved?: OwnStyle;
     styleError?: string;
     attempted?: Partial<PageStyle>;
-    current?: PageStyle;
-    opened?: PageStyle;
+    current?: OwnStyle;
+    opened?: OwnStyle;
   };
   /** What a form says of its last save. A page that loaded with it moves focus there; one said in place does not. */
   type Said = { error?: string; saved?: string; newer?: PageStyle | undefined; loaded?: boolean };
@@ -58,7 +60,7 @@
   let themeNote = $state.raw<Said>({ ...themeSaid(loaded), loaded: true });
   /** The look as last read or saved: a read that fails later keeps the form. */
   let lastLook = loaded.current ?? loaded.styleSaved ?? untrack(() => data.pageStyle) ?? loaded.opened ?? null;
-  let look = $derived.by<PageStyle | null>(() => (lastLook = data.pageStyle ?? lastLook));
+  let look = $derived.by<OwnStyle | null>(() => (lastLook = data.pageStyle ?? lastLook));
   let lookChosen = $state.raw<Partial<PageStyle>>(loaded.attempted ?? {});
   let lookNote = $state.raw<Said>({ ...lookSaid(loaded), loaded: true });
   const shown = $derived<PageStyle>({ ...(look ?? DEFAULT_STYLE), ...lookChosen });
@@ -224,6 +226,7 @@
       >
         <input type="hidden" name="was-accent" value={look.accent} />
         <input type="hidden" name="was-typography" value={look.typography} />
+        <input type="hidden" name="was-cid" value={look.cid} />
         <Field.Set>
           <Field.Legend>Colour</Field.Legend>
           <NativeRadioGroup.Root

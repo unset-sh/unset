@@ -63,7 +63,8 @@ const freshState = () => ({
   description: undefined as string | undefined,
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
-  style: { accent: "default", typography: "default" } as Record<string, string>,
+  /** The page's look; its `cid` is its version, empty before the first save. */
+  style: { accent: "default", typography: "default", cid: "" } as Record<string, string>,
   /** Why the next style save is refused, as the API answers it; null to take it. */
   styleRefusal: null as { status: number; code: string; reads: boolean } | null,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
@@ -401,7 +402,8 @@ function answer(
   }
   if (method === "PATCH" && path === "/me/style") {
     if (state.styleRefusal !== null) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
-    state.style = { ...state.style, ...body };
+    if (body?.["cid"] !== state.style["cid"]) return json(409, { code: "conflict" });
+    state.style = { ...state.style, ...body, cid: `${state.style["cid"]}+` };
     return json(200, state.style);
   }
   if (method === "GET" && path === "/me/preferences") return json(200, preferences());
@@ -1563,6 +1565,7 @@ describe("the app shell", () => {
     expect(saved.status).toBe(200);
     expect(state.calls.filter((call) => call.path === "/me/style").map((call) => call.body)).toContainEqual({
       accent: "violet",
+      cid: "",
     });
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
@@ -1590,7 +1593,7 @@ describe("the app shell", () => {
       expect(away.body).toMatch(checked("accent-orange"));
       expect(away.body).toMatch(/name="was-accent" value="default"/);
       // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
-      state.style = { accent: "green", typography: "classic" };
+      state.style = { accent: "green", typography: "classic", cid: "newer" };
       state.styleRefusal = { status: 409, code: "conflict", reads: true };
       const conflict = await browser.send("/settings/appearance", { form: chosen });
       expect(conflict.status).toBe(409);
@@ -1598,10 +1601,33 @@ describe("the app shell", () => {
       expect(conflict.body).toMatch(checked("type-classic"));
       expect(conflict.body).toContain("Your page now has the colour Green and the typeface Classic.");
       expect(conflict.body).toMatch(/name="was-accent" value="green"/);
-      expect(state.style).toEqual({ accent: "green", typography: "classic" });
+      expect(state.style).toEqual({ accent: "green", typography: "classic", cid: "newer" });
     } finally {
       state.styleRefusal = null;
-      state.style = { accent: "default", typography: "default" };
+      state.style = { accent: "default", typography: "default", cid: "" };
+    }
+  });
+
+  test("a_page_look_saved_from_a_page_opened_before_another_save_says_so_and_only_a_second_save_replaces_it", async () => {
+    const browser = await signedIn();
+    const FIELD = /<input type="hidden" name="(was-[a-z]+)" value="([^"]*)"/g;
+    const opened = (page: { body: string }): Record<string, string> =>
+      Object.fromEntries([...page.body.matchAll(FIELD)].map(([, name = "", value = ""]) => [name, value]));
+    const save = (from: { body: string }, choice: object) =>
+      browser.send("/settings/appearance", {
+        form: { accent: "default", typography: "default", ...opened(from), ...choice },
+      });
+    try {
+      const [first, second] = [await browser.call("/settings/appearance"), await browser.call("/settings/appearance")];
+      expect((await save(first, { accent: "violet" })).status).toBe(200);
+      const late = await save(second, { accent: "rose" });
+      expect(late.status).toBe(409);
+      expect(late.body).toContain("Your page now has the colour Violet and the typeface Grotesk.");
+      expect(state.style["accent"]).toBe("violet");
+      expect((await save(late, { accent: "rose" })).status).toBe(200);
+      expect(state.style["accent"]).toBe("rose");
+    } finally {
+      state.style = { accent: "default", typography: "default", cid: "" };
     }
   });
 

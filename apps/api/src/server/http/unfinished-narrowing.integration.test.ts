@@ -718,13 +718,13 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     load: meanwhile.at("the profile record", async () =>
       gate.away()
         ? { ok: false, failure: "pds_unreachable" }
-        : { ok: true, value: open.records.get(`${PROFILE_COLLECTION}/self`) ?? null },
+        : { ok: true, value: open.records.get(`${PROFILE_COLLECTION}/self`) ?? null, cid: null },
     ),
     save: async (_did, build) => {
       if (gate.away()) return { ok: false, failure: "pds_unreachable" };
-      const built = build(open.records.get(`${PROFILE_COLLECTION}/self`) ?? null);
+      const built = build(open.records.get(`${PROFILE_COLLECTION}/self`) ?? null, null);
       if (built.ok) open.put(`${PROFILE_COLLECTION}/self`, built.record);
-      return built.ok ? { ok: true } : built;
+      return built.ok ? { ok: true, cid: "cid" } : built;
     },
   };
   const blocked = new Set<Did>();

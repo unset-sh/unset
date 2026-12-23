@@ -21,8 +21,12 @@ member's repo, beside `sh.unset.actor.profile/self` and `sh.unset.actor.page/sel
 
 Each value is a name, never CSS: a reader maps it to its own checked colours and fonts. No record, a missing field or
 a value the reader does not know reads as `default`. A save validates only the fields it changes, keeps every other
-field another app wrote, and writes with a compare-and-swap on the record it read, so a change made in between answers
-`conflict`. Saving `default` keeps the record rather than deleting it.
+field another app wrote, and writes with a compare-and-swap on the record it read. Saving `default` keeps the record
+rather than deleting it.
+
+A member's own look comes with its version, `cid`: the record's CID, or empty while there is no record. A save sends the
+`cid` its choice was made over. A look changed since then, in another tab or app, answers `conflict` and nothing is
+written, unless the look already holds the choice, as when a save's answer was lost and it is sent again.
 
 Writing the record needs the `repo:sh.unset.actor.style` OAuth scope. It is asked for but not required to sign in, so
 a member who signed in before it was asked for keeps their session and is asked to sign in again when they first save
@@ -30,11 +34,11 @@ a look (`scope_missing`).
 
 ## Routes
 
-| Route                       | Needs                            | Does                                                            |
-| --------------------------- | -------------------------------- | --------------------------------------------------------------- |
-| `GET /me/style`             | `profile` `read` on the caller   | Answers `{ accent, typography }`                                |
-| `PATCH /me/style`           | `profile` `update` on the caller | Sets the fields given (at least one) and answers the saved look |
-| `GET /users/:actor/profile` | public                           | Carries the member's `style`, whatever the page's visibility    |
+| Route                       | Needs                            | Does                                                           |
+| --------------------------- | -------------------------------- | -------------------------------------------------------------- |
+| `GET /me/style`             | `profile` `read` on the caller   | Answers `{ accent, typography, cid }`                          |
+| `PATCH /me/style`           | `profile` `update` on the caller | Sets the fields given (at least one) over the look `cid` names |
+| `GET /users/:actor/profile` | public                           | Carries the member's `style`, whatever the page's visibility   |
 
 A public page reads the record from the AppView's index first, then from the member's PDS. A look that cannot be read
 is the default look and never fails the page.

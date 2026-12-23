@@ -56,15 +56,17 @@ function world(
   const store: ProfileStore = {
     load: async () => {
       events.push("load");
-      return options.loadFails ? { ok: false, failure: "pds_unreachable" } : { ok: true, value };
+      return options.loadFails
+        ? { ok: false, failure: "pds_unreachable" }
+        : { ok: true, value, cid: value === null ? null : "cid" };
     },
     save: async (_did, build) => {
       if ("between" in options) value = options.between;
-      const built = build(value);
+      const built = build(value, value === null ? null : "cid");
       if (!built.ok) return built;
       value = built.record;
       events.push("save");
-      return { ok: true };
+      return { ok: true, cid: "cid" };
     },
   };
   const profiles = createProfiles({

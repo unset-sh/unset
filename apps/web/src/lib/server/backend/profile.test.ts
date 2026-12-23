@@ -74,11 +74,14 @@ describe("backend profile characterization", () => {
     expect(seen[0]?.signal).toBe(signal);
   });
 
-  test("setStyle sends only the edited field and keeps the saved look", async () => {
+  test("setStyle sends only the edited field, over the version it was chosen on, and keeps the saved look", async () => {
     const { accounts, seen } = over(200, STYLE);
-    expect(await accounts.setStyle(TOKEN, { accent: "blue" }, deadline())).toEqual({ ok: true, style: STYLE });
+    expect(await accounts.setStyle(TOKEN, { accent: "blue", cid: "cid" }, deadline())).toEqual({
+      ok: true,
+      style: STYLE,
+    });
     expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/style", method: "PATCH" });
-    expect(seen[0]?.body).toEqual({ accent: "blue" });
+    expect(seen[0]?.body).toEqual({ accent: "blue", cid: "cid" });
   });
 
   test("style refusals map to codes a page can show", async () => {
@@ -94,7 +97,7 @@ describe("backend profile characterization", () => {
     ] as const) {
       const refused = await over(status, problem(status, code)).accounts.setStyle(
         TOKEN,
-        { accent: "blue" },
+        { accent: "blue", cid: "cid" },
         deadline(),
       );
       expect(refused).toMatchObject({ ok: false, code: expected });

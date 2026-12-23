@@ -135,6 +135,8 @@ export type MemberStyle = {
   readonly accent: "default" | "blue" | "violet" | "rose" | "orange" | "green";
   readonly typography: "default" | "editorial" | "classic" | "mono" | "system";
 };
+/** The member's own look with its version, empty before they first choose one. */
+export type OwnStyle = MemberStyle & { readonly cid: string };
 
 /** Which listing: the sitemap's (search engines) or robots.txt's AI search Allow lines. */
 export type ListingKind = "search-engines" | "ai-search";
@@ -657,13 +659,16 @@ export type Accounts = {
     deadline: AbortSignal,
   ): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** The look the member chose for their pages; no choice reads as `default`. */
-  style(token: string, deadline: AbortSignal): Promise<{ ok: true; style: MemberStyle } | Refusal>;
-  /** Sets the fields given and keeps the other; answers the look as saved. */
+  style(token: string, deadline: AbortSignal): Promise<{ ok: true; style: OwnStyle } | Refusal>;
+  /**
+   * Sets the fields given and keeps the other; answers the look as saved. `cid` is the version the edit was chosen over:
+   * a look changed since is `style.conflict`.
+   */
   setStyle(
     token: string,
-    edit: Partial<MemberStyle>,
+    edit: Partial<MemberStyle> & Pick<OwnStyle, "cid">,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; style: MemberStyle } | Refusal>;
+  ): Promise<{ ok: true; style: OwnStyle } | Refusal>;
   /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
   relationship(
     token: string,

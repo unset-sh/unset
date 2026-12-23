@@ -37,7 +37,7 @@ export function createRecordStore<R extends Readonly<Record<string, unknown>>, E
     async load(did) {
       const result = await loadRecord(pdsCall, operationContext(operationMs), did, at);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
-      return { ok: true, value: result.value === null ? null : result.value.value };
+      return { ok: true, value: result.value?.value ?? null, cid: result.value?.cid ?? null };
     },
     async save(did, build) {
       const result = await saveRecord<E>(pdsCall, operationContext(operationMs), did, at, build);
@@ -45,7 +45,7 @@ export function createRecordStore<R extends Readonly<Record<string, unknown>>, E
       const outcome = result.value;
       if (outcome.kind === "conflict") return { ok: false, failure: "conflict" };
       if (outcome.kind === "refused") return { ok: false, code: outcome.code };
-      return { ok: true };
+      return { ok: true, cid: outcome.cid };
     },
   };
 }
