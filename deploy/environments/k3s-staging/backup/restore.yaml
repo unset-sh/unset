@@ -1,0 +1,608 @@
+# Puts a whole backup set back, beside what is there. ../restore.sh applies these Jobs in their turn, with everything that
+# writes stopped, and takes them away again; no phase and no list of resources names this file. The ConfigMap `restore`
+# says what was chosen and the names of the new databases. Each Job stops at a database or volume that already holds
+# something, and each database's pod has that one's password, dump and network only.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-choose
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    metadata:
+      labels: { app: restore-files }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: choose
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/choose.sh]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_DAY, valueFrom: { configMapKeyRef: { name: restore, key: day, optional: true } } }
+            - {
+                name: RESTORE_DELETIONS,
+                valueFrom: { configMapKeyRef: { name: restore, key: deletions, optional: true } },
+              }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-unset
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-database, database: unset }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: dump
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+            - { name: RESTORE_ONLY, value: "unset.*" }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps }
+        - name: deletions
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, deletions, /data/deletions, /data/deletions]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_DELETIONS, valueFrom: { configMapKeyRef: { name: restore, key: deletions } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: list, mountPath: /data/deletions }
+        - name: load
+          image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/bash, /backup/load.sh, unset]
+          envFrom: [{ configMapRef: { name: postgres-client } }]
+          env:
+            - { name: RESTORE_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: unset } } }
+            - { name: RESTORE_DELETIONS, valueFrom: { configMapKeyRef: { name: restore, key: deletions } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps, readOnly: true }
+            - { name: list, mountPath: /data/deletions, readOnly: true }
+        # The backup may hold a session, a confirmation or an agent's access that has ended since, so all of them end.
+        - name: access
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/app/packages/db/src/access-restore-cli.ts]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: PG_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: unset } } }
+            - { name: PG_USER, value: migrator }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_migrator_password }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+        # A page or card that its member closed since the backup stays closed until they choose again.
+        - name: levels
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/app/packages/db/src/level-restore-cli.ts, "$(LEVELS_FROM)"]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: PG_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: unset } } }
+            - { name: LEVELS_FROM, valueFrom: { configMapKeyRef: { name: restore, key: levels-from } } }
+            - { name: PG_USER, value: migrator }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_migrator_password }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        # Every plugin is off until an operator approves it again: the backup may hold an approval withdrawn since.
+        - name: plugins
+          image: unset/api:release
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          args: [/app/packages/db/src/plugin-restore-cli.ts]
+          envFrom: [{ configMapRef: { name: release } }, { configMapRef: { name: postgres-client } }]
+          env:
+            - { name: PG_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: unset } } }
+            - { name: PG_USER, value: migrator }
+            - { name: PG_PASSWORD_FILE, value: /run/secrets/pg_migrator_password }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - {
+            name: password,
+            secret:
+              {
+                secretName: backup-databases,
+                defaultMode: 0440,
+                items:
+                  [{ key: data-ca.crt, path: data-ca.crt }, { key: pg_migrator_password, path: pg_migrator_password }],
+              },
+          }
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: dumps, emptyDir: { sizeLimit: 4Gi } }
+        - { name: list, emptyDir: { sizeLimit: 64Mi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-plc
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-database, database: plc }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: dump
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+            - { name: RESTORE_ONLY, value: "plc.*" }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps }
+      containers:
+        - name: load
+          image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/bash, /backup/load.sh, plc]
+          envFrom: [{ configMapRef: { name: postgres-client } }]
+          env:
+            - { name: RESTORE_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: plc } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps, readOnly: true }
+      volumes:
+        - {
+            name: password,
+            secret:
+              {
+                secretName: backup-databases,
+                defaultMode: 0440,
+                items: [{ key: data-ca.crt, path: data-ca.crt }, { key: pg_plc_password, path: pg_plc_password }],
+              },
+          }
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: dumps, emptyDir: { sizeLimit: 4Gi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-ozone
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-database, database: ozone }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: dump
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, databases, /data/dumps, /data/dumps]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+            - { name: RESTORE_ONLY, value: "ozone.*" }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps }
+      containers:
+        - name: load
+          image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/bash, /backup/load.sh, ozone]
+          envFrom: [{ configMapRef: { name: postgres-client } }]
+          env:
+            - { name: RESTORE_DATABASE, valueFrom: { configMapKeyRef: { name: restore, key: ozone } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: password, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: dumps, mountPath: /data/dumps, readOnly: true }
+      volumes:
+        - {
+            name: password,
+            secret:
+              {
+                secretName: backup-databases,
+                defaultMode: 0440,
+                items: [{ key: data-ca.crt, path: data-ca.crt }, { key: pg_ozone_password, path: pg_ozone_password }],
+              },
+          }
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: dumps, emptyDir: { sizeLimit: 4Gi } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-pds
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-files }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: empty
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/empty.sh]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: volume, mountPath: /volume }
+        - name: files
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, pds, /data/pds, /volume, /data/sqlite/pds, /volume]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: volume, mountPath: /volume }
+      containers:
+        # As for the app's database: whatever sign-in the backup holds ends.
+        - name: sessions
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [bun, "--no-env-file", /backup/end-sessions.ts, /volume, pds]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: volume, mountPath: /volume }
+      volumes:
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: volume, persistentVolumeClaim: { claimName: data-pds-0-restored } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-group-host
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-files }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: empty
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/empty.sh]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: volume, mountPath: /volume }
+        - name: files
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, group-host, /data/group-host, /volume, /data/sqlite/group-host, /volume]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: volume, mountPath: /volume }
+      containers:
+        # As for the app's database: whatever sign-in the backup holds ends.
+        - name: sessions
+          image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [bun, "--no-env-file", /backup/end-sessions.ts, /volume, group-host]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: volume, mountPath: /volume }
+      volumes:
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: volume, persistentVolumeClaim: { claimName: data-group-host-0-restored } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: restore-rustfs
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 7200
+  template:
+    metadata:
+      labels: { app: restore-files }
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: empty
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/empty.sh]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: volume, mountPath: /volume }
+      containers:
+        - name: files
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/find.sh, rustfs, /data/rustfs, /volume]
+          envFrom: [{ configMapRef: { name: backup } }]
+          env:
+            - { name: RESTORE_SET, valueFrom: { configMapKeyRef: { name: restore, key: set } } }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+            - { name: volume, mountPath: /volume }
+      volumes:
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: volume, persistentVolumeClaim: { claimName: data-rustfs-0-restored } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [restore-files, restore-database] }] }
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports: [{ port: 9000 }]
+      to: [{ podSelector: { matchLabels: { app: rustfs-backup } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-to-unset
+spec:
+  podSelector: { matchLabels: { app: restore-database, database: unset } }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-into-unset
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from: [{ podSelector: { matchLabels: { app: restore-database, database: unset } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-to-plc
+spec:
+  podSelector: { matchLabels: { app: restore-database, database: plc } }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: plc-db } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-into-plc
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: plc-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from: [{ podSelector: { matchLabels: { app: restore-database, database: plc } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-to-ozone
+spec:
+  podSelector: { matchLabels: { app: restore-database, database: ozone } }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-into-ozone
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from: [{ podSelector: { matchLabels: { app: restore-database, database: ozone } } }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: restore-from
+spec:
+  podSelector: { matchLabels: { app: rustfs-backup } }
+  policyTypes: [Ingress]
+  ingress:
+    - ports: [{ port: 9000 }]
+      from:
+        [{ podSelector: { matchExpressions: [{ key: app, operator: In, values: [restore-files, restore-database] }] } }]

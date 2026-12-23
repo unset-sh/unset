@@ -201,7 +201,7 @@ describe("role passwords against Postgres", () => {
     const first = newPasswords(secrets, roster);
     expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toEqual({
       ok: true,
-      roles: ["backend", "backend_auth", "door", "indexer", "plugin_operator"].map(named),
+      roles: ["backend", "backend_auth", "door", "indexer", "plugin_operator", "deletion_reader"].map(named),
     });
     for (const role of roster) expect(await holds(role.name, first[role.name] as string)).toBe(true);
     const second = newPasswords(secrets, roster);
@@ -270,12 +270,12 @@ describe("role passwords against Postgres", () => {
     const passwords = newPasswords(secrets, roster);
     const operator = named("plugin_operator");
     const file = join(secrets, "pg_plugin_operator_password");
-    const others = ["backend", "backend_auth", "door", "indexer"].map(named);
+    const others = ["backend", "backend_auth", "door", "indexer", "deletion_reader"].map(named);
     const sync = (roles = roster) =>
       syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster: roles });
     const hasNone = async () =>
       (await pg.sql("postgres", `SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = '${operator}'`)) === "t";
-    expect(await sync()).toEqual({ ok: true, roles: [...others, operator] });
+    expect(await sync()).toEqual({ ok: true, roles: others.toSpliced(-1, 0, operator) });
     expect(await holds(operator, passwords[operator] as string)).toBe(true);
     // A file that is gone may be a mistake: nothing changes, for any role.
     rmSync(file);

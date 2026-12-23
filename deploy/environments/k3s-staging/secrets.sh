@@ -75,7 +75,7 @@ pair ozone-db data-ca serverAuth "$(service ozone-db-rw),$(service ozone-db-ro),
 pair mailpit edge-ca serverAuth "$(service mailpit)"
 pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:ozone.k3s.unset.ac,DNS:groups.k3s.unset.ac,DNS:*.k3s.unset.name,DNS:*.c.k3s.unset.name"
 
-for role in migrator backend backend_auth door indexer plc ozone; do create "pg_${role}_password" random; done
+for role in migrator backend backend_auth door indexer deletion_reader plc ozone; do create "pg_${role}_password" random; done
 # Empty: nobody logs in as `plugin_operator` until somebody puts a password in `material` (README.md).
 [[ -e pg_plugin_operator_password ]] || : > pg_plugin_operator_password
 for name in better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
@@ -83,11 +83,13 @@ for name in better_auth_secret space_notify_key rate_limit_key tap_admin_passwor
   create "$name" random
 done
 for name in pds_plc_rotation_key ozone_signing_key service_signing_key; do create "$name" k256; done
+# Without it no backup can be read. Keep it outside the cluster too (README, Restore from the backup).
+create backup_password random
 create seal_keyring keyring
 mail_url() { printf 'smtp://api:%s@mailpit:1025' "$(random)"; }
 create mail_smtp_url mail_url
 create atproto_oauth_keyset oauth_keyset
-for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api; do
+for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api rustfs_backup backup_writer; do
   create "${name}_access_key" access_key
   create "${name}_secret_key" random
 done
@@ -144,19 +146,20 @@ give unset postgres-server-ca ca.crt=data-ca.crt
 for db in postgres plc-db ozone-db; do give unset "$db-server-tls" type=kubernetes.io/tls "tls.crt=$db.crt" "tls.key=$db.key"; done
 kubectl -n unset label --overwrite secret postgres-server-ca postgres-server-tls plc-db-server-tls ozone-db-server-tls cnpg.io/reload=true >/dev/null
 give unset migrate data-ca.crt pg_migrator_password pg_backend_password pg_backend_auth_password pg_door_password pg_indexer_password \
-  pg_plugin_operator_password
+  pg_plugin_operator_password pg_deletion_reader_password
 give unset valkey valkey.conf data-ca.crt tls.crt=valkey.crt tls.key=valkey.key
 give unset valkey-queue valkey.conf=valkey-queue.conf data-ca.crt tls.crt=valkey-queue.crt tls.key=valkey-queue.key
 give unset rustfs rustfs_access_key rustfs_secret_key
 give unset plugin-store-account rustfs_access_key rustfs_secret_key plugin_packages_reader_access_key \
   plugin_packages_reader_secret_key plugin_packages_publisher_access_key plugin_packages_publisher_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
+give unset rustfs-backup rustfs_backup_access_key rustfs_backup_secret_key
+give unset backup-store-account rustfs_backup_access_key rustfs_backup_secret_key backup_writer_access_key backup_writer_secret_key
+give unset backup backup_writer_access_key backup_writer_secret_key backup_password
+give unset backup-databases data-ca.crt pg_migrator_password pg_plc_password pg_ozone_password
+give unset backup-deletions data-ca.crt pg_deletion_reader_password
 give unset plugin-hello plugin_packages_publisher_access_key plugin_packages_publisher_secret_key
-# While OpenFGA is still here, so may be API copies that read these two as they start.
-earlier=""
-if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then earlier="openfga_key outbound-cas.crt"; fi
-# shellcheck disable=SC2086
-give unset api $earlier data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
+give unset api data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
   better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key service_signing_key valkey_password \
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key mail_smtp_url

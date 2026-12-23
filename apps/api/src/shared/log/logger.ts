@@ -69,6 +69,9 @@ const EVENTS = [
   "seal.rewrap_left",
   "seal.rewrap_skipped",
   "seal.rewrap_done",
+  // After a restore: values the keyring does not open, by column and key id, and how many there are in all.
+  "seal.check_closed",
+  "seal.check_done",
   // The advisory lock: work still running past its hold time, and a session lost while holding a lock (both
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",

@@ -43,13 +43,14 @@ const SETTINGS = {
 } as const;
 const SLOWER = { ...SETTINGS, statement_timeout: "5s" } as const;
 
-/** The login roles migration 0002 (chat_door for `door`, appview for `indexer`, plugin_operator for its own) creates, each with the secret file deployment mounts for it. */
+/** The login roles migration 0002 (chat_door for `door`, appview for `indexer`, plugin_operator and deletion_reader for their own) creates, each with the secret file deployment mounts for it. */
 export const ROSTER: readonly RosterEntry[] = [
   { name: "backend", passwordFrom: "pg_backend_password", settings: SETTINGS },
   { name: "backend_auth", passwordFrom: "pg_backend_auth_password", settings: SETTINGS },
   { name: "door", passwordFrom: "pg_door_password", settings: SETTINGS },
   { name: "indexer", passwordFrom: "pg_indexer_password", settings: SLOWER },
   { name: "plugin_operator", passwordFrom: "pg_plugin_operator_password", optional: true, settings: SLOWER },
+  { name: "deletion_reader", passwordFrom: "pg_deletion_reader_password", optional: true, settings: SLOWER },
 ];
 
 export type PasswordSyncResult =

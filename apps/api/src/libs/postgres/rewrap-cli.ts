@@ -31,7 +31,7 @@ export function columnStore(pool: Pool, column: string, { rowKey, owner }: Seale
   const key =
     owner === undefined
       ? sql`${sql.identifier(rowKey)}::text`
-      : sql`(${sql.identifier(owner)}::text || ' ' || ${sql.identifier(rowKey)}::text)`;
+      : sql`(coalesce(${sql.identifier(owner)}::text, '') || ' ' || ${sql.identifier(rowKey)}::text)`;
   return {
     stale: (active, after, limit) =>
       db.execute(sql`

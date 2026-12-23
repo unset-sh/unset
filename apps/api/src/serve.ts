@@ -206,7 +206,7 @@ export function serve(
   app: AnyElysia,
   ready: () => Promise<boolean>,
   log: Logger,
-  ports: { readonly api: number; readonly probe: number },
+  ports: { readonly api: number; readonly probe: number; readonly probeHost?: string },
   tls?: InternalTls,
   onShutdown?: () => Promise<void>,
   /** Run once the requests in flight are done. */
@@ -219,7 +219,7 @@ export function serve(
   try {
     app.listen(apiListen(ports.api, tls));
     probe = Bun.serve({
-      hostname: "127.0.0.1",
+      hostname: ports.probeHost ?? "127.0.0.1",
       port: ports.probe,
       maxRequestBodySize: NO_BODY_BYTES,
       fetch: probeAnswer(ready, tls?.cert, counts),
