@@ -11,21 +11,27 @@ import { createPrivatePages, createPrivateSpace } from "../libs/atproto/pds/spac
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { callsTo, type PdsMember, type TestPds } from "../libs/atproto/test-pds.ts";
 import { createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
+import { createNetGuard } from "../libs/egress/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
+import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
+import type { TapEvent } from "../libs/tap/event.ts";
+import type { Jobs } from "../libs/valkey/jobs.ts";
 import { createProfiles } from "../modules/profile/operations.ts";
+import { personOf } from "../modules/search/people.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { recordInBoth } from "./authz.ts";
+import { recordInBoth, repairLevel } from "./authz.ts";
 import { memberSpaces } from "./graph.ts";
 import { wirePageCards } from "./page-cards.ts";
+import { wirePageJob } from "./page-job.ts";
 import { createSignInFollowUps, withFollowUps } from "./sign-in-follow-ups.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
@@ -45,12 +51,14 @@ export async function startSetupApp(
     max: 4,
     connectTimeoutS: 5,
   });
-  const facts = recordInBoth(createProfileLevels(pool), {
+  const levels = createProfileLevels(pool);
+  const taken = {
     recordProfileOwner: () => Promise.resolve(),
     recordAccountOwner: () => Promise.resolve(),
     recordProfileVisibility: () => Promise.resolve(),
     forgetMember: () => Promise.resolve(),
-  });
+  };
+  const facts = recordInBoth(levels, taken);
   const pdsCall = callsTo(pds.url, members, log);
   const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
     work(new AbortController().signal),
@@ -87,9 +95,10 @@ export async function startSetupApp(
   });
   const directory = plcAnswering((did) => didDocument(did, HOME));
   const narrowings = createPageNarrowings(pool);
+  const index = createAppviewIndex(pool);
   const publicProfiles = createPublicProfiles(
     online({
-      index: createAppviewIndex(pool),
+      index,
       narrowings,
       fetch: (input, init) => {
         const url = new URL(input instanceof Request ? input.url : input);
@@ -103,6 +112,34 @@ export async function startSetupApp(
     { log, pool, pageLockPool: lockPool, pdsCall, facts, publicProfiles },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
   );
+  /** The page job on a queue that runs what it is asked to at once. */
+  let run: Parameters<Jobs["start"]>[0]["run"] | undefined;
+  const signal = new AbortController().signal;
+  wirePageJob(
+    {
+      log,
+      pool,
+      pageJobLockPool: lockPool,
+      pdsCall,
+      guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "0".repeat(40) }),
+      identity: { pdsOf: () => Promise.resolve(new URL(pds.url)) },
+      queued: {
+        facts,
+        repair: repairLevel(levels, taken, { may: () => Promise.resolve("allow"), ready: () => Promise.resolve(true) }),
+      },
+      accountChecks: createAccountChecks(pool),
+    },
+    { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
+    {
+      start: (job) => {
+        ({ run } = job);
+        return { enqueue: (id) => job.run(id, signal) };
+      },
+      exhausted: () => Promise.resolve(0),
+      stop: () => Promise.resolve(),
+    },
+  );
+  const indexer = await postgres.connectAs(database, "indexer");
   /** What a request started and did not wait for. */
   const running: Promise<unknown>[] = [];
   const following = <T>(work: Promise<T>): Promise<T> => {
@@ -132,6 +169,11 @@ export async function startSetupApp(
       publicProfiles,
       members: createMembers(pool),
       narrowings,
+      searchPeople: async (words, excluded) => ({
+        people: (await index.people(words, 50, excluded)).map((row) => personOf(row, { status: "invalid" })),
+        more: false,
+      }),
+      libraryImages: { readAvatar: () => Promise.resolve({ ok: true, bytes: new Uint8Array([1]) }) } as never,
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       privatePages: createPrivatePages(pdsCall),
       profiles: createProfiles({
@@ -180,7 +222,18 @@ export async function startSetupApp(
       if (answer.status !== 204) throw new Error(`terms: ${answer.status}`);
       await settled();
     },
+    /** The page job's nightly look at everyone, then the pages it queued. */
+    nightly: async () => {
+      await run?.("members", signal);
+      await run?.("due", signal);
+    },
+    /** A message from Tap, indexed, and the pages it queued looked at. */
+    arrives: async (event: TapEvent) => {
+      await createIndexWriter(indexer).apply(event);
+      await run?.("due", signal);
+    },
     close: async () => {
+      await indexer.close();
       await authDatabase.close();
       await pool.close();
       await lockPool.close();
