@@ -35,8 +35,6 @@ const NATIVE = {
   "libs/postgres/erased-members.ts": "moves with the leases that replace some of its locks",
   "libs/postgres/member-rows.ts": "moves with the leases that replace some of its locks",
   "libs/postgres/group-grants.ts": "moves with the leases, which change it",
-  "libs/postgres/graph-due.ts": "moves once removals hold at once",
-  "libs/postgres/member-export.ts": "moves once removals hold at once",
   "libs/postgres/chat-account-store.ts": "chat's own",
   "libs/postgres/chat-jti-store.ts": "chat's own",
   "libs/postgres/chat-session-end-store.ts": "chat's own",
@@ -47,7 +45,9 @@ test("only the files named here ask a pool itself; every other query goes throug
   const native: string[] = [];
   for await (const path of new Glob("**/*.ts").scan(src)) {
     if (/\.(test|check)\.ts$|(^|\/)test-/.test(path)) continue;
-    if (/(?<![\w.$])(\w*[pP]ool|tx)(<[^`;]*>)?`/.test(await Bun.file(join(src, path)).text())) native.push(path);
+    const text = await Bun.file(join(src, path)).text();
+    // A query on a pool or its transaction, or one of them handed on under Drizzle's own name for its tag.
+    if (/(?<![\w.$`])(\w*[pP]ool|tx)(<[^`;]*>)?`|\bsql: (Pool|SQL|TransactionSQL)\b/.test(text)) native.push(path);
   }
   expect(native.toSorted()).toEqual(Object.keys(NATIVE).toSorted());
 });
