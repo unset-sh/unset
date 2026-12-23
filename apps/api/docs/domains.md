@@ -95,6 +95,11 @@ The CID cannot do this: it is a hash of the record, so a card moved between the 
 entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
 needs none.
 
+The CID does not show a move either: a card's place is on the page. An entry that changes a stored card's layout
+therefore says in `from` where its editor may find the card: where it opened it, and where a save of its own with no
+answer yet may have put it. A card found anywhere else is a conflict, and nothing of that entry is written. An entry
+without `from`, from an editor opened before this, places the card wherever it is.
+
 Each store's commit is built on the page that comparison read, so a level another app gives a card in between is a
 conflict. When the save itself moves a card into the space first, it reads both pages again and compares every entry
 again. The page's own level is in the repo's page record, which a commit to the space cannot name: another app may change
@@ -260,6 +265,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
+  `open`). Unfinished changes are read before it, so a record that is open again never comes without its change. The
+  cards are asked after it: one kept for fewer people leaves the list before anything of it is read.
 - That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
   version, which stays ([what a member ended](libs.md#what-a-member-ended)). The owner's PDS asks its member list only
   when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
@@ -302,7 +310,10 @@ These rules cover what unset shows. The member's own PDS answers anyone directly
 another app may keep what it has already read.
 
 The behaviour is tested by interrupting each step in
-[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts), and on a real PDS
+in [`card-move.check.ts`](../src/wiring/card-move.check.ts). One case stays open there: when a card is opened to
+everyone, a change another app makes to the private copy in the one trip between the last look and its deletion is lost,
+as a space takes no swap. To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
 
@@ -377,6 +388,12 @@ CID of that record (`key@rev@cid`): the index does not say how far it is in a re
 the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
 same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
 by the time it was read (`modules/image` `memberAvatar`).
+
+### Cards a page left out
+
+A card the page lists that is missing, or that cannot be made out, is not shown. `GET /users/:actor/profile` tells only
+the page's owner how many (`leftOut`), and web says so on their own page. Anyone else gets the answer they would get
+without those cards.
 
 ## Pictures and uploads
 
@@ -681,6 +698,7 @@ queues, so a new one needs its line here first.
 | `app.chat_session_end`                                                      | Not exported (a session that no longer exists)                                                                                | Kept until the chat door has ended the session                         | 30 days at most                                                                                                   | Set by P05    |
 | `app.group_grant`                                                           | Communities                                                                                                                   | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                                                                                       | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
+| `app.plugin_switch`                                                         | Not exported (which packages may run; the plugin author's DID and the operator's name)                                        | Kept, also when the author's own account goes: the record of approvals | Kept: the newest row decides, the older ones say who approved what                                                | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                                                                                        | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)                                                               | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |
 | `app.work_lease`                                                            | Not exported (a lock on running work, usually named by a DID)                                                                 | Not deleted: sooner than an hour would break the leases' order         | Deleted by an hourly job once unused for an hour                                                                  | Set by P05    |

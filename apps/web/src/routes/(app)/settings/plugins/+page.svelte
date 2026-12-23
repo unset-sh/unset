@@ -59,7 +59,7 @@
 </script>
 
 {#snippet permissions(plugin: PageProps["data"]["plugins"][number])}
-  <!-- One whose removal did not finish is added as if it were new. -->
+  <!-- One whose removal did not finish is added like a new one, from what the member allowed before. -->
   {@const kept = plugin.unfinished ? undefined : plugin.installation}
   <form
     method="POST"
@@ -82,14 +82,18 @@
             id="{plugin.name}-{operation.id}"
             name="operation"
             value={operation.id}
-            checked={kept?.operations.includes(operation.id) ?? true}
+            checked={plugin.installation?.operations.includes(operation.id) ?? true}
           />
           <Field.Label for="{plugin.name}-{operation.id}">{operation.consent}</Field.Label>
         </Field.Field>
       {/each}
     </Field.Set>
     <div class="flex flex-wrap gap-2">
-      <Button type="submit" name="adding" value={kept && !kept.authorChanged ? "no" : "yes"}
+      <Button
+        type="submit"
+        name="adding"
+        disabled={plugin.switchedOff && !kept}
+        value={kept && !kept.authorChanged ? "no" : "yes"}
         >{kept && !kept.authorChanged ? "Save permissions" : `Add ${plugin.title}`}</Button
       >
       {#if kept}
@@ -126,13 +130,21 @@
           {/if}
         </div>
         <p class="text-sm">{plugin.description}</p>
+        {#if plugin.switchedOff}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} is switched off for everyone right now. It does nothing and can't be added.`}
+              {#if plugin.installation && !plugin.unfinished}You can still take back what it may do, or remove it.{/if}
+            </Alert.Description>
+          </Alert.Root>
+        {/if}
         {#if plugin.installation?.authorChanged}
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
-        {:else if plugin.notAllowed.length > 0}
+        {:else if plugin.notAllowed.length > 0 && !plugin.unfinished}
           <Alert.Root>
             <Alert.Description>
               {`${plugin.title} asks for ${plugin.notAllowed.length} ${plugin.notAllowed.length === 1 ? "permission" : "permissions"} you have not allowed.`}
@@ -150,13 +162,15 @@
             <input type="hidden" name="name" value={plugin.name} />
             <Button type="submit" variant="destructive">Try removing {plugin.title} again</Button>
           </form>
-          <details class="rounded-md border p-4">
-            <summary class="cursor-pointer text-sm font-medium">Add {plugin.title} again instead</summary>
-            <p class="text-muted-foreground my-2 text-sm">
-              What it stored for you is deleted first, so it starts anew.
-            </p>
-            {@render permissions(plugin)}
-          </details>
+          {#if !plugin.switchedOff}
+            <details class="rounded-md border p-4">
+              <summary class="cursor-pointer text-sm font-medium">Add {plugin.title} again instead</summary>
+              <p class="text-muted-foreground my-2 text-sm">
+                What it stored for you is deleted first, so it starts anew.
+              </p>
+              {@render permissions(plugin)}
+            </details>
+          {/if}
         {:else}
           {@render permissions(plugin)}
         {/if}

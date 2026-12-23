@@ -107,7 +107,7 @@ export function createProfile(client: BackendClient) {
             token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
           );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, unpublished, search, style, ...profile } = result.data;
+        const { cards, restricted, unpublished, leftOut, search, style, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
@@ -119,6 +119,7 @@ export function createProfile(client: BackendClient) {
           style,
           ...(restricted === true ? { restricted } : {}),
           ...(unpublished === true ? { unpublished } : {}),
+          ...(leftOut === undefined ? {} : { leftOut }),
         };
       }),
 

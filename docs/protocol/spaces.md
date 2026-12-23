@@ -40,6 +40,9 @@ The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's i
 
 A member has one space of each type, with the key `self`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
+A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
+or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.
+
 Someone's first profile is published only once their private space is there: a server or a sign-in that cannot make it leaves them without a profile, and saving again goes on from there.
 
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
@@ -67,7 +70,7 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
   SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts
 ```
 
-[`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
+[`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. [`card-move.check.ts`](../../apps/api/src/wiring/card-move.check.ts) stops a card's move at each batch, and has another app change the card before each request, then lets the page job go on. The fence and move checks also need a Postgres (`PGHOST` and the rest), so all three have their own command, `bun run check:fence`, and `check:pds` leaves them out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
 
 [`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. For a sign-in from before the fence, the second one must wait until the first is done. `bun run check:fence` runs these four with a Postgres.
 

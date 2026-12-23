@@ -99,6 +99,7 @@ const freshState = () => ({
     method: string | undefined;
     authorization: string | undefined;
     cookie: string | undefined;
+    use: string | string[] | undefined;
     body: unknown;
   }[],
   issued: 0,
@@ -570,7 +571,14 @@ beforeAll(async () => {
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
       const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://backend");
       if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
-      state.calls.push({ path, method: req.method, authorization, cookie: req.headers.cookie, body });
+      state.calls.push({
+        path,
+        method: req.method,
+        authorization,
+        cookie: req.headers.cookie,
+        use: req.headers["session-use"],
+        body,
+      });
       if (
         path === "/me/profile" &&
         ((req.method === "PATCH" && state.profileWriteDropped) || (req.method === "GET" && state.profileReadDropped))
@@ -2324,6 +2332,47 @@ describe("a window opened for one member, after another signed in", () => {
         );
       }
     }
+  });
+
+  test("a tab that asks does not use the session, and the next page read does", async () => {
+    const browser = await signedIn();
+    state.calls = [];
+    state.expiresAt = new Date(Date.now() + 2 * 86_400_000).toISOString();
+    const answer = await browser.call("/session", { headers: { [OPENED_FOR_HEADER]: DID } });
+    expect([answer.status, setCookies(answer)]).toEqual([204, []]);
+    await browser.call("/home");
+    expect(state.calls.filter((call) => call.path === "/me/session").map((call) => call.use)).toEqual([
+      "none",
+      undefined,
+    ]);
+  });
+
+  test("a tab that asks and hears that nobody is signed in leaves the cookie to the next page read", async () => {
+    const browser = await signedIn();
+    // Its answer can arrive after another tab has signed in, whose cookie has the same name.
+    state.tokens.clear();
+    const answer = await browser.call("/session", { headers: { [OPENED_FOR_HEADER]: DID } });
+    expect([answer.status, setCookies(answer)]).toEqual([401, []]);
+    expect(setCookies(await browser.call("/home")).join()).toMatch(/__Host-sid=;.*max-age=0/i);
+  });
+
+  test("asks whether its member is still signed in: yes, somebody else is, or nobody", async () => {
+    const browser = await signedIn();
+    const ask = async (as: typeof browser, openedFor: string) => {
+      const { status, headers, body } = await as.call("/session", { headers: { [OPENED_FOR_HEADER]: openedFor } });
+      return [status, headers["cache-control"]?.includes("no-store"), body.includes(DID)];
+    };
+    expect(await ask(browser, DID)).toEqual([204, true, false]);
+    expect((await ask(browser, SECOND))[0]).toBe(409);
+    // Every time of backend, though a page read within the last seconds knows the answer.
+    const asked = () => state.calls.filter((call) => call.path === "/me/session").length;
+    await browser.call("/home");
+    state.calls = [];
+    await ask(browser, DID);
+    await ask(browser, DID);
+    expect(asked()).toBe(2);
+    await browser.call("/logout", { form: {} });
+    expect(await ask(browser, DID)).toEqual([401, true, false]);
   });
 
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {

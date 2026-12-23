@@ -10,6 +10,7 @@ import {
   createChatKeyCopies,
   createMemberLists,
   createPrivateImages,
+  createPrivatePages,
   createPrivateRecord,
   createPrivateRecords,
   createMemberRecordsCleanup,
@@ -142,6 +143,7 @@ function pds() {
     inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, undefined, () => turn),
     older,
     unfenced,
+    pdsCall,
     preferences: createPrivateRecord(pdsCall, "sh.unset.actor.preferences", "self"),
   };
 }
@@ -209,6 +211,60 @@ describe("a member's private space", () => {
     expect([...turn]).toEqual([[`sh.unset.space.private ${DID}`, SPACE]]);
     await inTurn(turn).loadCard("did:plc:cccccccccccccccccccccccc" as Did, KEY);
     expect(state.looked).toBe(before + 4);
+  });
+});
+
+describe("a member's private page", () => {
+  const [OTHER, PAGE] = ["3jzfcijpj2z2b", "sh.unset.actor.page/self"];
+  const pageOf = (...cards: (readonly [rkey: string, visibility: string])[]) => ({
+    $type: "sh.unset.actor.page",
+    cards: cards.map(([rkey, visibility]) => ({ uri: `at://${DID}/${CARD}/${rkey}`, visibility })),
+  });
+  /** Reads the page with what each try of the call finds; a record that is an error cannot be read then. */
+  const read = async (...tries: Record<string, unknown>[]) => {
+    const { state, pdsCall } = pds();
+    state.space = SPACE;
+    const again = (async (...asked: Parameters<PdsCall>) => {
+      let last: PdsResult<unknown> | undefined;
+      for (const records of tries) {
+        state.records = new (class extends Map<string, unknown> {
+          override get(key: string) {
+            const value = super.get(key);
+            if (value instanceof Error) throw value;
+            return value;
+          }
+        })(Object.entries(records));
+        last = await pdsCall(...asked);
+      }
+      return last;
+    }) as PdsCall;
+    const result = await createPrivatePages(again).read(DID, ({ visibility }) => visibility !== "only-me");
+    return { ok: result.ok, listed: result.listed?.map(({ rkey, visibility }) => [rkey, visibility]) ?? null };
+  };
+  const away = new Error("connection closed");
+  const both = pageOf([KEY, "only-me"], [OTHER, "friends"]);
+
+  test("names every card it lists, also those not asked for, and when one of them cannot be read", async () => {
+    const listed = [
+      [KEY, "only-me"],
+      [OTHER, "friends"],
+    ];
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: card })).toEqual({ ok: true, listed });
+    expect(await read({ [PAGE]: both, [`${CARD}/${OTHER}`]: away })).toEqual({ ok: false, listed });
+  });
+
+  test("names what its last read said when the call is made again, and nothing when it was never read", async () => {
+    const first = { [PAGE]: both, [`${CARD}/${OTHER}`]: away };
+    expect(await read(first, { [PAGE]: away })).toMatchObject({
+      ok: false,
+      listed: [[KEY, "only-me"], expect.anything()],
+    });
+    expect(await read(first, { [PAGE]: pageOf([OTHER, "chosen"]), [`${CARD}/${OTHER}`]: away })).toEqual({
+      ok: false,
+      listed: [[OTHER, "chosen"]],
+    });
+    expect(await read(first, { [PAGE]: pageOf() })).toEqual({ ok: true, listed: [] });
+    expect(await read({ [PAGE]: away })).toEqual({ ok: false, listed: null });
   });
 });
 
@@ -404,6 +460,63 @@ describe("a library image in a member's private space", () => {
     expect(served).toStartWith("RIFF");
     expect(served).toContain("pixels");
     expect(served).not.toContain("Jane");
+  });
+
+  describe("one that is not there is told from one that cannot be read", () => {
+    type Answers = Partial<Record<"listSpaces" | "getRecord" | "getBlob", () => Response>>;
+    const error = (name: string, status: number) => () => Response.json({ error: name, message: name }, { status });
+    const read = async (answers: Answers, ended?: Exclude<PdsResult<never>, { kind: "ok" }>) => {
+      const image = {
+        $type: "sh.unset.embed.image",
+        image: { $type: "blob", ref: { $link: await cidOf(WEBP) }, mimeType: "image/webp", size: WEBP.length },
+        aspectRatio: { width: 1, height: 1 },
+        createdAt: "2026-12-01T12:00:00.000Z",
+      };
+      const usual = {
+        listSpaces: () => Response.json({ spaces: [{ space: SPACE }] }),
+        getRecord: () => Response.json({ value: image, cid: CID }),
+        getBlob: () => new Response(WEBP),
+      };
+      const agent = {
+        fetchHandler: async (path: string) => {
+          const method = new URL(path, "https://pds.example").pathname.slice("/xrpc/com.atproto.space.".length);
+          return { ...usual, ...answers }[method as keyof typeof usual]();
+        },
+      } as unknown as Agent;
+      const pdsCall = (async (_ctx: unknown, _did: unknown, op: PdsOperation<unknown>) => {
+        if (ended !== undefined) return ended;
+        try {
+          return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
+        } catch {
+          return { kind: "transient", code: "pds_unavailable" };
+        }
+      }) as never;
+      return createPrivateImages(pdsCall).read(DID, "3jzfcijpj2z2i", CID);
+    };
+
+    test.each<[string, Answers]>([
+      ["no space", { listSpaces: () => Response.json({ spaces: [] }) }],
+      ["no record", { getRecord: error("RecordNotFound", 400) }],
+      ["another version of it", { getRecord: () => Response.json({ value: {}, cid: `${CID.slice(0, -1)}a` }) }],
+      ["no file", { getBlob: error("BlobNotFound", 400) }],
+    ])("%s is not found", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "not_found" });
+    });
+
+    test.each<[string, Answers]>([
+      ["its space", { listSpaces: error("InternalServerError", 500) }],
+      ["its record", { getRecord: error("UpstreamFailure", 502) }],
+      ["its file, from a PDS that is down", { getBlob: error("BlobNotFound", 503) }],
+      ["its file, from a busy PDS", { getBlob: error("RateLimitExceeded", 429) }],
+      ["its file, refused for another reason", { getBlob: error("InvalidToken", 401) }],
+    ])("%s unread is unavailable", async (_what, answers) => {
+      expect(await read(answers)).toEqual({ ok: false, reason: "unavailable" });
+    });
+
+    test("an owner whose sign-in ended or does not answer leaves it unavailable", async () => {
+      expect(await read({}, { kind: "auth_dead" } as never)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await read({}, { kind: "transient" } as never)).toEqual({ ok: false, reason: "unavailable" });
+    });
   });
 });
 
@@ -929,4 +1042,33 @@ test("a list says when someone was put on it by more than one request, as the fi
   };
   expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
   expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+});
+
+describe("several of a member's private records at once", () => {
+  const BLOCK = "sh.unset.graph.block";
+  test("come from one look for the space, in the order asked, null where there is none", async () => {
+    const w = pds();
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    let looks = 0;
+    w.state.says.set("listSpaces", () => ((looks += 1), { spaces: [{ space: SPACE }] }));
+    const read = await createPrivateRecords(w.pdsCall).getAll(DID, [
+      [BLOCK, "b"],
+      [BLOCK, "a"],
+    ]);
+    expect(read).toEqual({ ok: true, value: [null, { value: { subject: "a" }, cid: CID }] } as never);
+    expect(looks).toBe(1);
+  });
+
+  test("are none for a member with no space, and none at all when one cannot be read", async () => {
+    const w = pds();
+    const own = createPrivateRecords(w.pdsCall);
+    expect(await own.getAll(DID, [[BLOCK, "a"]])).toEqual({ ok: true, value: [null] });
+    w.state.space = SPACE;
+    w.state.records.set(`${BLOCK}/a`, { subject: "a" });
+    w.state.says.set("getRecord", () => {
+      throw new Error("no answer");
+    });
+    expect((await own.getAll(DID, [[BLOCK, "a"]])).ok).toBe(false);
+  });
 });

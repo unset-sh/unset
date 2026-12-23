@@ -76,6 +76,7 @@ export const SHELL_TEXT = {
   settings: "Settings",
   signIn: "Sign in",
   signOut: "Sign out",
+  signOutNote: "Signs out every tab of this browser. Unsaved changes in other tabs are lost.",
   mainNav: "Main",
   close: "Close",
   messages: "Messages",

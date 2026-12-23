@@ -8,6 +8,7 @@ const plugin: Plugin = {
   description: "Says hello.",
   author: "did:web:unset.sh",
   operations: [],
+  switchedOff: false,
   ui: "a".repeat(64),
 };
 
@@ -20,5 +21,7 @@ test("opens only an enabled installation by the author the member consented to",
   expect(isOpenable(plugin)).toBe(false);
   expect(isOpenable({ ...plugin, installation: { enabled: true, operations: [], authorChanged: false } })).toBe(true);
   expect(isOpenable({ ...plugin, installation: { enabled: true, operations: [], authorChanged: true } })).toBe(false);
+  const installed = { enabled: true, operations: [], authorChanged: false };
+  expect(isOpenable({ ...plugin, switchedOff: true, installation: installed })).toBe(false);
   expect(isOpenable({ ...plugin, installation: { enabled: false, operations: [], authorChanged: false } })).toBe(false);
 });

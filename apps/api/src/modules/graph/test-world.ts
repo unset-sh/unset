@@ -32,6 +32,10 @@ export function world(chatKeeps = true) {
     own: {
       get: (did, c, r) =>
         gone.has(did) ? ended : ok(own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null),
+      getAll: (did, keys) =>
+        gone.has(did)
+          ? ended
+          : ok(keys.map(([c, r]) => (own.has(`${did} ${c} ${r}`) ? { value: own.get(`${did} ${c} ${r}`) } : null))),
       list: (did, c) =>
         ok(
           [...own]

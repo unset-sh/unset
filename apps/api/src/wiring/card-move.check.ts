@@ -1,0 +1,299 @@
+// A card's move between the public repo and the personal space, on a real PDS: the process dies at each batch it sends,
+// or another app changes the card before each request, and the page job goes on from what is left. Whatever happens, the
+// newest words are kept, a card on its way to fewer people ends in the space alone, and a member who is asked can end it.
+// Runs as libs/atproto/space-fence.check.ts does (`bun run check:fence`), and fails, not skips, without the PDS and Postgres.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
+import { finishPage } from "../modules/page/finish-narrowings.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
+import type { Narrowings } from "../shared/documents/narrowing.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { agentOf, callsThrough, newAccount } from "../libs/atproto/accounts.check.ts";
+import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { findSpace, putRecord, readRecord } from "../libs/atproto/pds/space-client.ts";
+import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+
+const KEY = "3jzfcijpj2z2a";
+const PICTURE = "3jzfcijpj2z2p";
+const NOW = "2026-12-22T12:00:00.000Z";
+const FIRST = "first words";
+const NEWER = "newer words";
+/** One black pixel. */
+const WEBP = new Uint8Array(Buffer.from("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "base64"));
+
+let postgres: TestPostgres;
+let recorded: Narrowings;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  recorded = createPageNarrowings(await postgres.connectAs(await postgres.migratedDatabase(), "backend"));
+}, 60_000);
+afterAll(() => postgres?.stop());
+
+type Place = "public" | "private";
+type Card = { readonly content: { readonly images: readonly { readonly image: object; readonly alt: string }[] } };
+const isBatch = (method: string) => method.endsWith(".applyWrites");
+class Died extends Error {}
+
+/** What meets the next requests: called with each one's method before it is sent; `after` once it was answered. */
+type Meets = { before?(method: string): Promise<void>; after?(method: string): Promise<void> };
+
+/** A member with one card, a picture whose alternative text is its words, in the store `start`. */
+async function member(start: Place) {
+  const { did } = await newAccount();
+  const direct = agentOf(did);
+  const client = memberClient(direct, did);
+  let meets: Meets = {};
+  let dead = false;
+  const alive = () => {
+    if (dead) throw new Died();
+  };
+  const fetchHandler = async (path: `/${string}`, init: RequestInit) => {
+    alive();
+    const method = path.slice("/xrpc/".length).split("?")[0] ?? "";
+    await meets.before?.(method);
+    alive();
+    const answer = await direct.fetchHandler(path, init);
+    await meets.after?.(method);
+    alive();
+    return answer;
+  };
+  const pdsCall = callsThrough(did, fetchHandler);
+  const stores = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
+  /** The process that died writes nothing to Postgres either. */
+  const narrowings: Narrowings = {
+    ...recorded,
+    of: async (...args) => (alive(), recorded.of(...args)),
+    begin: async (...args) => (alive(), recorded.begin(...args)),
+    update: async (...args) => (alive(), recorded.update(...args)),
+    clear: async (...args) => (alive(), recorded.clear(...args)),
+  };
+  const moves: CardMoves = {
+    stores,
+    files: { read: () => Promise.resolve(WEBP) },
+    narrowings,
+    withdraw: () => Promise.resolve(true),
+    held: () => true,
+    now: () => NOW,
+  };
+
+  const uploaded = await stores[start].uploadPicture(did, WEBP);
+  if (!uploaded.ok) throw new Error("picture not uploaded");
+  const picture = {
+    $type: IMAGE_COLLECTION,
+    image: uploaded.file,
+    aspectRatio: { width: 1, height: 1 },
+    createdAt: NOW,
+  };
+  const image = { uri: `at://${did}/${IMAGE_COLLECTION}/${PICTURE}`, cid: await stores[start].recordCid(picture) };
+  const card = {
+    $type: CARD_COLLECTION,
+    content: { $type: "sh.unset.card.pictures", images: [{ image, alt: FIRST }] },
+  };
+  const uri = `at://${did}/${CARD_COLLECTION}/${KEY}`;
+  const page = (more: object) => ({ $type: PAGE_COLLECTION, createdAt: NOW, ...more });
+  const write = async (store: CardRepo, writes: Parameters<CardRepo["applyWrites"]>[1]) => {
+    const head = await store.latestCommit(did);
+    if (!head.ok) throw new Error(head.failure);
+    const written = await store.applyWrites(did, writes, head.cid);
+    if (!written.ok) throw new Error(written.failure);
+  };
+  await write(stores[start], [
+    { op: "create", collection: IMAGE_COLLECTION, rkey: PICTURE, record: picture },
+    { op: "create", collection: CARD_COLLECTION, rkey: KEY, record: card },
+    {
+      op: "create",
+      collection: PAGE_COLLECTION,
+      rkey: "self",
+      record: page({ cards: [start === "public" ? { uri } : { uri, visibility: "only-me" }] }),
+    },
+  ]);
+  if (start === "private")
+    await write(stores.public, [
+      { op: "create", collection: PAGE_COLLECTION, rkey: "self", record: page({ visibility: "public", cards: [] }) },
+    ]);
+
+  const copyIn = async (place: Place) => {
+    const read = await stores[place].loadCard(did, KEY);
+    if (!read.ok && read.failure !== "not_found") throw new Error("not read back");
+    return read.ok ? { cid: read.cid, card: read.value as Card } : undefined;
+  };
+  return {
+    did,
+    move: (level: Visibility | null, keep?: string) =>
+      setCardVisibility(moves, did, KEY, keep ?? null, level, keep === undefined ? "member" : "choice"),
+    /** The page job's try, until it has nothing left to do. */
+    work: async () => {
+      const pages = {
+        get: () => Promise.resolve({ ok: true, stored: "public" } as const),
+        resume: () => Promise.resolve(true),
+        sync: () => Promise.resolve(true),
+      };
+      const rest = { publish: () => Promise.resolve(true), owed: () => Promise.resolve(false) };
+      const dropAvatar = () => Promise.reject(new Error("no avatar here"));
+      return finishPage({ moves, pages, ...rest, dropAvatar }, did);
+    },
+    meet: (next: Meets) => {
+      meets = next;
+    },
+    die: () => {
+      dead = true;
+    },
+    /** The next process, with nothing in its way. */
+    restart: () => {
+      meets = {};
+      dead = false;
+    },
+    /** Another app puts other words in the copy in `place`, by the PDS's own call; false when there is none. */
+    changeElsewhere: async (place: Place): Promise<boolean> => {
+      const space = place === "private" ? await findSpace(client, did) : undefined;
+      if (place === "private" && space === undefined) return false;
+      const at = { collection: CARD_COLLECTION, rkey: KEY };
+      const inRepo = { repo: did, ...at };
+      let stored: Card;
+      try {
+        const found =
+          space === undefined
+            ? (await direct.com.atproto.repo.getRecord(inRepo)).data
+            : await readRecord(client, space, at);
+        stored = found.value as Card;
+      } catch {
+        return false;
+      }
+      const images = stored.content.images.map((each) => ({ ...each, alt: NEWER }));
+      const record = { ...stored, content: { ...stored.content, images } };
+      if (space === undefined) await direct.com.atproto.repo.putRecord({ ...inRepo, record });
+      else await putRecord(client, space, at, record);
+      return true;
+    },
+    copyIn,
+    /** The words of each copy there is, how often each page names the card, and the pictures left in the repo. */
+    now: async () => {
+      const look = async (place: Place) => {
+        const [copy, listing] = [await copyIn(place), await stores[place].loadPage(did)];
+        if (!listing.ok) throw new Error("not read back");
+        const { cards = [] } = (listing.value ?? {}) as { cards?: { uri: string }[] };
+        return [copy?.card.content.images[0]?.alt, cards.filter((entry) => entry.uri === uri).length] as const;
+      };
+      const images = await stores.public.listRecords(did, IMAGE_COLLECTION);
+      if (!images.ok) throw new Error("not read back");
+      const [open, closed] = [await look("public"), await look("private")];
+      return {
+        public: open[0],
+        private: closed[0],
+        listed: [open[1], closed[1]],
+        publicPictures: images.records.length,
+      };
+    },
+    state: async () => (await recorded.of(did)).find((row) => row.card === KEY)?.state,
+  };
+}
+type Member = Awaited<ReturnType<typeof member>>;
+
+const MOVES = [
+  { name: "to fewer people", start: "public", level: "only-me", other: "private" },
+  { name: "to everyone", start: "private", level: null, other: "public" },
+] as const;
+type Move = (typeof MOVES)[number];
+
+const moved = ({ level }: Move, words: string) =>
+  level === null
+    ? { public: words, private: undefined, listed: [1, 0], publicPictures: 1 }
+    : { public: undefined, private: words, listed: [0, 1], publicPictures: 0 };
+
+/** The move's requests, so each test can stand at every one of them. */
+async function requestsOf(move: Move): Promise<readonly string[]> {
+  const m = await member(move.start);
+  const sent: string[] = [];
+  m.meet({ before: (method) => Promise.resolve(void sent.push(method)) });
+  expect(await m.move(move.level)).toMatchObject({ ok: true });
+  m.restart();
+  expect(await m.now()).toEqual(moved(move, FIRST));
+  return sent;
+}
+
+/** Has the process die at batch `at` of the move, before it is sent or once it has landed. */
+async function dieAt(m: Member, move: Move, at: number, when: "before" | "after") {
+  let batches = 0;
+  m.meet({
+    [when]: (method: string) => {
+      if (isBatch(method) && (batches += 1) === at) m.die();
+      return Promise.resolve();
+    },
+  });
+  await m.move(move.level).catch((error: unknown) => {
+    if (!(error instanceof Died)) throw error;
+  });
+  m.restart();
+}
+
+/** Has the page job try, then the member end what it leaves to them, keeping `words`. */
+async function end(m: Member, move: Move, words: string) {
+  expect(await m.work()).toBe("done");
+  const left = await m.now();
+  expect([left.public, left.private]).toContain(words);
+  // A change to more people is never finished without the member.
+  if (move.level !== null && (await m.state()) !== "conflict") return expect(left).toEqual(moved(move, words));
+  const place = left.public === words ? "public" : "private";
+  const cid = (await m.copyIn(place))?.cid ?? undefined;
+  expect(await m.move(move.level, cid)).toMatchObject({ ok: true });
+  expect(await m.work()).toBe("done");
+  expect(await m.now()).toEqual(moved(move, words));
+}
+
+describe.each(MOVES)("a card on its way $name", (move) => {
+  test.each(["before", "after"] as const)(
+    "whose process dies %s each batch ends in one place, with its words",
+    async (when) => {
+      const batches = (await requestsOf(move)).filter(isBatch).length;
+      expect(batches).toBeGreaterThan(1);
+      for (let at = 1; at <= batches; at += 1) {
+        const m = await member(move.start);
+        await dieAt(m, move, at, when);
+        await end(m, move, FIRST);
+      }
+    },
+    120_000,
+  );
+
+  test.each((["before", "after"] as const).flatMap((when) => [move.start, move.other].map((copy) => ({ when, copy }))))(
+    "whose process dies $when a batch, and whose $copy copy another app then changes, keeps the new words",
+    async ({ when, copy }) => {
+      const batches = (await requestsOf(move)).filter(isBatch).length;
+      let changed = 0;
+      for (let at = 1; at <= batches; at += 1) {
+        const m = await member(move.start);
+        await dieAt(m, move, at, when);
+        if (!(await m.changeElsewhere(copy))) continue;
+        changed += 1;
+        await end(m, move, NEWER);
+      }
+      expect(changed).toBeGreaterThan(0);
+    },
+    120_000,
+  );
+
+  test("that another app changes before any request of the move keeps the new words", async () => {
+    const requests = await requestsOf(move);
+    for (const [at, method] of requests.entries()) {
+      // A batch to a space names no version, so a change in the one trip between the last look and the batch is not
+      // seen (space-repo.ts `latestCommit`). com.atproto.space.applyWrites has no swap to close that with.
+      if (method === "com.atproto.space.applyWrites" && move.start === "private") continue;
+      const m = await member(move.start);
+      let sent = 0;
+      let changed = false;
+      m.meet({
+        before: async () => {
+          if (sent++ === at) changed = await m.changeElsewhere(move.start);
+        },
+      });
+      await m.move(move.level);
+      m.restart();
+      if (changed) await end(m, move, NEWER);
+    }
+  }, 300_000);
+});

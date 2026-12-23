@@ -386,6 +386,24 @@ to the page's own account again lets the same window save. A form drawn for a vi
 and is refused once somebody signed in; one drawn for a member and sent after they signed out goes to `/login`, never on
 as a visitor's. This guards against a mix-up, not an attack: backend still authorises every operation by the session.
 
+Signing out in one tab signs out every tab of that browser; other browsers and devices stay signed in. A window shows
+its member's page only while it is certain they are still signed in (`src/lib/shell/every-tab.ts`). It asks
+`GET /session`: 204 while the member it was opened for is signed in, 401 for nobody, 409 for somebody else. That always
+asks backend, and counts as no use of the session (`session-use: none`), so a tab left open keeps nobody signed in; it sets and removes no cookie. A
+yes counts for five minutes; a window in view asks every two, and any window when it is shown again or
+comes back online.
+
+The page a sign-out or an account deletion ends on tells the other tabs over a `BroadcastChannel`, naming no account.
+That is only a hint: the tab is covered (`cover.ts`) and asks. A tab the browser freezes or puts in the back/forward
+cache is covered as it goes. A covered page keeps everything in it, typed words included, and comes back with the next
+yes; while no answer comes it stays covered and asks again every five seconds. Only a 401 or a 409 empties it and opens
+`/signed-out`, or `/` when another account is signed in. A window with no script changes only at its next request.
+
+Beside every Sign out the page says that every tab goes and that unsaved changes in them are lost, since a tab the
+browser put to sleep cannot say so itself. The others are asked first, for up to 200 ms
+(`src/lib/shell/sign-out-question.svelte`). If one holds unsaved words, or the page itself does, the member is asked
+before anything ends.
+
 Opening `/notifications` marks its list seen, unless another site sent the browser there (`Sec-Fetch-Site`): that page
 may never have been shown.
 

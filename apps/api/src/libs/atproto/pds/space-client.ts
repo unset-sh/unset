@@ -90,12 +90,12 @@ export async function latestRev(client: Client, space: string): Promise<string |
   }
 }
 
-/** The bytes of a file a record of the account names, or null when the PDS refuses it. */
+/** The bytes of a file a record of the account names, or null when the PDS says it has no such file. */
 export async function readFile(client: Client, space: string, cid: string): Promise<Uint8Array | null> {
   const params = { space, repo: client.assertDid, cid } as lexicons.com.atproto.space.getBlob.$Params;
   const answer = await client.xrpcSafe(spaces.getBlob, { params });
   if (answer.success) return answer.body;
-  if ("status" in answer) return null;
+  if (isRefusal(answer, notFound("BlobNotFound"))) return null;
   throw answer;
 }
 

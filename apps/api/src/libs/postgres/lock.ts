@@ -28,8 +28,8 @@ export const LockNamespace = {
    */
   memberRows: 13,
   /** Held by the one process that reads Tap's channel, for as long as it does (wiring/index-reader.ts). */
-  indexReader: 14,
-  signIn: 15,
+  indexReader: 15,
+  signIn: 14,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
