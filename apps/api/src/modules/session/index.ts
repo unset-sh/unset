@@ -4,6 +4,7 @@ import { Elysia, t } from "elysia";
 import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { ALWAYS, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import {
   answers,
   CallbackBody,
@@ -260,6 +261,7 @@ export function plugin({
       "/auth/sign-out",
       {
         caller: { whileInactive: "signing in" },
+        body: NoBody,
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -358,6 +360,7 @@ export function plugin({
         // The caller's own answer, nothing more than GET /me/session already tells them: no resource to authorize, and
         // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
         caller: { whileInactive: "signing in" },
+        body: NoBody,
         response: { 200: EmailInfo, 401: EmailRefused, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
         detail: {
           summary: "Ask the caller's PDS again whether their email is confirmed",

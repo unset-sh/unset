@@ -14,6 +14,7 @@ test.each([
     log,
     chatAccount: undefined,
     memberLists: { ensure: async () => undefined as never },
+    active: () => Promise.resolve(true),
     accountChecks: { request: async () => void did.push("account asked") },
     page: {
       runPageMutation: async () => void did.push("page read") as never,

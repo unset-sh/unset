@@ -13,10 +13,11 @@ import {
   type PluginPorts,
   RUN_GRACE_MS,
   type RunCall,
+  type RunCause,
   type RunOutcome,
 } from "./broker.ts";
 import { createStoredValues } from "./stored.ts";
-import { heldAs, memoryData, neverOff } from "./test-ports.ts";
+import { heldAs, memoryData, neverOff, versionOfSaved, runOpened, heldMap } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
@@ -29,14 +30,13 @@ const createPlugins = (ports: PluginPorts) =>
     },
   });
 
-/** Core's bookmark operations for a test that calls none of them. */
-const noBookmarks: Pick<CoreOperations, "saveBookmark" | "listBookmarks" | "removeBookmark" | "clearBookmarkPlaces"> = {
+/** Core's bookmark operation for a test that calls it not. */
+const noBookmarks: Pick<CoreOperations, "saveBookmark"> = {
   saveBookmark: async () => "invalid",
-  listBookmarks: async () => [],
-  removeBookmark: async () => "not_found",
-  clearBookmarkPlaces: async () => {},
 };
 
+/** What a page names that was opened on the installation and the package most of these tests hold. */
+const OPENED = "1/p.0";
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const AUTHOR = "did:web:unset.sh";
@@ -50,7 +50,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     store: {
       list: async () => new Map(),
       get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -67,7 +67,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     mayOpen: async () => "allow",
     log: { logError: (error) => void logged.push(error) },
   });
-  expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: false, error: "unavailable" });
+  expect(await plugins.invoke(ALICE, "hello", null, OPENED)).toEqual({ ok: false, error: "unavailable" });
   expect(logged).toHaveLength(1);
   expect(logged[0]).toBeInstanceOf(TypeError);
 });
@@ -80,7 +80,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
     store: {
       list: async () => new Map(),
       get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -94,15 +94,15 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
-  const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null));
-  expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: false, error: "unavailable" });
-  const bob = plugins.invoke(BOB, "hello", null);
+  const first = Array.from({ length: MAX_RUNS_PER_MEMBER }, () => plugins.invoke(ALICE, "hello", null, OPENED));
+  expect(await plugins.invoke(ALICE, "hello", null, OPENED)).toEqual({ ok: false, error: "unavailable" });
+  const bob = plugins.invoke(BOB, "hello", null, OPENED);
   await Bun.sleep(0);
   held.splice(0).forEach((release) => release());
   const done: unknown[] = await Promise.all([...first, bob]);
   expect(done).toEqual(Array.from({ length: MAX_RUNS_PER_MEMBER + 1 }, () => ({ ok: true, value: null })));
   // Finished runs free the member's places.
-  const again = plugins.invoke(ALICE, "hello", null);
+  const again = plugins.invoke(ALICE, "hello", null, OPENED);
   await Bun.sleep(0);
   held.splice(0).forEach((release) => release());
   expect(await again).toEqual({ ok: true, value: null });
@@ -125,7 +125,7 @@ describe("a run's calls to Core", () => {
         version: "1",
         author: AUTHOR,
       }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -147,8 +147,8 @@ describe("a run's calls to Core", () => {
   test("act for the member whose run it is, and nothing the plugin says changes that", async () => {
     runs.length = 0;
     const plugins = createPlugins(ports());
-    const alice = plugins.invoke(ALICE, "notes", null);
-    const bob = plugins.invoke(BOB, "notes", null);
+    const alice = plugins.invoke(ALICE, "notes", null, OPENED);
+    const bob = plugins.invoke(BOB, "notes", null, OPENED);
     await Bun.sleep(0);
     const [a, b] = runs;
     if (a === undefined || b === undefined) throw new Error("no runs");
@@ -166,7 +166,7 @@ describe("a run's calls to Core", () => {
       ...ports(),
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
-    const run = plugins.invoke(ALICE, "notes", null);
+    const run = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [a] = runs;
     if (a === undefined) throw new Error("no run");
@@ -200,7 +200,7 @@ describe("a run's calls to Core", () => {
       },
       core: { readProfile: async (_, did) => ({ did }), notify: async () => "sent", ...noBookmarks },
     });
-    const run = plugins.invoke(ALICE, "notes", null);
+    const run = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [a] = runs;
     if (a === undefined) throw new Error("no run");
@@ -217,8 +217,8 @@ describe("a run's calls to Core", () => {
     runs.length = 0;
     clock = 0;
     const plugins = createPlugins(ports());
-    const first = plugins.invoke(ALICE, "notes", null);
-    const second = plugins.invoke(ALICE, "notes", null);
+    const first = plugins.invoke(ALICE, "notes", null, OPENED);
+    const second = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [ended, late] = runs;
     if (ended === undefined || late === undefined) throw new Error("no runs");
@@ -245,7 +245,7 @@ describe("a run's calls to Core", () => {
       authorizer: { may: () => checked.promise },
       core: { readProfile: async () => ((read += 1), null), notify: async () => "sent", ...noBookmarks },
     });
-    const pending = plugins.invoke(ALICE, "notes", null);
+    const pending = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
@@ -262,7 +262,7 @@ describe("a run's calls to Core", () => {
     clock = 0;
     granted = ["sh.unset.plugin.profile.read"];
     const plugins = createPlugins(ports());
-    const pending = plugins.invoke(ALICE, "notes", null);
+    const pending = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
@@ -277,7 +277,7 @@ describe("a run's calls to Core", () => {
     clock = 0;
     granted = [];
     const plugins = createPlugins(ports());
-    const pending = plugins.invoke(ALICE, "notes", null);
+    const pending = plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const [run] = runs;
     if (run === undefined) throw new Error("no run");
@@ -319,7 +319,7 @@ describe("storage", () => {
       store: {
         list: async () => new Map(),
         get: async () => ({ enabled, operations: options.granted ?? both, version: "1", author: AUTHOR }),
-        save: async (_who, _name, state) => void (enabled = state.enabled),
+        save: async (_who, _name, state) => ((enabled = state.enabled), "1"),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -336,7 +336,7 @@ describe("storage", () => {
       ...(options.serialize === undefined ? {} : { serialize: options.serialize }),
     });
     const start = async (did: Did) => {
-      const pending = plugins.invoke(did, "notes", null);
+      const pending = plugins.invoke(did, "notes", null, OPENED);
       await Bun.sleep(0);
       const run = runs.at(-1);
       if (run === undefined) throw new Error("no run");
@@ -584,7 +584,7 @@ describe("notify", () => {
       store: {
         list: async () => new Map(),
         get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"], version: "1", author: AUTHOR }),
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,
@@ -606,7 +606,7 @@ describe("notify", () => {
     return { plugins, runs, sent };
   };
   const call = async (s: ReturnType<typeof setup>, input: unknown) => {
-    const pending = s.plugins.invoke(ALICE, "notes", null);
+    const pending = s.plugins.invoke(ALICE, "notes", null, OPENED);
     await Bun.sleep(0);
     const run = s.runs.at(-1);
     if (run === undefined) throw new Error("no run");
@@ -687,7 +687,7 @@ describe("an event run", () => {
           version: "1",
           author: AUTHOR,
         }),
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,
@@ -719,9 +719,15 @@ describe("an event run", () => {
       ok: false,
       error: "unavailable",
     });
-    expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
     expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
-    expect(await yes.plugins.runEvent({ ...raised, release: "another.0" }, {})).toBeNull();
+    // Another approval than the one it was raised under, of this package or another.
+    for (const release of ["p.1", "another.1"])
+      expect(await yes.plugins.runEvent({ ...raised, release }, {})).toBeNull();
+    // An approved package or plugin this copy does not have: another copy's to run, unless the member's installation is over.
+    for (const other of [{ release: "another.0" }, { plugin: "other" }])
+      expect(await yes.plugins.runEvent({ ...raised, ...other }, {})).toBe("elsewhere");
+    expect(await yes.plugins.runEvent({ ...raised, version: "2", release: "another.0" }, {})).toBeNull();
+    expect(yes.inputs).toHaveLength(1);
   });
 });
 
@@ -737,9 +743,9 @@ describe("a run whose member no longer has the plugin", () => {
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
-        list: async () => new Map(),
+        list: async () => heldMap(state === null ? [] : [["notes", state]]),
         get: async () => heldAs(state),
-        save: async (_did, _name, next) => void (state = next),
+        save: async (_who, _name, next) => versionOfSaved((state = next)),
         remove: async () => void (state = null),
       },
       switches: neverOff,
@@ -767,7 +773,7 @@ describe("a run whose member no longer has the plugin", () => {
     };
     return {
       does,
-      starts: { page: () => plugins.invoke(ALICE, "notes", null), event },
+      starts: { page: () => runOpened(plugins, ALICE, "notes", null), event },
       changes: { remove, again },
       ran: () => ran,
     };
@@ -793,22 +799,25 @@ describe("a run whose member no longer has the plugin", () => {
 
 describe("bookmarks", () => {
   const ADD = "sh.unset.plugin.bookmark.add";
-  const LIST = "sh.unset.plugin.bookmark.list";
-  const REMOVE = "sh.unset.plugin.bookmark.remove";
   const notes = {
     name: "notes",
     author: AUTHOR,
     title: "Notes",
-    operations: [ADD, LIST, REMOVE],
+    operations: [ADD],
   } as unknown as Manifest;
   const POST = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3l";
-  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD, LIST, REMOVE]) => {
+  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD], asks = [ADD]) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
+    const causes: RunCause[] = [];
     const removed: string[] = [];
     let enabled = true;
     const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      catalog: {
+        list: async () => [
+          { package: "p", manifest: { ...notes, operations: asks } as unknown as Manifest, backend: "b", ui: "u" },
+        ],
+      },
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
@@ -818,7 +827,7 @@ describe("bookmarks", () => {
           version: "1",
           author: AUTHOR,
         }),
-        save: async (_who, _name, state) => void (enabled = state.enabled),
+        save: async (_who, _name, state) => ((enabled = state.enabled), "1"),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -835,12 +844,16 @@ describe("bookmarks", () => {
         readProfile: async () => null,
         notify: async () => "sent",
         ...noBookmarks,
-        saveBookmark: async (member, plugin, target) => (asked.push([member, plugin, target]), { key: "k".repeat(32) }),
+        saveBookmark: async (member, plugin, target, cause) => (
+          asked.push([member, plugin, target]),
+          causes.push(cause),
+          "saved"
+        ),
         ...over,
       },
     });
     const call = async (operation: string, input: unknown) => {
-      const pending = plugins.invoke(ALICE, "notes", null);
+      const pending = plugins.invoke(ALICE, "notes", null, OPENED);
       await Bun.sleep(0);
       const run = runs.at(-1);
       if (run === undefined) throw new Error("no run");
@@ -849,70 +862,75 @@ describe("bookmarks", () => {
       await pending;
       return result;
     };
-    return { plugins, call, asked, removed };
+    return { plugins, runs, call, asked, causes, removed };
   };
 
-  test("saves a record or a place in the plugin's own page, for the member it runs for", async () => {
+  test("saves an address for the member it runs for, and answers nothing about it", async () => {
     const s = setup();
-    expect(await s.call(ADD, { subject: POST })).toEqual({ ok: true, value: { key: "k".repeat(32) } });
-    expect(await s.call(ADD, { href: "list?id=7" })).toEqual({ ok: true, value: { key: "k".repeat(32) } });
-    expect(s.asked).toEqual([
-      [ALICE, "notes", { subject: POST }],
-      [ALICE, "notes", { href: "list?id=7" }],
-    ]);
+    expect(await s.call(ADD, { subject: POST })).toEqual({ ok: true, value: {} });
+    expect(s.asked).toEqual([[ALICE, "notes", POST]]);
   });
 
-  test("refuses without the grant, and a bad place, before Core is asked", async () => {
-    const s = setup({}, [LIST]);
+  test("made again in one run is one cause, and in another run of the member's another", async () => {
+    const s = setup();
+    const pending = s.plugins.invoke(ALICE, "notes", null, OPENED);
+    await Bun.sleep(0);
+    for (let n = 0; n < 2; n++) await s.runs[0]?.call(ADD, { subject: POST });
+    s.runs[0]?.end();
+    await pending;
+    await s.call(ADD, { subject: POST });
+    const [first, again, other] = s.causes;
+    expect(again).toEqual(first as RunCause);
+    expect(other?.id).not.toBe(first?.id as string);
+  });
+
+  test("made again when Core runs an event again is one cause, and another event's another", async () => {
+    const CHANGED = "sh.unset.plugin.event.profileChanged";
+    const s = setup({}, [ADD, CHANGED], [ADD, CHANGED]);
+    const release = (await s.plugins.release("notes")) ?? "";
+    const event = async (at: string) => {
+      const run = s.plugins.runEvent({ did: ALICE, plugin: "notes", event: CHANGED, at, version: "1", release }, {});
+      await Bun.sleep(0);
+      await s.runs.at(-1)?.call(ADD, { subject: POST });
+      s.runs.at(-1)?.end();
+      expect(await run).toMatchObject({ ok: true });
+    };
+    const [at, later] = ["2026-12-23T08:00:00.000Z", "2026-12-23T08:00:01.000Z"];
+    for (const each of [at, at, later]) await event(each);
+    expect(s.causes.map((cause) => cause.at)).toEqual([at, at, later].map((each) => Date.parse(each)));
+    expect(s.causes[1]).toEqual(s.causes[0] as RunCause);
+    expect(s.causes[2]?.id).not.toBe(s.causes[0]?.id as string);
+  });
+
+  test("refuses without the grant, and what is no address, before Core is asked", async () => {
+    const s = setup({}, []);
     expect(await s.call(ADD, { subject: POST })).toEqual({ ok: false, error: "denied" });
     const t = setup();
-    for (const bad of [{}, { subject: POST, href: "a" }, { href: "a b" }, { href: "https://evil.test/" }])
+    for (const bad of [{}, { href: "a" }, { subject: "a b" }, { subject: "javascript:x()" }])
       expect(await t.call(ADD, bad)).toEqual({ ok: false, error: "invalid" });
     expect([...s.asked, ...t.asked]).toEqual([]);
   });
 
-  test("answers full, rate limited and an unreachable space as Core does", async () => {
-    expect(await setup({ saveBookmark: async () => "full" }).call(ADD, { href: "a" })).toEqual({
-      ok: false,
-      error: "too_large",
-    });
-    expect(await setup({ saveBookmark: async () => "rate_limited" }).call(ADD, { href: "a" })).toEqual({
-      ok: false,
-      error: "rate_limited",
-    });
-    const down = async () => {
-      throw new Error("down");
-    };
-    const s = setup({ saveBookmark: down, listBookmarks: down, removeBookmark: down });
-    expect(await s.call(ADD, { href: "a" })).toEqual({ ok: false, error: "unavailable" });
-    expect(await s.call(LIST, {})).toEqual({ ok: false, error: "unavailable" });
-    expect(await s.call(REMOVE, { key: "a".repeat(32) })).toEqual({ ok: false, error: "unavailable" });
+  test("answers full, rate limited, uncounted and an unreachable space as Core does", async () => {
+    const answering = (saveBookmark: CoreOperations["saveBookmark"]) =>
+      setup({ saveBookmark }).call(ADD, { subject: POST });
+    expect(await answering(async () => "full")).toEqual({ ok: false, error: "too_large" });
+    for (const error of ["rate_limited", "unavailable", "denied", "invalid"] as const)
+      expect(await answering(async () => error)).toEqual({ ok: false, error });
+    expect(await answering(() => Promise.reject(new Error("down")))).toEqual({ ok: false, error: "unavailable" });
   });
 
-  test("lists the plugin's own a page at a time, and removing another's answers not found", async () => {
-    const all = Array.from({ length: 3 }, (_, i) => ({
-      key: `${i}`.repeat(32),
-      createdAt: "2026-12-14T00:00:00.000Z",
-      href: `p${i}`,
-    }));
-    const s = setup({ listBookmarks: async (_m, plugin) => (plugin === "notes" ? all : []) });
-    expect(await s.call(LIST, { limit: 2 })).toEqual({ ok: true, value: { bookmarks: all.slice(0, 2), cursor: "2" } });
-    expect(await s.call(LIST, { limit: 2, cursor: "2" })).toEqual({ ok: true, value: { bookmarks: all.slice(2) } });
-    expect(await s.call(REMOVE, { key: "a".repeat(32) })).toEqual({ ok: false, error: "not_found" });
+  test("a plugin that names listing or removing gets neither", async () => {
+    const s = setup();
+    for (const operation of ["sh.unset.plugin.bookmark.list", "sh.unset.plugin.bookmark.remove"])
+      expect(await s.call(operation, {})).toEqual({ ok: false, error: "undeclared" });
   });
 
-  test("removing the plugin clears the places in its page, and a failure leaves it installed", async () => {
-    const cleared: string[] = [];
-    const s = setup({ clearBookmarkPlaces: async (_m, plugin) => void cleared.push(plugin) });
+  test("removing the plugin leaves the bookmarks it saved to the member", async () => {
+    const s = setup();
+    await s.call(ADD, { subject: POST });
     expect(await s.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
-    expect([cleared, s.removed]).toEqual([["notes"], ["notes"]]);
-    const down = setup({
-      clearBookmarkPlaces: async () => {
-        throw new Error("down");
-      },
-    });
-    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
-    expect(down.removed).toEqual([]);
+    expect([s.removed, s.asked.length]).toEqual([["notes"], 1]);
   });
 });
 
@@ -929,12 +947,13 @@ test("two installs at once are made one after the other, and the record holds wh
     catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
     packages: { file: async () => null },
     store: {
-      list: async () => new Map(records),
+      list: async () => heldMap(records),
       get: async (_did, name) => heldAs(records.get(name)),
       save: async (_did, name, state) => {
         saves += 1;
         if (saves === 1) await first.promise;
         records.set(name, state);
+        return versionOfSaved(state);
       },
       remove: async (_did, name) => void records.delete(name),
     },
@@ -970,10 +989,11 @@ describe("an author change", () => {
       catalog: { list: async () => [{ package: "p", manifest: byNew, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
-        list: async () => new Map(row === null ? [] : [["hello", row]]),
+        list: async () => heldMap(row === null ? [] : [["hello", row]]),
         get: async () => heldAs(row),
         save: async (_did, _plugin, state) => {
           row = state;
+          return versionOfSaved(state);
         },
         remove: async () => {
           row = null;
@@ -1002,7 +1022,7 @@ describe("an author change", () => {
 
   test("drops the installation until the member consents again, then stores the new author", async () => {
     const { plugins, row } = setup({ enabled: true, operations: [], author: OLD });
-    expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
+    expect(await runOpened(plugins, ALICE, "hello", null)).toBeNull();
     expect(await plugins.ui(ALICE, "hello")).toBeNull();
     const [listed] = (await plugins.list(ALICE)).offered;
     expect(listed?.authorChanged).toBe(true);
@@ -1011,16 +1031,16 @@ describe("an author change", () => {
     expect(await plugins.install(asUser(ALICE), "hello", [], NEW, true)).toEqual({ ok: true });
     expect(row()?.author).toBe(NEW);
     expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(false);
-    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
+    expect(await runOpened(plugins, ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
 
   test("keeps a record that names no author off, until the member accepts one", async () => {
     const { plugins, row } = setup({ enabled: true, operations: [] });
-    expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
+    expect(await runOpened(plugins, ALICE, "hello", null)).toBeNull();
     expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(true);
     await plugins.install(asUser(ALICE), "hello", [], NEW, true);
     expect(row()?.author).toBe(NEW);
-    expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
+    expect(await runOpened(plugins, ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
 
   test("lists no handle when it does not verify", async () => {
@@ -1031,7 +1051,7 @@ describe("an author change", () => {
       store: {
         list: async () => new Map(),
         get: async () => null,
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,
@@ -1067,7 +1087,7 @@ describe("an author change", () => {
       answer = await call(READ, {});
       return { ok: true, value: null };
     });
-    await current.plugins.invoke(ALICE, "hello", null);
+    await runOpened(current.plugins, ALICE, "hello", null);
     expect(answer).toEqual({ ok: false, error: "denied" });
   });
 

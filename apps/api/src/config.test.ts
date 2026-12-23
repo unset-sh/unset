@@ -373,6 +373,14 @@ describe("plugin settings", () => {
     expect(startsWithout(...PLUGINS)).toBe(true);
   });
 
+  test("plugins' values go to the member's own server only with Valkey, which counts the writes", () => {
+    const rules = backendConfig.rules.filter((rule) => rule.key === "PLUGIN_VALUES");
+    const starts = (config: object) => rules.every((rule) => rule.holds(config as never));
+    expect(starts({ PLUGIN_VALUES: "bucket" })).toBe(true);
+    expect(starts({ PLUGIN_VALUES: "space", VALKEY_URL: "redis://valkey" })).toBe(true);
+    expect(starts({ PLUGIN_VALUES: "space" })).toBe(false);
+  });
+
   test("the runner without the store or its key, half a key and a key without the store are refused", () => {
     expect(startsWithout("STORE_URL")).toBe(false);
     expect(startsWithout("STORE_ACCESS_KEY", "STORE_SECRET_KEY")).toBe(false);

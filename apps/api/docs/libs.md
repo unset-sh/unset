@@ -164,7 +164,7 @@ and an expired token once each.
 
 **An account is inactive only when its PDS says so**: `active: false`, or `RepoNotFound`. After any other answer the
 account stays as hidden as it was and is asked about again. A PDS without `getRepoStatus` (501) has said nothing about
-the account, so it is asked again too.
+the account, so it is asked again too. That PDS is the one in the DID document as it is at that moment.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
@@ -528,7 +528,7 @@ already exists by then, and is refused while the founder's account is being dele
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
-[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
+[`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
 ### How a token set is stored (`libs/postgres/jwe-row.ts`)
@@ -624,6 +624,11 @@ flowchart TD
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
   without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
   once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
+- **A member whose account is inactive** gets only what takes away: withdrawals, deletions and moves to fewer people. Before
+  anything is opened to more people or published, the try asks whether the account is active
+  (`libs/postgres/inactive-accounts.ts`). What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
+  counts leave the page out as above. When the account is active again the same statement queues the page
+  (`libs/postgres/account-checks.ts`), and that try does the rest.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
@@ -650,7 +655,9 @@ flowchart TD
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
-- **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
+- **Accounts are asked about at their own PDS** (`modules/account/account-checks.ts`), up to twenty every ten seconds: one
+  reported active again at once, and every member's once an hour, which finds a change Tap did not tell of
+  ([how long a status can be wrong](../../../docs/trust-boundaries.md)).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
 the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.
@@ -692,6 +699,10 @@ flowchart TD
   ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
+- **A visit to a member whose account is inactive only takes away.** It finishes what was ended, sends and applies endings
+  and removes stale list entries and public copies. It lets nobody in, sends no request or acceptance, adds no public
+  copy and makes no inbox. All of that is still in the members' spaces when the account is active again, and that asks
+  for a visit at once. Nobody can follow the member meanwhile.
 
 ### What a member ended
 
@@ -774,8 +785,9 @@ flowchart LR
 - **A notice is not sent twice for one event,** which is what a member would see of a repeated run. A notice without a
   `dedupeKey` is stored under the event, its time and its place among the run's notices, and Postgres keeps the first. One
   with a `dedupeKey` replaces the earlier one, so it stays one entry but is unseen again. A notice the member dismissed
-  before the repeat comes back, as its row is gone. A repeated bookmark is the same record; stored values are the plugin's
-  own to keep right.
+  before the repeat comes back, as its row is gone. A repeated bookmark adds none, as
+  its record key comes from the event; one the member removed before the repeat comes back, as nothing remembers it.
+  Stored values are the plugin's own to keep right.
 - **An event is for one installation.** The job runs only while the installation still has the version the event was
   raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run
@@ -871,7 +883,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
   aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
   (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
-  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too, and so does the hourly
+  look at every member's account, which can also find one inactive. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
@@ -890,8 +903,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses two of that role's ten connections, and a third to read.
-- Where it reads, the health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
-  answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
+- Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at

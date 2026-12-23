@@ -44,7 +44,7 @@ export function plugin({ sessions, notificationSettings, authorizer }: Notificat
           summary: "The senders that may notify the caller, and whether each is shown and counted",
           description:
             "Security, people, and each plugin the caller installed that holds the notify grant, read with the " +
-            "caller's `sh.unset.notification.settings/self`. No entry means shown and counted. Security is locked. " +
+            "caller's `notifications` section of `sh.unset.preferences/self`. No entry means shown and counted. Security is locked. " +
             "While their server does not answer, the choices as last read (`old`). `saving`: hidden, not saved there yet.",
           tags: ["notifications"],
         },

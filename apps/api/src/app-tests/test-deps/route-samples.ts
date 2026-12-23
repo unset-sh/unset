@@ -30,13 +30,15 @@ const BODIES: Record<string, unknown> = {
   "POST /me/link-previews": { uri: "https://news.example/a" },
   "POST /me/bookmarks": {
     subject: "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.actor.page/self",
+    key: "3lzy2ji4nxx2k",
   },
+  "POST /me/bookmarks/removals": { records: [{ key: "3lzy2ji4nxx2k", version: "bafyreicid" }] },
   "POST /visitor-reports": { subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", reason: "spam" },
   "POST /communities": { name: "riders", displayName: "Riders" },
   "PUT /me/discoverability": { searchEngines: true, aiSearch: false },
   "PUT /me/plugins/:name": { operations: [], author: "did:web:unset.sh" },
   "PUT /me/plugins/:name/settings": { version: "1", values: {} },
-  "POST /me/plugins/:name/invoke": { input: null },
+  "POST /me/plugins/:name/invoke": { input: null, opened: "1/p.0" },
   "PATCH /me/page/documents": { documents: [] },
   "PATCH /communities/:actor/tabs/:tab/documents": { documents: [] },
   "PATCH /communities/:actor": { joinPolicy: "open" },
@@ -95,7 +97,8 @@ const BODIES: Record<string, unknown> = {
   },
   "POST /chat-door/space-copies/read": { envelope: "a.b" },
   "POST /chat-door/media/delete": { envelope: "a.b" },
-  "POST /me/agent-consents": { oauth_query: "client_id=x", accept: true },
+  // Refusing, which every member may (modules/agents/index.test.ts has allowing).
+  "POST /me/agent-consents": { oauth_query: "client_id=x", accept: false },
 };
 
 const PARAMS: readonly (readonly [string, string])[] = [

@@ -420,7 +420,7 @@ describe("pdsCall", () => {
 
 describe("a call in a space", () => {
   const space = `at:space/${DID}/sh.unset.space.private/self`;
-  const at = { collection: "sh.unset.bookmark", rkey: "a" };
+  const at = { collection: "community.lexicon.bookmarks.bookmark", rkey: "a" };
 
   test("sends no write once the call is stopped, though the look before it was answered", async () => {
     const stop = new AbortController();

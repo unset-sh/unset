@@ -2,7 +2,6 @@
 // URI). An address is kept and compared exactly as given, and nothing here or in the service ever fetches it.
 import { sh } from "@unset-sh/lexicons";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { parseRecord } from "./service.ts";
 
 type RecordKind = "page" | "card" | "record" | "protected_page" | "protected_card";
 /**
@@ -21,6 +20,21 @@ const PROTECTED: ReadonlySet<string> = new Set([
 ]);
 /** A record in a space (https://atproto.com/guides/spaces-data#addressing-space-records); ours are all keyed `self`. */
 const IN_SPACE = /^at:space\/([^/]+)\/([^/]+)\/self\/([^/]+)\/([^/]+\/[^/]+)$/;
+
+const KINDS: Readonly<Record<string, RecordKind>> = {
+  [sh.unset.actor.page.$nsid]: "page",
+  [sh.unset.card.$nsid]: "card",
+};
+const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
+const NSID = /^[a-zA-Z][a-zA-Z0-9-]{0,62}(\.[a-zA-Z0-9-]{1,63}){2,}$/;
+
+/** Any record's public address, with the DID. */
+function parseRecord(uri: string) {
+  const [, rawDid = "", collection = "", rkey = ""] = /^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(uri) ?? [];
+  const did = parseDid(rawDid);
+  if (did === null || !NSID.test(collection) || !RKEY.test(rkey) || rkey === "." || rkey === "..") return null;
+  return { uri, did, kind: KINDS[collection] ?? ("record" as const), rkey };
+}
 
 function parseProtected(uri: string): Target | null {
   const match = IN_SPACE.exec(uri);

@@ -6,11 +6,11 @@ import {
   ACCOUNT_EMAIL_SCOPE,
   allowsFence,
   allowsKeyCopy,
-  COMING_PRIVATE_COLLECTIONS,
   COMING_SPACE_SCOPES,
   UNDECIDED_SCOPES,
   GRAPH_DECLARATION_SCOPE,
   PRIVATE_SPACE,
+  PLUGIN_SPACES_SCOPE,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
   GROUP_MEMBER_SCOPES,
@@ -112,10 +112,7 @@ describe("scopes", () => {
   test("the_shared_bookmark_and_the_settings_record_may_be_written_in_the_private_space_and_nowhere_else", () => {
     const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
     const permissions = new ScopePermissions(SCOPE.split(" "));
-    const declared = sh.unset.space.private.main.collections.map((collection): string => collection.$type);
-    for (const collection of COMING_PRIVATE_COLLECTIONS) {
-      // Named by the declaration by now? Then it goes from the list.
-      expect(declared).not.toContain(collection);
+    for (const collection of ["community.lexicon.bookmarks.bookmark", "sh.unset.preferences"] as const) {
       expect(permissions.allowsRepo({ collection, action: "create" })).toBe(false);
       for (const scope of SPACES_SCOPE.split(" ")) {
         const grant = SpacePermission.fromString(scope)?.withResolvedAuthority(self);
@@ -135,7 +132,7 @@ describe("scopes", () => {
     /** The actions these grants allow on `collection`, in a space of the member's own and of someone else's. */
     const allowed = (spaceType: Nsid, collection: Nsid, skey = "self") => {
       const permissions = new ScopePermissions(
-        COMING_SPACE_SCOPES.map((scope) => {
+        [...COMING_SPACE_SCOPES, PLUGIN_SPACES_SCOPE].map((scope) => {
           const grant = SpacePermission.fromString(scope);
           if (!grant) throw new Error("Invalid space scope");
           return grant.withResolvedAuthority(self).toString();
@@ -193,7 +190,7 @@ describe("scopes", () => {
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${COMING_SPACE_SCOPES.join(" ")} ` +
-        `${ACCOUNT_EMAIL_SCOPE} ` +
+        `${PLUGIN_SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);

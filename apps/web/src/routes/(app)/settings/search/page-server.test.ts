@@ -20,23 +20,30 @@ const values = {
   enabledSources: ["brave"],
   removeUnavailable: [] as string[],
 };
-const body = (data: typeof values) => {
+/** What the page showed when it was opened. */
+const DEFAULTS = { categoryWas: "web", languageWas: "default", freshnessWas: "anytime", safeSearchWas: "1" };
+type Shown = Partial<typeof DEFAULTS> & { enabled?: string[]; disabled?: string[] };
+const body = (data: typeof values, { enabled = [], disabled = [], ...shown }: Shown) => {
   const params = new URLSearchParams({
     category: data.category,
     language: data.language,
     freshness: data.freshness,
     safeSearch: data.safeSearch,
     sourcesPresent: "1",
+    ...DEFAULTS,
+    ...shown,
   });
   for (const name of data.enabledSources) params.append("enabledSources", name);
   for (const name of data.removeUnavailable) params.append("removeUnavailable", name);
+  for (const name of enabled) params.append("enabledEnginesWas", name);
+  for (const name of disabled) params.append("disabledEnginesWas", name);
   return params;
 };
-const event = (data = values) =>
+const event = (data = values, shown: Shown = {}) =>
   ({
     locals: { member: { token: "synthetic-session" }, deadline: AbortSignal.timeout(5000) },
     cookies: {},
-    request: new Request("https://unset.example/settings/search", { method: "POST", body: body(data) }),
+    request: new Request("https://unset.example/settings/search", { method: "POST", body: body(data, shown) }),
   }) as Parameters<NonNullable<typeof actions.save>>[0];
 describe("saved search settings", () => {
   beforeEach(() => {
@@ -76,7 +83,7 @@ describe("saved search settings", () => {
     });
     setPreferences.mockResolvedValue({ ok: true });
   });
-  test("save patches only search defaults and source overrides with numeric zero", async () => {
+  test("save sends only the defaults changed on the page, with what it showed for them", async () => {
     expect(await actions.save?.(event())).toEqual({ saved: true });
     expect(setPreferences).toHaveBeenCalledWith(
       "synthetic-session",
@@ -85,11 +92,21 @@ describe("saved search settings", () => {
         searchLanguage: "fr",
         searchFreshness: "month",
         searchSafeSearch: 0,
-        searchEnabledEngines: [],
-        searchDisabledEngines: [],
+        was: { searchCategory: "web", searchLanguage: "default", searchFreshness: "anytime", searchSafeSearch: 1 },
       },
       expect.any(AbortSignal),
     );
+    const { category: categoryWas, language: languageWas, freshness: freshnessWas } = values;
+    const shown = { categoryWas, languageWas, freshnessWas };
+    await actions.save?.(event(values, shown));
+    expect(setPreferences.mock.lastCall?.[1]).toEqual({ searchSafeSearch: 0, was: { searchSafeSearch: 1 } });
+    expect(await actions.save?.(event(values, { ...shown, safeSearchWas: "0" }))).toEqual({ saved: true });
+    expect(setPreferences).toHaveBeenCalledTimes(2);
+  });
+  test("a default changed since the page was opened says so and keeps the edits", async () => {
+    setPreferences.mockResolvedValue({ ok: false, code: "prefs.conflict" });
+    for (const action of [actions.save, actions.restore])
+      expect(await action?.(event())).toMatchObject({ status: 409, data: { values } });
   });
   test("save and restore failures preserve submitted edits and refusal status", async () => {
     setPreferences.mockResolvedValue({ ok: false, code: "privacy.unavailable" });
@@ -100,17 +117,27 @@ describe("saved search settings", () => {
       });
     }
   });
-  test("restore writes explicit neutral defaults without unrelated fields", async () => {
+  test("restore takes the member's own search choices away, and nothing else", async () => {
     expect(await actions.restore?.(event())).toEqual({ restored: true });
     expect(setPreferences).toHaveBeenCalledWith(
       "synthetic-session",
       {
-        searchCategory: "web",
-        searchLanguage: "default",
-        searchFreshness: "anytime",
-        searchSafeSearch: 1,
-        searchEnabledEngines: [],
-        searchDisabledEngines: [],
+        reset: [
+          "searchCategory",
+          "searchLanguage",
+          "searchFreshness",
+          "searchSafeSearch",
+          "searchEnabledEngines",
+          "searchDisabledEngines",
+        ],
+        was: {
+          searchCategory: "web",
+          searchLanguage: "default",
+          searchFreshness: "anytime",
+          searchSafeSearch: 1,
+          searchEnabledEngines: [],
+          searchDisabledEngines: [],
+        },
       },
       expect.any(AbortSignal),
     );
@@ -128,33 +155,22 @@ describe("saved search settings", () => {
     });
   });
   test("preserves unavailable saved overrides and removes them only when explicitly checked", async () => {
-    preferences.mockResolvedValue({
-      ok: true,
-      preferences: {
-        searchCategory: "web",
-        searchLanguage: "default",
-        searchFreshness: "anytime",
-        searchSafeSearch: 1,
-        searchEnabledEngines: ["gone"],
-        searchDisabledEngines: ["old"],
-      },
-    });
-    expect(await actions.save?.(event())).toEqual({ saved: true });
-    expect(setPreferences.mock.calls[0]?.[1]).toMatchObject({
-      searchEnabledEngines: ["gone"],
-      searchDisabledEngines: ["old"],
-    });
-    expect(await actions.save?.(event({ ...values, removeUnavailable: ["gone"] }))).toEqual({ saved: true });
+    const shown = { enabled: ["gone"], disabled: ["old"] };
+    expect(await actions.save?.(event(values, shown))).toEqual({ saved: true });
+    const kept: unknown = setPreferences.mock.calls[0]?.[1];
+    expect(kept).not.toHaveProperty("searchEnabledEngines");
+    expect(kept).not.toHaveProperty("searchDisabledEngines");
+    expect(await actions.save?.(event({ ...values, removeUnavailable: ["gone"] }, shown))).toEqual({ saved: true });
     expect(setPreferences.mock.calls[1]?.[1]).toMatchObject({
       searchEnabledEngines: [],
-      searchDisabledEngines: ["old"],
+      was: { searchEnabledEngines: ["gone"] },
     });
   });
   test("allows an intentional all-off choice and refuses forged catalog names", async () => {
     expect(await actions.save?.(event({ ...values, enabledSources: [] }))).toEqual({ saved: true });
     expect(setPreferences.mock.calls[0]?.[1]).toMatchObject({
-      searchEnabledEngines: [],
       searchDisabledEngines: ["brave"],
+      was: { searchDisabledEngines: [] },
     });
     expect(await actions.save?.(event({ ...values, enabledSources: ["not-loaded"] }))).toMatchObject({ status: 400 });
     expect(setPreferences).toHaveBeenCalledTimes(1);

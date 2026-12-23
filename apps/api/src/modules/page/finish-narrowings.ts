@@ -2,9 +2,17 @@
 // way and the deletions of cards and pictures (narrowing.ts), brings the authorizer and each card's place in line with
 // the page, publishes to the audiences what a save still owes them, then ends each change whose writes have all landed.
 // Everything it does may be repeated. It opens a card to more people only when the member opened its page and nothing but
-// the page kept the card in (card-visibility.ts `rehomeCards`).
+// the page kept the card in (card-visibility.ts `rehomeCards`). While the member's account is inactive nothing is opened or
+// published: that waits for their return (libs/postgres/account-checks.ts), and what takes away goes on.
 import type { Did } from "../../shared/identity/index.ts";
-import { type CardMoves, finishDelete, landed, rehomeCards, setCardVisibility } from "./card-visibility.ts";
+import {
+  type CardMoves,
+  finishDelete,
+  followsPage,
+  landed,
+  rehomeCards,
+  setCardVisibility,
+} from "./card-visibility.ts";
 import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
 import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
@@ -26,18 +34,21 @@ export type PageFinish = {
   readonly publish: (did: Did) => Promise<boolean>;
   /** Whether an earlier save or try still owes the audiences that (modules/page/copies.ts). */
   readonly owed: (did: Did) => Promise<boolean>;
+  /** Whether the member's account is active, asked right before anything is opened or published. */
+  readonly active: (did: Did) => Promise<boolean>;
   readonly dropAvatar: PictureDeletion["dropAvatar"];
 };
 
 /**
  * What a pass leaves for another try. `cards`: the page was read and its level recorded, and a card, a copy or a change
- * is still to be finished. `unread`: the page could not be read, or its level not recorded.
+ * is still to be finished. `unread`: the page could not be read, or its level not recorded. `waits`: the rest needs the
+ * member's account to be active again.
  */
-export type PageFinished = "done" | "cards" | "unread";
+export type PageFinished = "done" | "cards" | "unread" | "waits";
 
 /** Caller holds the page's lock. */
 export async function finishPage(
-  { moves, pages, publish, owed, dropAvatar }: PageFinish,
+  { moves, pages, publish, owed, active, dropAvatar }: PageFinish,
   did: Did,
 ): Promise<PageFinished> {
   const { narrowings } = moves;
@@ -60,7 +71,11 @@ export async function finishPage(
     if (typeof tried === "object" && tried.again) left += 1;
   }
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
+  const tried = new Set<string>();
   for (const card of cards) {
+    // `rehomeCards` closes it when its page is for fewer people, and opens nothing.
+    if (card.deletes !== true && followsPage(card) && !(await active(did))) continue;
+    tried.add(card.card);
     if (card.deletes === true) {
       if (!(await finishDelete(withdrawn, did, card))) left += 1;
       continue;
@@ -71,8 +86,10 @@ export async function finishPage(
     else if (result.reason === "not_found") done.push(card);
     else if (result.reason !== "two_versions" && result.reason !== "page_invalid") left += 1;
   }
-  const { unmoved, moved } = await rehomeCards(withdrawn, did, new Set(cards.map((each) => each.card)));
+  const { unmoved, moved, waiting: unopened } = await rehomeCards(withdrawn, did, tried, () => active(did));
   const owes = late !== undefined || moving.length + moved.length > 0 || (await owed(did));
+  // The changes stay recorded meanwhile: they are over only once the audiences have the page as it is.
+  if (owes && !(await active(did))) return !level ? "unread" : left + unmoved > 0 ? "cards" : "waits";
   if (owes && !(await publish(did))) return level ? "cards" : "unread";
   if (late !== undefined) await narrowings.clear(did, late);
   await landed(narrowings, did, [
@@ -82,7 +99,8 @@ export async function finishPage(
   ]);
   await settle({ moves, pages }, did);
   if (!level) return "unread";
-  return left + unmoved === 0 ? "done" : "cards";
+  if (left + unmoved > 0) return "cards";
+  return unopened > 0 ? "waits" : "done";
 }
 
 /**

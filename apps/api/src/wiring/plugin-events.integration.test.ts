@@ -15,6 +15,7 @@ import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
 import { AUTHOR, CHANGED, NOTIFY, packageOf, type PluginAppOptions, PLUGINS, RAISED, READ } from "./test-plugin-app.ts";
 import { startProcess, until } from "./test-process.ts";
+import { putInstallation } from "../modules/plugins/test-ports.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -52,12 +53,12 @@ afterAll(async () => {
   await postgres?.stop();
 });
 /** Switches a plugin off for everyone; with `off` false, off and then on again. */
-const everyone = async (plugin: string, off: boolean) => {
+const everyone = async (plugin: string, off: boolean, image?: string) => {
   for (const state of off ? [true] : [true, false])
     await postgres.sql(
       database,
       `INSERT INTO app.plugin_switch (author, plugin, change, off, package, reason, operator)
-       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
+       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin, image)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
     );
 };
 beforeEach(async () => {
@@ -185,7 +186,7 @@ const unbegun = async () => {
  */
 const settled = async (app: ReturnType<typeof start>, ...others: ReturnType<typeof start>[]) => {
   const at = moment();
-  await store.save(asUser(CAROL), "feed", HELD);
+  await putInstallation(store, asUser(CAROL), "feed", HELD);
   await app.raise(CAROL, at);
   await until(() => runsAt(at).length === 1);
   await until(() => [app, ...others].every((each) => each.raised()));
@@ -204,9 +205,9 @@ const queued = async () => {
 
 test("a change runs each plugin that was granted it once, with the event and its time, and queues identifiers only", async () => {
   runner.answerWith(DONE);
-  await store.save(asUser(ALICE), "notes", HELD);
-  await store.save(asUser(ALICE), "feed", { enabled: true, operations: [READ], author: AUTHOR });
-  await store.save(asUser(BOB), "notes", { ...HELD, enabled: false });
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "feed", { enabled: true, operations: [READ], author: AUTHOR });
+  await putInstallation(store, asUser(BOB), "notes", { ...HELD, enabled: false });
   const app = start();
   const at = moment();
   await app.raise(ALICE, at);
@@ -229,7 +230,7 @@ test("a change runs each plugin that was granted it once, with the event and its
 }, 60_000);
 
 test("an event raised again while it waits, runs or is done, in any process, runs once", async () => {
-  for (const did of [ALICE, BOB]) await store.save(asUser(did), "notes", HELD);
+  for (const did of [ALICE, BOB]) await putInstallation(store, asUser(did), "notes", HELD);
   const [one, two] = [start(), start()];
   const at = moment();
   await one.raise(ALICE, at);
@@ -248,16 +249,16 @@ test("an event raised again while it waits, runs or is done, in any process, run
 test("an event that waited is not run once its plugin was removed, switched off by its member or for everyone, lost the grant or was installed again", async () => {
   for (const change of [
     () => store.remove(ALICE, "notes"),
-    () => store.save(asUser(ALICE), "notes", { ...HELD, enabled: false }),
-    () => store.save(asUser(ALICE), "notes", { enabled: true, operations: [READ], author: AUTHOR }),
-    () => store.remove(ALICE, "notes").then(() => store.save(asUser(ALICE), "notes", HELD)),
+    () => putInstallation(store, asUser(ALICE), "notes", { ...HELD, enabled: false }),
+    () => putInstallation(store, asUser(ALICE), "notes", { enabled: true, operations: [READ], author: AUTHOR }),
+    () => store.remove(ALICE, "notes").then(() => putInstallation(store, asUser(ALICE), "notes", HELD)),
     () => everyone("notes", true),
     () => everyone("notes", false),
   ]) {
     runner.answerWith(undefined);
     await postgres.sql(database, "TRUNCATE app.plugin_switch");
-    for (const plugin of ["notes", "feed"]) await store.save(asUser(BOB), plugin, HELD);
-    await store.save(asUser(ALICE), "notes", HELD);
+    for (const plugin of ["notes", "feed"]) await putInstallation(store, asUser(BOB), plugin, HELD);
+    await putInstallation(store, asUser(ALICE), "notes", HELD);
     const app = start();
     const [busy, at] = [moment(), moment()];
     await app.raise(BOB, busy);
@@ -274,7 +275,7 @@ test("an event that waited is not run once its plugin was removed, switched off 
 }, 120_000);
 
 test("a plugin that fails is not run again, and one the runner could not run is", async () => {
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   const app = start();
   const [failed, refused] = [moment(), moment()];
   runner.answerWith({ ok: false, error: "crashed" });
@@ -292,7 +293,7 @@ test("a plugin that fails is not run again, and one the runner could not run is"
 }, 60_000);
 
 test("a runner that stays away ends the event after its tries, which is reported", async () => {
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   runner.answerWith({ ok: false, error: "unavailable" });
   const app = start();
   const at = moment();
@@ -302,10 +303,69 @@ test("a runner that stays away ends the event after its tries, which is reported
   expect(runsAt(at)).toHaveLength(5);
 }, 90_000);
 
+/** A copy of the next image, whose packages are approved, with both its places taken by runs of `at`. */
+async function nextImageBusy() {
+  for (const plugin of PLUGINS) {
+    await everyone(plugin, false, "next");
+    await putInstallation(store, asUser(BOB), plugin, HELD);
+  }
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  const next = start({ image: "next", elsewhereMs: 200 });
+  const at = moment();
+  await next.raise(BOB, at);
+  await until(() => runsAt(at).length === 2);
+  return { next, at };
+}
+
+test("an event of a package this copy does not have waits for a copy that has it", async () => {
+  const { next, at: busy } = await nextImageBusy();
+  const earlier = start({ elsewhereMs: 200 });
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(() => earlier.logged("jobs.failed").length > 0);
+  expect(earlier.logged("jobs.failed")[0]).toMatchObject({ job: "plugin-event", phase: "elsewhere", attempt: 1 });
+  // The rollout ends, and the copies left have the package.
+  await earlier.kill();
+  runner.answerWith(DONE);
+  for (const run of runsAt(busy)) run.end();
+  await until(() => runsAt(at).length === 1);
+  expect(next.logged("jobs.exhausted")).toEqual([]);
+}, 60_000);
+
+test("an event whose package no copy has any more is given up after its tries, and reported", async () => {
+  const { next } = await nextImageBusy();
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(async () => (await queued()).includes(at));
+  await next.kill();
+  const earlier = start({ elsewhereMs: 50 });
+  // Bob's two and Alice's one.
+  await until(() => earlier.logged("jobs.exhausted").length === 3, 45_000);
+  expect(earlier.logged("jobs.exhausted")[0]).toMatchObject({ job: "plugin-event" });
+  expect(runsAt(at)).toEqual([]);
+}, 90_000);
+
+test("an event of a package this copy does not have is over once that package was switched off", async () => {
+  const { next } = await nextImageBusy();
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(async () => (await queued()).includes(at));
+  await everyone("notes", true);
+  await next.kill();
+  const earlier = start({ elsewhereMs: 50 });
+  await until(() => earlier.logged("jobs.exhausted").length === 1, 45_000);
+  await everyone("feed", false);
+  runner.answerWith(DONE);
+  await settled(earlier);
+  // Only Bob's other plugin, whose package was still the approved one.
+  expect(earlier.logged("jobs.exhausted")).toHaveLength(1);
+  expect(runsAt(at)).toEqual([]);
+}, 90_000);
+
 test.each(["kill", "terminate"] as const)(
   "a run whose process ends by %s is stopped, and another process runs the event again",
   async (how) => {
-    await store.save(asUser(ALICE), "notes", HELD);
+    await putInstallation(store, asUser(ALICE), "notes", HELD);
     const first = start();
     const at = moment();
     await first.raise(ALICE, at);
@@ -327,7 +387,7 @@ test.each(["kill", "terminate"] as const)(
 
 test("an event raised just before the process stops is run by the next one", async () => {
   runner.answerWith(DONE);
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   const first = start();
   await settled(first);
   const at = moment();
@@ -359,7 +419,7 @@ const inbox = async (did: Did) =>
 
 test("an event asked for again after the queue forgot it runs again, and its notices are not sent again", async () => {
   await postgres.sql(database, "DELETE FROM app.notification");
-  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  await putInstallation(store, asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
   const app = start({ users, keepDoneMs: 1_000 });
   const [at, next] = [moment(), moment()];
   await app.raise(ALICE, at);
@@ -383,7 +443,7 @@ test("an event asked for again after the queue forgot it runs again, and its not
 
 test("an event run again brings back no notice the member dismissed, whether or not the plugin gave it a key", async () => {
   await postgres.sql(database, "DELETE FROM app.notification; DELETE FROM app.notification_event");
-  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  await putInstallation(store, asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
   const app = start({ users, keepDoneMs: 1_000 });
   const at = moment();
   await app.raise(ALICE, at);
@@ -406,7 +466,7 @@ test("an event run again brings back no notice the member dismissed, whether or 
 
 test("a process killed after its plugin's notice was sent leaves the event to another, which sends it no second time", async () => {
   await postgres.sql(database, "DELETE FROM app.notification");
-  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  await putInstallation(store, asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
   const first = start({ users });
   const at = moment();
   await first.raise(ALICE, at);
@@ -420,7 +480,7 @@ test("a process killed after its plugin's notice was sent leaves the event to an
 }, 60_000);
 
 test("a run whose permission was taken away and given back is refused, and the next event's run is not", async () => {
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   const app = start();
   const [at, next] = [moment(), moment()];
   await app.raise(ALICE, at);
@@ -428,7 +488,7 @@ test("a run whose permission was taken away and given back is refused, and the n
   const [run] = runsAt(at);
   expect(await run?.read()).toEqual({ ok: true, value: { key: "k" } });
   await store.remove(ALICE, "notes");
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   expect(await run?.read()).toEqual({ ok: false, error: "denied" });
   run?.end();
   await app.raise(ALICE, next);
@@ -438,7 +498,7 @@ test("a run whose permission was taken away and given back is refused, and the n
 
 test("an event raised while the queue is away is dropped and said so, and later ones run once it is back", async () => {
   runner.answerWith(DONE);
-  await store.save(asUser(ALICE), "notes", HELD);
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
   const relay = new Relay(VALKEY.url);
   await relay.up();
   ends.push(() => relay.down());

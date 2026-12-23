@@ -5,6 +5,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { MemberExport } from "./export.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
@@ -64,6 +65,7 @@ const exportBody = (held: MemberExport) => ({
     updatedAt: iso(c.updatedAt),
   })),
   notifications: held.notifications.map((n) => ({ ...n, createdAt: n.createdAt.toISOString(), seenAt: iso(n.seenAt) })),
+  notificationEvents: held.notificationEvents.map((e) => ({ ...e, handledAt: e.handledAt.toISOString() })),
   notificationSettings: held.notificationSettings.map((each) => ({ ...each })),
   searchAndAi:
     held.searchAndAi === null ? null : { ...held.searchAndAi, updatedAt: held.searchAndAi.updatedAt.toISOString() },
@@ -280,6 +282,7 @@ export function plugin({
       "/me/account/deletion-request",
       {
         authz: { resource: "account", action: "delete", whileInactive: "own account" },
+        body: NoBody,
         response: {
           200: DeletionRequestBody,
           201: DeletionRequestBody,

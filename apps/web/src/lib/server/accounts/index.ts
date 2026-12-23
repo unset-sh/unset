@@ -167,7 +167,10 @@ export type Plugin = Answer<Api["me"]["plugins"]["get"]>["data"][number];
 
 /** Whether the member can open the plugin: installed, enabled, and by the author they consented to. */
 export const isOpenable = (plugin: Plugin): boolean =>
-  !plugin.switchedOff && plugin.installation?.enabled === true && !plugin.installation.authorChanged;
+  !plugin.switchedOff &&
+  plugin.installation?.enabled === true &&
+  !plugin.installation.authorChanged &&
+  !plugin.installation.askAgain;
 
 /** Whether removing the plugin was begun and did not finish: it is off, and what it stored may be left. */
 export const isRemovalUnfinished = (plugin: Plugin): boolean =>

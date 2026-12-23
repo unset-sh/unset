@@ -4,6 +4,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { TakenBack } from "../../shared/notifications.ts";
 import type { AdmittingList } from "./contracts.ts";
 import { blockEnded, lostFollowers } from "./ended.ts";
+import { createHandshake } from "./handshake.ts";
 import {
   BLOCK,
   fail,
@@ -11,6 +12,8 @@ import {
   MUTE,
   NOTICE,
   OK,
+  REQUEST,
+  RESPONSE,
   TELL_REASONS,
   type GraphPorts,
   type Outcome,
@@ -23,6 +26,8 @@ const lex = sh.unset.graph;
 const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
   [FRIEND_REQUEST]: lex.friendRequest,
   [NOTICE]: lex.notice,
+  [REQUEST]: sh.unset.friendship.request,
+  [RESPONSE]: sh.unset.friendship.response,
 };
 
 /** Whether an inbox record keeps its lexicon. Anyone writes the inbox, so a record that does not is read as absent. */
@@ -67,6 +72,7 @@ export type Context = {
   readonly ended: GraphPorts["ended"];
   readonly now: () => string;
   readonly reader: SpaceReading;
+  readonly handshake: ReturnType<typeof createHandshake>;
   /** A reader for one run that reads many records in one space. */
   readonly visit: () => SpaceReading;
   readonly tell: (to: Did, reason: TellReason, about: Did, event: string | undefined) => Promise<void>;
@@ -82,7 +88,8 @@ export type Context = {
   /**
    * Puts `person` on `list` of `owner`, the only way there is. What either ended since `watch` was taken wins: they are
    * not put there, or taken off again, and it fails. A process that dies in between leaves the graph job to do that
-   * (`settleAdmissions`), and until then the list counts for nothing here. `made`: when the follow it is for was made.
+   * (`settleAdmissions`), and until then the list counts for nothing here. Nor is anyone let in to someone whose account
+   * is inactive, which fails too. `made`: when the follow it is for was made.
    */
   readonly admit: (owner: Did, person: Did, list: AdmittingList, watch: Watch, made?: string) => Promise<Outcome>;
   /** Who follows `me`, without those whose follow has ended although they are still listed. */
@@ -121,6 +128,7 @@ export function createContext(ports: GraphPorts): Context {
   const watch = async (one: Did, other: Did) => watchFrom(one, other, await ended.versions(one, other));
 
   const admit: Context["admit"] = async (owner, person, list, { since }, made) => {
+    if (!(await ports.active(owner))) return fail("failed");
     const admission = await ended.admitting({ owner, person, list, since, made: made ?? null });
     if (admission === null) return fail("failed");
     const added = await members.add(owner, list, [person]);
@@ -166,6 +174,7 @@ export function createContext(ports: GraphPorts): Context {
     ended,
     now,
     reader,
+    handshake: createHandshake(ports),
     visit: () => (visit === undefined ? reader : lexicalReader(visit())),
     tell,
     untell,

@@ -1,7 +1,7 @@
 // The rows `backend` keeps about one member, deleted when they delete their unset.sh account (modules/account
 // erasure.ts). One transaction, so a failure leaves every row in place for the retry. The inbox tables are keyed by
 // Better Auth's user and session ids, which this role cannot look up in `auth`, so they arrive as parameters; the chat
-// account, other members' notifications naming them, the Search and AI choices, unfinished visibility changes and publications, what they ended with others, the new-member standing, plugin installations, the level of their page, unset's grants on communities through them and the AppView
+// account, other members' notifications naming them, the Search and AI choices, unfinished visibility changes and publications, what they ended with others, the new-member standing, plugin installations and unfinished deletions of what plugins stored, the level of their page, unset's grants on communities through them and the AppView
 // index's copy of their public records are keyed by DID. The DID is then kept in app.erased_member, with the names of their plugins until what those stored is cleaned, so no read
 // serves their page or pictures and people search stops listing them, until they agree to the terms again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
@@ -56,6 +56,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx.execute(sql`DELETE FROM app.page_narrowing WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.page_unpublished WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.member_trust WHERE did = ${member.did}`);
+        await tx.execute(sql`DELETE FROM app.plugin_deletion WHERE did = ${member.did}`);
         await tx.execute(sql`DELETE FROM app.profile_level WHERE did = ${member.did}`);
         // The erasure moved the grants it began with to those it revokes (group-grant-ends.ts). One that is here was stored
         // since: deleted now it would stay valid at its host, so nothing goes, and the next try moves it first.

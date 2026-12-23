@@ -23,12 +23,13 @@ import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
 import { createMail } from "../libs/mail/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../modules/account/erasure.ts";
-import { exportMember, spacesOf } from "../modules/account/export.ts";
+import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { StoreError } from "../shared/store-error.ts";
 import type { Did } from "../shared/identity/index.ts";
@@ -49,7 +50,7 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { storedValues }: PluginWiring,
+  { storedValues, spaceValues }: PluginWiring,
 ) {
   const {
     config,
@@ -135,6 +136,7 @@ export function wireAuth(
     log,
     chatAccount: chatAccountMaker === undefined ? undefined : (did) => chatAccountMaker.now(did),
     memberLists,
+    active: createInactiveAccounts(stores.pool).active,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
@@ -196,7 +198,13 @@ export function wireAuth(
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
             plugins: (member) => storedValues.held(member),
-            spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+            spaces: async (member) =>
+              (
+                await Promise.all([
+                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+                  spaceValues === undefined ? [] : pluginSpacesOf((did) => spaceValues.kept(did), member),
+                ])
+              ).flat(),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);
               if (chatServer === undefined || account === null || account.state !== "ready") return null;

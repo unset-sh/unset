@@ -13,6 +13,7 @@ import { createSpaceNotify } from "./shared/ingestion/space-notify.ts";
 import { type Did, parseDid } from "./shared/identity/index.ts";
 import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
+import { fakeTap } from "./libs/tap/tap.fake.ts";
 import { clientOf } from "./libs/valkey/client.ts";
 import { Relay } from "./libs/valkey/test-relay.ts";
 
@@ -441,6 +442,32 @@ describe("boot with its services", () => {
     },
     90_000,
   );
+
+  test("indexer.ts says in its health answer how far the index is behind, and is ready however far", async () => {
+    const tap = fakeTap();
+    tap.holdBack(4_000);
+    const probe = freePort();
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/indexer.ts"], {
+        cwd: apiDir,
+        env: { ...indexerEnv, PG_DATABASE: env.PG_DATABASE ?? "", TAP_URL: tap.url.origin, PROBE_PORT: String(probe) },
+        stdout: "ignore",
+        stderr: "inherit",
+        timeout: 60_000,
+      }),
+    );
+    try {
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      while (tap.open() === 0) await Bun.sleep(20);
+      const health = await fetch(`http://127.0.0.1:${probe}/health`);
+      expect({ status: health.status, body: await health.json() }).toEqual({
+        status: 200,
+        body: { status: "ok", indexReader: 1, indexSilentS: 0, indexFailing: 0, indexWaiting: 4_000 },
+      });
+    } finally {
+      await tap.stop();
+    }
+  }, 60_000);
 
   test("a request still arriving when the process stops is answered, and the job it asks for waits for the next", async () => {
     const database = await postgres.migratedDatabase();

@@ -1,13 +1,17 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
+import { recordCid } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./contracts.ts";
 import { createGraph, type GraphPorts, INBOX } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 export const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+/** Read by `world`, so that a file can run another file's cases with it on. */
+export const PORTABLE = { on: false };
 export const C = "did:plc:cccccccccccccccccccccccc" as Did;
 
-export function world(chatKeeps = true) {
+/** `portable`: whether friendships are also kept in the records other apps read. */
+export function world(chatKeeps = true, portable = PORTABLE.on) {
   const own = new Map<string, unknown>(); // did collection rkey
   const repo = new Map<string, unknown>(); // did collection rkey, the public repo
   const spaces = new Map<string, unknown>(); // space writer collection rkey
@@ -17,9 +21,18 @@ export function world(chatKeeps = true) {
   const ahead = new Set<Did>(); // members a change under way asked a visit for
   const chat: string[] = [];
   const gone = new Set<string>(); // members whose grant ended
+  const inactive = new Set<Did>(); // members whose host does not serve their account
+  const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
+  const earlier = new Set<string>(); // members who have not agreed to the records other apps read
+  const refused = new Set<string>(); // record keys no data server takes
+  const lacks = (did: string, collection: string) =>
+    gone.has(did)
+      ? ended
+      : earlier.has(did) && collection.startsWith("sh.unset.friendship.")
+        ? Promise.resolve({ ok: false as const, failure: "scope_missing" as const })
+        : undefined;
   const localMembers = new Set<Did>([A, B, C]);
   const discoveryFailures = new Map<Did, "not_found" | "unavailable" | "unsupported">();
-  const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
   let clock = 0;
   let key = 0;
   const ok = <T>(value: T) => Promise.resolve({ ok: true as const, value });
@@ -47,8 +60,13 @@ export function world(chatKeeps = true) {
       refuseLate: (did) => (gone.has(did) ? ended : ok(undefined)),
     },
     foreign: {
-      put: (did, space, c, r, v) => ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
-      remove: (did, space, c, r) => ok(spaces.delete(`${space} ${did} ${c} ${r}`)),
+      create: (did, space, c, r, v) => {
+        const at = `${space} ${did} ${c} ${r}`;
+        if (refused.has(r)) return Promise.resolve({ ok: false, failure: "failed" });
+        return lacks(did, c) ?? ok(spaces.has(at) ? undefined : spaces.set(at, v));
+      },
+      put: (did, space, c, r, v) => lacks(did, c) ?? ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
+      remove: (did, space, c, r) => lacks(did, c) ?? ok(spaces.delete(`${space} ${did} ${c} ${r}`)),
     },
     members: {
       ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
@@ -76,17 +94,20 @@ export function world(chatKeeps = true) {
             : { ok: false, reason },
         );
       },
-      read: (_viewer, space, repo, c, r) => {
+      read: async (_viewer, space, repo, c, r) => {
         const value = spaces.get(`${space} ${repo} ${c} ${r}`);
-        return Promise.resolve(value === undefined ? { ok: false, reason: "not_found" } : { ok: true, value });
+        return value === undefined
+          ? { ok: false, reason: "not_found" }
+          : { ok: true, value, cid: await recordCid(value) };
       },
-      list: (_viewer, space, repo, c) =>
-        Promise.resolve({
-          ok: true,
-          records: [...spaces]
+      list: async (_viewer, space, repo, c) => ({
+        ok: true,
+        records: await Promise.all(
+          [...spaces]
             .filter(([k]) => k.startsWith(`${space} ${repo} ${c} `))
-            .map(([k, value]) => ({ rkey: k.split(" ")[3] as string, value })),
-        }),
+            .map(async ([k, value]) => ({ rkey: k.split(" ")[3] as string, value, cid: await recordCid(value) })),
+        ),
+      }),
       writers: (viewer, space, limit, cursor) =>
         inPages([
           ...new Set([...spaces.keys()].filter((k) => k.startsWith(`${space} `)).map((k) => k.split(" ")[1] as Did)),
@@ -104,6 +125,7 @@ export function world(chatKeeps = true) {
     },
     ended: endedInMemory(ahead),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
+    active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
@@ -131,6 +153,7 @@ export function world(chatKeeps = true) {
         return Promise.resolve();
       });
     },
+    portable,
     newKey: () => `k${key++}`,
     now: () => `2026-12-02T00:00:${String(clock++).padStart(2, "0")}Z`,
   };
@@ -144,6 +167,9 @@ export function world(chatKeeps = true) {
     told,
     chat,
     gone,
+    inactive,
+    earlier,
+    refused,
     localMembers,
     discoveryFailures,
     pending,

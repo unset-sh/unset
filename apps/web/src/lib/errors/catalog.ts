@@ -98,6 +98,7 @@ export const ERROR_CODES = {
   "graph.unavailable": { status: 503, public: true },
   // Bookmarks: pages, communities and cards a member saved.
   "bookmarks.full": { status: 409, public: true },
+  "bookmarks.changed": { status: 409, public: true },
   "bookmarks.unavailable": { status: 503, public: true },
   // Reading an article's page for its card.
   "link.unreadable": { status: 422, public: true },
@@ -172,6 +173,8 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.switched_off": { status: 409, public: true },
   "plugins.author_changed": { status: 409, public: true },
+  "plugins.values_kept": { status: 409, public: true },
+  "plugins.stored_unavailable": { status: 503, public: true },
   "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
@@ -182,6 +185,7 @@ export const ERROR_CODES = {
   "plugins.not_removed": { status: 503, public: true },
   "plugins.sign_in_again": { status: 403, public: true },
   "plugins.setting_invalid": { status: 400, public: true },
+  "plugins.changed": { status: 409, public: true },
   "plugins.settings_changed": { status: 409, public: true },
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },

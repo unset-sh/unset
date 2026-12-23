@@ -68,6 +68,8 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
       refuseLate: () => ok(undefined),
     },
     foreign: {
+      create: (did, space, type, key, value) =>
+        ok(records.has(at(space, did, type, key)) ? undefined : records.set(at(space, did, type, key), value)),
       put: (did, space, type, key, value) => ok(records.set(at(space, did, type, key), value)),
       remove: (did, space, type, key) => ok(records.delete(at(space, did, type, key))),
     },
@@ -154,6 +156,7 @@ beforeEach(async () => {
         ended: createAccessEnded(pool),
         serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
+        active: async () => true,
         ...graphNotices({
           log,
           memberUser: (did) => userOf(did as Did),

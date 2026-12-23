@@ -19,6 +19,7 @@ import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/id
 import { within } from "../../utils/within.ts";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
 import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
@@ -82,6 +83,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly membership: MembershipPort;
   /** A member's handle, checked both ways. Never throws. */
   readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
+  /** Those whose account its host does not serve now. */
+  readonly inactiveAmong: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
   /** One save of a tab, or of the avatar, at a time (shared/documents/page-lease.ts): each is built from what the last left. */
@@ -157,6 +160,7 @@ export function plugin({
   listedCommunities,
   membership,
   memberHandle,
+  inactiveAmong,
   tabs,
   tabStore,
   tabLease,
@@ -188,14 +192,22 @@ export function plugin({
     return { ok: true as const, group: group.did, openFor: (member: Did) => tabStore(member, group.did, tab) };
   };
 
-  /** Everyone in `people`, each with the names an answer may give them; one that cannot be checked in time has none. */
-  const named = <T extends { readonly did: Did }>(people: readonly T[]) =>
-    Promise.all(
-      people.map(async (person) => ({
-        ...person,
-        ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
-      })),
+  /**
+   * `people` with the names an answer may give each; one that cannot be checked in time has none. Someone whose account
+   * is inactive is left out and nothing says so, to those who manage the community too: here they answer requests, and
+   * one of someone away comes back with them.
+   */
+  const named = async <T extends { readonly did: Did }>(people: readonly T[]) => {
+    const away = await inactiveAmong(people.map(({ did }) => did));
+    return Promise.all(
+      people
+        .filter(({ did }) => !away.has(did))
+        .map(async (person) => ({
+          ...person,
+          ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
+        })),
     );
+  };
 
   /** A standing as the route answers it. */
   const standingBody = async (did: Did, { requests, tabs, ...standing }: Standing) => ({
@@ -703,6 +715,7 @@ export function plugin({
       {
         authz: OWN_WRITES,
         params: CommunityPersonParams,
+        body: NoBody,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
           summary: "Let someone into a community",
@@ -721,6 +734,8 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
+        // As for someone who did not ask: the list the caller was shown does not name them.
+        if ((await inactiveAmong([requester])).has(requester)) return refuseMember(status, "forbidden");
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
         if (!admitted.ok) return refuseMember(status, admitted.failure);
         // The member is in whether or not they hear of it; wiring/communities.ts logs a failed notice.

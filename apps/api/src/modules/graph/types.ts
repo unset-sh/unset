@@ -12,6 +12,9 @@ export const FRIEND = lex.friend.$nsid;
 export const FOLLOW_REQUEST = lex.followRequest.$nsid;
 export const FRIEND_REQUEST = lex.friendRequest.$nsid;
 export const NOTICE = lex.notice.$nsid;
+/** What other apps read as well; the two above say the same for whoever has not agreed to these yet. */
+export const REQUEST = sh.unset.friendship.request.$nsid;
+export const RESPONSE = sh.unset.friendship.response.$nsid;
 export const ANSWER = lex.answer.$nsid;
 export const BLOCK = lex.block.$nsid;
 export const MUTE = lex.mute.$nsid;
@@ -75,7 +78,7 @@ export type Done<T> = Promise<
   { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
 >;
 export type Read =
-  | { readonly ok: true; readonly value: unknown }
+  | { readonly ok: true; readonly value: unknown; readonly cid?: string | null }
   | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
 
 /** What a read may still take, in memory and in records (libs/atproto/listing.ts); reads that share one share the bound. */
@@ -98,7 +101,7 @@ export type SpaceReading = {
     collection: string,
     left?: Allowance,
   ): Promise<
-    | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
+    | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown; cid?: string }[] }
     | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
   >;
   /** One page of the accounts that wrote in `space`, at most `limit` names; `cursor` asks for the ones after it. */
@@ -133,6 +136,14 @@ export type GraphPorts = {
   };
   /** Records the member writes into another account's space. */
   readonly foreign: {
+    /** Writes it where there is nothing. A key that is taken keeps what is there, and that is no failure. */
+    create(
+      did: Did,
+      space: string,
+      collection: string,
+      rkey: string,
+      record: Readonly<Record<string, unknown>>,
+    ): Done<unknown>;
     put(
       did: Did,
       space: string,
@@ -179,6 +190,11 @@ export type GraphPorts = {
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
+   * Whether the host of `did`'s account serves it. While it does not, nobody is let in to what is theirs, nothing of
+   * theirs is sent or published, and what takes away goes on; the rest is done in the visit their return asks for.
+   */
+  readonly active: (did: Did) => Promise<boolean>;
+  /**
    * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
    * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it. `event` names what happened,
    * so `to` is told of it once.
@@ -192,6 +208,8 @@ export type GraphPorts = {
   readonly pending?: (did: Did) => Promise<void>;
   /** Has `did` visited soon in case a change that starts now is cut off; what it answers takes that back. */
   readonly ahead?: Ahead;
+  /** Whether friendships are also kept in the records other apps read (docs/decisions/0034); without it, never. */
+  readonly portable?: boolean;
   readonly newKey: () => string;
   readonly now: () => string;
 };

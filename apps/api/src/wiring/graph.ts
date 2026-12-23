@@ -4,7 +4,6 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
-  createPrivateRecord,
   createFencedRecords,
   createPublicRecords,
   newRecordKey,
@@ -16,23 +15,30 @@ import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
-import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
-import { createPreferences, lockedPreferences } from "../modules/preferences/preferences.ts";
+import { createPreferences, publishedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
+import { memberPreferencesRecord } from "./preferences-record.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { Stores } from "./stores.ts";
+
+/**
+ * Whether friendships are also kept in the records other apps read. Off until docs/decisions/0034 is accepted, because
+ * records in members' repos are a promise to other apps. Once it was on it stays on: off, what they say is not read.
+ */
+const PORTABLE_FRIENDSHIPS = false;
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
@@ -93,11 +99,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
         }),
   };
   const spaceReader = onePerCall(readerOptions);
+  // Not on graphLockPool: work there may hold all of its connections while its notices ask for this lock.
+  const preferencesRecord = memberPreferencesRecord(pdsCall, { pool: memberServerLockPool, log });
   // Which senders' notifications the member wants shown and counted, from their private space, as last read.
   const notificationSettings = memberNotificationSettings(
-    pdsCall,
+    preferencesRecord,
     createNotificationChoices(pool),
-    { pool: graphLockPool, log },
+    log,
     spaceReader,
   );
   const ports: GraphJobPorts = {
@@ -105,13 +113,15 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     reader: spaceReader,
     ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
+    active: createInactiveAccounts(pool).active,
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
     ahead,
+    portable: PORTABLE_FRIENDSHIPS,
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
-  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. Only
+  // One change at a time to whom a member follows, admits or blocks, in every process. Only
   // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
   // process keeps.
   const lease = createPageLease(
@@ -140,9 +150,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     jobs,
   );
   ({ prompt } = job);
-  const memberPreferences = createPreferences(
-    createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
-    () => new Date().toISOString(),
+  const { store: preferencesStore, serialize } = preferencesRecord;
+  const memberPreferences = createPreferences(preferencesStore, serialize, ports.now);
+  // Always the graph lock first. The save stops when it loses either: a publisher may have begun by then.
+  const publicPreferences = createPreferences(
+    preferencesStore,
+    (did, work) => lease.run(did, () => serialize(did, work, lease.stillHeld)),
+    ports.now,
   );
   // Only `graph` puts anyone on a list: it records that first, and checks the list after.
   const { add: _admits, ...listsOnly } = spaces.members;
@@ -162,7 +176,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
+      preferences: publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead),
     },
   };
 }

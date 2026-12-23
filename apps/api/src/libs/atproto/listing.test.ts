@@ -181,7 +181,10 @@ async function expectQuiet(asked: { readonly pages: number }) {
 
 type PdsCall = ReturnType<typeof memberPds>["pdsCall"];
 const listings: [string, (pdsCall: PdsCall) => Promise<{ ok: boolean; failure?: unknown; size?: number }>][] = [
-  ["the private records", async (call) => sized(await createPrivateRecords(call).list(ME, "sh.unset.bookmark"))],
+  [
+    "the private records",
+    async (call) => sized(await createPrivateRecords(call).list(ME, "community.lexicon.bookmarks.bookmark")),
+  ],
   ["the private cards", async (call) => sized(await createSpaceCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public cards", async (call) => sized(await createCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.card"))],
@@ -331,7 +334,8 @@ describe("records others wrote in a space", () => {
     const { pdsCall } = memberPds(full(0));
     const { reader } = await network(
       pdsCall,
-      () => (query) => (query.get("collection") === "sh.unset.bookmark" ? large(TOO_LARGE) : large(10))(query),
+      () => (query) =>
+        (query.get("collection") === "community.lexicon.bookmarks.bookmark" ? large(TOO_LARGE) : large(10))(query),
     );
     const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
     expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
@@ -347,6 +351,7 @@ describe("records others wrote in a space", () => {
       reader,
       ended: endedInMemory(),
       isMember: async () => true,
+      active: async () => true,
       tell: async () => undefined,
       now: () => "2026-12-06T12:00:00.000Z",
       newKey: () => "3jzfcijpj2z2a",
@@ -469,7 +474,7 @@ describe("erasing what a member wrote", () => {
     const kept = new Map<string, string[]>([[`${OWN} sh.unset.graph.follow`, [...follows]]]);
     for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
-    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
+    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[], listed: [] as string[] };
     let { meanwhile } = behaviour;
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
@@ -524,6 +529,7 @@ describe("erasing what a member wrote", () => {
         }
         case "space.listRecords": {
           const at = `${query.get("space")} ${query.get("collection")}`;
+          world.listed.push(at);
           const { rkeys, ...rest } = page(at, query);
           const deep = behaviour.deep?.(at) === true;
           const value = (rkey: string, index: number) => ({
@@ -592,12 +598,16 @@ describe("erasing what a member wrote", () => {
     return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
-  const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
+  const full250 = { [CARDS]: keys(250), [`${OWN} community.lexicon.bookmarks.bookmark`]: keys(250) };
 
   test("reaches every private space of theirs, on whatever page it is named", async () => {
     const [other = ""] = PEOPLE;
     const second = `at:space/${ME}/sh.unset.space.private/3n3nuu23k2l2d`;
-    const more = { ...full250, [`${second} sh.unset.bookmark`]: keys(3), [`${second} sh.unset.graph.follow`]: [other] };
+    const more = {
+      ...full250,
+      [`${second} community.lexicon.bookmarks.bookmark`]: keys(3),
+      [`${second} sh.unset.graph.follow`]: [other],
+    };
     const { pdsCall, left } = store({ second }, more, PEOPLE.slice(1));
     expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
     expect(left()).toBe(0);
@@ -637,6 +647,25 @@ describe("erasing what a member wrote", () => {
     expect(await createMemberRecordsCleanup(readable.pdsCall)(ME)).toBe("ok");
     expect(readable.left()).toBe(all - 2);
   });
+
+  // docs/decisions/0034: their place is another person's inbox, which is emptied whole.
+  test.each(["sh.unset.friendship.request", "sh.unset.friendship.response"])(
+    "deletes %s from the inboxes of others, and never asks the member's own spaces for it",
+    async (collection) => {
+      const [other = ""] = PEOPLE;
+      const { world, pdsCall, left } = store(
+        {},
+        {
+          ...full250,
+          [`at:space/${other}/sh.unset.space.inbox/self ${collection}`]: keys(2),
+        },
+      );
+      expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+      expect(left()).toBe(0);
+      expect(world.listed).toContain(`${OWN} sh.unset.graph.notice`);
+      expect(world.listed.filter((at) => at.endsWith(collection))).toEqual([]);
+    },
+  );
 
   test("lists again after a delete whose answer was lost", async () => {
     const { pdsCall, left } = store({ loses: true }, full250);

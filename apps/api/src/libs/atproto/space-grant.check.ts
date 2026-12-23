@@ -194,6 +194,53 @@ function writesTogether(pdsCall: PdsCall, count: number): PdsCall {
 /** The 26 bytes of the smallest WebP; the PDS reads a blob's type from the request and checks its hash alone. */
 const WEBP = new Uint8Array(Buffer.from("UklGRhIAAABXRUJQVlA4TAYAAAAvQWxvAGs=", "base64"));
 
+describe("a bookmark, the community's record type, with the grant a sign-in gives", () => {
+  const BOOKMARK = "community.lexicon.bookmarks.bookmark";
+  const record = { $type: BOOKMARK, subject: "https://example.com/a", createdAt: "2026-12-22T12:00:00.000Z" };
+
+  test("is written, listed, removed, and taken with the account, in the private space", async () => {
+    const m = await signedIn(SCOPE);
+    const own = createPrivateRecords(m.pdsCall);
+    const listed = async () => {
+      const held = await own.list(m.did, BOOKMARK);
+      if (!held.ok) throw new Error(held.failure);
+      return held.value;
+    };
+    expect(await own.put(m.did, BOOKMARK, KEY, record)).toMatchObject({ ok: true });
+    const [saved] = await listed();
+    expect(saved).toMatchObject({ rkey: KEY, value: record });
+    expect(await own.removeVersion(m.did, BOOKMARK, KEY, saved?.cid ?? "")).toEqual({ ok: true, value: "removed" });
+    expect(await listed()).toEqual([]);
+
+    expect(await own.put(m.did, BOOKMARK, KEY, record)).toMatchObject({ ok: true });
+    expect(await m.cleanUp()).toBe("ok");
+    expect(await listed()).toEqual([]);
+    expect(m.logged).not.toContain("pds.scope_missing");
+  }, 60_000);
+
+  test("cannot be written where others could read it", async () => {
+    const m = await signedIn(SCOPE);
+    const put = (method: string, body: object) =>
+      m.pdsCall(
+        context(),
+        m.did,
+        async (agent) => {
+          const answer = await agent.fetchHandler(`/xrpc/${method}`, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ repo: m.did, collection: BOOKMARK, rkey: KEY, record, ...body }),
+          });
+          return answer.status;
+        },
+        { idempotent: true },
+      );
+    expect(await put("com.atproto.repo.putRecord", {})).toEqual({ kind: "ok", value: 403 });
+    expect(await firstCard(m.space(AUDIENCE_SPACES.followers), m.did)).toMatchObject({ ok: true });
+    const space = `at:space/${m.did}/${AUDIENCE_SPACES.followers}/self`;
+    expect(await put("com.atproto.space.putRecord", { space })).toEqual({ kind: "ok", value: 403 });
+  }, 60_000);
+});
+
 describe("a sign-in, in the member's public repo through the official client", () => {
   test("commits a card and a page on the head it read, and conflicts on an older one", async () => {
     const m = await signedIn(SCOPE);
@@ -405,6 +452,59 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
       await sent(() => createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, REQUEST, "self", request));
       expect(await cleaned(m)).toBe("refused");
       expect(await held(m.did, inbox)).toEqual([`${REQUEST}/self`]);
+    },
+    SLOW,
+  );
+
+  // docs/decisions/0034: written only while its switch is on, by a sign-in that asks for these two as well.
+  const PORTABLE = ["sh.unset.friendship.request", "sh.unset.friendship.response"] as const;
+  /** Writes one of each in `space`, as the whole account may. */
+  const portable = async (did: Did, space: string) => {
+    for (const collection of PORTABLE) {
+      const record = { $type: collection, createdAt: AT };
+      const answer = await agentOf(did).fetchHandler("/xrpc/com.atproto.space.putRecord", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space, repo: did, collection, rkey: KEY, record, validate: false }),
+      });
+      expect(answer.status).toBe(200);
+    }
+    const there = await held(did, space);
+    expect(PORTABLE.filter((collection) => !there.includes(`${collection}/${KEY}`))).toEqual([]);
+  };
+
+  test(
+    "is not stopped by friendship records another app keeps in the member's own spaces",
+    async () => {
+      const m = await signedIn(SCOPE);
+      const { did: other } = await newAccount();
+      const record = { $type: FOLLOW, subject: other, createdAt: AT };
+      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
+      await portable(m.did, own);
+      expect(await cleaned(m)).toBe("ok");
+      expect(await held(m.did, own)).toEqual(PORTABLE.map((collection) => `${collection}/${KEY}`));
+    },
+    SLOW,
+  );
+
+  test.each([
+    ["with", "ok", []],
+    ["without", "refused", PORTABLE.map((collection) => `${collection}/${KEY}`)],
+  ] as const)(
+    "of friendship records in another's inbox, by a sign-in %s the permission for them: %s",
+    async (which, outcome, stays) => {
+      const asked = SCOPE.replaceAll(/space:sh\.unset\.space\.inbox\?\S*/g, (scope) =>
+        PORTABLE.reduce((all, collection) => `${all}&collection=${collection}`, scope),
+      );
+      expect(asked).not.toBe(SCOPE);
+      const m = await signedIn(which === "with" ? asked : SCOPE);
+      const { did: other } = await newAccount();
+      const record = { $type: FOLLOW, subject: other, createdAt: AT };
+      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      await portable(m.did, inboxOf(other));
+      expect(await cleaned(m)).toBe(outcome);
+      expect(await held(m.did, inboxOf(other))).toEqual([...stays]);
     },
     SLOW,
   );

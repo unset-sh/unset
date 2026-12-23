@@ -1,11 +1,15 @@
 // What each route asks of its caller. A route added without a policy, or with another one than is written here, fails;
 // so does one removed and left here. The public ones are listed in public-routes.test.ts. That a route asks what it
-// declares is proved in internal-api.test.ts, and what each answer does in profile-permissions.integration.test.ts.
+// declares is proved in app.test.ts, and what each answer does in profile-permissions.integration.test.ts.
 import { expect, test } from "bun:test";
 import { internalApi } from "../app.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { type RouteAuthz, routeAuthz, routeWhileInactive } from "../shared/http/route-guards.ts";
 import { OPEN_WHILE_INACTIVE } from "./test-deps/inactive-routes.ts";
 import { testDeps } from "./test-deps/index.ts";
+import { sampleOf } from "./test-deps/route-samples.ts";
+
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 
 /** `caller` needs a session, of an active member unless inactive-routes.ts names the route, and answers only for it. */
 const POLICIES: Readonly<Record<string, readonly string[]>> = {
@@ -26,7 +30,6 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
   "profile update": [
     "DELETE /communities/:actor/avatar",
     "DELETE /communities/:actor/requests/:did",
-    "DELETE /me/bookmarks/:key",
     "DELETE /me/chosen/:did",
     "DELETE /me/followers/:did",
     "DELETE /me/pictures/:file",
@@ -43,6 +46,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "PATCH /me/style",
     "POST /communities",
     "POST /me/bookmarks",
+    "POST /me/bookmarks/removals",
     "POST /me/images",
     "POST /me/images/from-library",
     "POST /me/inbox/answers",
@@ -65,6 +69,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "DELETE /me/agents/:clientId",
     "DELETE /me/authenticator",
     "DELETE /me/passkeys/:id",
+    "DELETE /me/plugin-data/:key",
     "DELETE /me/plugins/:name",
     "DELETE /me/security-email",
     "DELETE /me/sessions",
@@ -73,6 +78,7 @@ const POLICIES: Readonly<Record<string, readonly string[]>> = {
     "GET /me/agents",
     "GET /me/confirmation-methods",
     "GET /me/passkeys",
+    "GET /me/plugin-data",
     "GET /me/plugins",
     "GET /me/sessions",
     "PATCH /me/passkeys/:id",
@@ -162,4 +168,59 @@ test("the routes open to an inactive member are the ones named, each for its rea
 test("a route that declares no policy is listed as such", () => {
   const forgotten = { method: "GET", path: "/forgotten", hooks: { detail: { summary: "Forgotten" } } };
   expect(declaredBy({ routes: [forgotten] })).toEqual(["GET /forgotten: none declared"]);
+});
+
+/** Routes that change something and are asked for with nothing in the body. */
+const TAKES_NOTHING = [
+  "POST /auth/sign-out",
+  "POST /me/account/deletion-request",
+  "POST /me/authenticator-registrations",
+  "POST /me/backup-codes",
+  "POST /me/confirmation-codes",
+  "POST /me/email/check",
+  "POST /me/passkey-assertions/options",
+  "POST /me/passkey-registrations",
+  "POST /me/pictures/:file/keep",
+  "PUT /communities/:actor/members/:did",
+  "PUT /me/chosen/:did",
+  "PUT /users/:actor/:kind",
+  "PUT /users/:actor/block",
+  "PUT /users/:actor/mute",
+];
+
+/** Routes that read a body no schema of ours describes, and what checks it instead. */
+const CHECKED_ELSEWHERE: Readonly<Record<string, string>> = {
+  "POST /me/images": "a picture's bytes, counted as they arrive and decoded by the image worker",
+  "POST /api/auth/oauth2/token": "Better Auth's OAuth server reads the form by its own schema",
+  "POST /api/auth/oauth2/revoke": "Better Auth's OAuth server reads the form by its own schema",
+  "POST /mcp": "the MCP SDK reads the message by the protocol's schema, once the access token is accepted",
+};
+
+test("every route that may take a body says what it holds, or is listed here with what checks it", () => {
+  const silent = internalApi(testDeps())
+    .routes.filter(({ method, hooks }) => {
+      const { body } = (hooks ?? {}) as { body?: unknown };
+      return ["POST", "PUT", "PATCH"].includes(method) && body === undefined;
+    })
+    .map(({ method, path }) => `${method} ${path}`);
+  expect(silent.toSorted()).toEqual(Object.keys(CHECKED_ELSEWHERE).toSorted());
+});
+
+test("a route that takes nothing refuses a body, and runs without one", async () => {
+  // Signed in and allowed, so what is left to refuse is the body. What the routes then ask for is not there: 500 or 503.
+  const app = internalApi(
+    testDeps({
+      sessions: { current: () => Promise.resolve({ did: ME, expiresAt: new Date() }) },
+      authorizer: { may: () => Promise.resolve("allow") },
+    }),
+  );
+  for (const route of TAKES_NOTHING) {
+    const { path, init } = sampleOf(route);
+    const answered = async (sent: RequestInit) =>
+      (await app.handle(new Request(`http://backend${path}`, { ...init, ...sent }))).status;
+    const headers = { "content-type": "application/json" };
+    for (const body of ["{}", "null", '{"did":"did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"}'])
+      expect({ route, body, status: await answered({ body, headers }) }).toEqual({ route, body, status: 422 });
+    expect({ route, refused: [400, 415, 422].includes(await answered({})) }).toEqual({ route, refused: false });
+  }
 });

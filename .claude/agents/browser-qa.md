@@ -27,8 +27,8 @@ and data boundaries when selecting accounts and test inputs.
   `.agents/skills/svelte-code-writer/SKILL.md` and `.agents/skills/svelte-core-bestpractices/SKILL.md`.
 - For shared primitive or UI SDK behavior, read `.agents/skills/shadcn-svelte/SKILL.md` or
   `.agents/skills/ui-sdk/SKILL.md`, respectively, and their applicable interaction references.
-- For permission-dependent behavior, read `.agents/skills/openfga/SKILL.md` and
-  `packages/authz/AGENTS.md`; compare the API's permitted/denied behavior with the screen's response.
+- For permission-dependent behavior, read "Who may do what" in
+  `apps/api/docs/domains.md`; compare the API's permitted/denied behavior with the screen's response.
 - For an assigned SSR, session, redirect or browser-input security assessment, read
   `.agents/skills/web-security-review/SKILL.md` and hand off findings needing deeper security review.
 

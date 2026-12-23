@@ -90,12 +90,15 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         known.set(group, [...(replaces ?? []), sealed]);
         const send = (): PromiseLike<{ count: number }> & { cancel(): unknown } =>
           replaces === undefined
-            ? pool`
+            ? compile<{ count: number }>(
+                pool,
+                db.execute(sql`
                   INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
                   SELECT ${key}, ${group}, ${member}, ${sealed}, ${jwe}, ${clientKid}, now()
                    WHERE app.hold_account(${member}, ${askerOf(member)?.userId ?? null}::uuid) = 'here'
                   ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
-                   WHERE group_grant.sealed = excluded.sealed`
+                   WHERE group_grant.sealed = excluded.sealed`),
+              )
             : compile<{ count: number }>(
                 pool,
                 db

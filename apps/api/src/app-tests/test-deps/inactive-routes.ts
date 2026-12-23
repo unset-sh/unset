@@ -2,6 +2,8 @@
 // route that is not public refuses them, so one added without a word here is closed to them.
 import type { WhileInactive } from "../../shared/http/route-guards.ts";
 
+// `PUT /me/plugins/:name` and `POST /me/agent-consents` then only take away: the first refuses to give a plugin more, the
+// second to allow an agent (their own tests).
 export const OPEN_WHILE_INACTIVE: Readonly<Record<WhileInactive, readonly string[]>> = {
   "own account": [
     "DELETE /me/account",
@@ -9,6 +11,7 @@ export const OPEN_WHILE_INACTIVE: Readonly<Record<WhileInactive, readonly string
     "DELETE /me/agents/:clientId",
     "DELETE /me/authenticator",
     "DELETE /me/passkeys/:id",
+    "DELETE /me/plugin-data/:key",
     "DELETE /me/plugins/:name",
     "DELETE /me/security-email",
     "DELETE /me/sessions",
@@ -21,6 +24,7 @@ export const OPEN_WHILE_INACTIVE: Readonly<Record<WhileInactive, readonly string
     "GET /me/notification-settings",
     "GET /me/notifications",
     "GET /me/passkeys",
+    "GET /me/plugin-data",
     "GET /me/plugins",
     "GET /me/preferences",
     "GET /me/sessions",

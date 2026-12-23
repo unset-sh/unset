@@ -799,6 +799,63 @@ describe("a public page and the authorizer disagree", () => {
   });
 });
 
+describe("what a reader can bookmark a protected page or card by", () => {
+  /** Each card's address by its name, and the page's own; null where the answer gives none. */
+  const addresses = async (owner: Did, viewer: Did | null) => {
+    const { body } = await ask(`/users/${owner}/profile`, viewer);
+    const cards = body.cards as { text: string; address?: string; rkey?: string }[];
+    return {
+      page: body.address ?? null,
+      cards: Object.fromEntries(cards.map((card) => [card.text, card.address ?? null])),
+    };
+  };
+  const inSpace = (owner: Did, audience: Audience, record: string) =>
+    `at:space/${owner}/sh.unset.space.${audience}/self/${owner}/${record}`;
+
+  test("is the card's address in the space of its own level, whichever space the reader got it from", async () => {
+    const owner = OWNERS.public;
+    const card = (level: Audience) => inSpace(owner, level, `${CARD_COLLECTION}/${level}`);
+    expect((await addresses(owner, VIEWERS.follower)).cards).toMatchObject({ followers: card("followers") });
+    expect((await addresses(owner, VIEWERS.chosen)).cards).toMatchObject({
+      followers: card("followers"),
+      friends: card("friends"),
+      chosen: card("chosen"),
+    });
+  });
+
+  test("is the same for the owner, who has none for a card only they see", async () => {
+    const owner = OWNERS.public;
+    const card = (level: Audience) => inSpace(owner, level, `${CARD_COLLECTION}/${level}`);
+    expect((await addresses(owner, owner)).cards).toEqual({
+      public: null,
+      "signed-in": null,
+      followers: card("followers"),
+      friends: card("friends"),
+      chosen: card("chosen"),
+      "only-me": null,
+    });
+    expect((await addresses(OWNERS.followers, OWNERS.followers)).page).toBe(
+      inSpace(OWNERS.followers, "followers", "sh.unset.actor.page/self"),
+    );
+  });
+
+  test("is not there for a public or signed-in card, nor for what the reader is not shown", async () => {
+    const { page, cards } = await addresses(OWNERS.public, VIEWERS.stranger);
+    expect(page).toBeNull();
+    expect(cards).toEqual({ public: null, "signed-in": null });
+    expect(await addresses(OWNERS.followers, VIEWERS.stranger)).toEqual({ page: null, cards: {} });
+    expect(await addresses(OWNERS.followers, null)).toEqual({ page: null, cards: {} });
+  });
+
+  test("is there for the page itself while it is for people the reader is one of", async () => {
+    const page = `sh.unset.actor.page/self`;
+    expect((await addresses(OWNERS.followers, VIEWERS.follower)).page).toBe(
+      inSpace(OWNERS.followers, "followers", page),
+    );
+    expect((await addresses(OWNERS.friends, VIEWERS.friend)).page).toBe(inSpace(OWNERS.friends, "friends", page));
+  });
+});
+
 describe("a relationship and the space behind it disagree", () => {
   const levels = ["public", "signed-in", "followers", "friends"] as const;
   test.each(levels)("accepted, but let into no space: a page for %s is a stranger's", async (level) => {

@@ -1,6 +1,6 @@
 // The scope the OAuth client asks for: `atproto` plus each record it writes (`repo:sh.unset.actor.profile` and the
 // rest), written out, since a permission set must resolve on the network and our lexicons are not published yet. Only
-// collections the code writes today are asked for, and those in COMING_PRIVATE_COLLECTIONS and COMING_SPACE_SCOPES.
+// collections the code writes today are asked for, and those in COMING_SPACE_SCOPES.
 // UNDECIDED_SCOPES are not asked for.
 //
 // A sign-in needs `atproto` (the library's check) and private spaces (pds/private-space-check.ts). Any other scope a
@@ -54,6 +54,15 @@ export function allowsFence(granted: string, did: string): boolean {
 /** The space type that holds a member's private cards and their private page (libs/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
+/** The space type that holds what one plugin stored for a member, one space for each plugin (pds/plugin-spaces.ts). */
+export const PLUGIN_SPACE = "sh.unset.space.plugin";
+
+/**
+ * Lets the API make plugin spaces and read and write values in them, and nothing else. For a member who
+ * did not grant it plugins store nothing until they sign in again.
+ */
+export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?manage=create&collection=${sh.unset.plugin.value.$type}&collection=${sh.unset.fence.$type}`;
+
 /**
  * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo.
  */
@@ -67,13 +76,6 @@ export const GRAPH_PUBLIC_SCOPES = [
   `repo:${sh.unset.graph.follow.$type}`,
   `repo:${sh.unset.graph.friend.$type}`,
 ] as const;
-
-/**
- * What the member's private space will hold next: their bookmarks in the record other apps share, and one record for all
- * their settings. Asked for before anything writes them, so a member agrees once. Each leaves this list when the private
- * space's own declaration (packages/lexicons, sh.unset.space.private) names it.
- */
-export const COMING_PRIVATE_COLLECTIONS = ["community.lexicon.bookmarks.bookmark", "sh.unset.preferences"] as const;
 
 /**
  * The checked-in permission set and space collections, written out so the PDS can grant them without fetching
@@ -95,13 +97,12 @@ export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
     const declaration = spaceDeclarations.find((space) => space.spaceType === permission.spaceType);
     if (!declaration) throw new Error("Missing space declaration");
     const declared = declaration.collections.map((collection) => collection.$type);
-    const coming = permission.spaceType === PRIVATE_SPACE ? COMING_PRIVATE_COLLECTIONS : [];
-    return permission.withDefaultCollections([...declared, ...coming]).toString();
+    return permission.withDefaultCollections(declared).toString();
   })
   .join(" ");
 
 /**
- * Spaces nothing uses yet, asked for early for the same reason. A grant leaves this list when the permission set
+ * Spaces nothing uses yet, asked for early so that a member agrees once. A grant leaves this list when the permission set
  * (packages/lexicons, sh.unset.authSpaces) names it. The PDS grants only what is written here, so each names its
  * collections and the fewest actions that do, in the order the PDS writes them back.
  */
@@ -111,8 +112,6 @@ export const COMING_SPACE_SCOPES = [
   "space:sh.unset.space.inbox?collection=sh.unset.friendship.request&collection=sh.unset.friendship.response&action=read",
   "space:sh.unset.space.inbox?authority=*&collection=sh.unset.friendship.request&action=create&action=delete",
   "space:sh.unset.space.inbox?authority=*&collection=sh.unset.friendship.response&action=create&action=update&action=delete",
-  // What a plugin keeps for the member: one space of their own for each plugin and author.
-  "space:sh.unset.space.plugin?collection=sh.unset.fence&collection=sh.unset.plugin.value&manage=create",
 ] as const;
 
 /**
@@ -176,8 +175,12 @@ export const SCOPE = [
   ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
   ...COMING_SPACE_SCOPES,
+  PLUGIN_SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
   ...GROUP_FOUNDING_SCOPES,
   ...GROUP_MEMBER_SCOPES,
 ].join(" ");
+
+/** Whether sign-in asks for the plugin spaces. */
+export const ASKS_FOR_PLUGIN_SPACES = SCOPE.split(" ").includes(PLUGIN_SPACES_SCOPE);

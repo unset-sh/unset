@@ -45,7 +45,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
       remove: done,
       refuseLate: done,
     },
-    foreign: { put: done, remove: done },
+    foreign: { create: done, put: done, remove: done },
     members: {
       ensure: async () => ok(""),
       add: async () => ok({ repeated: false }),
@@ -69,6 +69,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
     },
     ended: createAccessEnded(pool),
     isMember: async () => true,
+    active: async () => true,
     tell: async () => undefined,
     newKey: () => "k",
     now: () => "2026-12-02T00:00:00Z",

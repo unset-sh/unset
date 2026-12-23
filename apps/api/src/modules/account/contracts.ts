@@ -120,6 +120,7 @@ export const DELETION_LIST = {
     passkeys: "Your passkeys, authenticator app and backup codes",
     agentConsents: "The agents you connected",
     notifications: "Your notifications",
+    notificationEvents: "Which events you were notified of",
     notificationSettings: "Our copy of which notifications you hide",
     searchAndAi: "Your Search and AI choices",
     newMemberLimits: "Your new-member limits",

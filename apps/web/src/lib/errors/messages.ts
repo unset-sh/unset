@@ -91,6 +91,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "graph.chosen_full": "You've chosen as many people as you can. Take someone off to add another.",
   "graph.unavailable": "That could not be done right now. Try again.",
   "bookmarks.full": "You've saved as many bookmarks as you can. Remove one to save another.",
+  "bookmarks.changed": "Another app changed that bookmark just now, so it was kept. Look at it again.",
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
   "link.unreadable": "unset couldn't read that page. Fill in the title yourself.",
   "link.unavailable": "That page couldn't be reached right now. Fill in the title yourself, or try again.",
@@ -165,6 +166,9 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.switched_off":
     "That plugin is switched off for everyone right now, so it can't be added or given more permissions.",
   "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
+  "plugins.values_kept":
+    "This plugin stored something for you before. Choose whether it gets that back or starts with nothing.",
+  "plugins.stored_unavailable": "What your plugins stored can't be read or deleted right now. Try again.",
   "plugins.removal_unfinished":
     "Removing this plugin has not finished, so your permissions were not saved and it stays off. Remove it again, or choose to add it again.",
   "plugins.forbidden": "You can't change plugins from this session.",
@@ -174,10 +178,12 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "agents.unavailable": "Connecting apps isn't available right now. Try again.",
   "agents.not_found": "That app is already disconnected. Reload to see your connected apps.",
   "plugins.not_removed":
-    "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
+    "The plugin's permissions are off, but its removal couldn't be finished yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":
     "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
+  "plugins.changed":
+    "This plugin was changed or updated since you opened this page. Reload the page to go on using it.",
   "plugins.settings_changed":
     "This plugin was added again or changed since you opened this page, so your options were not saved. Reload the page and check them.",
   "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",

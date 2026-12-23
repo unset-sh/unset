@@ -9,8 +9,7 @@ const accounts = vi.hoisted(() => ({
 vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("#lib/server/bookmarks.ts", () => ({
   bookmarkAction: vi.fn(),
-  bookmarkOf: vi.fn(() => Promise.resolve(null)),
-  cardBookmarksOf: vi.fn(() => Promise.resolve(null)),
+  pageBookmarksOf: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: { publicOrigin: "https://unset.test" } }));
 vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));
@@ -70,7 +69,7 @@ test("a page is shown without the viewer's follow and choices when nothing answe
     new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new Error("gave up"))));
   accounts.relationship.mockImplementation((_token, _did, signal: AbortSignal) => untilGivenUp(signal));
   accounts.preferences.mockImplementation((_token, signal: AbortSignal) => untilGivenUp(signal));
-  vi.mocked(bookmarks.bookmarkOf).mockImplementationOnce((_member, _subject, signal) =>
+  vi.mocked(bookmarks.pageBookmarksOf).mockImplementationOnce((_member, _owner, _subjects, _key, signal) =>
     untilGivenUp(signal).catch(() => null),
   );
   const inTime = AbortSignal.timeout.bind(AbortSignal);
@@ -78,7 +77,7 @@ test("a page is shown without the viewer's follow and choices when nothing answe
   try {
     const deadline = inTime(4_000);
     const page = await visit(VIEWER, deadline);
-    expect(page).toMatchObject({ cards: [LABELLED], relations: null, bookmark: null });
+    expect(page).toMatchObject({ cards: [LABELLED], relations: null, bookmarks: null });
     expect(deadline.aborted).toBe(false);
   } finally {
     hurried.mockRestore();

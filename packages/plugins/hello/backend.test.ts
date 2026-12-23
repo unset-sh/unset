@@ -24,10 +24,20 @@ test("sends a notice on request", async () => {
   expect(fake.notices).toEqual([{ text: "Hello from the Hello plugin." }]);
 });
 
-test("saves a place in its page to the member's bookmarks on request", async () => {
+test("saves the member's own page to the member's bookmarks on request", async () => {
   const fake = fakeCore({ manifest, granted: manifest.operations });
   expect(await backend({ action: "bookmark" }, fake.core)).toEqual({ bookmark: "saved" });
-  expect([...fake.bookmarks.values()]).toMatchObject([{ href: "greeting" }]);
+  expect([...fake.bookmarks]).toEqual(["at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.actor.page/self"]);
   const refused = fakeCore({ manifest, granted: [] });
   expect(await backend({ action: "bookmark" }, refused.core)).toEqual({ bookmark: null, refused: "denied" });
+});
+
+test("tells the member that their profile has changed only when they set it to", async () => {
+  const changed = { $type: "sh.unset.plugin.event.profileChanged", at: "2026-12-08T01:02:03.000Z" };
+  const off = fakeCore({ manifest, granted: manifest.operations });
+  expect(await backend(changed, off.core)).toEqual({ told: false });
+  expect(off.notices).toEqual([]);
+  const on = fakeCore({ manifest, granted: manifest.operations, settings: { tell: true } });
+  expect(await backend(changed, on.core)).toEqual({ told: true });
+  expect(on.notices).toEqual([{ text: "Your profile has changed." }]);
 });

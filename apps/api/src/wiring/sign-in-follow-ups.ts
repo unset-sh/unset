@@ -14,6 +14,8 @@ export type SignInFollowUps = {
   readonly log: Pick<Logger, "warn">;
   readonly chatAccount: ((did: Did) => unknown) | undefined;
   readonly memberLists: Pick<GraphWiring["memberLists"], "ensure">;
+  /** Whether the host of the member's account serves it. */
+  readonly active: (did: Did) => Promise<boolean>;
   readonly accountChecks: Pick<Stores["accountChecks"], "request">;
   readonly page: Pick<PageWiring, "runPageMutation" | "settlePage" | "publishAudiences">;
   readonly recordSignIn: (viewer: InboxViewer, userAgent: string | undefined) => Promise<void>;
@@ -34,11 +36,15 @@ export const createSignInFollowUps = (deps: SignInFollowUps) => {
       void deps.accountChecks.request(viewer.did).catch(warnOf(log, "sign_in.account_check_failed"));
       await deps.recordSignIn(viewer, userAgent);
     },
-    /** On the sign-in of someone who has agreed to the terms, and when they agree. */
+    /**
+     * On the sign-in of someone who has agreed to the terms, and when they agree. While their account is inactive none
+     * of it opens anything: the page's part keeps that owed, and their return has it done (libs/postgres/account-checks.ts).
+     */
     member(did: Did): void {
-      // The member's inbox, so a follow or friend request reaches them from the start; the next sign-in or their first
-      // visit to Notifications makes it if this fails.
-      void deps.memberLists.ensure(did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
+      // The member's inbox, so a follow or friend request reaches them from the start; the graph job, the next sign-in or
+      // their first visit to Notifications makes it if this fails.
+      const inbox = async () => void ((await deps.active(did)) && (await deps.memberLists.ensure(did, INBOX)));
+      void inbox().catch(warnOf(log, "sign_in.inbox_failed"));
       // The level held for the page read again from its record, so one that failed to land or one another app wrote
       // counts, and the cards moved to match it; then a page for an audience made before pages were copied to its
       // space gets copied.

@@ -3,7 +3,7 @@
 // `manage_security`.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
-import { authz } from "../../shared/http/route-guards.ts";
+import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { AgentsPort } from "./contracts.ts";
@@ -114,7 +114,11 @@ export function plugin({ sessions, authorizer, agents }: AgentDeps) {
           tags: ["agents"],
         },
       },
-      async ({ request, body, status }) => {
+      async ({ session, request, body, status }) => {
+        // Someone whose account is inactive may refuse an agent and allow none.
+        const active = body.accept ? await isActiveMember(authorizer, session) : "allow";
+        if (active === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (active === "deny") return status(403, problem(403, "forbidden"));
         const result = await agents.consent(request.headers, body.oauth_query, body.accept);
         if (!result.ok) return status(422, problem(422, result.reason));
         return { url: result.url };

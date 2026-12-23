@@ -157,6 +157,7 @@ const EVENTS = [
   "plugin.call",
   // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
+  "plugin.bookmark_uncounted",
   "plugin.approved_list_unreadable",
   // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
   // reason), and a job whose id names no event this build knows. No member or plugin.
@@ -164,6 +165,8 @@ const EVENTS = [
   "plugin.event_unreadable",
   // The stored values of erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
+  "plugin.consents_settled",
+  "plugin.consents_not_settled",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
   // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
