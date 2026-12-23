@@ -680,11 +680,14 @@ describe("an event run", () => {
     version: "1",
     release: "p.0",
   } as const;
-  const setup = (granted: string[], decision = "allow") => {
+  const setup = (granted: string[], decision = "allow", slots?: PluginPorts["slots"]) => {
+    const logged: unknown[] = [];
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
     const answers: unknown[] = [];
     const plugins = createPlugins({
+      ...(slots === undefined ? {} : { slots }),
+      log: { logError: (error) => void logged.push(error) },
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
@@ -713,7 +716,7 @@ describe("an event run", () => {
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
-    return { plugins, inputs, answers };
+    return { plugins, inputs, answers, logged };
   };
 
   test("runs only for a member who granted the event, as the authorizer agrees, and the plugin cannot call it", async () => {
@@ -736,6 +739,15 @@ describe("an event run", () => {
       expect(await yes.plugins.runEvent({ ...raised, ...other }, {})).toBe("elsewhere");
     expect(await yes.plugins.runEvent({ ...raised, version: "2", release: "another.0" }, {})).toBeNull();
     expect(yes.inputs).toHaveLength(1);
+  });
+
+  test("answers at once that the member's other run is still going, and that their runs cannot be counted", async () => {
+    const taken = { take: async () => null, give: async () => {} };
+    expect(await setup([CHANGED], "allow", taken).plugins.runEvent(raised, {})).toBe("busy");
+    const away = new Error("away");
+    const { plugins, logged } = setup([CHANGED], "allow", { ...taken, take: () => Promise.reject(away) });
+    expect(await plugins.runEvent(raised, {})).toEqual({ ok: false, error: "unavailable" });
+    expect(logged).toEqual([away]);
   });
 });
 
