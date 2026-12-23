@@ -57,12 +57,9 @@ no setting is read, so the build needs no runtime values and never sees a secret
 | `VALKEY_TLS_CA_FILE`    | no               | With `rediss:`, the CA that signed Valkey's certificate (PEM). Unset, the public CAs.                                                                                                                                                                                                     |
 | `VALKEY_TIMEOUT_MS`     | no               | How long to wait for Valkey, 10 to 2000. Default 250.                                                                                                                                                                                                                                     |
 
-Deployment configuration now belongs to [`deploy/`](https://github.com/unset-sh/unset/tree/staging/deploy) in this
-repository. It currently provides local fixtures, without a certificate-issuance or renewal helper. The former
-`unset-sh/deployment` files `scripts/internal-tls.sh` and `docs/site/internal-tls.md` are external legacy dependencies;
-they were not imported into this workspace. An environment still using them must manage those procedures separately.
-Alex places staging and production secrets by hand, with separate certificates for each environment. All three
-certificate settings are set or none is: a partial set refuses to start.
+[docs/env/web.md](../../../../docs/env/web.md) is generated from the same fields and lists every setting with its default,
+also those this table leaves out. All three certificate settings are set or none is: a partial set refuses to start.
+Each environment has certificates of its own; its folder in [`deploy/`](../../../../deploy/README.md) says how they are made.
 
 ## OAuth discovery on HTTPS
 
@@ -460,12 +457,11 @@ page, script or log line holds it, and a fragment never reaches a server or a `R
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
 takes every setting above from its environment and holds no secret. It sets `LISTEN_HOST=0.0.0.0` so the private
 container network can reach it; local published ports must be restricted to loopback. A host process instead defaults
-to `127.0.0.1`. Its health check calls `/health` on `LISTEN_PORT`. The [local deployment guide](../../../../deploy/README.md)
-explains direct development access, the disabled Docker Desktop proxy example and their sign-in limitations.
+to `127.0.0.1`. Its health check calls `/health` on `LISTEN_PORT`. [Run web on this machine](../../../../deploy/README.md#run-web-on-this-machine)
+explains direct development access and its sign-in limitations.
 
 Web uses this repository's own `packages/brand`, which the Dockerfile copies in, and
-the image installs only web's dependencies, so it needs no package token. The GitHub Packages token that `bunfig.toml`
-names is only for the `@unset-sh` registry scope, not for this copy of brand. Build it from the repository root,
+the image installs only web's dependencies, so it needs no package token. Build it from the repository root,
 because the Dockerfile copies the workspace:
 
 ```sh

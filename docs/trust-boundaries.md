@@ -2,7 +2,7 @@
 
 Who talks to whom in Unset, what crosses each boundary and what checks it today. Deployment wiring is in
 `deploy/environments/staging/compose.yaml`; the [docs index](README.md) has the app map. This is today's picture:
-the workers, the indexer and the plugin callbacks are [changing](current-status.md#rules-that-are-changing), and each
+the indexer, plugin packages and browser sessions are [changing](current-status.md#rules-that-are-changing), and each
 boundary holds until its row lands.
 
 ## Actors
@@ -38,7 +38,7 @@ flowchart TB
   writer["API: requests and page job<br/>wiring/authz.ts"]
   reader["Reading a page<br/>modules/profile/visible-cards.ts"]
 
-  record -->|"1. read under the page's lock"| writer
+  record -->|"1. read under the page's lease"| writer
   writer -->|"2. later read wins"| level
   writer -->|"what is left undone"| queue
   record -->|"must allow"| reader
@@ -77,7 +77,7 @@ looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps
 of a space for the next view.
 
 **When something fails.** The member is told to try again, and the page is queued. The API's page job takes it within
-seconds and, holding the page's lock, reads the
+seconds and, holding the page's lease, reads the
 page record once more. Only that read can open a page. A level nobody has confirmed from the record opens the page to its
 owner alone. A member's page leaves the queue only once its record was read and its level is recorded; after eight tries each further one logs `page.stuck`, and `pagesStuck` in `/health` counts such pages, but for one that was read and waits for its member to sign in, and one that was closed as below while its member is signed in nowhere. While a
 decision cannot be had, a reader gets an error, never the page.

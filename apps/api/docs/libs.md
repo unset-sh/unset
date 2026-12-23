@@ -21,7 +21,7 @@ mail lib, for one, implements `SendMail` from `modules/security/confirmation/con
 ## Shared clients, handed to features
 
 `main.ts` is the composition root. It builds each shared client once from the configuration, through the factory in
-`libs/<system>/create.ts` (`createDatabase`, `createValkeys`, `createAuthz`) or the lib's own file
+`libs/<system>/create.ts` (`createDatabase`, `createValkeys`) or the lib's own file
 (`createAuthDatabase`), and hands each feature the clients it uses as plain parameters: a feature's plugin is a
 function of its clients that returns a named `new Elysia({ name })`. `libs/index.ts` names the record of shared
 clients (`Clients`).
@@ -539,7 +539,7 @@ Some of what a page needs happens in other places than Postgres: at the member's
 their audiences' spaces. A request does it at once when it can. What is left goes to the job `page` (`wiring/page-job.ts`), which works
 inside the API.
 
-Three tables remember what is left; the queue holds DIDs and nothing else.
+Four tables remember what is left; the queue holds DIDs and nothing else.
 
 | Table                  | A row means                                                                                    | Ends when                                                          |
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |

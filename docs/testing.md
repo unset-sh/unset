@@ -9,7 +9,7 @@ an error for any test whose service is not running. `bun run check` calls `bun r
 
 ## Where a test lives
 
-- `*.test.ts` sits beside the code it tests; the API's route tests sit in the route's module, `modules/<area>/index.test.ts`.
+- `*.test.ts` sits beside the code it tests; the API's route tests sit in the route's module, `modules/<area>/index.test.ts` or `routes.test.ts`.
 - `*.integration.test.ts` marks a test that needs a service (see the table below).
 - `test/` holds only suites that cross services, such as Chat's against Synapse.
 - `apps/web/e2e` holds the browser tests.

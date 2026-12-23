@@ -179,8 +179,8 @@ picture and asks you to remove it and add it again.
 - Use a still JPEG, PNG, WebP or AVIF, up to 30 MB, at most 12,000 pixels on a side and 70 million in all. Each
   refusal says what to change: too large, not a picture, a moving picture, damaged, too detailed to store, 50
   pictures already added today, or another picture still being added.
-- Pictures can be added on local, `.test` and staging deployments only. Elsewhere the field says "Pictures can't be
-  added here yet."
+- Pictures can be added where the API has a picture check: its Ozone, or none on a deployment whose accounts are all
+  test accounts. Elsewhere the field says "Pictures can't be added here yet."
 - A new picture can't be shown until it is saved: the page allows images from its own address only, so it shows its
   file name and size, marked "not saved yet". Once saved, the picture is drawn, in the editor too once the page has
   the saved card, and its form shows its description (or "No description"), marked "Saved". In a project's or
@@ -228,17 +228,16 @@ A save can fail or finish only partly. Your unsaved changes stay on the page.
 
 ### Where the code is
 
-| Path                                                             | What it holds                                                                                                             |
-| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                |
-| `…/+page.server.ts`                                              | The load and the `save` action; the route's body limit is its row in `src/lib/server/http/routes.ts`.                     |
-| `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection.     |
-| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below. |
-| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.      |
-| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.         |
-| `src/lib/page-editor/`                                           | The editor's board, menu and handles (`card-actions.ts` is the one list of menu rows), dialogs and save bar.              |
-| `src/lib/components/cards/`                                      | The read-only board (`card-board.svelte`) and each kind's body and form, shared by every page that shows cards.           |
-| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.      |
+| Path                                                             | What it holds                                                                                                                                                                                                                  |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/routes/(app)/me/@[actor=actor]/+page.svelte`                | The member's page: wires the shared editor to the profile's data, save action and preview.                                                                                                                                     |
+| `…/+page.server.ts`                                              | The load and the `save` action; the route's body limit is its row in `src/lib/server/http/routes.ts`.                                                                                                                          |
+| `src/lib/page-editor/`                                           | The shared editor's state: board, drag, keys, save flow, `drafts.ts`, `save-form.ts`, refusals, limits and selection. Also its board, menu and handles (`card-actions.ts` is the one list of menu rows), dialogs and save bar. |
+| `src/lib/card-board/`                                            | Pure board logic: `layout.ts`, `packing.ts`, `placement.ts`, `drag.ts`, and the `content.ts` entry point described below.                                                                                                      |
+| `src/lib/image-library/upload.ts`, `src/routes/(app)/me/images/` | Adding a picture: the page's call and its messages, and web's `POST /me/images`, which sends the file on to the API.                                                                                                           |
+| `src/lib/image-library/library-image.ts`, `src/routes/images/`   | Drawing a saved picture: `drawingOf` gives a library image's `/images/<did>/<rkey>/<cid>` address, served by web.                                                                                                              |
+| `src/lib/components/cards/`                                      | The read-only board (`card-board.svelte`) and each kind's body and form, shared by every page that shows cards.                                                                                                                |
+| `src/lib/components/markdown-editor/`                            | The text card's editor (Milkdown Crepe). `blocks.ts`: selecting a block by its box, Alt + Up/Down and adding a line.                                                                                                           |
 
 ### Audience copies and recovery
 
@@ -248,13 +247,13 @@ In `apps/api/src/modules/page/audience-copies.ts`, withdrawal removes existing a
 
 A change to fewer people that fails part way, or is made while the member's PDS is away, is in effect all the same, and the API's page job finishes it ([how a card moves](../../../api/docs/domains.md#changes-to-fewer-people)). The editor marks such a card (`src/lib/page-editor/unfinished-notice.svelte`) and asks the member to choose only when the two copies differ, the card was opened again from outside unset, or its deletion was refused. Nobody else sees a card once its deletion was asked for. While a deletion is still tried the notice says so and offers **Show it again**; after a refusal it also offers **Delete it again**. The save bar says the same right after the save (`undeleted` in the answer). The pictures page (`/me/pictures`) does the same for a picture deleted there, and sends the keys of its records with the request, since the PDS that knows them may be away.
 
-App saves, the page job and sign-in republication use the same per-owner PostgreSQL transaction lock, wired in `apps/api/src/wiring/page-cards.ts`. The lock disables its transaction's idle timeout while the operation runs and logs long holds. Each write asks first whether the lock is still held, which cannot cancel a PDS request already in flight. Writes from other apps remain outside this lock, and space writes have no server-side compare-and-swap: these operations are not atomic across stores.
+App saves, the page job and sign-in republication take turns on a member's page under one lease in PostgreSQL, wired in `apps/api/src/wiring/page-cards.ts` ([0026](../../../../docs/decisions/0026-long-work-holds-a-lease.md)). Each write asks first whether the lease is still held, which cannot cancel a PDS request already in flight. A late one is refused by the public repository's head, or by the fence in a space ([0024](../../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)); a sign-in from before the fence also keeps the page's lock. Writes from other apps remain outside this lease, and these operations are not atomic across stores.
 
 Existing audience copies need republication after changing the audience policy. A save or sign-in retries from current canonical state; sign-in does not wait for this work. There is no automatic backfill for inactive owners. Verify their audience copies before declaring the new policy available for every account; this guide does not establish that a deployment or backfill has run.
 
 Within `src/lib/page-editor/`, `add-card-dialog.svelte` draws the card picker,
 `editor-card-body.svelte` chooses the editable body for each kind, and `editor-save-bar.svelte` draws save notices
-and controls. `editor-content-actions.ts` builds the content-specific menu actions. `src/lib/page-editor/` supplies their state
+and controls. `editor-content-actions.ts` builds the content-specific menu actions. The other files there supply their state
 and callbacks, including form submission, uploads and focus restoration.
 
 Card-content callers import from `content.ts`, which re-exports the types and helpers. `content-model.ts` owns

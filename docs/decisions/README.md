@@ -37,6 +37,7 @@ line names it. New records for this repository go only in this folder.
 | [0031](0031-the-inbox-reads-what-a-member-hides-from-postgres.md) | The inbox reads what a member hides from Postgres                 |
 | [0032](0032-a-look-is-part-of-its-page.md)                        | A look is part of its page                                        |
 | [0034](0034-friendships-other-apps-can-read.md)                   | A friendship is a request and a response any app can read         |
+| [0035](0035-one-record-holds-a-members-choices.md)                | One record holds a member's choices                               |
 
 ## Rules at a glance
 
@@ -61,7 +62,7 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   `src/lib/server/backend/`.
 - 0010: follow each tool's documented way, with standard names.
 - 0011: code lives in `apps/` (what we deploy) and `packages/` (the rest); Bun workspaces with catalog versions;
-  Turborepo runs tasks; each package extends a shared base tsconfig.
+  Bun runs their tasks (Turborepo was never brought in); each package extends a shared base tsconfig.
 - 0012: the API is 16 Elysia plugins in `src/modules/<feature>/` (`index.ts` routes and checks, `service.ts` rules,
   `model.ts` shapes) composed in `app.ts`; clients for outside systems in `src/libs/`; `main.ts` starts shared
   infrastructure once; contracts only at a genuine boundary; features don't import each other.
@@ -86,8 +87,11 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   guarded fetch; Ky and Hatchet are options only.
 - 0023: a change to fewer people is recorded in Postgres before any other write and holds every other reader to the
   stricter level until it is done; a failure or a retry never opens anything.
+- 0024: every batch that changes a page in a member's spaces ends the newest fence record there and creates the next, so of
+  two batches built on the same read only one lands.
 - 0025: what a member ends is recorded in Postgres before any other write and takes the access away until the records say
   the same; it never gives any.
+- 0026: work takes a lease only where whatever it writes to refuses a late write; all other work keeps a held lock.
 - 0027: the chat door calls the API on a listener of its own with its own CA, so the TLS handshake proves which caller
   it is.
 - 0030: a picture is given only through a card its asker is shown, and a member's is read from that card's store alone, so
