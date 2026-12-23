@@ -74,7 +74,7 @@ jobs:
         id: projects
         if: ${{ !cancelled() }}
         run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
-      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race)
+      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race, bookmarks)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -83,7 +83,8 @@ jobs:
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
-              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
+              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts \
+              ./apps/api/src/wiring/bookmarks.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser
