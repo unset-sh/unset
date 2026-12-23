@@ -453,7 +453,8 @@ API process, each account has one of them, and one waits at most 5 seconds. The 
 alone. It converts an avatar only while no upload is there, and stops it for the first that comes
 (apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
 keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
-asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
+asks for the profile, the file and the check, so a removed or blocked avatar is gone at once. A file the worker refused,
+an animated one for example, is given to it again after an hour.
 
 An avatar that matches the list is answered as no avatar, so the generated one shows, and unset reports the account to
 its Ozone as it does for an upload, once for each account and file. No evidence package is sealed: nobody sent the
