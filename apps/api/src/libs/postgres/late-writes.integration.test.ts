@@ -10,6 +10,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { NotificationId } from "../../shared/notifications.ts";
 import type { Ask } from "../../shared/documents/narrowing.ts";
 import type { Logger } from "../../shared/log/index.ts";
+import type { ChoicesStore } from "../../modules/preferences/notification-settings/contracts.ts";
 import { DISCOVERABILITY_OFF } from "../../modules/profile/discoverability/discoverability.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
@@ -17,6 +18,7 @@ import { createProfileLevels } from "./authorizer.ts";
 import { createDiscoverabilityStore } from "./discoverability-store.ts";
 import { createGraphDue } from "./graph-due.ts";
 import { createGroupGrantStores } from "./group-grants.ts";
+import { createNotificationChoices } from "./notification-choices.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPageUnpublished } from "./page-unpublished.ts";
@@ -69,7 +71,8 @@ const NARROWING: Ask = { card: "", level: "only-me", ownLevel: null, withPage: f
 const seen = (pool: Pool, userId: string) =>
   createNotificationStore(pool).markSeen({ userId, sessionId: SESSION, sessionCreatedAt: new Date(0) }, NOTICE);
 const noticeOf = (userId: string) =>
-  admin(`INSERT INTO app.notification (id, user_id, reason) VALUES ('${NOTICE}', '${userId}', 'new_follower')`);
+  admin(`INSERT INTO app.notification (id, user_id, reason) VALUES ('${NOTICE}', '${userId}', 'sign_in')`);
+const REQUEST = crypto.randomUUID();
 const INSTALLED = { enabled: true, operations: ["sh.unset.plugin.profile.read" as const], author: OTHER };
 const TRUST = { state: "held" as const, liftsAt: new Date(), checkedAt: new Date() };
 
@@ -119,7 +122,35 @@ const WRITES: readonly Write[] = [
     before: noticeOf,
     write: seen,
   },
+  {
+    name: "an event the member was told of",
+    into: "app.notification_event.user_id",
+    write: (pool, userId) =>
+      createNotificationStore(pool).insert(userId, { reason: "new_follower", about: OTHER, sourceKey: "a" }, undefined),
+  },
+  {
+    name: "an event taken back",
+    into: "app.notification_event.about",
+    write: async (pool) =>
+      createNotificationStore(pool).retract((await signUp(admin, OTHER))[0] ?? "", "friend_request", DID, [], {
+        event: "a",
+        until: new Date().toISOString(),
+      }),
+  },
   { name: "what the account has seen", into: "app.notification_account_seen.user_id", before: noticeOf, write: seen },
+  ...(
+    [
+      ["a sender hidden", (held, userId) => held.mute(userId, ["people"], REQUEST).then(() => {})],
+      ["choices saved", (held, userId) => held.saved(userId, new Map(), [])],
+      ["choices read", (held, userId) => held.read(userId, new Map(), 0)],
+      ["choices that could not be read", (held, userId) => held.failed(userId)],
+      ["choices changed elsewhere", (held, userId) => held.changed(userId)],
+    ] as const satisfies readonly (readonly [string, (held: ChoicesStore, userId: string) => Promise<void>])[]
+  ).map(([name, write]) => ({
+    name: `notification settings: ${name}`,
+    into: "app.notification_choices.user_id",
+    write: (pool: Pool, userId: string) => write(createNotificationChoices(pool), userId),
+  })),
   {
     name: "a page being closed to people",
     into: "app.page_narrowing.did",
@@ -337,6 +368,17 @@ describe("someone who deleted their account and signed up again", () => {
     for (const late of [listed, DISCOVERABILITY_OFF])
       await expect(store.save({ did: DID, userId: old }, late)).rejects.toThrow("store.superseded");
     expect(await store.get(DID)).toEqual(chosen);
+  });
+
+  test("keeps what they hide since, whatever their old session still hides or saves", async () => {
+    const [old, now] = [await joinedThenLeft(), await joined()];
+    const store = createNotificationChoices(backend);
+    await store.saved(now, new Map([["people", { show: false, badge: true }]]), []);
+    await expect(store.mute(old, ["communities"], REQUEST)).rejects.toThrow("store.superseded");
+    await store.saved(old, new Map(), [{ source: "people", by: REQUEST }]);
+    await store.unmute(old, REQUEST);
+    expect(await store.of(old)).toMatchObject({ settings: null, muted: [] });
+    expect((await store.of(now)).settings).toEqual(new Map([["people", { show: false, badge: true }]]));
   });
 });
 

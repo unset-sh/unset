@@ -3,12 +3,40 @@ import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { createNotificationSettings, type SettingsStore } from "./settings.ts";
+import type { PrivateRecordStore } from "../private-record.ts";
+import type { ChoicesStore, Hold } from "./contracts.ts";
+import { createNotificationSettings } from "./settings.ts";
 import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const GROUP = "did:plc:gggggggggggggggggggggggg" as Did;
 const RIDERS: MemberCommunity = { did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" };
+
+/** One member's row while a save runs, which is all these tests need of it (wiring/notification-choices.integration.test.ts has the real one). */
+function heldChoices(): ChoicesStore {
+  let holds: readonly Hold[] = [];
+  return {
+    of: async () => ({
+      settings: null,
+      muted: holds.map(({ source }) => source),
+      holds,
+      hides: 0,
+      known: false,
+      due: true,
+      version: 0,
+    }),
+    mute: async (_userId, sources, by) => {
+      holds = sources.map((source) => ({ source, by }));
+      return 0;
+    },
+    unmute: async () => void (holds = []),
+    wait: async () => {},
+    saved: async () => void (holds = []),
+    read: async () => {},
+    failed: async () => {},
+    changed: async () => {},
+  };
+}
 
 function app(
   stored: unknown,
@@ -22,7 +50,7 @@ function app(
 ) {
   let record = stored;
   const plugins = options.plugins ?? [{ name: "hello", title: "Hello" }];
-  const store: SettingsStore = {
+  const store: PrivateRecordStore = {
     load: async () => ({ ok: true, value: record, cid: record === null ? null : "cid" }),
     saveOver: async (_did, value) => {
       if (options.conflict) return { ok: false, failure: "conflict" };
@@ -32,12 +60,7 @@ function app(
   };
   const settings = createNotificationSettings({
     store,
-    cache: {
-      get: async () => null,
-      put: async () => undefined,
-      fill: async () => undefined,
-      drop: async () => undefined,
-    },
+    choices: heldChoices(),
     serialize: (_did, work) => work(),
     watch: async () => {},
     now: () => "2026-12-10T00:00:00.000Z",
@@ -46,6 +69,8 @@ function app(
     testDeps({
       sessions: {
         current: async () => (options.signedIn === false ? null : { did: DID, expiresAt: new Date() }),
+        viewer: async () =>
+          options.signedIn === false ? null : { did: DID, userId: "u", sessionId: "s", sessionCreatedAt: new Date(0) },
       },
       authorizer: { may: async () => (options.allow === false ? "deny" : "allow") },
       notificationSettings: createNotificationSettingsService(
@@ -111,7 +136,7 @@ describe("/me/notification-settings", () => {
     expect((await api.handle(patch([{ source: `community:${GROUP}`, badge: true, show: false }]))).status).toBe(200);
     expect(stored()).toMatchObject({
       sources: [
-        { source: "communities", show: true, badge: false },
+        { source: "communities", badge: false },
         { source: `community:${GROUP}`, show: false, badge: true },
       ],
     });
@@ -152,9 +177,27 @@ describe("/me/notification-settings", () => {
     expect(stored()).toBeNull();
   });
 
+  test("a reset says what the caller was shown, and is refused when that is no longer so", async () => {
+    const { api, stored } = app({ sources: [{ source: "people", show: false }] });
+    const reset = { source: "people", reset: true };
+    expect((await api.handle(patch([reset]))).status).toBe(422);
+    expect((await api.handle(patch([{ ...reset, was: { show: true, badge: true } }]))).status).toBe(409);
+    expect(stored()).toEqual({ sources: [{ source: "people", show: false }] });
+    expect((await api.handle(patch([{ ...reset, was: { show: false, badge: true } }]))).status).toBe(200);
+    expect(stored()).toMatchObject({ sources: [] });
+  });
+
   test("a plugin not listed is refused", async () => {
     const response = await app(null).api.handle(patch([{ source: "plugin:other", show: false }]));
     expect(response.status).toBe(422);
+  });
+
+  test("one sender more than the list holds answers that it is full, and changes nothing", async () => {
+    const full = { sources: Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false })) };
+    const { api, stored } = app(full);
+    const response = await api.handle(patch([{ source: "people", show: false }]));
+    expect([response.status, await response.json()]).toEqual([422, expect.objectContaining({ code: "settings_full" })]);
+    expect(stored()).toEqual(full);
   });
 
   test("a record changed elsewhere answers conflict", async () => {

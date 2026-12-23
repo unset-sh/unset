@@ -63,6 +63,8 @@ test("a chat server that does not answer is unavailable; no chat account is null
     }),
     app: async () => ({
       notifications: [],
+      notificationEvents: [],
+      notificationSettings: [],
       searchAndAi: null,
       newMemberLimits: null,
       chat: null,
@@ -103,6 +105,8 @@ test("a member deleted while their copy is gathered gets none of it", async () =
     }),
     app: async () => ({
       notifications: [],
+      notificationEvents: [],
+      notificationSettings: [],
       searchAndAi: null,
       newMemberLimits: null,
       chat: null,
