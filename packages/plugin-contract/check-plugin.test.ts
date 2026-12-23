@@ -20,7 +20,7 @@ const copy = async (name: string) => {
 test("accepts the sample plugin", async () => {
   const result = await checkPlugin(hello);
   expect(result.ok).toBe(true);
-  if (result.ok) expect(result.summary).toContain("2.3.0");
+  if (result.ok) expect(result.summary).toContain("3.0.0");
 });
 
 test("refuses a folder without a manifest", async () => {

@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.space.plugin",
+  "defs": {
+    "main": {
+      "type": "space",
+      "key": "any",
+      "title": "What a plugin stored for you",
+      "collections": ["sh.unset.plugin.value", "sh.unset.fence"],
+      "description": "What one plugin stored for the account, under the personal policy: only the account and the apps it allows read or write it. The key is the plugin's name, a colon and its author's DID, such as `hello:did:web:unset.sh`, so two plugins, or two authors' plugins of one name, never share a record. It holds values and nothing about what the plugin may do."
+    }
+  }
+}

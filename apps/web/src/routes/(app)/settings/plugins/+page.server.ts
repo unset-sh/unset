@@ -12,8 +12,9 @@ import type { Actions, PageServerLoad } from "./$types";
 const NAME = /^[a-z][a-z0-9-]{1,39}$/;
 
 export const load: PageServerLoad = async ({ locals, cookies }) => {
-  const [read, confirm] = await Promise.all([
+  const [read, stored, confirm] = await Promise.all([
     services().accounts.plugins(memberOf(locals).token, locals.deadline),
+    services().accounts.pluginData(memberOf(locals).token, locals.deadline),
     confirmMethods(locals),
   ]);
   if (read.ok)
@@ -36,6 +37,9 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
         unfinished: isRemovalUnfinished(plugin),
       })),
       withdrawn: read.withdrawn.map((plugin) => only(plugin, "name", "author", "enabled")),
+      valuesStay: read.valuesStay,
+      /** Null when it cannot be read: the page says so, and never that there is nothing. */
+      stored: stored.ok ? stored.stored : null,
       confirm,
     };
   const code = refusalCode(read, cookies);
@@ -57,14 +61,18 @@ export const actions = {
     const author = form.get("author");
     if (typeof name !== "string" || !NAME.test(name) || typeof author !== "string")
       return fail(400, { pluginError: messageOf("http.bad_request") });
-    const again = form.get("again") === "yes";
+    const chosen = form.get("kept");
+    const kept: "use" | "delete" | undefined = chosen === "use" || chosen === "delete" ? chosen : undefined;
+    const choices = { again: form.get("again") === "yes", ...(kept === undefined ? {} : { kept }) };
     const { accounts } = services();
-    const done = await accounts.installPlugin(member.token, name, operations, author, again, locals.deadline);
+    const done = await accounts.installPlugin(member.token, name, operations, author, choices, locals.deadline);
     if (!done.ok) {
       const code = refusalCode(done, cookies);
       return fail(ERROR_CODES[code].status, {
         pluginError: messageOf(code),
         stepUp: code === "security.passkey_required",
+        // Asked beside the plugin, with the permissions as they were ticked.
+        ...(code === "plugins.values_kept" ? { keptFor: name, ticked: operations } : {}),
         changed: code === "plugins.removal_unfinished",
       });
     }
@@ -83,5 +91,21 @@ export const actions = {
       });
     }
     return { done: "Removed." };
+  },
+  /** Deletes what a plugin stored in the member's own data server, installed or not. */
+  deleteStored: async ({ request, locals, cookies }) => {
+    const member = memberOf(locals);
+    const key = (await request.formData()).get("key");
+    if (typeof key !== "string" || key === "" || key.length > 512)
+      return fail(400, { pluginError: messageOf("http.bad_request") });
+    const done = await services().accounts.deletePluginData(member.token, key, locals.deadline);
+    if (!done.ok) {
+      const code = refusalCode(done, cookies);
+      return fail(ERROR_CODES[code].status, {
+        pluginError: messageOf(code),
+        stepUp: code === "security.passkey_required",
+      });
+    }
+    return { done: "Deleted." };
   },
 } satisfies Actions;

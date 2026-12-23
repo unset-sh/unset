@@ -18,7 +18,7 @@ Read `AGENTS.md`, the shared working contract in `.agents/specialists/README.md`
 
 - SvelteKit and Svelte code: `.agents/skills/svelte-code-writer/SKILL.md` and `.agents/skills/svelte-core-bestpractices/SKILL.md`; the `svelte` MCP for documentation and the autofixer.
 - Sessions, redirects, headers or browser input: `.agents/skills/web-security-review/SKILL.md` and `.agents/skills/security-guidance/SKILL.md`.
-- Valkey-backed sessions or rate limits: `.agents/skills/valkey/SKILL.md`. Permission-dependent screens: `.agents/skills/openfga/SKILL.md`; the API enforces access, the browser never calls OpenFGA.
+- Valkey-backed sessions or rate limits: `.agents/skills/valkey/SKILL.md`. Permission-dependent screens: `apps/api/docs/domains.md`, "Who may do what"; the API enforces access, the screen only shows its answer.
 - Strictness diagnostics: `.agents/skills/typescript-strict/SKILL.md`.
 
 ## Work

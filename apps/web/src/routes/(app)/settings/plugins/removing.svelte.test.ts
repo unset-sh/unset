@@ -8,7 +8,13 @@ import Page from "./+page.svelte";
 /** An action's answer as the browser gets it. */
 type Result = { readonly type: "success" | "failure"; readonly status: number; readonly data: object };
 const { accounts, browser } = vi.hoisted(() => ({
-  accounts: { plugins: vi.fn(), installPlugin: vi.fn(), removePlugin: vi.fn(), confirmMethods: vi.fn() },
+  accounts: {
+    plugins: vi.fn(),
+    pluginData: vi.fn(),
+    installPlugin: vi.fn(),
+    removePlugin: vi.fn(),
+    confirmMethods: vi.fn(),
+  },
   browser: {
     send: (_action: string, _body: FormData): Promise<Result> => Promise.reject(new Error("not set")),
     apply: (_result: Result): Promise<void> => Promise.resolve(),
@@ -50,10 +56,10 @@ const hello = {
 };
 const held = (enabled: boolean) => ({
   ...hello,
-  installation: { enabled, operations: [READ], authorChanged: false },
+  installation: { enabled, operations: [READ], authorChanged: false, askAgain: false },
 });
 const listed = (plugins: object[], withdrawn: object[] = []) =>
-  accounts.plugins.mockResolvedValue({ ok: true, plugins, withdrawn });
+  accounts.plugins.mockResolvedValue({ ok: true, valuesStay: false, plugins, withdrawn });
 const NOT_REMOVED = { ok: false, code: "plugins.not_removed" };
 
 const event = (body?: FormData) => ({
@@ -82,6 +88,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 
 beforeEach(() => {
   vi.resetAllMocks();
+  accounts.pluginData.mockResolvedValue({ ok: true, stored: [] });
   accounts.confirmMethods.mockResolvedValue({ ok: false, code: "security.unavailable" });
 });
 
@@ -122,7 +129,14 @@ test("adding it again instead is a choice of its own, which backend is told of",
   expect(instead.open).toBe(false);
   await fireEvent.click(within(instead).getByRole("button", { name: "Add Hello", hidden: true }));
   await screen.findByText(/^Added\./);
-  expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith("t", "hello", [READ], AUTHOR, true, expect.anything());
+  expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith(
+    "t",
+    "hello",
+    [READ],
+    AUTHOR,
+    { again: true },
+    expect.anything(),
+  );
 });
 
 test("adding it again starts from what the member allowed before: what they declined, or never saw, is not ticked", async () => {
@@ -138,7 +152,14 @@ test("adding it again starts from what the member allowed before: what they decl
   accounts.installPlugin.mockResolvedValue({ ok: true });
   await fireEvent.click(screen.getByRole("button", { name: "Add Hello", hidden: true }));
   await screen.findByText(/^Added\./);
-  expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith("t", "hello", [READ], AUTHOR, true, expect.anything());
+  expect(accounts.installPlugin).toHaveBeenCalledExactlyOnceWith(
+    "t",
+    "hello",
+    [READ],
+    AUTHOR,
+    { again: true },
+    expect.anything(),
+  );
 });
 
 test("one switched off for everyone whose removal did not finish can only be removed", async () => {
@@ -161,7 +182,7 @@ test("permissions saved from a page opened before the removal are refused, and t
     "hello",
     [READ],
     AUTHOR,
-    false,
+    { again: false },
     expect.anything(),
   );
   expect(screen.getByRole("button", { name: "Try removing Hello again" })).toBeInTheDocument();

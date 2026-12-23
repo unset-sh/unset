@@ -13,6 +13,7 @@ import type { Pool } from "./pool.ts";
 import { signUp, signUpAs } from "./test-account.ts";
 import { chose, nothingHidden } from "./test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { putInstallation } from "../../modules/plugins/test-ports.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -285,7 +286,7 @@ describe("notification store", () => {
     beforeAll(() => signUpAs(admin, asUser(DID)));
     const setUp = async () => {
       const installations = createPluginInstallations(backend);
-      await installations.save(asUser(DID), "hello", granted);
+      await putInstallation(installations, asUser(DID), "hello", granted);
       const version = (await installations.get(DID, "hello"))?.version ?? "";
       const me = member(at(0));
       const store = listingEntries();
@@ -308,10 +309,10 @@ describe("notification store", () => {
     test("is denied once the plugin was switched off, narrowed, removed, given back or its member is being erased", async () => {
       const { installations: store } = await setUp();
       for (const change of [
-        () => store.save(asUser(DID), "hello", { ...granted, enabled: false }),
-        () => store.save(asUser(DID), "hello", { ...granted, operations: [] }),
+        () => putInstallation(store, asUser(DID), "hello", { ...granted, enabled: false }),
+        () => putInstallation(store, asUser(DID), "hello", { ...granted, operations: [] }),
         () => store.remove(DID, "hello"),
-        () => store.save(asUser(DID), "hello", granted),
+        () => putInstallation(store, asUser(DID), "hello", granted),
         () => admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${DID}', now(), 'deletion')`),
       ]) {
         const { insert, listed } = await setUp();

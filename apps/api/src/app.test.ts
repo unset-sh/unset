@@ -324,7 +324,7 @@ describe("route access", () => {
     }
   });
 
-  // Each module's routes are mounted under the origin gate (internal-api.ts), so a module cannot leave it out.
+  // Each module's routes are mounted under the origin gate (app.ts), so a module cannot leave it out.
   test("every route refuses a cookie from another origin before it runs", async () => {
     const app = internalApi(testDeps());
     for (const route of Object.keys(ROUTE_AUTHZ)) {

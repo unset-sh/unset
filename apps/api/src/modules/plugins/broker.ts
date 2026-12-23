@@ -16,6 +16,7 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
+import type { SpaceValues } from "./space-values.ts";
 import { type AccountUser, type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
@@ -26,6 +27,8 @@ export type InstallationState = {
   readonly enabled: boolean;
   readonly operations: readonly OperationName[];
   readonly author?: string;
+  /** The consent lapsed (consents.ts, or a restored database): off, whatever `enabled` says, until the member accepts it again. */
+  readonly askAgain?: true;
 };
 
 /**
@@ -34,8 +37,13 @@ export type InstallationState = {
  */
 export type HeldInstallation = InstallationState & { readonly version: string };
 
-/** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
-const consented = (state: InstallationState, manifest: Manifest): boolean => state.author === manifest.author;
+/**
+ * Whether the member's consent is to this plugin: one whose author changed, or whose consent lapsed, is off until they
+ * accept it again. New package bytes by the same author, asking for the same, need no new consent: Core approved them by
+ * their hash. This and `widens` are the only places that decide when consent is asked for.
+ */
+const consented = (state: InstallationState, manifest: Manifest): boolean =>
+  state.author === manifest.author && state.askAgain !== true;
 
 /** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
 export type HeldPlugin = {
@@ -46,10 +54,14 @@ export type HeldPlugin = {
 
 /** The authority on installations (libs/postgres). */
 export type InstallationStore = {
-  list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
+  list(did: Did): Promise<ReadonlyMap<string, HeldInstallation>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
-  /** Throws once the account of `who` is being deleted or is another user's. */
-  save(who: AccountUser, plugin: string, state: InstallationState): Promise<void>;
+  /**
+   * Writes the installation when it still has the version `since`, or, for null, when there is none, and answers its new
+   * version. Null, and nothing written, when it changed since that was read: read it again and decide again. Throws once
+   * the account of `who` is being deleted or is another user's.
+   */
+  save(who: AccountUser, plugin: string, state: InstallationState, since: string | null): Promise<string | null>;
   /** With `version`, only the installation that has it. */
   remove(did: Did, plugin: string, version?: string): Promise<void>;
 };
@@ -69,6 +81,15 @@ export type CatalogEntry = {
 };
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
 
+/** A plugin Core approved; `operations` is what it asks for, null when its package cannot be read. */
+export type ApprovedPlugin = {
+  readonly author: string;
+  readonly name: string;
+  readonly operations: readonly OperationName[] | null;
+};
+/** Every approved plugin, offered or not; null while it cannot be told whether one is missing. */
+export type Approvals = () => Promise<readonly ApprovedPlugin[] | null>;
+
 /**
  * How one package of a plugin stands for everyone: whether it is off, because the plugin is switched off or another
  * package is the approved one, and which change made it so (0: none). A run, its result and a queued event belong to the
@@ -79,7 +100,10 @@ export type SwitchState = { readonly off: boolean; readonly change: number };
 export type PluginSwitch = { read(author: string, plugin: string, approved: string): Promise<SwitchState> };
 
 /** What a plugin offers now, by the package and the switch's last change: an event raised for another is not run. */
-const releaseOf = (entry: CatalogEntry, change: number): string => `${entry.package}.${change}`;
+const releaseOf = (entry: Pick<CatalogEntry, "package">, change: number): string => `${entry.package}.${change}`;
+
+/** What a member opened, as its page names it when it runs the plugin: their installation and what the plugin offered then. */
+const openedAs = ({ version }: HeldInstallation, release: string): string => `${version}/${release}`;
 
 const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
 
@@ -296,7 +320,7 @@ export type PluginData = {
  * Where Core keeps the member's options for a plugin, among the plugin's own values. The storage operations' keys
  * cannot name it, so only Core writes it and the plugin reads it through sh.unset.plugin.settings.read.
  */
-const SETTINGS_KEY = "$settings";
+export const SETTINGS_KEY = "$settings";
 
 /** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
 export const MAX_DATA_BYTES = LIMITS.storedBytes;
@@ -305,7 +329,7 @@ export const MAX_DATA_BYTES = LIMITS.storedBytes;
 export type Serialize = <T>(key: string, work: () => Promise<T>) => Promise<T>;
 
 /** One queue per key in this process: enough with one API process, and for tests. */
-function localQueue(): Serialize {
+export function localQueue(): Serialize {
   const queues = new Map<string, Promise<unknown>>();
   return <T>(id: string, work: () => Promise<T>): Promise<T> => {
     const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
@@ -319,6 +343,28 @@ function localQueue(): Serialize {
     return next;
   };
 }
+
+/** A plugin as it is known everywhere: its author's DID and its name. */
+export type PluginId = { readonly author: string; readonly name: string };
+
+/** Where a plugin's values are read and written as it runs. Each throws when the values cannot be reached. */
+export type ValueStore = {
+  readonly read: (member: Did, plugin: PluginId, key: string) => Promise<object | undefined>;
+  /** Stores one value once `allowed` still says so, right before it is sent. */
+  readonly write: (
+    member: Did,
+    plugin: PluginId,
+    key: string,
+    value: object,
+    allowed: StillAllowed,
+  ) => Promise<"ok" | "too_large" | "denied" | "rate_limited">;
+};
+
+/** The values kept by unset, by the plugin's name alone: a removal deletes them, and so does another author's plugin. */
+const keptByName = (held: ReturnType<typeof serialized>): ValueStore => ({
+  read: (member, { name }, key) => held.read(member, name, key),
+  write: (member, { name }, key, value, allowed) => held.write(member, name, key, value, allowed),
+});
 
 /** How often `clear` starts again when what it read was replaced. */
 const CLEAR_TRIES = 3;
@@ -374,9 +420,15 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
+/** What a plugin needs to store values. */
+const STORE = "sh.unset.plugin.storage.write" satisfies OperationName;
+
 /** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
 const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
-  !held?.enabled || held.author !== author || operations.some((operation) => !held.operations.includes(operation));
+  !held?.enabled ||
+  held.askAgain === true ||
+  held.author !== author ||
+  operations.some((operation) => !held.operations.includes(operation));
 
 /** Whether `owner` blocked `viewer`; true when the block cannot be read. */
 export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
@@ -391,7 +443,7 @@ export const broker =
     store: Pick<InstallationStore, "get">,
     switches: PluginSwitch,
     core: CoreOperations,
-    data: ReturnType<typeof serialized>,
+    values: ValueStore,
     blockedBy: BlockedBy,
     mayOpen: PluginPorts["mayOpen"],
     now: () => number,
@@ -468,7 +520,7 @@ export const broker =
         if (params === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const value = await data.read(member, manifest.name, params.key).catch(() => null);
+        const value = await values.read(member, manifest, params.key).catch(() => null);
         if (value === null) return { ok: false, error: "unavailable" };
         return await handOver(value === undefined ? { key: params.key } : { key: params.key, value });
       }
@@ -476,7 +528,7 @@ export const broker =
         if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const stored = await data.read(member, manifest.name, SETTINGS_KEY).then(
+        const stored = await values.read(member, manifest, SETTINGS_KEY).then(
           (value) => ({ value }),
           () => null,
         );
@@ -488,9 +540,7 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const written = await data
-          .write(member, manifest.name, body.key, body.value as object, allowed)
-          .catch(() => null);
+        const written = await values.write(member, manifest, body.key, body.value as object, allowed).catch(() => null);
         if (written === null) return { ok: false, error: "unavailable" };
         return written === "ok" ? { ok: true, value: {} } : { ok: false, error: written };
       }
@@ -566,8 +616,10 @@ export type PluginPorts = {
   readonly blockedBy: BlockedBy;
   /** Whether a profile may be shown to anyone but its owner at all (shared/authz/public-page.ts). */
   readonly mayOpen: (owner: Did) => Promise<Decision>;
-  /** Where plugins' values are kept. */
+  /** Where plugins' values are kept, unless `inSpaces` is there. */
   readonly data: PluginData;
+  /** Keeps values in the member's own data server instead, where they outlive a removal (space-values.ts). */
+  readonly inSpaces?: Pick<SpaceValues, "store" | "state" | "delete" | "endWrites"> | undefined;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
   /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
@@ -585,19 +637,42 @@ export type { OperationResult, RunOutcome };
 
 export type PluginListing = CatalogEntry & {
   readonly installation: InstallationState | null;
+  /** What `invoke` is asked with from a page showing this `ui`; null when it is not installed. */
+  readonly opened: string | null;
   /** The installation's consent was to another author: it runs nothing until the member installs it again. */
   readonly authorChanged: boolean;
   /** Switched off for everyone: it runs nothing and cannot be added, but can be removed. */
   readonly switchedOff: boolean;
   readonly authorHandle: string | null;
 };
-type Unknown = { readonly ok: false; readonly reason: "unknown" };
+export type InstallResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "unknown"
+        | "not_requested"
+        | "author_changed"
+        | "removal_unfinished"
+        | "switched_off"
+        | "unconfirmed"
+        | "values_kept"
+        | "unavailable";
+    };
 /**
  * A plugin the member installed that Core offers no longer, by the author they consented to, if one was recorded. Not
  * `enabled`: a removal of it did not finish.
  */
 export type WithdrawnPlugin = { readonly name: string; readonly author?: string; readonly enabled: boolean };
 /** What Core offers a member and what they installed besides, from one read of each: a plugin is in one of them. */
+/** What the member chose when they were asked while adding a plugin. */
+export type InstallChoices = {
+  /** What to do with what this author's plugin stored in their data server before. */
+  readonly kept?: "use" | "delete" | undefined;
+  /** To add a plugin whose removal did not finish. */
+  readonly again?: boolean | undefined;
+};
+
 export type MemberPlugins = {
   readonly offered: readonly PluginListing[];
   readonly withdrawn: readonly WithdrawnPlugin[];
@@ -606,12 +681,37 @@ export type MemberPlugins = {
 /** Runs one member may have going at once; past it a run answers `unavailable`. */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 
-/** Switches an installation off, before anything else of its removal; false when there is none. */
-async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
-  const installation = await store.get(who.did, name);
-  if (installation === null) return false;
-  await store.save(who, name, { ...installation, enabled: false });
-  return true;
+/** What an installation starts with: nothing, or what its author's plugin stored before and the member lets it have. */
+async function settleKept(
+  inSpaces: Pick<SpaceValues, "state" | "delete">,
+  who: AccountUser,
+  plugin: PluginId,
+  kept: "use" | "delete" | undefined,
+): Promise<"settled" | "values_kept" | "unavailable"> {
+  const state = await inSpaces.state(who.did, plugin);
+  // The member asked for the deletion and it goes on where Settings lists it; nothing is written there until it is done.
+  if (state === "deleting") return "unavailable";
+  if (state === "none" || kept === "use") return "settled";
+  if (kept === undefined) return "values_kept";
+  await inSpaces.delete(who, `${plugin.name}:${plugin.author}`);
+  return "settled";
+}
+
+/** How often a change starts over because the installation changed since it was read, before it is given up. */
+const CHANGE_TRIES = 3;
+
+/** What an installation was before it was switched off, and its version since. */
+type SwitchedOff = { readonly was: InstallationState; readonly version: string };
+
+/** Switches an installation off, before anything else of its removal; null when there is none. */
+async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<SwitchedOff | null> {
+  for (let attempt = 0; attempt < CHANGE_TRIES; attempt += 1) {
+    const installation = await store.get(who.did, name);
+    if (installation === null) return null;
+    const version = await store.save(who, name, { ...installation, enabled: false }, installation.version);
+    if (version !== null) return { was: installation, version };
+  }
+  throw new Error("plugin installation: changed at every try");
 }
 
 /** Those of the installations `mine` whose plugin is not in `offered`, by name. */
@@ -637,7 +737,7 @@ export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "seriali
      * there is none.
      */
     switchOff: (who: AccountUser, name: string): Promise<boolean> =>
-      serializeInstall(`${who.did}/${name}`, () => switchOff(ports.store, who, name)),
+      serializeInstall(`${who.did}/${name}`, async () => (await switchOff(ports.store, who, name)) !== null),
   };
 }
 export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
@@ -648,6 +748,8 @@ export function createPlugins(ports: PluginPorts) {
   const slots = ports.slots ?? createLocalSlots();
   const serialize = ports.serialize ?? localQueue();
   const data = serialized(ports.data, serialize);
+  const { inSpaces } = ports;
+  const values = inSpaces?.store ?? keptByName(data);
   const serializeInstall = ports.serializeInstall ?? localQueue();
   const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
   const answer = broker(
@@ -655,7 +757,7 @@ export function createPlugins(ports: PluginPorts) {
     ports.store,
     ports.switches,
     ports.core,
-    data,
+    values,
     ports.blockedBy,
     ports.mayOpen,
     now,
@@ -672,11 +774,25 @@ export function createPlugins(ports: PluginPorts) {
       ? { ...found, state, change }
       : undefined;
   };
-  /** Whether the installation is still the one a run was started for, and the plugin not switched for everyone since. */
-  const stands = async (
-    did: Did,
-    found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
-  ): Promise<boolean> => {
+  /** Whether a release this copy does not offer is still the approved one, for an installation that still stands. */
+  const offeredElsewhere = async (raised: {
+    readonly did: Did;
+    readonly plugin: string;
+    readonly version: string;
+    readonly release: string;
+  }): Promise<boolean> => {
+    const { did, plugin, version, release } = raised;
+    const [id = ""] = release.split(".");
+    if ((await entry(plugin))?.package === id) return false;
+    const held = await ports.store.get(did, plugin);
+    if (held?.enabled !== true || held.version !== version || held.author === undefined) return false;
+    const { off, change } = await ports.switches.read(held.author, plugin, id);
+    return !off && releaseOf({ package: id }, change) === release;
+  };
+
+  type Startable = CatalogEntry & { readonly state: HeldInstallation; readonly change: number };
+  /** Whether the installation and the approval are still the ones a run was started for, not only ones that allow it. */
+  const stands = async (did: Did, found: Startable): Promise<boolean> => {
     const { manifest, state } = found;
     const [held, { off, change }] = await Promise.all([
       ports.store.get(did, manifest.name),
@@ -687,7 +803,7 @@ export function createPlugins(ports: PluginPorts) {
   };
   const start = async (
     did: Did,
-    found: CatalogEntry & { readonly state: HeldInstallation; readonly change: number },
+    found: Startable,
     input: unknown,
     signal?: AbortSignal,
     event?: string,
@@ -738,13 +854,26 @@ export function createPlugins(ports: PluginPorts) {
       await slots.give(did, place).catch(() => {});
     }
   };
-  /**
-   * Deletes a plugin's stored values and the places in its page the member bookmarked, while its installation is still
-   * the one switched off as `off` (null: there is none). False when one could not be deleted.
-   */
-  const clearKept = async (did: Did, name: string, off: string | null): Promise<boolean> => {
+  /** Ends what a plugin is still writing in the member's data server; false when that cannot be told. */
+  const endWrites = async (did: Did, plugin: PluginId): Promise<boolean> => {
     try {
-      const still = async () => ((await ports.store.get(did, name))?.version ?? null) === off;
+      await inSpaces?.endWrites(did, plugin);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  /**
+   * After an installation was switched off, as `off`: deletes what unset kept for the plugin, by its name, and the places
+   * in its page the member bookmarked, while that is still how it stands (null: there is none); false when one could not
+   * be. What is in the member's own data server stays theirs, and nothing the plugin was still writing there arrives any
+   * more.
+   */
+  const clearKept = async (did: Did, name: string, off: SwitchedOff | null): Promise<boolean> => {
+    try {
+      // One that names no author never wrote there.
+      if (off?.was.author !== undefined) await inSpaces?.endWrites(did, { author: off.was.author, name });
+      const still = async () => ((await ports.store.get(did, name))?.version ?? null) === (off?.version ?? null);
       await data.clear(did, name, still);
       if (!(await still())) return false;
       await ports.core.clearBookmarkPlaces(did, name);
@@ -762,16 +891,17 @@ export function createPlugins(ports: PluginPorts) {
           authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
         ),
       );
-      const off = await Promise.all(
-        catalog.map(async (e) => (await ports.switches.read(e.manifest.author, e.manifest.name, e.package)).off),
+      const switches = await Promise.all(
+        catalog.map((e) => ports.switches.read(e.manifest.author, e.manifest.name, e.package)),
       );
       const offered = catalog.map((e, i): PluginListing => {
         const installation = mine.get(e.manifest.name) ?? null;
         return {
           ...e,
           installation,
-          authorChanged: installation !== null && !consented(installation, e.manifest),
-          switchedOff: off[i] === true,
+          opened: installation === null ? null : openedAs(installation, releaseOf(e, switches[i]?.change ?? 0)),
+          authorChanged: installation !== null && installation.author !== e.manifest.author,
+          switchedOff: switches[i]?.off !== false,
           authorHandle: handles.get(e.manifest.author) ?? null,
         };
       });
@@ -787,8 +917,13 @@ export function createPlugins(ports: PluginPorts) {
      * another author, or the record names none, what was kept for them is deleted first, as a removal does, and while
      * that fails the plugin stays off. One whose removal did not finish is off under the same author: it is
      * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. One
-     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. Throws when the
-     * record cannot be read or written.
+     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. When the member's
+     * data server still holds what this author's plugin stored before, adding it asks what to do with it (`values_kept`),
+     * and gives it to the plugin only when `kept` says `use`. What the member takes back is gone with one write; taking
+     * back storing also ends what the plugin was still storing, and is `unavailable` while the member's data server
+     * cannot be told, until it is asked again. A record
+     * that changed since it was read, as when the consent lapsed, is read and decided on again. Throws when the record
+     * cannot be read or written.
      */
     async install(
       who: AccountUser,
@@ -796,40 +931,57 @@ export function createPlugins(ports: PluginPorts) {
       operations: readonly OperationName[],
       author: string,
       confirmed: boolean,
-      again = false,
-    ): Promise<
-      | { ok: true }
-      | Unknown
-      | {
-          ok: false;
-          reason:
-            "not_requested" | "author_changed" | "removal_unfinished" | "switched_off" | "unconfirmed" | "unavailable";
-        }
-    > {
+      { kept, again = false }: InstallChoices = {},
+    ): Promise<InstallResult> {
       const { did } = who;
-      return oneChange(did, name, async () => {
+      /** Decides and writes on one read of the record; null when it changed before it was written. */
+      const attempt = async (): Promise<InstallResult | null> => {
         const found = await entry(name);
-        if (found === undefined) return { ok: false, reason: "unknown" } as const;
-        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
-        const previous: InstallationState | null = await ports.store.get(did, name);
+        if (found === undefined) return { ok: false, reason: "unknown" };
+        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" };
+        const previous = await ports.store.get(did, name);
         if (previous?.enabled === false && previous.author === author && !again)
-          return { ok: false, reason: "removal_unfinished" } as const;
+          return { ok: false, reason: "removal_unfinished" };
         const wider = widens(previous, operations, author);
         if (wider && (await ports.switches.read(author, name, found.package)).off)
-          return { ok: false, reason: "switched_off" } as const;
-        if (!confirmed && wider) return { ok: false, reason: "unconfirmed" } as const;
+          return { ok: false, reason: "switched_off" };
+        if (!confirmed && wider) return { ok: false, reason: "unconfirmed" };
         if (!operations.every((op) => found.manifest.operations.includes(op)))
-          return { ok: false, reason: "not_requested" } as const;
-        if (previous !== null && (previous.author !== author || !previous.enabled)) {
+          return { ok: false, reason: "not_requested" };
+        let since = previous?.version ?? null;
+        const anew = previous !== null && (previous.author !== author || !previous.enabled);
+        if (inSpaces !== undefined && (previous === null || anew)) {
+          // What this author's plugin was still writing when it was switched off is ended first: it would come after the
+          // look at what is stored, and the plugin would have it without the member being asked.
+          if (previous?.enabled === false && previous.author === author) {
+            if (!(await endWrites(did, { author, name }))) return { ok: false, reason: "unavailable" };
+          }
+          const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
+          if (held !== "settled") return { ok: false, reason: held };
+        }
+        if (anew) {
           // Off first, so no run of what was installed writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
-          await ports.store.save(who, name, { ...previous, enabled: false });
-          const off = await ports.store.get(did, name);
-          if (off?.enabled !== false || !(await clearKept(did, name, off.version)))
-            return { ok: false, reason: "unavailable" } as const;
+          since = await ports.store.save(who, name, { ...previous, enabled: false }, since);
+          if (since === null) return null;
+          if (!(await clearKept(did, name, { was: previous, version: since })))
+            return { ok: false, reason: "unavailable" };
         }
-        await ports.store.save(who, name, { enabled: true, operations: [...new Set(operations)], author });
-        return { ok: true } as const;
+        const chosen = { enabled: true, operations: [...new Set(operations)], author };
+        if ((await ports.store.save(who, name, chosen, since)) === null) return null;
+        // After the save, so no write is allowed any more once those under way are ended. Asked for the grants as they
+        // are and not for what this took, so one that failed here is made up for by asking again.
+        const mayHaveStored = !anew && previous !== null && found.manifest.operations.includes(STORE);
+        if (mayHaveStored && !operations.includes(STORE) && !(await endWrites(did, { author, name })))
+          return { ok: false, reason: "unavailable" };
+        return { ok: true };
+      };
+      return oneChange(did, name, async () => {
+        for (let tries = 0; tries < CHANGE_TRIES; tries += 1) {
+          const result = await attempt();
+          if (result !== null) return result;
+        }
+        return { ok: false, reason: "unavailable" };
       });
     },
 
@@ -843,10 +995,8 @@ export function createPlugins(ports: PluginPorts) {
     async remove(who: AccountUser, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
       const { did } = who;
       return oneChange(did, name, async () => {
-        const wasInstalled = await switchOff(ports.store, who, name);
-        const off = wasInstalled ? await ports.store.get(did, name) : null;
-        if (wasInstalled && off?.enabled !== false) return "data_unavailable";
-        if (!(await clearKept(did, name, off?.version ?? null))) return "data_unavailable";
+        const off = await switchOff(ports.store, who, name);
+        if (!(await clearKept(did, name, off))) return "data_unavailable";
         if (off === null) return "not_installed";
         await ports.store.remove(did, name, off.version);
         return "removed";
@@ -883,7 +1033,7 @@ export function createPlugins(ports: PluginPorts) {
       const { settings } = found.manifest;
       const { version } = found.state;
       if (settings.length === 0) return { settings, values: {}, version };
-      const stored = await data.read(did, name, SETTINGS_KEY).then(
+      const stored = await values.read(did, found.manifest, SETTINGS_KEY).then(
         (value) => ({ value }),
         () => null,
       );
@@ -906,8 +1056,8 @@ export function createPlugins(ports: PluginPorts) {
       const parsed = parseSettingValues(found.manifest.settings, sent);
       if (!parsed.ok) return { refused: parsed.refused };
       const allowed = async () => (await installed(did, name))?.state.version === version;
-      const written = await data.write(did, name, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
-      if (written === null) return "unavailable";
+      const written = await values.write(did, found.manifest, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
+      if (written === null || written === "rate_limited") return "unavailable";
       if (written === "denied") return "changed";
       return written === "too_large" ? "too_large" : "saved";
     },
@@ -924,17 +1074,22 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * The plugin's answer, or null when the caller has no enabled installation of it, or before it answered they removed
-     * or changed the one it was started for, or it was switched off for everyone.
+     * or changed the one it was started for, or it was switched off for everyone. `opened` is what the page asking shows
+     * (`list`): an installation made or changed since, another author's included, and another package or approval are
+     * `changed`, so no page is answered by a plugin other than its own.
      */
-    async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
+    async invoke(did: Did, name: string, input: unknown, opened: string): Promise<RunOutcome | "changed" | null> {
       const found = await installed(did, name);
-      return found === undefined ? null : await start(did, found, input);
+      if (found === undefined) return null;
+      if (openedAs(found.state, releaseOf(found, found.change)) !== opened) return "changed";
+      return await start(did, found, input);
     },
 
     /**
      * Runs the plugin for an event Core raised for the installation `version` names and the `release` it was then; null
-     * when either is another by now, or the plugin is off or does not hold the event, as read now. Once `signal` aborts
-     * the run is stopped and answers `unavailable`.
+     * when either is another by now, or the plugin is off or does not hold the event, as read now. `elsewhere`: both
+     * still stand, but the release is of a package this copy of the API does not offer, as while images are rolled out,
+     * so only a copy that offers it can tell. Once `signal` aborts the run is stopped and answers `unavailable`.
      */
     async runEvent(
       raised: {
@@ -947,8 +1102,9 @@ export function createPlugins(ports: PluginPorts) {
       },
       input: unknown,
       signal?: AbortSignal,
-    ): Promise<RunOutcome | null> {
+    ): Promise<RunOutcome | "elsewhere" | null> {
       const { did, plugin: name, event } = raised;
+      if (await offeredElsewhere(raised)) return "elsewhere";
       const found = await installed(did, name);
       if (found === undefined || found.state.version !== raised.version) return null;
       if (releaseOf(found, found.change) !== raised.release) return null;

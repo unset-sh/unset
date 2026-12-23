@@ -5,6 +5,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../../shared/authz/index.ts";
 import { authz } from "../../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../../shared/http/problem.ts";
+import { NoBody } from "../../../shared/http/schema.ts";
 import { unreachable } from "../../../utils/unreachable.ts";
 import type { ProfilesPort } from "../../profile/contracts.ts";
 import type { SessionsPort } from "../../session/contracts.ts";
@@ -68,6 +69,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
       "/me/authenticator-registrations",
       {
         authz: MANAGE,
+        body: NoBody,
         response: {
           201: AuthenticatorStarted,
           401: ChangeRefused[401],
@@ -186,6 +188,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
       "/me/backup-codes",
       {
         authz: MANAGE,
+        body: NoBody,
         response: {
           201: BackupCodes,
           401: ChangeRefused[401],
@@ -338,6 +341,7 @@ export function plugin({ sessions, confirmations, profiles, authorizer }: Confir
       "/me/confirmation-codes",
       {
         authz: MANAGE,
+        body: NoBody,
         response: {
           204: t.Undefined(),
           401: ReadRefused[401],

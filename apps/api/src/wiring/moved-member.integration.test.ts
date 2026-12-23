@@ -84,7 +84,7 @@ const json = (body: unknown) => Response.json(body);
 
 /** Runs each request for work at once, and waits for it. */
 const atOnce: Jobs = {
-  start: ({ run }) => ({ enqueue: (id) => run(id, new AbortController().signal) }),
+  start: ({ run }) => ({ enqueue: async (id) => void (await run(id, new AbortController().signal)) }),
   exhausted: () => Promise.resolve(0),
   stopWork: () => Promise.resolve(),
   stop: () => Promise.resolve(),

@@ -1,6 +1,6 @@
 ---
 name: "code-reviewer"
-description: "Review a pull request or diff against this repository's rules, loading the framework skill for every area it touches (Svelte, shadcn-svelte, Elysia, Drizzle, OpenFGA, Lexicon, TypeScript, OWASP). Read-only. Use on every pull request before merge. Not for a deep security assessment (code-security-reviewer, api-security-reviewer) or for writing the fix (the owning specialist)."
+description: "Review a pull request or diff against this repository's rules, loading the framework skill for every area it touches (Svelte, shadcn-svelte, Elysia, Drizzle, Lexicon, TypeScript, OWASP). Read-only. Use on every pull request before merge. Not for a deep security assessment (code-security-reviewer, api-security-reviewer) or for writing the fix (the owning specialist)."
 model: sonnet
 disallowedTools: Edit, Write, NotebookEdit
 ---
@@ -20,7 +20,7 @@ Read `AGENTS.md` and each affected scope's `AGENTS.md`. When `superpowers:reques
 Reading the matching skill is required before you judge that area. A review that skipped one is incomplete; say so in the report. All paths are under `.agents/skills/`.
 
 - `.svelte`, `.svelte.ts`, `.svelte.js`: `svelte-core-bestpractices/SKILL.md`, `svelte-code-writer/SKILL.md`. Shared UI primitives: `shadcn-svelte/SKILL.md`; UI SDK or keyboard/focus/ARIA behaviour: `ui-sdk/SKILL.md`.
-- API routes, hooks, schemas, Eden types: `elysiajs/SKILL.md`, `openfga/SKILL.md` and `packages/authz/AGENTS.md`; runtime OpenAPI: `scalar-api-reference/SKILL.md`; exported types: `typescript-publish-types/SKILL.md`.
+- API routes, hooks, schemas, Eden types: `elysiajs/SKILL.md` and `apps/api/docs/domains.md`, "Who may do what"; runtime OpenAPI: `scalar-api-reference/SKILL.md`; exported types: `typescript-publish-types/SKILL.md`.
 - Schema, queries, migrations, caching: `drizzle/SKILL.md`, `postgresql-best-practices/SKILL.md`, `valkey/SKILL.md`.
 - Lexicons, XRPC, identifiers: `lex-schema/SKILL.md`, `lex-data/SKILL.md`, `lex-client/SKILL.md`, `lex-setup/SKILL.md`.
 - TypeScript config or strictness: `typescript-strict/SKILL.md`; compiler or build references: `typescript-update/SKILL.md`, `typescript-build-references/SKILL.md`.

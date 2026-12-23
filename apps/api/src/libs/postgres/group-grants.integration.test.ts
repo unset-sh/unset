@@ -86,18 +86,15 @@ describe("group grants", () => {
     });
     const others = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     let tries = 0;
-    const answerLost = async (strings: TemplateStringsArray, ...values: unknown[]): Promise<unknown> => {
-      const stored: unknown = await backend(strings, ...values);
+    const answerLost = async (text: string, params: unknown[]): Promise<unknown> => {
+      const stored: unknown = await backend.unsafe(text, params);
       if (++tries > 1) return stored;
       const renewing = others.forMember(ALICE);
       await renewing.get(GROUP);
       await renewing.set(GROUP, saved("renewed"));
       throw new Error("connection closed");
     };
-    const pool = Object.assign(answerLost, {
-      unsafe: (text: string, params: unknown[]) => backend.unsafe(text, params),
-      options: backend.options,
-    }) as unknown as Pool;
+    const pool = { unsafe: answerLost, options: backend.options } as unknown as Pool;
     const founding = createGroupGrantStores<Saved>({ pool, sealer, log }).forMember(ALICE).set(GROUP, saved("first"));
     await expect(founding).rejects.toMatchObject({ code: "store.superseded" });
     expect(tries).toBe(2);

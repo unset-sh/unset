@@ -5,7 +5,8 @@ Settings > Plugins and agree to each operation it asks for; adding one, or grant
 it's them (passkey or code). The worked example below is a "profile log" plugin; the sample that ships in the repo is
 `packages/plugins/hello`.
 
-This page describes Core 2, which stays until N47 ([what changes, and when](current-status.md#rules-that-are-changing)).
+This page describes Core 3. The package store and the bucket it replaced are still in the code until the end of N47
+([what changes, and when](current-status.md#rules-that-are-changing)).
 No event comes by the clock: Core runs a plugin because its member did something, or opened its page.
 
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
@@ -18,7 +19,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
   "name": "profile-log",
   "version": "0.1.0",
   "author": "did:web:example.com",
-  "core": "^2.0.0",
+  "core": "^3.0.0",
   "title": "Profile log",
   "description": "Tells you when your profile was changed, and remembers when that last was.",
   "operations": [
@@ -33,7 +34,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID that fits a record key, so a `did:web` names no port; `core` is a semver range that must take in `CORE_VERSION` (3.0.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
@@ -64,6 +65,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It waits for a copy of Core that has your package.** While a new image is rolled out, a copy without the approved
+  package leaves the event for another, for seven and a half minutes at most, and then gives it up.
 - **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
   so on are answered as sent and not shown again, whatever their text.
 - **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
@@ -122,9 +125,10 @@ Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:
 time with `invalid`, not at compile time). To send at most once every N hours, keep a last-sent
 time in storage, read it on each run and write it back after notifying. The sample that ships in the repo is
 `packages/plugins/hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
-storage, and sends a notice or bookmarks its page on request.
+storage, and sends a notice or bookmarks its page on request. Its one option has it send a notice when the member's
+profile has changed.
 
-A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+A notice may say more than its text:
 
 ```ts
 await core.call("sh.unset.plugin.notify", {
@@ -139,7 +143,7 @@ await core.call("sh.unset.plugin.notify", {
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
 
-A plugin may save to the member's bookmarks (Core 2.4.0, so ask for `"core": "^2.4.0"`): any record by its at://
+A plugin may save to the member's bookmarks: any record by its at://
 address with a DID, or a place in its own page by `href` (the same shape as a notice's):
 
 ```ts
@@ -186,6 +190,10 @@ core.then((port) => {
 
 Messages posted to the parent window are ignored.
 
+A page's `invoke` runs only the plugin the page was opened with: the member's installation and the approved package at
+that moment. Once either is another, as after an update, a new permission or another author's plugin under the name, the
+page is answered `unavailable` and nothing runs; unset asks the member to reload.
+
 Every `invoke` is a full backend run (see limits). The page has no shared styling and needs JavaScript.
 
 Content another site serves (a player, a live widget, a map layer, a picture Unset does not proxy) never loads in a
@@ -208,8 +216,16 @@ it, nothing is requested from that site.
 - **Package id.** `bun deploy/services/unset/plugin-store/publish.ts <folder> --print` prints the id without uploading.
 - **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
-  name wins. A member keeps their grants across versions, operations the new version drops are removed at run time, and
-  new operations are not granted until the member ticks them in Settings > Plugins.
+  name wins. A member keeps their grants across versions, by the same author and with no new consent, and new operations
+  are not granted until the member ticks them in Settings > Plugins.
+- **Consent that lapses.** At startup and once an hour the API settles every consent with the plugins Core approved
+  (`apps/api/src/modules/plugins/consents.ts`). An operation the plugin stopped asking for leaves the consent, so a later
+  version that asks again is given it only by the member. A plugin that is no longer approved is marked: when it comes
+  back it is off until the member adds it again, and what it stored is kept for it. While a package cannot be read
+  nothing is marked. After a restored backup every installation is marked the same way and every plugin is switched
+  off for everyone (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since,
+  or an approval withdrawn since. That holds for a plugin the backup knows nothing of as well: the restore
+  is on record (`app.plugin_restore`), and from then on a plugin with no approval is off. An operator approves each plugin again before anyone can use it.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
@@ -221,7 +237,8 @@ it, nothing is requested from that site.
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
 - **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
   one write and is all or nothing. A run that waits for its place then does not start, and what one under way works out
-  reaches nobody, as after a removal. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
+  reaches nobody, as after a removal. Taking back storing also ends what the plugin was still storing in the member's
+  data server. While that server cannot be told it answers 503, and saving the same permissions again finishes it. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
   was not installed. A removal that cannot finish answers 503 and leaves the plugin off; Settings then says so and offers
   to try again. Saving permissions does not turn it on (`removal_unfinished`): the member has to choose to add it again,
   and what it kept is deleted first. An API running without plugins cannot reach the stored values, so there a removal
@@ -229,15 +246,49 @@ it, nothing is requested from that site.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 
+## Values in the member's own data server
+
+`PLUGIN_VALUES=space` keeps what plugins store with the member instead of in unset's bucket; both staging
+environments set it. Sign-in asks for the permission (`PLUGIN_SPACES_SCOPE` in
+`apps/api/src/libs/atproto/oauth/scopes.ts`); a member who signed in before it did has to sign in again before a plugin
+can store anything for them. Values already in the bucket are not moved, and
+plugins no longer see them; while the API has its key to the bucket they stay in the member's export, and go when the
+member removes the plugin or their account ends. With it on:
+
+- Each plugin of each author has one personal space, `sh.unset.space.plugin`, whose key is `<name>:<author DID>`. A value
+  is a record of `sh.unset.plugin.value` under `k.<key>`; the member's options are under `settings`.
+- What a plugin may do stays in Postgres alone. Nothing read from a space gives a permission.
+- A write reads the space's fence, asks Postgres whether the plugin still may, and sends the value and the next fence in
+  one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.
+- All of a member's plugins together may write 100 times an hour (`VALUE_WRITES_PER_HOUR`), a small part of what the data
+  server allows the account; past it a write answers `rate_limited`.
+- Removing a plugin leaves its values, and passes the fence of its space first, so a write that was still on its way does
+  not arrive afterwards. While the member's data server cannot be reached the removal is not finished: the plugin is off,
+  and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
+  gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
+- A deletion is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
+  cannot be added, and Settings says that not all of it is deleted.
+- Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
+  deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure
+  or the member's own button in Settings deletes them.
+- The data export has each such space. When one cannot be read it says the plugin spaces are unavailable.
+
+`apps/api/src/wiring/plugin-spaces.check.ts` (`bun run check:pds`) holds this to a real data server.
+
 ## Approving a plugin, and switching it off for everyone
 
-Two commands, run with the migrator's credentials as the migrations are:
+Two commands, run with the database login `plugin_operator`, which can add these rows and nothing else. Where that login
+has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does it too:
 
 - `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
   that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not
   together in that file of the image it runs in, so run it from the image whose plugin you approve.
 - `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
   off everywhere, whatever its package. It needs no list.
+
+These commands are the only way to add such a row. The check against the list is the command's, not the database's: do
+not write rows by hand with that login. A row for an id in no image's list lets nothing run with `PLUGIN_SOURCE=bundle`,
+since the API offers only the packages in its own image.
 
 Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
 login can only read them. The last row counts. Every API process compares the package in its own image with the approved id
@@ -261,9 +312,8 @@ While the switch cannot be read, calls answer `unavailable`.
 ## Approved packages in the image
 
 The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
-author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; the
-K3s staging sets it, the Compose staging does not. The package store stays until the plugin release has passed, and is then
-removed. A package that differs from its line in the list in any byte, or that the list does not name,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; both staging
+environments set it. A package that differs from its line in the list in any byte, or that the list does not name,
 is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
 `publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
 agree, and when a new plugin's files are missing from the image.

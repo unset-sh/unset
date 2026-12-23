@@ -57,6 +57,7 @@ export const ExportBody = closed({
       seenAt: maybe(date),
     }),
   ),
+  notificationEvents: t.Array(closed({ reason: t.String(), handledAt: date })),
   notificationSettings: t.Array(closed({ sender: t.String(), show: t.Boolean(), badge: t.Boolean() })),
   searchAndAi: maybe(
     closed({

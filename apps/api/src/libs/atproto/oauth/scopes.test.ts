@@ -9,6 +9,7 @@ import {
   grantCovers,
   GRAPH_DECLARATION_SCOPE,
   PICTURE_SCOPES,
+  PLUGIN_SPACES_SCOPE,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
   GROUP_MEMBER_SCOPES,
@@ -148,7 +149,8 @@ describe("scopes", () => {
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
-        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
+        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ` +
+        `${PLUGIN_SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
     expect(new ScopePermissions(SCOPE.split(" ")).allowsBlob({ mime: "application/json" })).toBe(true);

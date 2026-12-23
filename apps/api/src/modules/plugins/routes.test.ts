@@ -4,8 +4,9 @@ import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import { createPlugins, type InstallationState } from "./broker.ts";
-import { heldAs, memoryData } from "./test-ports.ts";
+import { createPlugins, type InstallationState, type RunCall } from "./broker.ts";
+import { createSpaceValues } from "./space-values.ts";
+import { heldAs, heldMap, memoryData, memoryDeletions, memorySpaces, versionOfSaved } from "./test-ports.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 
@@ -24,7 +25,7 @@ const HELLO: Manifest = {
   name: "hello",
   version: "1.0.0",
   author: "did:web:unset.sh",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Hello",
   description: "Greets you.",
   operations: ["sh.unset.plugin.profile.read"],
@@ -39,6 +40,25 @@ const BACKEND_HASH = "b".repeat(64);
 
 type Gate = "no_session" | "sign_in_again" | "passkey_required" | null;
 
+/** The member's data server, with something this author's plugin and another author's one stored there before. */
+function spaceValues() {
+  const memory = memorySpaces();
+  /** What happens before a plugin's write is counted. */
+  const count = { before: async () => {} };
+  const values = createSpaceValues({
+    ...memory,
+    ...memoryDeletions(),
+    installations: { list: async () => new Map() },
+    countWrite: async () => {
+      await count.before();
+      return true;
+    },
+  });
+  const store = (author: string, value: object) =>
+    values.store.write(ME, { author, name: "hello" }, "k", value, async () => true);
+  return { ...memory, values, store, count };
+}
+
 function app(
   setup: {
     routeDecision?: Decision;
@@ -46,6 +66,11 @@ function app(
     gate?: () => Gate;
     manifest?: Manifest;
     off?: () => boolean;
+    /** Values are kept in the member's data server; `false`: plugins are switched off besides. */
+    inSpaces?: ReturnType<typeof spaceValues>["values"];
+    running?: false;
+    /** What the plugin does when it runs, with its way to call Core. */
+    run?: (call: RunCall) => Promise<unknown>;
   } = {},
 ) {
   const stored = new Map<string, Readonly<Record<string, object>>>();
@@ -61,18 +86,25 @@ function app(
       file: async (hash) => (hash === UI_HASH ? UI : hash === BACKEND_HASH ? "export default (i) => i;" : null),
     },
     store: {
-      list: async () => new Map(records),
+      list: async () => heldMap(records),
       get: async (_did, plugin) => heldAs(records.get(plugin)),
-      save: async (_did, plugin, state) => void records.set(plugin, state),
+      save: async (_did, plugin, state) => (records.set(plugin, state), versionOfSaved(state)),
       remove: async (_did, plugin) => void records.delete(plugin),
     },
     switches: { read: async () => ({ off: setup.off?.() ?? false, change: setup.off?.() ? 1 : 0 }) },
-    runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
+    runner: {
+      timeoutMs: 1_000,
+      run: async (_plugin, _module, input, call) => ({
+        ok: true,
+        value: (await setup.run?.(call)) ?? { echoed: input },
+      }),
+    },
     authorizer: { may: async () => "allow" },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     data: memoryData(stored, (_did, plugin) => plugin),
+    inSpaces: setup.inSpaces,
   });
   const api = internalApi(
     testDeps({
@@ -84,7 +116,9 @@ function app(
           return setup.gate?.() ?? null;
         },
       },
-      plugins,
+      plugins: setup.running === false ? undefined : plugins,
+      pluginsWhenOff: { list: async () => ({ offered: [], withdrawn: [] }), switchOff: async () => false },
+      ...(setup.inSpaces === undefined ? {} : { spaceValues: setup.inSpaces }),
     }),
   );
   const call = (method: string, path: string, body?: unknown) =>
@@ -94,12 +128,22 @@ function app(
         ...(body === undefined ? {} : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
       }),
     );
-  return { call, records, stored, gated: () => gated };
+  /** Runs hello as its page does: with the name the list gave with its UI. */
+  const runOpened = async (input: unknown) =>
+    call("POST", "/me/plugins/hello/invoke", { input, opened: (await openedNow(call)) ?? "none" });
+  return { call, runOpened, records, stored, gated: () => gated };
+}
+
+async function openedNow(call: (method: string, path: string) => Response | Promise<Response>) {
+  const { data } = (await (await call("GET", "/me/plugins")).json()) as {
+    data?: { installation?: { opened: string } }[];
+  };
+  return data?.[0]?.installation?.opened;
 }
 
 describe("/me/plugins", () => {
   test("install with chosen grants, use it, change and remove it", async () => {
-    const { call, records } = app();
+    const { call, runOpened, records } = app();
     expect(await (await call("GET", "/me/plugins")).json()).toEqual({
       data: [
         {
@@ -113,10 +157,11 @@ describe("/me/plugins", () => {
           switchedOff: false,
         },
       ],
+      valuesStay: false,
       withdrawn: [],
     });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
-    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    expect((await runOpened(1)).status).toBe(404);
     expect(
       (await call("PUT", "/me/plugins/hello", { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR })).status,
     ).toBe(204);
@@ -126,7 +171,7 @@ describe("/me/plugins", () => {
       author: "did:web:unset.sh",
     });
     expect(await (await call("GET", "/me/plugins/hello/ui")).json()).toEqual({ html: UI, hash: UI_HASH });
-    expect(await (await call("POST", "/me/plugins/hello/invoke", { input: 1 })).json()).toEqual({
+    expect(await (await runOpened(1)).json()).toEqual({
       ok: true,
       value: { echoed: 1 },
     });
@@ -134,6 +179,23 @@ describe("/me/plugins", () => {
     expect(records.get("hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
     expect(records.size).toBe(0);
+  });
+
+  test("a page runs the installation it was opened with, and no later one of the same name", async () => {
+    const { call } = app();
+    const install = (operations: readonly string[]) => call("PUT", "/me/plugins/hello", { operations, author: AUTHOR });
+    const run = (opened: unknown) => call("POST", "/me/plugins/hello/invoke", { input: 1, opened });
+    await install(["sh.unset.plugin.profile.read"]);
+    const first = await openedNow(call);
+    expect((await run(first)).status).toBe(200);
+    await call("DELETE", "/me/plugins/hello");
+    expect((await run(first)).status).toBe(404);
+    await install([]);
+    const refused = await run(first);
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([409, "installation_changed"]);
+    expect((await run(await openedNow(call))).status).toBe(200);
+    // One that names nothing is refused before anything runs.
+    expect((await run(undefined)).status).toBe(422);
   });
 
   test("refusals: unknown plugin, operation not asked for, no session, not allowed", async () => {
@@ -206,7 +268,13 @@ describe("/me/plugins", () => {
     const { call, records, gated } = app({ gate: () => null });
     records.set("hello", { enabled: true, operations: [], author: "did:web:someone-else.example" });
     const listed = (await (await call("GET", "/me/plugins")).json()) as { data: { installation: unknown }[] };
-    expect(listed.data[0]?.installation).toEqual({ enabled: true, operations: [], authorChanged: true });
+    expect(listed.data[0]?.installation).toEqual({
+      enabled: true,
+      operations: [],
+      authorChanged: true,
+      opened: expect.any(String) as string,
+      askAgain: false,
+    });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     const before = gated();
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
@@ -217,14 +285,14 @@ describe("/me/plugins", () => {
 
   test("a plugin switched off for everyone is listed as off, runs for nobody and is not added, and can be removed", async () => {
     let off = false;
-    const { call, records } = app({ off: () => off });
+    const { call, runOpened, records } = app({ off: () => off });
     const READ = "sh.unset.plugin.profile.read";
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     off = true;
     expect(await (await call("GET", "/me/plugins")).json()).toMatchObject({ data: [{ switchedOff: true }] });
     expect((await call("GET", "/me/plugins/hello/ui")).status).toBe(404);
     expect((await call("GET", "/me/plugins/hello/settings")).status).toBe(404);
-    expect((await call("POST", "/me/plugins/hello/invoke", { input: 1 })).status).toBe(404);
+    expect((await runOpened(1)).status).toBe(404);
     const more = await call("PUT", "/me/plugins/hello", { operations: [READ], author: AUTHOR });
     expect([more.status, await more.json()]).toMatchObject([409, { code: "switched_off" }]);
     expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
@@ -283,5 +351,193 @@ describe("/me/plugins", () => {
     expect((await call("PUT", "/me/plugins/hello", { operations: [], author: AUTHOR })).status).toBe(204);
     expect(await (await call("GET", "/me/plugins/hello/settings")).json()).toMatchObject({ settings: [], values: {} });
     expect((await call("PUT", "/me/plugins/hello/settings", { version: "1", values: {} })).status).toBe(404);
+  });
+});
+
+describe("what a plugin stored in the member's own data server", () => {
+  const OTHER = "did:web:other.example";
+  const [MINE, THEIRS] = [`hello:${AUTHOR}`, `hello:${OTHER}`];
+  const install = { operations: ["sh.unset.plugin.profile.read"], author: AUTHOR };
+  const setUp = async () => {
+    const spaces = spaceValues();
+    await spaces.store(AUTHOR, { n: 1 });
+    await spaces.store(OTHER, { n: 2 });
+    return spaces;
+  };
+  const keysIn = async (answer: Response) =>
+    ((await answer.json()) as { data: { key: string }[] }).data.map((d) => d.key);
+
+  test("stays when the plugin is removed, and is given to it again only when the member says so", async () => {
+    const { values } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    const asked = await call("PUT", "/me/plugins/hello", install);
+    expect([asked.status, ((await asked.json()) as { code: string }).code]).toEqual([409, "values_kept"]);
+    expect(records.size).toBe(0);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(204);
+    expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+    expect(records.size).toBe(0);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "delete" })).status).toBe(204);
+    // Another author's plugin of the same name is not touched.
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
+    // Its own permissions are changed without being asked again.
+    await values.store.write(ME, { author: AUTHOR, name: "hello" }, "k", { n: 3 }, async () => true);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, operations: [] })).status).toBe(204);
+  });
+
+  test("is asked about too when a plugin whose removal did not finish is added again", async () => {
+    const { values } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    records.set("hello", { enabled: false, operations: [], author: AUTHOR });
+    const codeOf = async (more: object) => {
+      const answer = await call("PUT", "/me/plugins/hello", { ...install, ...more });
+      return answer.status === 204 ? 204 : ((await answer.json()) as { code: string }).code;
+    };
+    expect(await codeOf({ kept: "delete" })).toBe("removal_unfinished");
+    expect(await codeOf({ again: true })).toBe("values_kept");
+    expect(records.get("hello")?.enabled).toBe(false);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    expect(await codeOf({ again: true, kept: "use" })).toBe(204);
+    expect(records.get("hello")?.enabled).toBe(true);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+  });
+
+  test("is listed and deleted with plugins switched off, after a fresh confirmation", async () => {
+    const { values } = await setUp();
+    let gate: Gate = "passkey_required";
+    const { call } = app({ inSpaces: values, running: false, gate: () => gate });
+    const path = `/me/plugin-data/${encodeURIComponent(MINE)}`;
+    expect((await call("DELETE", path)).status).toBe(403);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([MINE, THEIRS]);
+    gate = null;
+    expect((await call("DELETE", path)).status).toBe(204);
+    expect(await keysIn(await call("GET", "/me/plugin-data"))).toEqual([THEIRS]);
+    expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent("never:did:web:unset.sh")}`)).status).toBe(404);
+  });
+
+  describe("a write the plugin was allowed before the member took that back", () => {
+    const WRITE = "sh.unset.plugin.storage.write";
+    const writer: Manifest = { ...HELLO, operations: [WRITE] };
+    const wanted = { operations: [WRITE], author: AUTHOR };
+    const removing = async (hold: "count" | "change", kept: "use" | "delete" = "use") => {
+      const { values, spaces, held, count, state } = await setUp();
+      let told: unknown;
+      const { call, runOpened, records } = app({
+        inSpaces: values,
+        manifest: writer,
+        run: async (core) => (told = await core(WRITE, { key: "late", value: { n: 9 } })),
+      });
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, kept })).status).toBe(204);
+      const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const first = async () => {
+        reached.resolve();
+        await go.promise;
+      };
+      if (hold === "count") count.before = first;
+      else {
+        const { change } = spaces;
+        Object.assign(spaces, {
+          change: async (...sent: Parameters<typeof change>) => {
+            Object.assign(spaces, { change });
+            await first();
+            return change(...sent);
+          },
+        });
+      }
+      const run = runOpened(null);
+      await reached.promise;
+      return {
+        call,
+        records,
+        state,
+        spaces,
+        run,
+        go: go.resolve,
+        told: () => told,
+        mine: () => held.get(`${ME}/${MINE}`)?.values,
+      };
+    };
+
+    test.each(["count", "change"] as const)("does not arrive after it: held at the %s", async (hold) => {
+      const { call, run, go, told, mine } = await removing(hold);
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+      go();
+      expect((await run).status).toBe(404);
+      expect(told()).toEqual({ ok: false, error: "denied" });
+      expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+    });
+
+    test.each(["count", "change"] as const)(
+      "does not arrive once storing alone was taken from it: held at the %s",
+      async (hold) => {
+        const { call, records, run, go, told, mine } = await removing(hold);
+        expect((await call("PUT", "/me/plugins/hello", { ...wanted, operations: [] })).status).toBe(204);
+        expect(records.get("hello")).toMatchObject({ enabled: true, operations: [] });
+        go();
+        expect((await run).status).toBe(404);
+        expect(told()).toEqual({ ok: false, error: "denied" });
+        expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+      },
+    );
+
+    test("is ended by asking again when the data server could not be told that storing was taken away", async () => {
+      const { call, records, run, go, mine, state } = await removing("change");
+      const less = { ...wanted, operations: [] };
+      state.away = true;
+      expect((await call("PUT", "/me/plugins/hello", less)).status).toBe(503);
+      expect(records.get("hello")).toMatchObject({ enabled: true, operations: [] });
+      state.away = false;
+      expect((await call("PUT", "/me/plugins/hello", less)).status).toBe(204);
+      go();
+      await run;
+      expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+    });
+
+    test("keeps the removal unfinished, and the plugin off, while the data server cannot be told", async () => {
+      const { call, records, run, go, mine, state } = await removing("count");
+      state.away = true;
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(503);
+      expect(records.get("hello")?.enabled).toBe(false);
+      state.away = false;
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(204);
+      go();
+      await run;
+      expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+    });
+
+    test("is not there unasked when a plugin whose removal did not finish is added again before the write came", async () => {
+      const { call, records, run, go, mine, spaces, state } = await removing("change", "delete");
+      state.away = true;
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(503);
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, again: true })).status).toBe(503);
+      expect(records.get("hello")?.enabled).toBe(false);
+      state.away = false;
+      // The write goes on in the middle of adding the plugin: when what is stored is looked at for the second time.
+      const { read } = spaces;
+      let reads = 0;
+      Object.assign(spaces, {
+        read: async (...asked: Parameters<typeof read>) => {
+          reads += 1;
+          if (reads === 2) {
+            go();
+            await run;
+          }
+          return read(...asked);
+        },
+      });
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, again: true })).status).toBe(204);
+      expect(reads).toBeGreaterThan(1);
+      expect([...(mine() ?? [])]).toEqual([]);
+    });
+  });
+
+  test("is unavailable, not empty, while the data server is away, and nothing is installed over it", async () => {
+    const { values, state } = await setUp();
+    const { call, records } = app({ inSpaces: values });
+    state.away = true;
+    expect((await call("GET", "/me/plugin-data")).status).toBe(503);
+    expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent(MINE)}`)).status).toBe(503);
+    expect((await call("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(503);
+    expect(records.size).toBe(0);
   });
 });

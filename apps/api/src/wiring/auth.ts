@@ -27,7 +27,7 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../modules/account/erasure.ts";
-import { exportMember, spacesOf } from "../modules/account/export.ts";
+import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
@@ -47,7 +47,7 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader, notificationSettings }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { storedValues }: PluginWiring,
+  { storedValues, spaceValues }: PluginWiring,
 ) {
   const {
     config,
@@ -189,7 +189,13 @@ export function wireAuth(
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
             plugins: (member) => storedValues.held(member),
-            spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+            spaces: async (member) =>
+              (
+                await Promise.all([
+                  spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
+                  spaceValues === undefined ? [] : pluginSpacesOf((did) => spaceValues.kept(did), member),
+                ])
+              ).flat(),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);
               if (chatServer === undefined || account === null || account.state !== "ready") return null;

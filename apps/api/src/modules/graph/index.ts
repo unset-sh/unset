@@ -6,6 +6,7 @@ import { CHOSEN_LIMIT, type Failure, type Removed } from "./graph.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -122,6 +123,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       {
         authz: { resource: "profile", action: "update" },
         params: ActorParams,
+        body: NoBody,
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: "Block an account",
@@ -161,6 +163,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       {
         authz: { resource: "profile", action: "update" },
         params: ActorParams,
+        body: NoBody,
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: "Mute an account",
@@ -192,6 +195,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       {
         authz: { resource: "profile", action: "update" },
         params: KindParams,
+        body: NoBody,
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Follow an account, or ask to be friends",
@@ -372,6 +376,7 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
       {
         authz: { resource: "profile", action: "update" },
         params: DidParams,
+        body: NoBody,
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: 'Add an account to the caller\'s "People I choose"',

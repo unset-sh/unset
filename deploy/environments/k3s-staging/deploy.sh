@@ -55,7 +55,12 @@ render() {
     echo "    behavior: merge"
     echo "    literals:"
     echo "      - UNSET_COMMIT=$commit"
-    echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
+    # An API from before approvals runs every package it is given, also one switched off since, so it is given none.
+    if grep -q "unset\.sh/plugin-source:" "$tree/deploy/services/unset/kubernetes.yaml"; then
+      echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)"
+    else
+      echo "      - PLUGIN_PACKAGES="
+    fi
     # A cluster whose first database no longer fits the migrations names its next one here (README, Start a new database).
     if [[ -n $(id PG_DATABASE) ]]; then
       echo "  - { name: postgres-client, behavior: merge, literals: [PG_DATABASE=$(id PG_DATABASE)] }"
@@ -90,16 +95,20 @@ job() {
   fi
   k logs "job/$1" --tail=20
 }
-# The API's copies take turns at a member's data, and copies that take them in different ways do not see each other. The
-# manifest names the way; one from before it had a name, or no API at all, has none. A rolling update would run both at
-# once, so when the names differ, in either direction, the old copies are gone before `phase app` starts any.
-stop_other_locks() {
-  local live next
-  live=$(k get deployment/api --ignore-not-found -o jsonpath='{.metadata.annotations.unset\.sh/member-locks}') ||
-    { echo "Could not read which locks the running API takes; stopped" >&2; exit 1; }
-  next=$(sed -nE 's|.*unset\.sh/member-locks: *([a-z0-9-]+).*|\1|p' "$tree/app.yaml")
+# Copies of the API that differ in one of these must not run together, and the manifest names how each stands. One from
+# before it had a name, or no API at all, has none. A rolling update would run both at once, so when the names differ, in
+# either direction, the old copies are gone first.
+#   member-locks   how copies take turns at a member's data. Those that differ do not see each other, so the old ones are
+#                  gone before `phase app` starts any.
+#   plugin-source  which plugins they offer, from where, and what an operator approved. The old ones read keys and
+#                  settings the next release may take away, so they are gone before anything is changed.
+stop_other() {
+  local mark=$1 what=$2 live next
+  live=$(k get deployment/api --ignore-not-found -o jsonpath="{.metadata.annotations.unset\.sh/$mark}") ||
+    { echo "Could not read which $what the running API has; stopped" >&2; exit 1; }
+  next=$(sed -nE "s|.*unset\.sh/$mark: *([a-z0-9-]+).*|\1|p" "$tree/app.yaml")
   [[ $live == "$next" ]] && return
-  echo "Stopping the running API: its locks (${live:-unnamed}) are not this commit's (${next:-unnamed})"
+  echo "Stopping the running API: its $what (${live:-unnamed}) are not this commit's (${next:-unnamed})"
   # In the foreground: it ends once the last pod is gone.
   k delete deployment/api --ignore-not-found --cascade=foreground --wait
 }
@@ -134,11 +143,15 @@ if grep -q "name: openfga$" "$tree/app.yaml"; then
   ln -s "$PWD/local" "$back/local"
   # They stop no API whose locks differ, so that is done here, and nobody may start one until they are done. So this run
   # holds the lock from before to after, and its copy of their deploy.sh neither takes nor gives back one of its own.
-  sed -e 's/^k create configmap deploy-lock .* || {$/[[ -n deploy-lock ]] || {/' -e 's/^locked=yes$/locked=/' "$back/deploy.sh" > "$tree/held.sh"
-  [[ $(diff "$back/deploy.sh" "$tree/held.sh" | grep -c '^>') == 2 ]] || { echo "Nothing was changed: the deploy.sh of $commit takes its lock in a way this one does not know" >&2; exit 1; }
+  # Nor does it ask which plugins are approved, so it gets none to offer (render).
+  # shellcheck disable=SC2016
+  sed -e 's/^k create configmap deploy-lock .* || {$/[[ -n deploy-lock ]] || {/' -e 's/^locked=yes$/locked=/' \
+    -e 's/PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)/PLUGIN_PACKAGES=/' "$back/deploy.sh" > "$tree/held.sh"
+  [[ $(diff "$back/deploy.sh" "$tree/held.sh" | grep -c '^>') == 3 ]] || { echo "Nothing was changed: the deploy.sh of $commit takes its lock or lists its plugins in a way this one does not know" >&2; exit 1; }
   cat "$tree/held.sh" > "$back/deploy.sh"
   take_lock
-  stop_other_locks
+  stop_other plugin-source plugins
+  stop_other member-locks locks
   "$back/deploy.sh" "$commit"
   exit
 fi
@@ -161,6 +174,7 @@ if [[ -n $leaving ]]; then
       { echo "Nothing was changed: an API copy that runs does not let Postgres decide permissions (README, Take OpenFGA away)" >&2; exit 1; }
   done
 fi
+stop_other plugin-source plugins
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
 if [[ -n $leaving ]]; then kubectl apply --server-side --field-manager=deploy.sh -f "$source/openfga-leaving.yaml"; fi
@@ -205,7 +219,7 @@ keep PLUGIN_PACKAGES "$(job plugin-hello | grep -oE '[0-9a-f]{64}' | tail -1)"
 job migrate
 render
 phase config
-stop_other_locks
+stop_other member-locks locks
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
   statefulset/tap deployment/indexer
