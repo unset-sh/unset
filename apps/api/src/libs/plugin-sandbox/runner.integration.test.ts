@@ -13,6 +13,7 @@ import {
   type InstallationStore,
   type OperationResult,
   type PluginRunner,
+  type RunCall,
 } from "../../modules/plugins/broker.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
@@ -78,14 +79,15 @@ const checkedRunner = (timeoutMs: number): PluginRunner => {
   const runner = createPluginRunner({ url: runnerProcess?.url ?? "", timeoutMs });
   return {
     timeoutMs,
-    run: (plugin, module, input, call) => {
+    run: (plugin, module, input, call, signal, member) => {
       const checked = lexiconCheckedCall(call);
       answered = [];
-      return runner.run(plugin, module, input, async (...sent) => {
+      const kept: RunCall = async (...sent) => {
         const answer = await checked(...sent);
         answered.push(answer);
         return answer;
-      });
+      };
+      return runner.run(plugin, module, input, kept, signal, member);
     },
   };
 };
@@ -185,6 +187,27 @@ describe("the plugin boundary", () => {
       operations: ["sh.unset.plugin.profile.read"],
     });
   });
+
+  test("a member whose data server hangs keeps the plugin from nobody else", async () => {
+    const p = plugins();
+    for (const did of [ALICE, BOB, CAROL])
+      await p.install(asUser(did), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
+    const reading = Promise.withResolvers<undefined>();
+    core = {
+      ...plainCore,
+      readProfile: (member, profile) =>
+        member === ALICE
+          ? (reading.resolve(undefined), new Promise(() => undefined))
+          : plainCore.readProfile(member, profile),
+    };
+    const calls = [readProfile()];
+    const hers = [runOpened(p, ALICE, "driver", { calls }), runOpened(p, ALICE, "driver", { calls })];
+    await reading.promise;
+    const own = (did: Did) => ({ ok: true as const, value: [{ ok: true, value: { did } }] });
+    for (const did of [BOB, CAROL, BOB])
+      expect(await runOpened(p, did, "driver", { calls: [readProfile()] })).toEqual(own(did));
+    await Promise.all(hers);
+  }, 30_000);
 
   test("an operation Core does not offer is refused, and bad input is invalid", async () => {
     await plugins().install(asUser(ALICE), "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);

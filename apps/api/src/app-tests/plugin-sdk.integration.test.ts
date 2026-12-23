@@ -191,6 +191,8 @@ async function answers(manifest: Manifest, granted: readonly OperationName[], ca
     CALLER,
     calls,
     (operation, input) => fake.call(operation, input),
+    undefined,
+    ME,
   );
   return { core, sdk: sdk as unknown };
 }

@@ -201,7 +201,14 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     group: "static",
     limit: "default",
     session: "required",
-    pluginFrame: true,
+    pluginFrame: "page",
+  },
+  // Our page around that one, which lets it navigate nowhere else.
+  "/(app)/plugins/[name]/wrapper/[ui]": {
+    group: "static",
+    limit: "default",
+    session: "required",
+    pluginFrame: "wrapper",
   },
   // Web search results for a member: each search reaches SearXNG through the API, under the search limit.
   "/(app)/search": { group: "app", limit: "search", session: "required" },

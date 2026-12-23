@@ -141,9 +141,17 @@ export type PluginRunner = {
   readonly timeoutMs: number;
   /**
    * Runs the plugin's bundled `module` once; `plugin` names the package. `call` answers each call this run's plugin makes
-   * to Core. Once `signal` aborts the run is stopped and answers `unavailable`.
+   * to Core, for `member`, whose runs share a limit on calls at once. Once `signal` aborts the run is stopped and answers
+   * `unavailable`.
    */
-  run(plugin: string, module: string, input: unknown, call: RunCall, signal?: AbortSignal): Promise<RunOutcome>;
+  run(
+    plugin: string,
+    module: string,
+    input: unknown,
+    call: RunCall,
+    signal: AbortSignal | undefined,
+    member: Did,
+  ): Promise<RunOutcome>;
 };
 
 /**
@@ -573,6 +581,8 @@ export type PluginPorts = {
   readonly store: InstallationStore;
   readonly switches: PluginSwitch;
   readonly runner: PluginRunner;
+  /** OWN_PLACE_WAIT_MS unless a test shortens it. */
+  readonly ownPlaceWaitMs?: number;
   readonly authorizer: Authorizer;
   readonly core: CoreOperations;
   /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
@@ -641,8 +651,15 @@ export type MemberPlugins = {
   readonly withdrawn: readonly WithdrawnPlugin[];
 };
 
-/** Runs one member may have going at once; past it a run answers `unavailable`. */
+/**
+ * Runs one member may have going at once: fewer than the runner has places for one plugin (MAX_PER_PLUGIN), so nobody
+ * alone keeps a plugin from the others. One more waits OWN_PLACE_WAIT_MS for its turn, then answers `unavailable`.
+ */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
+/** How long a run waits for the member's other one to end, as when an event's run and their own meet. */
+export const OWN_PLACE_WAIT_MS = 3_000;
+/** How often it asks meanwhile. */
+const OWN_PLACE_ASK_MS = 100;
 
 /** What an installation starts with: nothing, or what its author's plugin stored before and the member lets it have. */
 async function settleKept(
@@ -764,6 +781,15 @@ export function createPlugins(ports: PluginPorts) {
     if (off || change !== found.change) return false;
     return held?.enabled === true && held.version === state.version && consented(held, manifest);
   };
+  /** One of the member's own running places; null when none came free in time, `signal` aborted or it cannot be told. */
+  const ownPlace = async (did: Did, ttlMs: number, signal: AbortSignal | undefined): Promise<string | null> => {
+    const until = performance.now() + (ports.ownPlaceWaitMs ?? OWN_PLACE_WAIT_MS);
+    for (;;) {
+      const place = await slots.take(did, ttlMs).catch(() => null);
+      if (place !== null || signal?.aborted === true || performance.now() >= until) return place;
+      await Bun.sleep(OWN_PLACE_ASK_MS);
+    }
+  };
   const start = async (
     did: Did,
     found: Startable,
@@ -773,7 +799,7 @@ export function createPlugins(ports: PluginPorts) {
   ): Promise<RunOutcome | null> => {
     const event = raised === undefined ? undefined : `${raised.event}/${raised.at}`;
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
-    const place = await slots.take(did, deadline).catch(() => null);
+    const place = await ownPlace(did, deadline, signal);
     if (place === null) return { ok: false, error: "unavailable" };
     let run: Run | undefined;
     const stopped = new AbortController();
@@ -805,7 +831,7 @@ export function createPlugins(ports: PluginPorts) {
       const until = signal === undefined ? stopped.signal : AbortSignal.any([signal, stopped.signal]);
       // Read again last: it may have been taken away or switched while this run waited for its place or its module.
       if (!(await stands(did, found))) return null;
-      const outcome = await ports.runner.run(found.package, module, input, call, until);
+      const outcome = await ports.runner.run(found.package, module, input, call, until, did);
       // Read after the run, so nothing it answered passes a removal or a switch made while it went on.
       return (await stands(did, found)) ? outcome : null;
     } catch (error) {

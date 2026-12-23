@@ -158,7 +158,13 @@
     "group": "static",
     "limit": "default",
     "session": "required",
-    "pluginFrame": true
+    "pluginFrame": "page"
+  },
+  "/(app)/plugins/[name]/wrapper/[ui]": {
+    "group": "static",
+    "limit": "default",
+    "session": "required",
+    "pluginFrame": "wrapper"
   },
   "/(app)/search": {
     "group": "app",
