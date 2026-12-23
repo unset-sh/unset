@@ -422,6 +422,47 @@ test("a queue emptied twice, once while it recovers, loses no member", async () 
   await until(async () => !(await queued(C)));
 }, 90_000);
 
+test("a follower whose server is away has the member visited often: it is asked once, and others are heard at once", async () => {
+  const FOLLOWERS = "sh.unset.space.followers";
+  const { ports, list } = hosts.world;
+  for (const follower of [B, C]) await graph.ask(follower, A, "follow");
+  const app = start("only");
+  await settled(app);
+  const visits = () => app.logged("graph.sync_done").length;
+  /** They unfollow, and only the notice and the visit it leads to can take them off Alice's list. */
+  const unfollows = async (follower: Did) => {
+    const remove = ports.members.remove.bind(ports.members);
+    ports.members.remove = async (did, ...rest) =>
+      did === A ? { ok: false, failure: "session_ended" } : remove(did, ...rest);
+    await graph.end(follower, A, "follow");
+    ports.members.remove = remove;
+  };
+  await unfollows(C);
+  const get = ports.own.get.bind(ports.own);
+  let asked = 0;
+  ports.own.get = (did, ...record) => {
+    if (did !== C) return get(did, ...record);
+    asked += 1;
+    return Promise.resolve({ ok: false, failure: "pds_unreachable" });
+  };
+  const begunAt = Date.now();
+  for (let turn = 0; turn < 12; turn += 1) {
+    const before = visits();
+    await due.changed(A);
+    await app.prompt(A);
+    await until(() => visits() > before);
+  }
+  expect(Date.now() - begunAt).toBeLessThan(30_000);
+  expect(asked).toBe(1);
+  await unfollows(B);
+  await due.changed(A);
+  await app.prompt(A);
+  await until(() => !list(A, FOLLOWERS).has(B), 5_000);
+  expect([...list(A, FOLLOWERS)]).toEqual([C]);
+  expect(app.logged("graph.sync_failed")).toEqual([]);
+  expect(await sql(`SELECT attempts FROM app.graph_due WHERE did = '${A}'`)).toBe("0");
+}, 60_000);
+
 test("two copies of the API visit a member once at a time, and every member", async () => {
   const copies = [start("one"), start("two")];
   const visits = () => copies.reduce((sum, copy) => sum + copy.logged("graph.sync_done").length, 0);

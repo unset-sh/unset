@@ -748,12 +748,12 @@ export function createFriendships({
   };
 
   /** Ends the side of the friend whose friendship someone else ended, for a notice that did not. */
-  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome> {
+  async function settleEnd({ actor, other: me, attempt, askedAt }: Ended): Promise<Outcome<Finished>> {
     const held = await own.get(me, FRIEND, actor);
     if (!held.ok) return fail(held.failure);
-    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return OK;
+    if (attempt === null || !holdsAttempt(held.value?.value, attempt)) return DONE;
     const applied = await applyFriend(me, actor, "friend-ended", askedAt, attempt);
-    return applied.ok ? OK : applied;
+    return applied.ok ? DONE : applied;
   }
 
   /**

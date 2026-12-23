@@ -1,5 +1,5 @@
 // Two members asking, answering and ending, over an in-memory stand-in for their private spaces, inboxes and lists.
-import { describe, expect, jest, setSystemTime, test } from "bun:test";
+import { afterEach, describe, expect, jest, setSystemTime, test } from "bun:test";
 import { isEnded } from "./ended.ts";
 import { fromJson, sh } from "@unset-sh/lexicons";
 import { changeTime, inChangeTime, untilStopped } from "../../shared/change-time.ts";
@@ -50,6 +50,14 @@ describe("shared friendship conformance fixtures", () => {
   }
 });
 
+/** A follower's server that does not answer fails no visit: the others go on, and it is asked again half a minute later. */
+function expectAskedAgain(visit: Awaited<ReturnType<Graph["reconcile"]>>) {
+  expect(visit.ok).toBe(true);
+  expect(visit.place).toContain("away");
+  expect(visit.againMs).toBeGreaterThan(25_000);
+  expect(visit.againMs).toBeLessThanOrEqual(30_000);
+}
+
 /** What ending something asks, in order: of whom, and how long that may take. */
 function asking({ ports }: ReturnType<typeof world>, away: readonly Did[] = []) {
   const asked: { what: string; of: "own" | "other"; left: number }[] = [];
@@ -86,6 +94,113 @@ function asking({ ports }: ReturnType<typeof world>, away: readonly Did[] = []) 
   return { graph, asked };
 }
 
+describe("a follower whose server is away", () => {
+  const START = Date.parse("2026-12-20T12:00:00.000Z");
+  const S = 1_000;
+  afterEach(() => setSystemTime());
+
+  /** `A` ended their follow of `B`, which `B`'s side has still to hear, and then their server went away. */
+  async function left() {
+    const w = world();
+    const { graph, gone, ports, list } = w;
+    await graph.ask(A, B, "follow");
+    await graph.ask(C, B, "follow");
+    gone.add(B);
+    await graph.end(A, B, "follow");
+    gone.delete(B);
+    const own = ports.own as { get: GraphPorts["own"]["get"] };
+    const { get } = own;
+    const server = { away: true, asked: [] as number[] };
+    own.get = (did, collection, rkey) => {
+      if (did !== A) return get(did, collection, rkey);
+      server.asked.push((Date.now() - START) / S);
+      return server.away ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(did, collection, rkey);
+    };
+    let place: string | undefined;
+    setSystemTime(START);
+    return {
+      ...w,
+      server,
+      followers: () => [...list(B, "sh.unset.space.followers")].toSorted(),
+      /** The graph job's visit `at` seconds after the first; when the next is due, in seconds after the first too. */
+      visit: async (at: number) => {
+        setSystemTime(START + at * S);
+        const visit = await graph.reconcile(B, place);
+        expect(visit.ok).toBe(true);
+        ({ place } = visit);
+        return visit.againMs === undefined ? undefined : at + visit.againMs / S;
+      },
+    };
+  }
+  /** When a visit that failed was made again, each time it did: after 30 seconds, then twice as long up to an hour. */
+  const DOUBLED = [0, 30, 90, 210, 450, 930, 1_890, 3_810, 7_410, 11_010];
+
+  test("is asked again after twice as long each time, however often the member is visited in between", async () => {
+    const { visit, server, followers } = await left();
+    for (const [turn, at] of DOUBLED.entries()) {
+      const next = DOUBLED[turn + 1];
+      if (next === undefined) break;
+      expect(await visit(at)).toBe(next);
+      // As the follower, or anyone else, has the member visited.
+      for (let ask = 1; ask < 20; ask++) expect(await visit(at + ((next - at) * ask) / 20)).toBeCloseTo(next, 3);
+    }
+    expect(server.asked).toEqual(DOUBLED.slice(0, -1));
+    expect(followers()).toEqual([A, C]);
+  });
+
+  test("keeps nothing that others did waiting", async () => {
+    const { visit, graph, gone, followers } = await left();
+    await visit(0);
+    gone.add(B);
+    await graph.end(C, B, "follow");
+    gone.delete(B);
+    await visit(1);
+    expect(followers()).toEqual([A]);
+  });
+
+  test("is off the list at the first time it is asked once it answers", async () => {
+    const { visit, server, followers } = await left();
+    let at: number | undefined = 0;
+    while (at !== undefined && at < 300) at = await visit(at);
+    server.away = false;
+    expect(at).toBe(450);
+    expect(await visit(301)).toBe(450);
+    expect(followers()).toEqual([A, C]);
+    await visit(450);
+    expect(followers()).toEqual([C]);
+  });
+
+  test.each([
+    ["was let in by a process that died", false],
+    ["was let in for a follow that ended meanwhile", true],
+  ])("does not fail the visit when they %s", async (_, ends) => {
+    const { visit, ports, server, followers, spaces } = await left();
+    for (const key of [...spaces.keys()]) if (key.includes(A)) spaces.delete(key);
+    const since = await ports.ended.versions(B, A);
+    const made = "2026-12-02T00:00:00Z";
+    await ports.ended.admitting({ owner: B, person: A, list: "sh.unset.space.followers", made, since });
+    if (ends) await ports.ended.begin({ actor: A, other: B, actions: ["unfollow"], askedAt: "2026-12-03T00:00:00Z" });
+    for (const each of (await ports.ended.between(A, B)).filter(isEnded)) await ports.ended.clear(each);
+    expect(await ports.ended.admissions(B)).toMatchObject([{ stale: ends }]);
+    expect(await visit(0)).toBe(30);
+    expect(await visit(10)).toBe(30);
+    expect(server.asked).toEqual([0]);
+    expect(await ports.ended.admissions(B)).toMatchObject([{ stale: ends }]);
+    server.away = false;
+    expect(await visit(30)).toBeUndefined();
+    expect(await ports.ended.admissions(B)).toEqual([]);
+    expect(followers()).toEqual([C]);
+  });
+
+  test("is no longer waited for once nothing says that they ended anything", async () => {
+    const { visit, spaces, server, ports } = await left();
+    await visit(0);
+    for (const key of [...spaces.keys()]) if (key.includes(A)) spaces.delete(key);
+    for (const each of (await ports.ended.between(A, B)).filter(isEnded)) await ports.ended.clear(each);
+    expect(await visit(31)).toBeUndefined();
+    expect(server.asked).toEqual([0]);
+  });
+});
 describe("ending something with somebody whose server is slow", () => {
   const both = async () => {
     const made = world();
@@ -1189,7 +1304,7 @@ describe("blocks and mutes", () => {
     const get = own.get;
     own.get = (did, collection, rkey) =>
       did === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(did, collection, rkey);
-    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expectAskedAgain(await graph.reconcile(B));
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
     own.get = get;
     expect((await graph.reconcile(B)).ok).toBe(true);
@@ -1241,7 +1356,7 @@ describe("blocks and mutes", () => {
     const get = own.get;
     own.get = (did, collection, rkey) =>
       did === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(did, collection, rkey);
-    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expectAskedAgain(await graph.reconcile(B));
     expect([...list(B, "sh.unset.space.followers")]).toEqual([A]);
     expect([...list(B, "sh.unset.space.chosen")]).toEqual([]);
     expect([...list(B, "barred")]).toEqual([X]);
@@ -1311,10 +1426,10 @@ describe("blocks and mutes", () => {
         d === A ? Promise.resolve({ ok: false, failure: "pds_unreachable" }) : get(d, collection, rkey);
       return remove(did, type, dids);
     };
-    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expectAskedAgain(await graph.reconcile(B));
     // Nobody knows of a newer follow, so they stay off, however often it is tried.
     expect([...w.list(B, "sh.unset.space.followers")]).toEqual([]);
-    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expectAskedAgain(await graph.reconcile(B));
     expect([...w.list(B, "sh.unset.space.followers")]).toEqual([]);
     return { ...w, back: () => void (store.get = get) };
   }
@@ -1472,7 +1587,7 @@ describe("blocks and mutes", () => {
       did === A && (reads += 1) > 1
         ? Promise.resolve({ ok: false, failure: "pds_unreachable" })
         : get(did, collection, rkey);
-    expect(await graph.reconcile(B)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expectAskedAgain(await graph.reconcile(B));
     expect([...list(B, "sh.unset.space.followers")]).toEqual([]);
   });
 

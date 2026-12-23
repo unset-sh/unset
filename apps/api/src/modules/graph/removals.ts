@@ -4,7 +4,8 @@ import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
 import type { Ended, EndedAction, Seen } from "./contracts.ts";
-import { type Finished, isEnded } from "./ended.ts";
+import { DONE, type Finished, isEnded } from "./ended.ts";
+import type { Away } from "./place.ts";
 import { fail, grantGone, OK, type Outcome } from "./types.ts";
 
 /** How long an ask waits to read which record it is about. */
@@ -27,7 +28,7 @@ type Finisher = {
    */
   readonly last?: (ended: Ended) => Promise<Outcome>;
   /** Brings the records of `ended.other` in line, in their own visit; the row goes once that is done. */
-  readonly settle?: (ended: Ended) => Promise<Outcome>;
+  readonly settle?: (ended: Ended, away: Away) => Promise<Outcome<Finished>>;
   /** The other person did what they may do again while it was being finished, so what that gave them is put back. */
   readonly overtaken?: (ended: Ended) => Promise<Outcome>;
 };
@@ -78,13 +79,13 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
   }
 
   /** Brings `me`'s own records in line with what others ended with them and have finished on their side. */
-  async function settleAll(me: Did): Promise<Outcome> {
+  async function settleAll(me: Did, away: Away): Promise<Outcome> {
     let result: Outcome = OK;
     for (const each of (await ended.of(me)).filter(isEnded)) {
       if (each.other !== me || each.state !== "settling") continue;
-      const done = (await finishers[each.action].settle?.(each)) ?? OK;
-      if (done.ok) await ended.clear(each);
-      else result = done;
+      const done = (await finishers[each.action].settle?.(each, away)) ?? DONE;
+      if (!done.ok) result = done;
+      else if (done.value === "done") await ended.clear(each);
     }
     return result;
   }

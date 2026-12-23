@@ -21,6 +21,7 @@ import type { EndedAction } from "./contracts.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, endingsIn, type Fetched, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
+import { readPlace } from "./place.ts";
 import { createPublisher } from "./publish.ts";
 import { createRemovals, type Removed } from "./removals.ts";
 import {
@@ -261,13 +262,16 @@ export function createGraph(ports: GraphPorts) {
      */
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
+      const { stopped: from, away } = readPlace(me, place);
       const removed = await locked(removals.finishAll)(me);
       const sent = await locked(graph.sendPending)(me);
       const active = sent.ok && sent.value.active;
-      const read = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      const read = sent.ok
+        ? await inbox.fetchInbox(me, sent.value.space, from?.cursor).catch(() => fail("failed"))
+        : sent;
       const fetched = active ? read : onlyEndings(me, read);
       const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
-      let next = place;
+      let next = from;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
         if (!sent.ok) return sent;
@@ -279,15 +283,15 @@ export function createGraph(ports: GraphPorts) {
         // Asked again: other people's servers were read meanwhile, and the lock was waited for.
         const still = active && (await ports.active(me));
         const visit = still
-          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, place)
-          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], place);
-        next = visit.place;
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, from, away)
+          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], from, away);
+        next = visit.stopped;
         return visit;
       };
       const result = await locked(async (): Promise<Outcome<string | null>> => {
         const visited = await settle();
-        const over = await removals.settleAll(me);
-        const lists = await inbox.settleAdmissions(me);
+        const over = await removals.settleAll(me, away);
+        const lists = await inbox.settleAdmissions(me, away);
         const failed = [visited, over, lists].find(({ ok }) => !ok);
         if (lists.ok) againMs = lists.value;
         const settled = failed !== undefined && !failed.ok ? failed : visited;
@@ -295,7 +299,13 @@ export function createGraph(ports: GraphPorts) {
         return settled.ok && !published.ok ? published : settled;
       })(me);
       const all = result.ok && !removed.ok ? removed : result;
-      return { ...all, ...(next === undefined ? {} : { place: next }), ...(againMs === null ? {} : { againMs }) };
+      const left = away.place(next);
+      const times = [againMs, away.nextMs()].filter((ms) => ms !== null);
+      return {
+        ...(all.ok ? { ok: true, value: all.value } : { ok: false, failure: all.failure }),
+        ...(left === undefined ? {} : { place: left }),
+        ...(times.length === 0 ? {} : { againMs: Math.min(...times) }),
+      };
     },
     /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
     publish: locked((me: Did) => publish(me, true)),

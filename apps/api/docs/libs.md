@@ -637,6 +637,13 @@ flowchart TD
   the member back sooner, on purpose: a member whose space host is away would otherwise be visited at every notice. One
   cut short because the process stops did not fail, and is due at once. Nothing is given up, and `graphOldestS` in
   `/health` is how long the member owed a visit the longest has been.
+- **A follower whose server is away fails no visit.** Somebody ended their follow, or was being let in, and only their
+  own record says whether that holds. Their server alone is asked again after 30 seconds, then twice as long each time up
+  to an hour (`modules/graph/place.ts`), and the member stays open to what everyone else does. A visit that comes sooner,
+  whoever caused it, does not ask that server about the follow and leaves its time as it was. It still reads what the
+  follower left in the inbox, as it does for every writer. The times lie in the row's `place`, for at most 100 followers
+  of a member, each under a digest of the two DIDs. A friend's notice that needs a read of their server still fails the
+  visit.
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
