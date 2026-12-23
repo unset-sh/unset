@@ -237,7 +237,7 @@ describe.each(WRITES)("$name", (each) => {
     expect(await left(each, userId)).toBe(1);
   });
 
-  test("under way when their rows are deleted, goes with them", async () => {
+  test("under way when their rows are deleted, is not missed", async () => {
     const userId = await joined();
     await each.before?.(userId);
     let erased: Promise<unknown> | undefined;

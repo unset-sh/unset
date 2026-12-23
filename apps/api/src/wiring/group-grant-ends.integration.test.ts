@@ -193,28 +193,44 @@ test("one its server refuses for good is dropped, and one never tried is told ap
   ]);
 });
 
-test("the member's rows stay while a grant is still in use, and go once the next try took it", async () => {
-  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-late"));
-  await admin(
-    `INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at) VALUES ('${MEMBER}', true, false, now())`,
-  );
-  const erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
-    VALUES ('${MEMBER}', now(), 'deletion') RETURNING since::text`);
-  const forget = () =>
-    createMemberRows(backend).forget({ userId: crypto.randomUUID(), did: MEMBER, sessionIds: [], erasure });
+test("a grant stored while the rows are deleted stops that try; the next one finishes, and the grant is revoked", async () => {
+  await admin(`INSERT INTO app.discoverability (did, search_engines, ai_search, updated_at)
+    VALUES ('${MEMBER}', true, false, now())`);
   const rows = () =>
     admin(`SELECT (SELECT count(*) FROM app.discoverability), (SELECT count(*) FROM app.erased_member)`);
-
-  await expect(forget()).rejects.toThrow("community grant");
+  let erasure = "";
+  const erase = async () => {
+    await endsUnder().retire(MEMBER, erasure);
+    await createMemberRows(backend).forget({ userId: crypto.randomUUID(), did: MEMBER, sessionIds: [], erasure });
+  };
+  let first: Promise<string> | undefined;
+  await backend.begin(async (tx) => {
+    // The store's own transaction is this one, so the grant is written and not yet committed.
+    const under = new Proxy(tx, {
+      get: (target, key) =>
+        key === "begin"
+          ? (work: (sql: Pool) => Promise<unknown>) => work(target)
+          : (Reflect.get(target, key, target) as unknown),
+    });
+    await createGroupGrantStores<SavedSession>({ pool: under, sealer, log })
+      .forMember(MEMBER)
+      .set(GROUP, grantAt("https://one.test", "rt-late"));
+    erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
+      VALUES ('${MEMBER}', now(), 'deletion') RETURNING since::text`);
+    first = erase().then(() => "finished", String);
+    while ((await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+      await Bun.sleep(5);
+  });
+  expect(await first).toContain("a community grant was stored since");
   expect(await rows()).toBe("1|0");
   expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-late");
 
-  await endsUnder().retire(MEMBER, erasure);
-  await forget();
+  await erase();
   expect(await rows()).toBe("0|1");
   const { asked, pass } = await servers();
   await pass();
   expect(asked).toEqual(["rt-late"]);
+  expect(await kept()).toBe("0");
 });
 
 test("someone who comes back never gets an old grant, and keeps the one they made since", async () => {
