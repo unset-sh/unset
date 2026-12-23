@@ -91,28 +91,7 @@ describe("a community's join form on the group host", () => {
     });
   });
 
-  test("a Public space made before join forms gains the form's writes and nothing else, then the save is tried again", async () => {
-    const current = tabPolicy(GROUP, "public");
-    const permissions = current.grants[0]?.permissions?.map((edits) => edits.replace(`&collection=${FORM}`, ""));
-    // Its admins have closed it to visitors since.
-    const policy = { ...current, publicRead: false, grants: [{ ...current.grants[0], permissions }] };
-    const { asGroup, calls } = host((token, nsid) => {
-      if (nsid.startsWith("com.atproto.space.getSpace")) return Response.json({ space: SPACE, policy });
-      return token === 1 && nsid === "com.atproto.space.putRecord"
-        ? Response.json({ error: "InsufficientScope" }, { status: 403 })
-        : Response.json({});
-    });
-    expect(await forms(index(undefined), asGroup).write(ME, GROUP, RECORD)).toEqual({ ok: true, value: null });
-    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([
-      [1, "com.atproto.space.putRecord"],
-      [1, `com.atproto.space.getSpace?space=${encodeURIComponent(SPACE)}`],
-      [1, "com.atproto.space.updateSpace"],
-      [2, "com.atproto.space.putRecord"],
-    ]);
-    expect(calls[2]?.[2]).toEqual({ space: SPACE, policy: { ...current, publicRead: false } });
-  });
-
-  test("a member whose roles may not write there, or change the space, is forbidden", async () => {
+  test("a member whose roles may not write there is forbidden, and the policy is left alone", async () => {
     expect(
       await forms(index(undefined), async () => ({ ok: false, failure: "forbidden" })).write(ME, GROUP, RECORD),
     ).toEqual({
@@ -124,10 +103,7 @@ describe("a community's join form on the group host", () => {
       ok: false,
       failure: "forbidden",
     });
-    expect(calls.map(([, nsid]) => nsid)).toEqual([
-      "com.atproto.space.putRecord",
-      `com.atproto.space.getSpace?space=${encodeURIComponent(SPACE)}`,
-    ]);
+    expect(calls.map(([, nsid]) => nsid)).toEqual(["com.atproto.space.putRecord"]);
     const down = host(() => Response.json({}, { status: 503 }));
     expect(await forms(index(undefined), down.asGroup).write(ME, GROUP, RECORD)).toEqual({
       ok: false,

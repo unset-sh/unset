@@ -7,7 +7,6 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { tabPolicy } from "../libs/atproto/group-host/tab-policy.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
@@ -79,11 +78,6 @@ function groupHost(
     asked.push(nsid);
     const answered = await host.answer?.(nsid, token);
     if (answered !== undefined) return answered;
-    if (nsid.startsWith("getSpace")) {
-      // From before tabs held pictures, so a refused save is one that adds them (tab-policy.ts).
-      const earlier = JSON.stringify(tabPolicy(GROUP, "public")).replace(/&collection=[^&]*(image|joinForm)/gi, "");
-      return Response.json({ policy: JSON.parse(earlier) as unknown });
-    }
     if (nsid !== "applyWrites") return Response.json({});
     const { space, writes } = JSON.parse(init.body as string) as {
       space: string;
@@ -184,27 +178,21 @@ test.each([
   {
     name: "while the host refuses the commit",
     host: { answer: async (nsid: string) => (nsid === "applyWrites" ? (await cutTurns(), refused()) : undefined) },
-    // It still reads the policy, which needs no turn, and changes nothing.
-    sent: ["applyWrites", "getSpace"],
-  },
-  {
-    name: "while a new token is asked for, after the tab's policy changed",
-    host: {
-      answer: async (nsid: string, token: number) => (nsid === "applyWrites" && token === 1 ? refused() : undefined),
-      renewing: () => cutTurns(),
-    },
-    sent: ["applyWrites", "getSpace", "updateSpace"],
+    sent: ["applyWrites"],
+    // The host refused these cards, turn or no turn, and there was nothing left to stop.
+    stopped: undefined,
   },
   {
     name: "while a new token is asked for, after the tab's space was made",
     host: { empty: true as const, renewing: () => cutTurns() },
     sent: ["createSpace"],
+    stopped: "pds_unreachable",
   },
-])("an admin who loses the turn $name writes nothing more", async ({ host, sent }) => {
+])("an admin who loses the turn $name writes nothing more", async ({ host, sent, stopped }) => {
   const { save, shown, asked } = groupHost(host);
   const answer = await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Ada's"));
   expect(asked).toEqual([...sent]);
   expect(answer).toMatchObject({ saved: [], conflicts: [], unsaved: [{ rkey: "", index: 0 }] });
-  expect(answer.stopped).toBe("pds_unreachable");
+  expect(answer.stopped).toBe(stopped);
   expect(shown("public")).toEqual([]);
 });

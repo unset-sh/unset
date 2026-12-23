@@ -1,8 +1,6 @@
 // A community's join form (sh.unset.community.joinForm/self) in its Public space, the one the tabs use (tabs.ts). Anyone
 // may read that space, so unset reads it as itself. An admin's save is a putRecord as the group, with a token as-group.ts
-// gets for them. A Public space made before join forms has a policy without the collection, so the save adds
-// it (tab-policy.ts, com.atproto.space.updateSpace, which the host lets only roles that configure the space do) and tries
-// once more.
+// gets for them. One the space's policy refuses is refused, and the policy stays as it is (tab-policy.ts).
 import {
   JOIN_FORM_COLLECTION,
   JOIN_FORM_KEY,
@@ -12,13 +10,13 @@ import {
 import type { Did } from "../../../shared/identity/index.ts";
 import type { MemberFailure, MemberResult } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
-import { createSpace, putRecord, updateSpace } from "../pds/space-client.ts";
+import { createSpace, putRecord } from "../pds/space-client.ts";
 import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
-import { tabPolicy, widerPolicy } from "./tab-policy.ts";
+import { tabPolicy } from "./tab-policy.ts";
 import { readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
 const AUTH_TTL_S = 60;
@@ -71,39 +69,22 @@ export function createJoinForms(options: JoinFormsOptions) {
       const [listed, first] = await Promise.all([records(group), options.asGroup(member, group, space)]);
       if (!listed.ok) return listed;
       if (!first.ok) return first;
-      const put = (session: GroupSession) =>
-        putRecord(
-          memberClient(session, group),
-          space,
-          { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY },
-          record,
-        );
-      /** A fresh token, after the space or its policy changed, with the writes the policy now gives. */
-      const again = async () => {
-        const next = await options.asGroup(member, group, space);
-        if (!next.ok) return next;
-        await put(next.value);
-        return { ok: true as const, value: null };
-      };
+      let session: GroupSession = first.value;
       try {
         if (!listed.exists) {
-          await createSpace(memberClient(first.value, group), {
+          await createSpace(memberClient(session, group), {
             spaceType: TAB_SPACE_TYPE,
             skey: "public",
             policy: tabPolicy(group, "public"),
           });
-          return await again();
+          // The token that made the space holds no writes in it; the next one holds the policy's.
+          const next = await options.asGroup(member, group, space);
+          if (!next.ok) return next;
+          session = next.value;
         }
-        try {
-          await put(first.value);
-          return { ok: true, value: null };
-        } catch (error) {
-          if (failureOf(error) !== "forbidden") throw error;
-          const policy = await widerPolicy(memberClient(first.value, group), group, "public");
-          if (policy === undefined) throw error;
-          await updateSpace(memberClient(first.value, group), space, policy);
-          return await again();
-        }
+        const at = { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY };
+        await putRecord(memberClient(session, group), space, at, record);
+        return { ok: true, value: null };
       } catch (error) {
         return { ok: false, failure: failureOf(error) };
       }

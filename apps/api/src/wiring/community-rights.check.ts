@@ -7,11 +7,11 @@ import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
 import { createJoinForms } from "../libs/atproto/group-host/join-form.ts";
 import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
 import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
-import { tabPolicy } from "../libs/atproto/group-host/tab-policy.ts";
 import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs, tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
@@ -188,17 +188,82 @@ test.each([
   },
 );
 
-test("a Public tab from before join forms gains the form's writes, and keeps what its admins changed", async () => {
-  const { admin, second, group, send, at } = await community();
+/** A Public tab's policy as unset made it before tabs held pictures and join forms: it refuses both. */
+const earlier = (group: Did, publicRead: boolean) => ({
+  $type: "org.atgrp.policy",
+  publicRead,
+  grants: [
+    {
+      role: "admin",
+      read: true,
+      permissions: [
+        `space:sh.unset.community?authority=${group}&skey=public&collection=sh.unset.actor.page&collection=sh.unset.card&action=create&action=update&action=delete`,
+      ],
+    },
+  ],
+});
+
+/** Saves an image record on the Public tab as `who`; `between` sees each request to the host first. */
+async function savePicture(who: Did, group: Did, between?: Parameters<typeof host.through>[0]) {
+  const fetch = host.through(between);
+  const options = { url: host.url, did: host.did, pdsCall: host.pdsCall, fetch, asGroup: host.asGroup(fetch) };
+  const store = await createTabStore({ ...options, stillHeld: () => Promise.resolve(true) })(who, group, "public");
+  if (!store.ok) throw new Error(store.failure);
+  const record = { $type: IMAGE_COLLECTION, createdAt: new Date().toISOString() };
+  const write = { op: "create", collection: IMAGE_COLLECTION, rkey: "3jzfcijpj2z2b", record } as const;
+  return (await store.value.applyWrites(group, [write], "space")).ok;
+}
+async function saveForm(who: Did, group: Did, between?: Parameters<typeof host.through>[0]) {
+  const form = { rules: [], questions: ["why?"] };
+  return (await api(between)(who, "PUT", `/communities/${group}/join-form`, form)).status === 204;
+}
+
+test.each([
+  ["a picture", savePicture, "com.atproto.space.applyWrites"],
+  ["the join form", saveForm, "com.atproto.space.putRecord"],
+] as const)(
+  "saving %s never writes over the policy: a tab closed at any moment of the save stays exactly as it was closed",
+  async (_what, save, write) => {
+    const { admin, second, member, group, send, at } = await community();
+    const space = tabSpace(group, "public");
+    const put = (policy: ReturnType<typeof earlier>) =>
+      host.askAsGroup(admin, group, space, "com.atproto.space.updateSpace", { space, policy });
+    // As the save's own write leaves, and as a change to the policy would, had the save one.
+    for (const moment of [write, "com.atproto.space.updateSpace"]) {
+      let left = earlier(group, true);
+      await put(left);
+      expect((await send(member, "GET", `${at}/tabs/public`)).status).toBe(200);
+      const saved = await save(second, group, async (asked) => {
+        if (asked === moment) await put((left = earlier(group, false)));
+        return undefined;
+      });
+      expect([moment, saved]).toEqual([moment, false]);
+      expect([moment, await host.policyOf(admin, group, space)]).toEqual([moment, left]);
+    }
+  },
+);
+
+test("a first save finds the tab's space made and closed meanwhile, and leaves it closed", async () => {
+  const [admin, member] = await Promise.all([1, 2].map(() => host.newPerson()));
+  if (!admin || !member) throw new Error("unreachable");
+  const group = await host.found(admin, "open");
+  await host.joins(member, group);
   const space = tabSpace(group, "public");
-  const now = tabPolicy(group, "public");
-  const theirs = { role: "member", read: true };
-  const [admins] = now.grants;
-  const permissions = admins?.permissions?.map((edits) => edits.replace("&collection=sh.unset.community.joinForm", ""));
-  const earlier = { ...now, grants: [theirs, { ...admins, permissions }] };
-  await host.askAsGroup(admin, group, space, "com.atproto.space.updateSpace", { space, policy: earlier });
-  expect((await send(second, "PUT", `${at}/join-form`, { rules: [], questions: ["why?"] })).status).toBe(204);
-  expect(await host.policyOf(admin, group, space)).toEqual({ ...now, grants: [theirs, ...now.grants] });
+  let made = false;
+  const racing = api(async (asked) => {
+    if (asked === "com.atproto.space.createSpace" && !made) {
+      made = true;
+      await host.askAsGroup(admin, group, space, asked, {
+        spaceType: "sh.unset.community",
+        skey: "public",
+        policy: earlier(group, false),
+      });
+    }
+    return undefined;
+  });
+  const answer = await racing(admin, "PATCH", `/communities/${group}/tabs/public/documents`, card("first"));
+  expect([made, answer.body.saved]).toEqual([true, []]);
+  expect(await host.policyOf(admin, group, space)).toEqual(earlier(group, false));
 });
 
 test("letting in names one waiting request: not a member's, not one taken back, not one of another community", async () => {

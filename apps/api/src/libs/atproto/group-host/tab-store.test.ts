@@ -226,77 +226,20 @@ describe("a community tab as its admins edit it", () => {
     expect(await again.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: false, failure: "failed" });
   });
 
-  /** The Public tab's policy from before it held `without`, and before its admins closed it to visitors. */
-  const earlier = (without: readonly string[]) => {
-    const current = tabPolicy(GROUP, "public");
-    const [admins] = current.grants;
-    const permissions = admins?.permissions?.map((edits) =>
-      without.reduce((left, collection) => left.replace(`&collection=${collection}`, ""), edits),
-    );
-    const grants = [
-      { role: "guide", read: true },
-      { ...admins, permissions },
-    ];
-    return { closed: { ...current, publicRead: false, grants }, now: { ...current, publicRead: false } };
-  };
-  const refusing = (policy: unknown, until: number) =>
-    host((token, nsid) => {
-      if (nsid.startsWith("com.atproto.space.getSpace")) return Response.json({ space: SPACE, policy });
-      if (nsid !== "com.atproto.space.applyWrites") return Response.json({});
-      return token < until
+  const refusing = () =>
+    host((_token, nsid) =>
+      nsid === "com.atproto.space.applyWrites"
         ? Response.json({ error: "InsufficientScope" }, { status: 403 })
-        : Response.json({ results: [{ uri: `${SPACE}/${GROUP}/${CARD_COLLECTION}/3jzfcijpj2z2a`, cid: CID }] });
-    });
+        : Response.json({}),
+    );
   const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
-  const methods = (calls: readonly (readonly [number, string, unknown])[]) =>
-    calls.map(([token, nsid]) => [token, nsid.replace("com.atproto.space.", "").replace(/\?.*/, "")]);
 
-  test.each([
-    ["join forms", ["sh.unset.community.joinForm"]],
-    ["pictures", ["sh.unset.community.joinForm", IMAGE_COLLECTION]],
-  ])(
-    "a space made before %s gains their writes and keeps who reads it, then the writes go again",
-    async (_, without) => {
-      const { closed, now } = earlier(without);
-      const { asGroup, calls } = refusing(closed, 2);
-      const repo = await store(asGroup);
-      if (!repo.ok) throw new Error("expected a store");
-      expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({
-        ok: true,
-        records: [{ rkey: "3jzfcijpj2z2a", cid: CID }],
-      });
-      expect(methods(calls)).toEqual([
-        [1, "applyWrites"],
-        [1, "getSpace"],
-        [1, "updateSpace"],
-        [2, "applyWrites"],
-      ]);
-      expect(calls[2]?.[2]).toEqual({ space: SPACE, policy: { ...now, grants: [closed.grants[0], ...now.grants] } });
-    },
-  );
-
-  test.each([
-    ["that already lets admins write all of it", tabPolicy(GROUP, "public")],
-    ["whose admins took the writes away", { ...tabPolicy(GROUP, "public"), grants: [{ role: "admin", read: true }] }],
-    ["of a kind unset does not know", { $type: "org.example.policy", grants: tabPolicy(GROUP, "public").grants }],
-    ["it does not get to see", undefined],
-  ])("a refused save leaves a policy %s as it is", async (_, policy) => {
-    const { asGroup, calls } = refusing(policy, Number.POSITIVE_INFINITY);
+  test("a save the space's policy refuses is the save's failure, and neither reads nor writes the policy", async () => {
+    const { asGroup, calls } = refusing();
     const repo = await store(asGroup);
     if (!repo.ok) throw new Error("expected a store");
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
-    expect(methods(calls)).toEqual([
-      [1, "applyWrites"],
-      [1, "getSpace"],
-    ]);
-  });
-
-  test("a second refusal after the policy is put on is the save's failure, not a loop", async () => {
-    const { asGroup, calls } = refusing(earlier([IMAGE_COLLECTION, "sh.unset.community.joinForm"]).closed, 9);
-    const repo = await store(asGroup);
-    if (!repo.ok) throw new Error("expected a store");
-    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
-    expect(methods(calls).filter(([, method]) => method === "updateSpace")).toHaveLength(1);
+    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([[1, "com.atproto.space.applyWrites"]]);
   });
 
   test("after a commit with no clear answer, a card it did not have before is not said to be missing", async () => {
@@ -311,11 +254,8 @@ describe("a community tab as its admins edit it", () => {
   test.each([
     ["nothing", null, 0, []],
     ["the space", null, 1, ["createSpace"]],
-    ["a refused write", {}, 1, ["applyWrites", "getSpace"]],
-    ["the policy", {}, 2, ["applyWrites", "getSpace", "updateSpace"]],
   ] as const)("a turn lost once %s was sent stops the save there", async (_when, cards, held, sent) => {
-    // An older policy, so a refused save is one that widens it (tab-policy.ts).
-    const { asGroup, calls } = refusing(earlier([IMAGE_COLLECTION, "sh.unset.community.joinForm"]).closed, 9);
+    const { asGroup, calls } = refusing();
     let asked = 0;
     const repo = await createTabStore({
       url: new URL("https://groups.unset.test"),

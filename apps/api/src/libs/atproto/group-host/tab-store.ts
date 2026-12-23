@@ -1,9 +1,9 @@
 // A community tab as its admins edit it: the CardRepo saveOwnedDocuments and readOwnedDocuments use for a member's own
 // page, over the group's tab space (tabs.ts). Reads come from the host's space index as the member; writes are one
 // com.atproto.space.applyWrites as the group, with a token as-group.ts gets for the member, which the host gives only
-// to roles the space's policy lets write there. The first save makes the space, under tabPolicy; a space whose policy lets
-// admins write only what tabs held before gains the rest (tab-policy.ts) and the writes go again. Pictures are uploaded as
-// the group (com.atproto.repo.uploadBlob), and the host keeps a file only while a record holds it.
+// to roles the space's policy lets write there. The first save makes the space, under tabPolicy; a save the policy refuses is
+// refused, and the policy stays as it is (tab-policy.ts). Pictures are uploaded as the group (com.atproto.repo.uploadBlob),
+// and the host keeps a file only while a record holds it.
 import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../shared/documents/card-repo.ts";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -15,14 +15,14 @@ import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { newRecordKey, recordsOf, spaceWrite } from "../pds/space-repo.ts";
-import { applyWrites, createSpace, updateSpace } from "../pds/space-client.ts";
+import { applyWrites, createSpace } from "../pds/space-client.ts";
 import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { sessionAsking } from "../write-check.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
-import { tabPolicy, widerPolicy } from "./tab-policy.ts";
+import { tabPolicy } from "./tab-policy.ts";
 import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
 import { picturesNeedSignIn, readTab, TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
 
@@ -125,11 +125,6 @@ export function createTabStore(options: TabStoreOptions): TabStore {
       recordCid,
       async applyWrites(_did, writes) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };
-        /** A token with the writes the space's policy now gives, after the space or its policy changed. */
-        const renew = async () => {
-          agent = await options.asGroup(member, group, space);
-          return agent;
-        };
         const writer = (session: GroupSession) => memberClient(inTurn(session), group);
         const apply = async (session: GroupSession) => {
           const saved = recordsOf(await applyWrites(writer(session), space, writes.map(spaceWrite)), writes);
@@ -147,23 +142,10 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             });
             exists = true;
             // The token that made the space holds no writes in it; the next one holds the policy's.
-            const next = await renew();
-            if (!next.ok) return { ok: false, failure: storeFailure(next.failure) };
-            return await apply(next.value);
+            agent = await options.asGroup(member, group, space);
+            if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };
           }
-          try {
-            return await apply(agent.value);
-          } catch (error) {
-            const status = statusOf(error);
-            if (status !== 401 && status !== 403) throw error;
-            // A space made under an older policy lets no one write what the tab now holds (pictures).
-            const policy = await widerPolicy(memberClient(agent.value, group), group, tab);
-            if (policy === undefined) throw error;
-            await updateSpace(writer(agent.value), space, policy);
-            const next = await renew();
-            if (!next.ok) return { ok: false, failure: storeFailure(next.failure) };
-            return await apply(next.value);
-          }
+          return await apply(agent.value);
         } catch (error) {
           // Every write before this one was refused or made no card, so nothing of the save is there.
           if (turnLost) return { ok: false, failure: "pds_unreachable" };

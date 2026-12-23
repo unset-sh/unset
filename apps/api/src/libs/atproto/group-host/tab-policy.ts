@@ -1,7 +1,6 @@
-// Who may read and write a community tab's space, as its org.atgrp.policy says it: the one unset makes a tab with, and
-// the one change unset makes to it later. A community's admins may change it with any app that manages groups, and what
-// they changed stays: a save never puts the first policy back.
-import type { Client } from "@atproto/lex-client";
+// Who may read and write a community tab's space, as its org.atgrp.policy says it when unset makes the space. unset never
+// writes the policy again: a community's admins change it with any app that manages groups, and com.atproto.space.updateSpace
+// replaces the whole policy with no condition on the one before, so a second write could undo what they just closed.
 import { JOIN_FORM_COLLECTION } from "../../../modules/communities/join-form.ts";
 import type { CommunityTab } from "../../../modules/communities/contracts.ts";
 import { EDITOR_ROLE, readersOf } from "../../../modules/communities/tabs.ts";
@@ -9,8 +8,7 @@ import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { spacePolicy } from "../pds/space-client.ts";
-import { TAB_SPACE_TYPE, tabSpace } from "./tabs.ts";
+import { TAB_SPACE_TYPE } from "./tabs.ts";
 
 type Tab = CommunityTab["tab"];
 
@@ -48,40 +46,3 @@ export const tabPolicy = (group: Did, tab: Tab) => {
     ),
   };
 };
-
-/** The permissions unset made tabs with before: every list of collections that was once the whole of `collectionsOf`. */
-const earlierEdits = (group: Did, tab: Tab): readonly string[] =>
-  collectionsOf(tab)
-    .map((_, index, all) => all.slice(0, index))
-    .filter((collections) => collections.includes(CARD_COLLECTION))
-    .map((collections) => edits(group, tab, collections));
-
-/**
- * The tab's policy as it is now, with the editor role's writes, when they are those unset once gave, brought up to what a
- * tab holds today. Who reads it, and every other grant, stay as they are. Undefined when the writes are not unset's to
- * widen: an admin took them away or drew them up differently.
- */
-export async function widerPolicy(
-  asGroup: Client,
-  group: Did,
-  tab: Tab,
-): Promise<{ readonly $type: string; readonly [field: string]: unknown } | undefined> {
-  const policy = await spacePolicy(asGroup, tabSpace(group, tab));
-  const { $type, grants } = (policy ?? {}) as { readonly $type?: unknown; readonly grants?: unknown };
-  if ($type !== "org.atgrp.policy" || !Array.isArray(grants)) return undefined;
-  const earlier = earlierEdits(group, tab);
-  let widened = false;
-  const next = (grants as unknown[]).map((grant) => {
-    const { role, permissions } = (grant ?? {}) as { readonly role?: unknown; readonly permissions?: unknown };
-    if (role !== EDITOR_ROLE || !Array.isArray(permissions)) return grant;
-    return {
-      ...(grant as object),
-      permissions: (permissions as unknown[]).map((permission) => {
-        if (!earlier.includes(permission as string)) return permission;
-        widened = true;
-        return edits(group, tab, collectionsOf(tab));
-      }),
-    };
-  });
-  return widened ? { ...(policy as object), $type, grants: next } : undefined;
-}

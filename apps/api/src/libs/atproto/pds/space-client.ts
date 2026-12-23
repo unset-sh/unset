@@ -218,18 +218,6 @@ export async function createSpace(
   return answer.body.space;
 }
 
-/** The policy of a space of the account's own, as its server answers it; nothing in it is checked. */
-export async function spacePolicy(client: Client, space: string): Promise<unknown> {
-  const params = { space } as lexicons.com.atproto.space.getSpace.$Params;
-  return (await client.xrpc(spaces.getSpace, { ...UNCHECKED, params })).body.policy;
-}
-
-/** Replaces the policy of a space of the account's own. */
-export async function updateSpace(client: Client, space: string, policy: { readonly $type: string }): Promise<void> {
-  const body = { space, policy } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
-  await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
-}
-
 const isSpaceOf = (did: Did, type: SpaceType, space: unknown): space is SpaceAddress => {
   const at = `at:space/${did}/${type}/`;
   return typeof space === "string" && space.startsWith(at) && space.length > at.length;

@@ -58,7 +58,7 @@ under a policy built from that list that also gives the editing role (`admin`) i
   let someone in by writing their membership.
 - Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
-  Public space made before join forms first gains that write in its policy ([Saving a tab](#saving-a-tab)). Someone
+  Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions
   are never skipped. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
@@ -171,7 +171,7 @@ gives read to each role that reads the tab; a fresh token then holds those write
 `forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under the
 Postgres lock a member's own page takes, named by the group and the tab: the host takes no swap, so each save reads the
 tab after the one before it is written, and two admins' new cards both stay on its page. A save asks whether it still
-holds that lock as each write leaves for the host (a picture, the space, its policy and the cards), also when the write
+holds that lock as each write leaves for the host (a picture, the space and the cards), also when the write
 is sent again with a new nonce. So one that lost it writes nothing more and reports its cards as unsaved. Only a write
 already sent can still land.
 
@@ -183,11 +183,11 @@ uploads a day per group, and its size limit, come back as `image_limit`.
 
 ### Saving a tab
 
-A community's admins may change who reads a tab with any app that manages groups, and unset never changes that back.
-When the host refuses a save, unset reads the space's policy (`com.atproto.space.getSpace`). If the editing role still
-has exactly the writes unset once gave it, from before tabs held pictures or a join form, unset adds the missing
-collections, leaves every reader and every other grant as they are (`updateSpace`), and tries once more. Any other policy
-is left alone and the save is refused (`libs/atproto/group-host/tab-policy.ts`).
+A community's admins may change who reads or writes a tab with any app that manages groups, and unset never changes that
+back: it writes a tab's policy once, when it makes the space (`libs/atproto/group-host/tab-policy.ts`). The host's
+`com.atproto.space.updateSpace` replaces the whole policy and takes no version, so a later write by unset could undo a
+change an admin had just made. When the host refuses a save under the policy as it is, the save is refused. That includes
+a space unset made before tabs held pictures or a join form: an admin adds those writes with an app that manages groups.
 
 ### When the host answers late, short or not at all
 
