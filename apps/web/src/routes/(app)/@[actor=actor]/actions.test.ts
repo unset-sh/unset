@@ -1,5 +1,5 @@
 // A backend that cannot answer a mute is a message on the page, not a thrown 503 the form cannot show.
-import { expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { AppError } from "#lib/errors/index.ts";
 import { actions, load } from "./+page.server.ts";
 
@@ -81,38 +81,131 @@ test("a community's handle goes to its community page, and no member or communit
   expect(await visit("riders.c.unset.test")).toMatchObject({ status: 503 });
 });
 
-test("a member sees which of the page's public cards they saved; on their own page nothing is read", async () => {
+describe("the viewer's bookmarks of someone's page", () => {
   const BEA = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-  publicProfile.mockResolvedValue({
-    ok: true,
-    profile: { did: BEA, handle: "bea.test" },
-    cards: [
-      { kind: "text", text: "Hi", rkey: "3lzy" },
-      { kind: "text", text: "Friends only" },
-    ],
-    search: { indexable: false },
-  });
-  relationship.mockResolvedValue({ ok: false });
-  bookmarks.mockImplementation(async (_token: string, query: { owner?: string }) =>
-    query.owner === undefined
-      ? { ok: true, bookmarks: [] }
-      : { ok: true, bookmarks: [{ rkey: "3lzy", key: "k".repeat(32) }] },
-  );
-  const visit = (did: string) =>
+  const ADA = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+  const KEY = "3lzy2ji4nxx2k";
+  const PAGE = `at://${BEA}/sh.unset.actor.page/self`;
+  const CARD = `at://${BEA}/sh.unset.card/3lzy`;
+  const shared = (audience: string) => `at:space/${BEA}/sh.unset.space.${audience}/self/${BEA}/sh.unset.card/3lzz`;
+  const FRIENDS_CARD = shared("friends");
+  type Shown = { bookmarks: Record<string, { saved: boolean; key: string }> | null; openedGone: boolean };
+  const visit = (did: string | undefined, query = "") =>
     load({
       params: { actor: "bea.test" },
-      url: new URL("https://unset.test/@bea.test"),
+      url: new URL(`https://unset.test/@bea.test${query}`),
       setHeaders: vi.fn(),
-      locals: { member: { did, token: "t" }, deadline: AbortSignal.timeout(5000) },
+      locals: {
+        ...(did === undefined ? {} : { member: { did, token: "t" } }),
+        deadline: AbortSignal.timeout(5000),
+      },
       depends: vi.fn(),
-    } as unknown as Parameters<typeof load>[0]) as Promise<{ cardBookmarks: unknown; bookmark: unknown }>;
-  expect(await visit("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa")).toMatchObject({
-    bookmark: "",
-    cardBookmarks: { "3lzy": "k".repeat(32) },
+    } as unknown as Parameters<typeof load>[0]) as Promise<Shown>;
+  const page = (cards: readonly object[], more: object = {}) =>
+    publicProfile.mockResolvedValue({
+      ok: true,
+      profile: { did: BEA, handle: "bea.test" },
+      cards,
+      search: { indexable: false },
+      ...more,
+    });
+  const CARDS = [
+    { kind: "text", text: "Hi", rkey: "3lzy" },
+    { kind: "text", text: "Friends only", address: FRIENDS_CARD },
+    { kind: "text", text: "Signed in" },
+  ];
+  const saved = (...subjects: string[]) =>
+    bookmarks.mockResolvedValue({
+      ok: true,
+      bookmarks: subjects.map((subject) => ({ key: KEY, subject, records: [{ key: KEY, version: "v1" }] })),
+    });
+
+  beforeEach(() => {
+    bookmarks.mockReset();
+    relationship.mockResolvedValue({ ok: false });
+    page(CARDS);
   });
-  bookmarks.mockClear();
-  expect(await visit(BEA)).toMatchObject({ bookmark: null, cardBookmarks: null });
-  expect(bookmarks).not.toHaveBeenCalled();
+
+  test("say for the page, a public card and one shared with them whether each is saved, with a key of its own", async () => {
+    saved(FRIENDS_CARD);
+    const { bookmarks: states } = await visit(ADA);
+    expect(Object.entries(states ?? {}).map(([subject, state]) => [subject, state.saved])).toEqual([
+      [PAGE, false],
+      [CARD, false],
+      [FRIENDS_CARD, true],
+    ]);
+    const keys = Object.values(states ?? {}).map(({ key }) => key);
+    expect(new Set(keys).size).toBe(3);
+    for (const key of keys) expect(key).toMatch(/^[2-7a-j][2-7a-z]{12}$/);
+  });
+
+  test("are not asked for on their own page, nor for a visitor, who learns nothing from an opened key", async () => {
+    expect(await visit(BEA)).toMatchObject({ bookmarks: null, openedGone: false });
+    expect(await visit(undefined, `?bookmark=${KEY}`)).toMatchObject({ bookmarks: null, openedGone: false });
+    expect(bookmarks).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["a public card that is there", CARD, CARDS, false],
+    ["a shared card they may still see", FRIENDS_CARD, CARDS, false],
+    ["a deleted card", CARD, [], true],
+    ["a card no longer shared with them", FRIENDS_CARD, CARDS.slice(0, 1), true],
+    [
+      "a card moved to other people",
+      FRIENDS_CARD,
+      [{ kind: "text", text: "Moved", address: shared("followers") }],
+      true,
+    ],
+    ["a shared card that is public now", FRIENDS_CARD, [{ kind: "text", text: "Open", rkey: "3lzz" }], true],
+  ])("opening %s says so only when it is not on the page they see", async (_what, subject, cards, gone) => {
+    saved(subject);
+    page(cards);
+    expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(gone);
+  });
+
+  test("a saved card that is not on the page they see gives its address to nothing there", async () => {
+    saved(FRIENDS_CARD, CARD);
+    page(CARDS.slice(0, 1));
+    for (const query of ["", `?bookmark=${KEY}`]) {
+      const shown = await visit(ADA, query);
+      expect(Object.keys(shown.bookmarks ?? {})).toEqual([PAGE, CARD]);
+      expect(JSON.stringify(shown)).not.toContain("at:space/");
+    }
+  });
+
+  test("opening a shared page asks whether it is still shared the same way", async () => {
+    const address = `at:space/${BEA}/sh.unset.space.friends/self/${BEA}/sh.unset.actor.page/self`;
+    saved(address);
+    page([], { address });
+    expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(false);
+    page([], { restricted: true });
+    expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(true);
+  });
+
+  test("a shared page's button is for its address in the space, not for the public one", async () => {
+    const address = `at:space/${BEA}/sh.unset.space.friends/self/${BEA}/sh.unset.actor.page/self`;
+    saved(address);
+    page([], { address });
+    const read = await visit(ADA);
+    expect(read.bookmarks).toEqual({ [address]: expect.objectContaining({ saved: true }) as unknown });
+    expect(read).toMatchObject({ pageAddress: address });
+    saved(PAGE);
+    expect((await visit(ADA)).bookmarks?.[address]).toMatchObject({ saved: false });
+  });
+
+  test("opening one while their bookmarks cannot be read says that, not that it is gone", async () => {
+    bookmarks.mockResolvedValue({ ok: false, code: "bookmarks.unavailable" });
+    expect(await visit(ADA, `?bookmark=${KEY}`)).toMatchObject({ openedUnread: true, openedGone: false });
+    saved(CARD);
+    expect(await visit(ADA, `?bookmark=${KEY}`)).toMatchObject({ openedUnread: false, openedGone: false });
+  });
+
+  test("opening a key that is not theirs, or a card of someone they blocked, finds nothing", async () => {
+    saved(CARD);
+    expect((await visit(ADA, "?bookmark=3lzy2ji4nxx2z")).openedGone).toBe(true);
+    relationship.mockResolvedValue({ ok: true, blocked: true, muted: false, follow: "none", friend: "none" });
+    expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(true);
+  });
 });
 
 test("Load answers a visitor with the item's address, so the page it draws loads that item", async () => {

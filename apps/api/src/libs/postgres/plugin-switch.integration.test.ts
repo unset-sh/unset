@@ -59,7 +59,7 @@ let plugin: (call: RunCall, stopped: AbortSignal | undefined) => Promise<unknown
 let runs = 0;
 /** Runs while a run waits for its place. */
 let whileWaiting = async () => {};
-/** Clears the places in the plugin's page, the last step of a removal before its record. */
+/** Runs as a removal looks at what is stored, before it deletes that. */
 let clearing = async () => {};
 /** Runs once, right after an installation was next read. */
 let afterRead: (() => Promise<unknown>) | undefined;
@@ -111,13 +111,16 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
       readProfile: async () => null,
       notify: async () => "sent",
       saveBookmark: async () => "invalid",
-      listBookmarks: async () => [],
-      removeBookmark: async () => "not_found",
-      clearBookmarkPlaces: () => clearing(),
     },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
-    data,
+    data: {
+      ...data,
+      version: async (...of) => {
+        await clearing();
+        return data.version(...of);
+      },
+    },
   });
   const storedValues = createStoredValues({ store, catalog, data, serialize: (_key, work) => work() });
   return { plugins, storedValues, store };
@@ -400,7 +403,7 @@ describe("a consent that lapses while its member saves the same permissions", ()
     const { plugins } = process(0);
     afterRead = async () => {
       expect(await store().askAgainUnless([])).toBe(1);
-      clearing = () => Promise.reject(new Error("the bookmarks cannot be reached"));
+      clearing = () => Promise.reject(new Error("the store cannot be reached"));
     };
     expect(await plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(await store().get(ALICE, "notes")).toMatchObject({ enabled: false, askAgain: true });

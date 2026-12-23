@@ -23,7 +23,13 @@ import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createCommunityTabs, tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import { context, ensureSpace, putRecord } from "../libs/atproto/pds/space-client.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { createPrivateImages, createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
+import {
+  createPrivateImages,
+  createPrivatePages,
+  createPrivateRecords,
+  createSpaceCardRepo,
+  newRecordKey,
+} from "../libs/atproto/pds/space-repo.ts";
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import type { ServiceIdentity } from "../libs/atproto/service-identity.ts";
@@ -296,7 +302,13 @@ async function world() {
         serialize: (did, work) =>
           withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
       }),
-      bookmarks: createBookmarks({ own: ports.own, now: () => NOW }),
+      bookmarks: createBookmarks({
+        own: createPrivateRecords(pdsCall),
+        now: () => NOW,
+        newKey: newRecordKey,
+        pluginLimit: () => Promise.resolve("within"),
+        serialize: (_did, work) => work(),
+      }),
       trust: {
         ...testDeps().trust,
         allow: () => Promise.resolve("unlimited"),

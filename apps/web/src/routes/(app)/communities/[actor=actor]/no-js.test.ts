@@ -24,6 +24,7 @@ const page = (community: object, more: object = {}) =>
         editing: null,
         editProblem: null,
         standing: null,
+        bookmark: null,
         members: null,
         membersNext: null,
         membersEarlier: false,

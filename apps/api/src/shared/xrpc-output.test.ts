@@ -1,20 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import { lexiconCheckedCall, xrpcOutput } from "./xrpc-output.ts";
 
-const LIST = "sh.unset.plugin.bookmark.list";
-const bookmark = { key: "k".repeat(32), href: "p", createdAt: "2026-12-14T00:00:00.000Z" };
+const READ = "sh.unset.plugin.profile.read";
+const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Ada" };
 
 describe("an XRPC answer held to its output lexicon", () => {
   test("passes an answer the lexicon allows, unchanged", () => {
-    const body = { bookmarks: [bookmark], cursor: "1" };
-    expect(xrpcOutput(LIST, body)).toBe(body);
+    expect(xrpcOutput(READ, profile)).toBe(profile);
     expect(xrpcOutput("sh.unset.plugin.notify", {})).toEqual({});
   });
 
   test("fails a field of the wrong type, a missing required field or a value past a limit", () => {
-    expect(() => xrpcOutput(LIST, { bookmarks: [{ ...bookmark, key: 7 }] })).toThrow(/output lexicon/u);
-    expect(() => xrpcOutput(LIST, {})).toThrow(/output lexicon/u);
-    expect(() => xrpcOutput(LIST, { bookmarks: [{ ...bookmark, createdAt: "" }] })).toThrow(/output lexicon/u);
+    expect(() => xrpcOutput(READ, { ...profile, displayName: 7 })).toThrow(/output lexicon/u);
+    expect(() => xrpcOutput(READ, {})).toThrow(/output lexicon/u);
+    expect(() => xrpcOutput(READ, { ...profile, did: "nobody" })).toThrow(/output lexicon/u);
     expect(() => xrpcOutput("sh.unset.plugin.storage.read", { key: "x".repeat(129) })).toThrow(/output lexicon/u);
   });
 
@@ -26,9 +25,9 @@ describe("an XRPC answer held to its output lexicon", () => {
 
   test("checks only the successful answers of a call", async () => {
     const call = lexiconCheckedCall(async (operation: unknown) =>
-      operation === LIST ? { ok: true as const, value: { bookmarks: 1 } } : { ok: false as const },
+      operation === READ ? { ok: true as const, value: { did: 1 } } : { ok: false as const },
     );
     expect(await call("sh.unset.plugin.notify", {})).toEqual({ ok: false });
-    await expect(call(LIST, {})).rejects.toThrow(/output lexicon/u);
+    await expect(call(READ, {})).rejects.toThrow(/output lexicon/u);
   });
 });

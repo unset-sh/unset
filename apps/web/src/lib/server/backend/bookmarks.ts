@@ -1,9 +1,10 @@
+import type { SeenRecord } from "../../bookmarks/subject.ts";
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { answer, type CodesOf } from "./responses.ts";
 
 type BookmarkCodes = CodesOf<
-  Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"][":key"]["delete"]
+  Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"]["removals"]["post"]
 >;
 
 const BOOKMARKS = {
@@ -14,6 +15,7 @@ const BOOKMARKS = {
   untrusted_origin: "profile.forbidden",
   invalid_request: "bookmarks.unavailable",
   bookmarks_full: "bookmarks.full",
+  bookmark_changed: "bookmarks.changed",
   failed: "bookmarks.unavailable",
   pds_unreachable: "bookmarks.unavailable",
   authorization_unavailable: "bookmarks.unavailable",
@@ -23,7 +25,7 @@ export function createBookmarks(client: BackendClient) {
   const { api, as } = client;
   return {
     /**
-     * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+     * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that address; with
      * `owner`, that DID's page and every card saved from it.
      */
     bookmarks: (
@@ -45,15 +47,16 @@ export function createBookmarks(client: BackendClient) {
         ({ data, cursor: next }) => ({ bookmarks: data, ...(next === undefined ? {} : { cursor: next }) }),
       ),
 
-    /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
-    addBookmark: (token: string, subject: string, deadline: AbortSignal) =>
+    /** Bookmarks an address under the record key `key`, and answers its records; saving it again keeps the first. */
+    addBookmark: (token: string, save: { readonly subject: string; readonly key: string }, deadline: AbortSignal) =>
       answer(
-        () => api.me.bookmarks.post({ subject }, as(token, deadline)),
+        () => api.me.bookmarks.post(save, as(token, deadline)),
         BOOKMARKS,
-        (data) => ({ key: data.key }),
+        ({ records }) => ({ records }),
       ),
 
-    removeBookmark: (token: string, key: string, deadline: AbortSignal) =>
-      answer(() => api.me.bookmarks({ key }).delete(undefined, as(token, deadline)), BOOKMARKS),
+    /** Removes the bookmark records the member was shown, each only if it is still that version. */
+    removeBookmark: (token: string, records: readonly SeenRecord[], deadline: AbortSignal) =>
+      answer(() => api.me.bookmarks.removals.post({ records: [...records] }, as(token, deadline)), BOOKMARKS),
   };
 }

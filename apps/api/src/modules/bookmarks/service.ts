@@ -1,298 +1,220 @@
-// Bookmarks: what a member saved to find again (packages/lexicons/lexicons/sh/unset/bookmark.json), by their own hand (pages and cards) or
-// through a plugin (any record, or a place in the plugin's page). Each is a record in the member's private space, keyed
-// by a hash of what it names, so saving twice keeps one and the owner of what was saved never learns of it. unset stores
-// nothing else about them.
-import { sh } from "@unset-sh/lexicons";
-import { LIMITS } from "@unset-sh/plugin-contract";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+// A member's bookmarks as Lexicon Community's bookmark records (https://tangled.org/lexicon.community/lexicons), kept in
+// their private space: other apps write this record to the public repository, unset never does. Every write to a member's
+// bookmarks runs under one lock, so no other write of unset's comes between what it read and what it does.
+import { community } from "@unset-sh/lexicons/community";
+import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
+import { parseTarget, type Target } from "./targets.ts";
 
-export const BOOKMARK = sh.unset.bookmark.$nsid;
-const PAGE = sh.unset.actor.page.$nsid;
-const CARD = sh.unset.card.$nsid;
-/** The most bookmarks one member keeps: every listing reads them all from their space. */
-export const BOOKMARK_LIMIT = 1000;
+const lexicon = community.lexicon.bookmarks.bookmark;
+export const COMMUNITY_BOOKMARK = lexicon.$nsid;
+/** The most bookmark records one member keeps: every call reads them all from their space. */
+export const RECORD_LIMIT = 1000;
 
-/** A page or card is drawn as such; any other record is a plain link. */
-export type SubjectKind = "page" | "card" | "record";
-export type Subject = { readonly uri: string; readonly did: Did; readonly kind: SubjectKind; readonly rkey: string };
-/** A place in a plugin's page, which opens with `href` as its location hash. */
-export type Place = { readonly plugin: string; readonly href: string };
-/** Exactly one of `subject` or `place`; `via` names the plugin that saved it. */
-export type Bookmark = {
+/** `other` is an address another app saved that unset cannot open; the member can still remove it. */
+export type ShownTarget = Target | { readonly uri: string; readonly kind: "other" };
+/** One record of a bookmark, as the version it was read at. */
+export type SeenRecord = { readonly key: string; readonly version: string };
+/** `records` is every record of its address, whichever app made each: what a removal takes. */
+export type SavedBookmark = {
   readonly key: string;
+  readonly target: ShownTarget;
   readonly createdAt: string;
-  readonly via?: string;
-} & (
-  { readonly subject: Subject; readonly place?: undefined } | { readonly place: Place; readonly subject?: undefined }
-);
+  readonly records: readonly SeenRecord[];
+};
+export type BookmarkPage = { readonly bookmarks: readonly SavedBookmark[]; readonly cursor?: string };
 
-type Done<T> = Promise<
-  { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: StoreFailure }
->;
+type Listed = { readonly rkey: string; readonly cid: string; readonly value: unknown };
+type Result<T, F> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: F };
 export type BookmarkPorts = {
   /** The member's own records in their private space. */
   readonly own: {
-    get(did: Did, collection: string, rkey: string): Done<{ readonly value: unknown } | null>;
-    list(did: Did, collection: string): Done<readonly { readonly rkey: string; readonly value: unknown }[]>;
-    put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
-    remove(did: Did, collection: string, rkey: string): Done<unknown>;
+    list(did: Did, collection: string): Promise<Result<readonly Listed[], StoreFailure>>;
+    /** Writes the record and answers the version it is now. */
+    put(
+      did: Did,
+      collection: string,
+      rkey: string,
+      record: Readonly<Record<string, unknown>>,
+    ): Promise<Result<string, StoreFailure>>;
+    /** Removes the record if it is still the version `cid`; one changed since is left, one gone is no failure. */
+    removeVersion(
+      did: Did,
+      collection: string,
+      rkey: string,
+      cid: string,
+    ): Promise<Result<"removed" | "changed", StoreFailure>>;
   };
   readonly now: () => string;
-  /**
-   * Counts one bookmark `plugin` saves for `member` and answers whether it is within the hour's limit. Without it, the
-   * plugin's own bookmarks saved in the last hour are counted.
-   */
-  readonly pluginLimit?: (member: Did, plugin: string) => Promise<boolean>;
-  /**
-   * Runs `work` while no other write to the member's bookmarks, in any API process, runs, so a plugin's save never
-   * replaces one the member made meanwhile. One queue per member in this process when absent.
-   */
-  readonly serialize?: <T>(member: Did, work: () => Promise<T>) => Promise<T>;
+  /** A new TID. */
+  readonly newKey: () => string;
+  /** Counts one save by `plugin` for `member` in the hour's limit; `unavailable` when it cannot be counted. */
+  readonly pluginLimit: (member: Did, plugin: string) => Promise<"within" | "over" | "unavailable">;
+  /** Runs `work` while no other write to the member's bookmarks runs, in any API process. */
+  readonly serialize: <T>(member: Did, work: () => Promise<T>) => Promise<T>;
 };
 
-export type Failure = StoreFailure | "bookmarks_full";
-/** Why a plugin's bookmark was not saved or removed. */
-export type PluginFailure = Failure | "invalid" | "rate_limited" | "not_found" | "denied";
-export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: Failure };
+export type SaveFailure = StoreFailure | "bookmarks_full" | "invalid";
+export type PluginSaveFailure = StoreFailure | "bookmarks_full" | "rate_limited" | "unavailable" | "denied";
 
-const KINDS: Readonly<Record<string, SubjectKind>> = { [PAGE]: "page", [CARD]: "card" };
-const RKEY = /^[A-Za-z0-9._:~-]{1,512}$/;
-const NSID = /^[a-zA-Z][a-zA-Z0-9-]{0,62}(\.[a-zA-Z0-9-]{1,63}){2,}$/;
-const PLUGIN = /^[a-z][a-z0-9-]{1,39}$/;
-const HREF = /^[A-Za-z0-9._~/?=&%-]{1,200}$/;
-const HOUR_MS = 3_600_000;
-/** Bookmarks one plugin may save for one member in an hour; past it, saving answers `rate_limited`. */
-export const PLUGIN_BOOKMARKS_PER_HOUR = LIMITS.bookmarksPerHour;
+/** A TID (https://atproto.com/specs/tid), the only key the lexicon allows. */
+export const TID = /^[2-7a-j][2-7a-z]{12}$/;
 
-/** Any record's address with the DID, as the lexicon allows; null for anything else. */
-export function parseRecord(uri: string): Subject | null {
-  const match = /^at:\/\/([^/]+)\/([^/]+)\/([^/]+)$/.exec(uri);
-  if (match === null) return null;
-  const [, rawDid, collection, rkey] = match as unknown as [string, string, string, string];
-  const did = parseDid(rawDid);
-  if (did === null || !NSID.test(collection) || !RKEY.test(rkey) || rkey === "." || rkey === "..") return null;
-  return { uri, did, kind: KINDS[collection] ?? "record", rkey };
-}
-
-/** A page or card address with the DID, the only subjects a member bookmarks by hand; null for anything else. */
-export function parseSubject(uri: string): Subject | null {
-  const subject = parseRecord(uri);
-  return subject === null || subject.kind === "record" ? null : subject;
-}
-
-const parsePlace = (value: unknown): Place | null => {
-  const plugin = field(value, "plugin");
-  const href = field(value, "href");
-  return typeof plugin === "string" && PLUGIN.test(plugin) && typeof href === "string" && HREF.test(href)
-    ? { plugin, href }
-    : null;
+type Held = {
+  readonly key: string;
+  readonly subject: string;
+  readonly createdAt: string;
+  readonly at: number;
+  readonly records: readonly SeenRecord[];
 };
 
-/** The text a place's record key hashes, as the lexicon names it. */
-const placeText = ({ plugin, href }: Place) => `${plugin}#${href}`;
+const subjectOf = (value: unknown): unknown =>
+  typeof value === "object" && value !== null ? (value as { readonly subject?: unknown }).subject : undefined;
 
-export const subjectUri = (did: Did, kind: SubjectKind, rkey: string) =>
-  `at://${did}/${kind === "page" ? PAGE : CARD}/${rkey}`;
+const compare = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+const oldestFirst = (a: Pick<Held, "at" | "key">, b: Pick<Held, "at" | "key">) => a.at - b.at || compare(a.key, b.key);
 
-const BASE32 = "abcdefghijklmnopqrstuvwxyz234567";
-/** The record key the lexicon names: lowercase base32 of the first 20 bytes of SHA-256(subject). */
-export async function bookmarkKey(uri: string): Promise<string> {
-  const bytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(uri))).slice(0, 20);
-  let bits = 0;
-  let value = 0;
-  let out = "";
-  for (const byte of bytes) {
-    value = (value << 8) | byte;
-    bits += 8;
-    while (bits >= 5) {
-      out += BASE32[(value >>> (bits - 5)) & 31];
-      bits -= 5;
-    }
-  }
-  return out;
+/** The bookmarks among `records`: each target once, as its oldest record. */
+function oldestOfEach(records: readonly Listed[]): Held[] {
+  const seen = Map.groupBy(records, ({ value }) => subjectOf(value));
+  const held = records.flatMap(({ rkey, value }): Held[] => {
+    const read = lexicon.$safeParse(value);
+    if (!read.success) return [];
+    const { subject, createdAt } = read.value;
+    return [{ key: rkey, subject, createdAt, at: Date.parse(createdAt), records: [] }];
+  });
+  const first = new Map<string, Held>();
+  for (const record of held.toSorted(oldestFirst)) if (!first.has(record.subject)) first.set(record.subject, record);
+  return [...first.values()].map((record) => ({
+    ...record,
+    records: (seen.get(record.subject) ?? []).map(({ rkey, cid }) => ({ key: rkey, version: cid })),
+  }));
 }
 
-const field = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+const shown = ({ key, subject, createdAt, records }: Held): SavedBookmark => ({
+  key,
+  target: parseTarget(subject) ?? { uri: subject, kind: "other" },
+  createdAt,
+  records,
+});
 
-/** One stored record as a bookmark; null when it holds neither a record address nor a place, or both. */
-function bookmarkOf(key: string, value: unknown): Bookmark | null {
-  const uri = field(value, "subject");
-  const subject = typeof uri === "string" ? parseRecord(uri) : null;
-  const rawPlace = field(value, "place");
-  const place = rawPlace === undefined ? null : parsePlace(rawPlace);
-  if ((subject === null) === (place === null) || (uri !== undefined && subject === null)) return null;
-  const createdAt = field(value, "createdAt");
-  const via = field(value, "via");
-  return {
-    key,
-    createdAt: typeof createdAt === "string" ? createdAt : "",
-    ...(typeof via === "string" && PLUGIN.test(via) ? { via } : {}),
-    ...(subject === null ? { place: place as Place } : { subject }),
-  };
+/** A cursor names the place of the last bookmark shown, so it still holds once that bookmark is gone. */
+const cursorOf = ({ at, key }: Held) => Buffer.from(`${at} ${key}`).toString("base64url");
+function placeOf(cursor: string): Pick<Held, "at" | "key"> | null {
+  const [, at, key] =
+    /^(-?\d{1,16}) ([A-Za-z0-9._:~-]{1,512})$/.exec(Buffer.from(cursor, "base64url").toString()) ?? [];
+  return at === undefined || key === undefined ? null : { at: Number(at), key };
 }
 
-const newestFirst = (a: Bookmark, b: Bookmark) => (a.createdAt < b.createdAt ? 1 : a.createdAt > b.createdAt ? -1 : 0);
-
-/** One queue per member in this process: enough with one API process, and for tests. */
-function localQueue(): <T>(member: Did, work: () => Promise<T>) => Promise<T> {
-  const queues = new Map<Did, Promise<unknown>>();
-  return <T>(member: Did, work: () => Promise<T>): Promise<T> => {
-    const next = (queues.get(member) ?? Promise.resolve()).then(work, work);
-    // The work's own caller gets its failure; the queue only waits for it to settle.
-    // ast-grep-ignore: no-silent-catch
-    const settled = next.catch(() => {});
-    queues.set(member, settled);
-    void settled.then(() => {
-      if (queues.get(member) === settled) queues.delete(member);
+export function createBookmarks({ own, now, newKey, pluginLimit, serialize }: BookmarkPorts) {
+  /**
+   * Saves `target` and answers its bookmark; one already saved is answered as it is. `key` is the TID the caller keeps
+   * for this save: sent again with it, a save whose answer was lost is the same record, even when the first lands late.
+   */
+  async function save(me: Did, target: Target, key?: string): Promise<Result<SavedBookmark, SaveFailure>> {
+    if (key !== undefined && !TID.test(key)) return { ok: false, failure: "invalid" };
+    return serialize(me, async () => {
+      const held = await own.list(me, COMMUNITY_BOOKMARK);
+      if (!held.ok) return held;
+      const saved = oldestOfEach(held.value).find(({ subject }) => subject === target.uri);
+      if (saved !== undefined) return { ok: true, value: shown(saved) };
+      if (held.value.length >= RECORD_LIMIT) return { ok: false, failure: "bookmarks_full" };
+      // A key that holds another target stays that target's.
+      const free = key !== undefined && !held.value.some(({ rkey }) => rkey === key);
+      return await write(me, target, free ? key : newKey());
     });
-    return next;
-  };
-}
+  }
 
-export function createBookmarks({ own, now, pluginLimit, serialize = localQueue() }: BookmarkPorts) {
-  /** Every bookmark the member keeps, newest first; a record that is neither a record address nor a place is skipped. */
-  async function list(me: Did): Promise<Outcome<readonly Bookmark[]>> {
-    const held = await own.list(me, BOOKMARK);
+  async function write(me: Did, target: Target, key: string): Promise<Result<SavedBookmark, StoreFailure>> {
+    const createdAt = now();
+    const put = await own.put(me, COMMUNITY_BOOKMARK, key, {
+      $type: COMMUNITY_BOOKMARK,
+      subject: target.uri,
+      createdAt,
+    });
+    return put.ok ? { ok: true, value: { key, target, createdAt, records: [{ key, version: put.value }] } } : put;
+  }
+
+  /**
+   * Removes the records the member was shown, each only while it is that version: a removal that arrives late, or is
+   * sent again, then never takes a bookmark made since, nor one another app pointed at something else. `changed` when
+   * one was left for that reason; one already gone is no failure. After a failure some may be left; asking again goes on.
+   */
+  function unsave(me: Did, seen: readonly SeenRecord[]): Promise<Result<undefined, StoreFailure | "changed">> {
+    return serialize(me, async () => {
+      let changed = false;
+      for (const { key, version } of seen) {
+        const removed = await own.removeVersion(me, COMMUNITY_BOOKMARK, key, version);
+        if (!removed.ok) return removed;
+        changed ||= removed.value === "changed";
+      }
+      return changed ? { ok: false, failure: "changed" } : { ok: true, value: undefined };
+    });
+  }
+
+  /** One page of the member's bookmarks, newest first. `invalid` is a cursor no page gave. */
+  async function list(
+    me: Did,
+    limit: number,
+    cursor?: string,
+  ): Promise<Result<BookmarkPage, StoreFailure | "invalid">> {
+    const after = cursor === undefined ? undefined : placeOf(cursor);
+    if (after === null) return { ok: false, failure: "invalid" };
+    const held = await own.list(me, COMMUNITY_BOOKMARK);
     if (!held.ok) return held;
+    const left = oldestOfEach(held.value)
+      .filter((bookmark) => after === undefined || oldestFirst(bookmark, after) < 0)
+      .toSorted((a, b) => oldestFirst(b, a));
+    const page = left.slice(0, limit);
+    const last = page.at(-1);
     return {
       ok: true,
-      value: held.value.flatMap(({ rkey, value }) => bookmarkOf(rkey, value) ?? []).sort(newestFirst),
+      value: {
+        bookmarks: page.map(shown),
+        ...(last === undefined || left.length <= limit ? {} : { cursor: cursorOf(last) }),
+      },
     };
   }
 
-  /** The member's bookmark of `subject`, or null. */
-  async function find(me: Did, subject: Subject): Promise<Outcome<Bookmark | null>> {
-    const key = await bookmarkKey(subject.uri);
-    const held = await own.get(me, BOOKMARK, key);
+  /** The member's bookmarks that `wanted` picks, newest first, all of them. */
+  async function matching(
+    me: Did,
+    wanted: (target: ShownTarget) => boolean,
+  ): Promise<Result<readonly SavedBookmark[], StoreFailure>> {
+    const held = await own.list(me, COMMUNITY_BOOKMARK);
     if (!held.ok) return held;
-    if (held.value === null) return { ok: true, value: null };
-    const createdAt = field(held.value.value, "createdAt");
-    return { ok: true, value: { key, subject, createdAt: typeof createdAt === "string" ? createdAt : "" } };
+    const all = oldestOfEach(held.value).toSorted((a, b) => oldestFirst(b, a));
+    return { ok: true, value: all.map(shown).filter(({ target }) => wanted(target)) };
   }
-
-  /** Saves `subject`; saving it again keeps the first bookmark. */
-  function add(me: Did, subject: Subject): Promise<Outcome<Bookmark>> {
-    return serialize(me, () => addNow(me, subject));
-  }
-  async function addNow(me: Did, subject: Subject): Promise<Outcome<Bookmark>> {
-    const existing = await find(me, subject);
-    if (!existing.ok || existing.value !== null) return existing as Outcome<Bookmark>;
-    const held = await own.list(me, BOOKMARK);
-    if (!held.ok) return held;
-    if (held.value.length >= BOOKMARK_LIMIT) return { ok: false, failure: "bookmarks_full" };
-    const key = await bookmarkKey(subject.uri);
-    const createdAt = now();
-    const put = await own.put(me, BOOKMARK, key, { $type: BOOKMARK, subject: subject.uri, createdAt });
-    return put.ok ? { ok: true, value: { key, subject, createdAt } } : put;
-  }
-
-  /** Removes the bookmark under `key`; one already gone is no failure. */
-  async function remove(me: Did, key: string): Promise<Outcome<undefined>> {
-    const done = await own.remove(me, BOOKMARK, key);
-    return done.ok ? { ok: true, value: undefined } : done;
-  }
-
-  type PluginOutcome<T> =
-    { readonly ok: true; readonly value: T } | { readonly ok: false; readonly failure: PluginFailure };
 
   /**
-   * Saves, for `plugin`, a record (`subject`, with its DID) or a place in the plugin's own page (`href`), marked as the
-   * plugin's. What the member already keeps answers its key unchanged; it still counts toward the plugin's hour.
-   * `allowed` is asked right before the write, in the turn `clearPlaces` also takes.
+   * Saves `target` for `plugin`, the only thing a plugin may do with bookmarks. The answer carries no key, and each
+   * refusal comes before the look for a saved one: a key's TID, or a refusal only new targets get, would tell the
+   * plugin what the member saved. `key` is the call's own, the same when it is made again, so a write that lands late is
+   * the same record. `allowed` is asked last, right before the write.
    */
-  function saveFor(
+  async function addFor(
     me: Did,
     plugin: string,
-    target: { readonly subject: string } | { readonly href: string },
-    allowed: () => Promise<boolean>,
-  ): Promise<PluginOutcome<{ readonly key: string }>> {
-    return serialize(me, () => saveForNow(me, plugin, target, allowed));
-  }
-  async function saveForNow(
-    me: Did,
-    plugin: string,
-    target: { readonly subject: string } | { readonly href: string },
-    allowed: () => Promise<boolean>,
-  ): Promise<PluginOutcome<{ readonly key: string }>> {
-    let content: Readonly<Record<string, unknown>>;
-    let text: string;
-    if ("subject" in target) {
-      const subject = parseRecord(target.subject);
-      if (subject === null) return { ok: false, failure: "invalid" };
-      content = { subject: subject.uri };
-      text = subject.uri;
-    } else {
-      if (!HREF.test(target.href)) return { ok: false, failure: "invalid" };
-      const place = { plugin, href: target.href };
-      content = { place };
-      text = placeText(place);
-    }
-    const key = await bookmarkKey(text);
-    const held = await own.list(me, BOOKMARK);
-    if (!held.ok) return held;
-    const createdAt = now();
-    // The limits are checked before whether the member already keeps it, so a plugin cannot learn that from them.
-    const within =
-      pluginLimit === undefined
-        ? held.value.filter(({ value }) => {
-            const at = field(value, "createdAt");
-            return (
-              field(value, "via") === plugin &&
-              typeof at === "string" &&
-              Date.parse(at) > Date.parse(createdAt) - HOUR_MS
-            );
-          }).length < PLUGIN_BOOKMARKS_PER_HOUR
-        : await pluginLimit(me, plugin);
-    if (!within) return { ok: false, failure: "rate_limited" };
-    if (held.value.length >= BOOKMARK_LIMIT) return { ok: false, failure: "bookmarks_full" };
-    if (held.value.some(({ rkey }) => rkey === key)) return { ok: true, value: { key } };
-    if (!(await allowed())) return { ok: false, failure: "denied" };
-    const put = await own.put(me, BOOKMARK, key, { $type: BOOKMARK, ...content, via: plugin, createdAt });
-    return put.ok ? { ok: true, value: { key } } : put;
-  }
-
-  /** The bookmarks `plugin` saved for the member, newest first. */
-  async function listFor(me: Did, plugin: string): Promise<Outcome<readonly Bookmark[]>> {
-    const all = await list(me);
-    return all.ok ? { ok: true, value: all.value.filter((bookmark) => bookmark.via === plugin) } : all;
-  }
-
-  /** Removes a bookmark `plugin` saved; any other key, or one already gone, answers `not_found`. */
-  function removeFor(
-    me: Did,
-    plugin: string,
+    target: Target,
     key: string,
     allowed: () => Promise<boolean>,
-  ): Promise<PluginOutcome<undefined>> {
+  ): Promise<Result<undefined, PluginSaveFailure>> {
+    const counted = await pluginLimit(me, plugin);
+    if (counted !== "within") return { ok: false, failure: counted === "over" ? "rate_limited" : "unavailable" };
     return serialize(me, async () => {
-      const held = await own.get(me, BOOKMARK, key);
+      const held = await own.list(me, COMMUNITY_BOOKMARK);
       if (!held.ok) return held;
-      if (held.value === null || field(held.value.value, "via") !== plugin) return { ok: false, failure: "not_found" };
+      if (held.value.length >= RECORD_LIMIT) return { ok: false, failure: "bookmarks_full" };
       if (!(await allowed())) return { ok: false, failure: "denied" };
-      return await remove(me, key);
+      if (oldestOfEach(held.value).some(({ subject }) => subject === target.uri)) return { ok: true, value: undefined };
+      // A key that holds another target stays that target's.
+      const put = await write(me, target, held.value.some(({ rkey }) => rkey === key) ? newKey() : key);
+      return put.ok ? { ok: true, value: undefined } : put;
     });
   }
 
-  /**
-   * Removes every place in `plugin`'s page the member keeps, as the plugin is removed; records it saved stay the
-   * member's. Repeating after a failure finishes the job.
-   */
-  function clearPlaces(me: Did, plugin: string): Promise<Outcome<undefined>> {
-    return serialize(me, async () => {
-      const all = await list(me);
-      if (!all.ok) return all;
-      for (const bookmark of all.value) {
-        if (bookmark.place?.plugin !== plugin) continue;
-        const done = await remove(me, bookmark.key);
-        if (!done.ok) return done;
-      }
-      return { ok: true, value: undefined };
-    });
-  }
-
-  return { list, find, add, remove, saveFor, listFor, removeFor, clearPlaces };
+  return { save, unsave, list, matching, addFor };
 }
 
 export type Bookmarks = ReturnType<typeof createBookmarks>;

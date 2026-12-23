@@ -14,7 +14,7 @@ import {
   sameLayout,
   sized,
 } from "#lib/card-board/layout.ts";
-import { newCardKey } from "./record-key.ts";
+import { newRecordKey } from "../record-key.ts";
 
 /**
  * A card as the editor holds it: the record it opened from (`rkey`, `cid`, `card`, `opened…`) and how it stands now.
@@ -155,7 +155,7 @@ function emptyBody(kind: CardKind): CardBody {
 
 /** A card of `kind` (text unless named) not saved yet. */
 export function newDraft(id: string, kind: CardKind = "text"): Draft {
-  return { ...openedDraft({ ...emptyBody(kind), rkey: "", cid: "" }), id, key: newCardKey() };
+  return { ...openedDraft({ ...emptyBody(kind), rkey: "", cid: "" }), id, key: newRecordKey() };
 }
 
 /**

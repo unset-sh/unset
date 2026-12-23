@@ -132,8 +132,11 @@ function world(
     asked,
     deps,
     visible,
-    seen: (visibility: Visibility = "public", viewer: Did | null = VIEWER) =>
-      visible.seen(viewer, OWNER, { visibility, cards: visibility === "public" ? [PUBLIC] : [] }),
+    /** Without the cards' addresses, which have a test of their own. */
+    seen: async (visibility: Visibility = "public", viewer: Did | null = VIEWER) => {
+      const seen = await visible.seen(viewer, OWNER, { visibility, cards: visibility === "public" ? [PUBLIC] : [] });
+      return seen.ok ? { ...seen, cards: seen.cards.map(({ address: _, ...card }) => card) } : seen;
+    },
   };
 }
 
@@ -229,6 +232,37 @@ describe("cumulative audience reads", () => {
         return copy;
       };
       expect(await w.seen(visibility)).toEqual({ ok: true, cards });
+    },
+  );
+
+  test.each([
+    { change: "taken off the page", now: undefined, address: undefined },
+    { change: "kept to its owner", now: "only-me", address: undefined },
+    { change: "opened to signed-in members", now: "signed-in", address: undefined },
+    { change: "opened to followers", now: "followers", address: "followers" },
+    { change: "left as it is", now: "friends", address: "friends" },
+  ] as const)(
+    "a card $change while the copies are read gives only the address it has now",
+    async ({ now, address }) => {
+      const inSpace = (audience: string) =>
+        `at:space/${OWNER}/sh.unset.space.${audience}/self/${OWNER}/sh.unset.card/friend`;
+      const options: Parameters<typeof world>[0] = {
+        page: "allow",
+        members: "allow",
+        friend: "accepted",
+        listed: [["friends", FRIEND]],
+      };
+      const w = world(options);
+      const before = { ...w.deps.audiencePages };
+      w.deps.audiencePages.read = async (viewer, owner, audience, keep, gone) => {
+        keep({ uri: FRIEND.sourceUri ?? "", rkey: "friend", visibility: "friends" });
+        const copy = await before.read(viewer, owner, audience, keep, gone);
+        options.listed = now === undefined ? [] : [[now, FRIEND]];
+        return copy;
+      };
+      const seen = await w.visible.seen(VIEWER, OWNER, { visibility: "public", cards: [PUBLIC] });
+      const given = JSON.stringify(seen).match(/at:space\/[^"]+/g) ?? [];
+      expect(given).toEqual(address === undefined ? [] : [inSpace(address)]);
     },
   );
 

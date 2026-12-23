@@ -181,7 +181,10 @@ async function expectQuiet(asked: { readonly pages: number }) {
 
 type PdsCall = ReturnType<typeof memberPds>["pdsCall"];
 const listings: [string, (pdsCall: PdsCall) => Promise<{ ok: boolean; failure?: unknown; size?: number }>][] = [
-  ["the private records", async (call) => sized(await createPrivateRecords(call).list(ME, "sh.unset.bookmark"))],
+  [
+    "the private records",
+    async (call) => sized(await createPrivateRecords(call).list(ME, "community.lexicon.bookmarks.bookmark")),
+  ],
   ["the private cards", async (call) => sized(await createSpaceCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public cards", async (call) => sized(await createCardRepo(call).listRecords(ME, "sh.unset.card"))],
   ["the public copies", async (call) => sized(await createPublicRecords(call).list(ME, "sh.unset.card"))],
@@ -331,7 +334,8 @@ describe("records others wrote in a space", () => {
     const { pdsCall } = memberPds(full(0));
     const { reader } = await network(
       pdsCall,
-      () => (query) => (query.get("collection") === "sh.unset.bookmark" ? large(TOO_LARGE) : large(10))(query),
+      () => (query) =>
+        (query.get("collection") === "community.lexicon.bookmarks.bookmark" ? large(TOO_LARGE) : large(10))(query),
     );
     const held = await spacesOf(createSpaceFinder(pdsCall), reader.list, ME);
     expect(held.map((each) => each.available)).toEqual([false, true, true, true]);
@@ -592,12 +596,16 @@ describe("erasing what a member wrote", () => {
     return { world, pdsCall, left: () => [...kept].flatMap(([at, rkeys]) => (lists.has(at) ? [] : rkeys)).length };
   }
   const keys = (count: number) => Array.from({ length: count }, (_, at) => `k${String(at).padStart(4, "0")}`);
-  const full250 = { [CARDS]: keys(250), [`${OWN} sh.unset.bookmark`]: keys(250) };
+  const full250 = { [CARDS]: keys(250), [`${OWN} community.lexicon.bookmarks.bookmark`]: keys(250) };
 
   test("reaches every private space of theirs, on whatever page it is named", async () => {
     const [other = ""] = PEOPLE;
     const second = `at:space/${ME}/sh.unset.space.private/3n3nuu23k2l2d`;
-    const more = { ...full250, [`${second} sh.unset.bookmark`]: keys(3), [`${second} sh.unset.graph.follow`]: [other] };
+    const more = {
+      ...full250,
+      [`${second} community.lexicon.bookmarks.bookmark`]: keys(3),
+      [`${second} sh.unset.graph.follow`]: [other],
+    };
     const { pdsCall, left } = store({ second }, more, PEOPLE.slice(1));
     expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
     expect(left()).toBe(0);
