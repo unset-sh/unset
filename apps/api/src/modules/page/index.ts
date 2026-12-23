@@ -83,6 +83,8 @@ export type PageDeps = {
     readonly withdraw: (did: Did) => Promise<boolean>;
     /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
     readonly expect: (did: Did) => Promise<boolean>;
+    /** Whether pictures a change took off the last public card can still be public (copies.ts). */
+    readonly picturesPublic: (did: Did) => Promise<boolean>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
@@ -159,6 +161,8 @@ export function plugin({
     now: () => new Date().toISOString(),
     held: audiences.held,
   };
+  /** What every answer about the caller's cards says of pictures that are still public without one. */
+  const pictures = async (did: Did) => ((await audiences.picturesPublic(did)) ? { picturesPublic: true as const } : {});
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -184,7 +188,9 @@ export function plugin({
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
             "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
             "says so with `firstPage`. `pageGone`: the page is missing though the caller had one, and nothing can be " +
-            "saved to it until they choose who sees it. `scope_missing` (403): the sign-in has no permission for " +
+            "saved to it until they choose who sees it. `picturesPublic`: pictures that no public card shows any more can " +
+            "still be opened by anyone, until the server has made them private; every change to the cards or who sees " +
+            "them says so too. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -226,6 +232,7 @@ export function plugin({
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
             ...(noPage ? { noPage: true as const } : {}),
             ...(pageGone ? { pageGone: true as const } : {}),
+            ...(await pictures(session.did)),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));
@@ -299,12 +306,17 @@ export function plugin({
             const published = await audiences.publish(did);
             if (published) {
               if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
-              return { cid: result.cid, ...level };
+              return { cid: result.cid, ...level, ...(await pictures(did)) };
             }
             const late = result.narrowing === undefined;
             if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
-            return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
+            return {
+              cid: result.cid,
+              ...level,
+              ...(late ? { late } : { unfinished: "moving" as const }),
+              ...(await pictures(did)),
+            };
           }
           const { reason } = result;
           // Others are held to it already and the page job finishes it; a dead grant needs the member first.
@@ -470,6 +482,7 @@ export function plugin({
           return {
             ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
+            ...(await pictures(session.did)),
           };
         }),
     )
@@ -576,6 +589,7 @@ export function plugin({
               ...(unmoved === 0 ? {} : { unmoved }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
               ...(late ? { late } : {}),
+              ...(await pictures(did)),
             };
           }
           const { reason } = result;

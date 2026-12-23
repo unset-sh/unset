@@ -11,7 +11,7 @@ import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/pag
 import { CARD_COLLECTION, parsedCard } from "../../shared/documents/public-page.ts";
 import { ownerCardBody } from "../../shared/records/card-kinds.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { CardMoves } from "./card-visibility.ts";
+import type { CardMoves, Stores } from "./card-visibility.ts";
 import { fileOf } from "./pictures.ts";
 
 type Card = Readonly<Record<string, unknown>>;
@@ -84,6 +84,38 @@ function namedAnywhere(did: Did, cards: readonly ListedRecord[]): ReadonlySet<st
   return keys;
 }
 
+type Narrowed = Pick<CardMoves["narrowings"], "of">;
+
+/**
+ * The pictures of the repo `open` that none of its cards shows, `broken` those whose record names no file that could be
+ * kept. Undefined when a card cannot be read.
+ */
+async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "images" | "cards">) {
+  const [found, broken]: [Loose[], string[]] = [[], []];
+  if (open.images.length === 0) return { found, broken };
+  const shown = namedAnywhere(did, open.cards);
+  if (shown === undefined) return undefined;
+  const recorded = await narrowings.of(did);
+  for (const record of open.images) {
+    if (shown.has(record.rkey)) continue;
+    const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
+    if (file === undefined) broken.push(uri);
+    // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
+    else if (heldFor(recorded, pictureRow(file)) === undefined) found.push({ record, file, uri });
+  }
+  return { found, broken };
+}
+
+/** Whether the repo has a picture no public card shows; undefined when that cannot be told now. */
+export async function hasLoosePictures(
+  { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
+  did: Did,
+): Promise<boolean | undefined> {
+  const open = await readStore(stores.public, did);
+  const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
+  return loose === undefined ? undefined : loose.found.length + loose.broken.length > 0;
+}
+
 /** The space's record of the same file: under the picture's own key, else, when another picture has that key, any. */
 function copyOf({ record, file }: Loose, closed: Stored): ListedRecord | undefined {
   const own = closed.images.find((each) => each.rkey === record.rkey);
@@ -133,7 +165,7 @@ export async function moveLoosePictures(
     files,
     narrowings,
   }: Pick<CardMoves, "stores" | "files"> & {
-    readonly narrowings: Pick<CardMoves["narrowings"], "of">;
+    readonly narrowings: Narrowed;
   },
   did: Did,
   now: () => number = () => performance.now(),
@@ -150,19 +182,10 @@ export async function moveLoosePictures(
 
   const open = await readStore(stores.public, did);
   if (!open.ok) return stopped(open.failure);
-  if (open.images.length === 0) return end("done");
-  const shown = namedAnywhere(did, open.cards);
-  if (shown === undefined) return end("later");
-  const recorded = await narrowings.of(did);
-  const found: Loose[] = [];
-  for (const record of open.images) {
-    if (shown.has(record.rkey)) continue;
-    const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
-    // A record that breaks the lexicon names no file that could be kept.
-    if (file === undefined) unproven.add(uri);
-    // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
-    else if (heldFor(recorded, pictureRow(file)) === undefined) found.push({ record, file, uri });
-  }
+  const inRepo = await looseIn(narrowings, did, open);
+  if (inRepo === undefined) return end("later");
+  const { found, broken } = inRepo;
+  for (const uri of broken) unproven.add(uri);
   if (found.length === 0) return end(unproven.size === 0 ? "done" : "later");
 
   // From here on, as reading long lists must not take the time of every try.

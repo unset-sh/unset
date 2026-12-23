@@ -3,7 +3,7 @@ import { t } from "elysia";
 import { VISIBILITIES } from "../../shared/documents/visibility.ts";
 import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
-import { CardLevel, Cid, Rkey } from "../../shared/http/document-schema.ts";
+import { CardLevel, Cid, PicturesPublic, Rkey } from "../../shared/http/document-schema.ts";
 
 /** The levels sh.unset.actor.page `visibility` knows (packages/lexicons/lexicons/sh/unset/actor/page.json), earlier ones included. */
 const Level = t.UnionEnum(VISIBILITIES);
@@ -22,6 +22,7 @@ export const PageBody = closed({
   unfinished: t.Optional(Unfinished),
   /** After a change to more people that is saved: the copies for the audiences are not published yet; the server does it. */
   late: t.Optional(t.Literal(true)),
+  picturesPublic: PicturesPublic,
   /** On a read: whether the member ever chose a level (setup asks until they have). */
   chosen: t.Optional(t.Boolean()),
 });
@@ -47,6 +48,7 @@ export const CardVisibilityAnswer = closed({
   unfinished: t.Optional(t.Literal("moving")),
   /** As PageBody's. */
   late: t.Optional(t.Literal(true)),
+  picturesPublic: PicturesPublic,
 });
 export const CardMissing = Problem(404, ["not_found"]);
 

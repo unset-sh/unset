@@ -20,7 +20,7 @@ import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createLevelTurns, type LevelTimes } from "../modules/page/level-turns.ts";
 import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
 import { recordedCopies } from "../modules/page/copies.ts";
-import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
+import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
@@ -150,6 +150,7 @@ export function wirePageCards(
       if (unproven > 0) log.warn("page.pictures_public", { reason: ended, count: unproven });
       return pageLease.held() ? ended : "later";
     },
+    hasLoose: (did) => hasLoosePictures({ stores: pageCards, narrowings }, did),
   });
   const moves: CardMoves = {
     stores: pageCards,

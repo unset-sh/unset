@@ -15,7 +15,7 @@ import {
 } from "../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
-import { moveLoosePictures } from "../modules/page/loose-pictures.ts";
+import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
@@ -800,6 +800,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       const { ended } = await moveLoosePictures({ stores: cardStores, files, narrowings }, member);
       return lease.held() ? ended : "later";
     },
+    hasLoose: (member) => hasLoosePictures({ stores: cardStores, narrowings }, member),
   });
   const { publish, withdraw } = copies;
   if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");
@@ -4159,6 +4160,35 @@ describe("a picture no public card shows any more", () => {
       const [use] = namedImages(w.closed.records.get(`${CARD_COLLECTION}/${SECRET}`)?.content);
       const address = use?.uri.slice(`at://${w.owner}/${IMAGE_COLLECTION}/`.length);
       expect(await w.closed.pictures()).toContain(`${address}/${use?.cid}`);
+    });
+
+    test("and the member is told until it is private, whichever change took it off the last public card", async () => {
+      const changes: readonly ((w: World) => Promise<{ body: Record<string, unknown> }>)[] = [
+        (w) => setCard(w, "only-me"),
+        (w) => setPage(w, "only-me"),
+        (w) => deleteCard(w),
+      ];
+      const told = async (w: World) => (await w.ask("/me/page/documents")).body.picturesPublic;
+      for (const change of changes) {
+        const w = await world(CARDS);
+        expect(await told(w)).toBeUndefined();
+        w.closed.loseFiles();
+        expect((await change(w)).body.picturesPublic).toBe(true);
+        expect(await told(w)).toBe(true);
+        w.closed.loseFiles(false);
+        await w.look();
+        expect(await told(w)).toBeUndefined();
+        const clean = await world(CARDS);
+        expect((await change(clean)).body.picturesPublic).toBeUndefined();
+      }
+    });
+
+    test("and a publication owed for another reason says nothing of pictures", async () => {
+      const w = await world(SHARED);
+      for (const space of Object.values(w.spaces)) space.setDown(true);
+      expect((await setCard(w, "friends")).status).toBe(200);
+      expect(await w.owes()).toBe(true);
+      expect((await w.ask("/me/page/documents")).body.picturesPublic).toBeUndefined();
     });
 
     test("not when its card is closed and the copy cannot be read", async () => {

@@ -45,6 +45,7 @@ describe("every refusal is an RFC 9457 problem document", () => {
             publish: yes,
             withdraw: yes,
             expect: yes,
+            picturesPublic: yes,
             run: () => Promise.reject(error),
             choose: () => Promise.reject(error),
             held: () => true,

@@ -45,6 +45,7 @@ function world({
         publish: async () => true,
         withdraw: async () => true,
         expect: async () => true,
+        picturesPublic: async () => false,
         run: async (_did, operation) => operation(),
         choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
         held: () => true,

@@ -25,6 +25,7 @@ export function recordedCopies({
   withdraw,
   publish,
   moveLoose,
+  hasLoose,
 }: {
   readonly unpublished: Unpublished;
   /** Whether the member's account is active. While it is not, a publication stays owed. */
@@ -33,6 +34,8 @@ export function recordedCopies({
   readonly publish: (did: Did) => Promise<boolean>;
   /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
   readonly moveLoose: (did: Did) => Promise<LooseMoved["ended"]>;
+  /** Whether the repo has such a picture; undefined when that cannot be told now (loose-pictures.ts). */
+  readonly hasLoose: (did: Did) => Promise<boolean | undefined>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -59,6 +62,12 @@ export function recordedCopies({
       if (published && moved === "done") await unpublished.clear(did, version).catch(() => undefined);
       return published;
     },
+    /**
+     * Whether pictures a change took off the last public card can still be public, for the member to be told. It asks the
+     * repo only while something is owed, and says so when nobody can tell.
+     */
+    picturesPublic: async (did: Did): Promise<boolean> =>
+      (await unpublished.owed(did)) !== null && (await hasLoose(did)) !== false,
     /** Whether something is owed that can be tried now. */
     owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };

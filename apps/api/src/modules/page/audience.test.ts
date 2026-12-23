@@ -31,6 +31,7 @@ function world() {
           return { kind: "done", value };
         },
         expect: async () => true,
+        picturesPublic: async () => false,
         held: () => true,
         withdraw: async () => {
           events.push("withdraw");

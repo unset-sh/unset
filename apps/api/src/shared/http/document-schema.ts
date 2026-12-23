@@ -89,6 +89,12 @@ const PlacedFrom = t.Optional(t.Array(t.Nullable(Layout), { minItems: 1, maxItem
 /** A card's own level; absent follows the page. A card that is not public lives in the member's personal space. */
 export const CardLevel = t.UnionEnum(VISIBILITIES);
 
+/**
+ * Pictures that a change took off the caller's last public card can still be opened by anyone, in the caller's repo: the
+ * change is saved, and the server makes them private when it can.
+ */
+export const PicturesPublic = t.Optional(t.Literal(true));
+
 const Owned = {
   rkey: Rkey,
   cid: Cid,
@@ -117,6 +123,7 @@ export const OwnedDocumentsBody = closed({
   versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
   noPage: t.Optional(t.Literal(true)),
   pageGone: t.Optional(t.Literal(true)),
+  picturesPublic: PicturesPublic,
 });
 
 /**
@@ -205,6 +212,7 @@ export const SavedDocumentsBody = closed({
    * server goes on trying. Otherwise the caller deletes the card again or chooses who sees it.
    */
   undeleted: t.Optional(t.Array(closed({ rkey: Rkey, index: Index, again: t.Boolean() }))),
+  picturesPublic: PicturesPublic,
   stopped: t.Optional(t.Union([t.Literal("pds_unreachable"), t.Literal("session_ended"), t.Literal("scope_missing")])),
 });
 

@@ -395,7 +395,8 @@ published, and only after the change was recorded in `app.page_unpublished`:
 4. It deletes from the repo each picture whose record and file it could read back from the space, if the repo has not
    changed since step 1.
 
-A picture whose copy cannot be proven stays public. That is logged as `page.pictures_public` with a count and a reason,
+A picture whose copy cannot be proven stays public. The answer to the change and the owner's own read of their cards
+say so (`picturesPublic`), for as long as something is owed and the repo has a picture none of its cards shows. That is logged as `page.pictures_public` with a count and a reason,
 and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
 share no commit, so another app can still delete the copy after it was read back. A record of another app's outside
