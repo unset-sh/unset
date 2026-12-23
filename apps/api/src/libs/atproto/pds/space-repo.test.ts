@@ -12,6 +12,7 @@ import {
   createPrivateImages,
   createPrivatePages,
   createPrivateRecord,
+  createFencedRecords,
   createPrivateRecords,
   createMemberRecordsCleanup,
   createSpaceCardRepo,
@@ -1007,28 +1008,122 @@ test("the inbox's barred accounts are those listed with neither read nor write, 
   expect(await members.list(DID, "sh.unset.space.followers")).toEqual({ ok: true, value: [CAT] });
 });
 
-test("a list says when someone was put on it by more than one request, as the first may still land", async () => {
-  const listed = async (...statuses: number[]) => {
-    const fetchHandler = async (path: string) => {
-      const url = new URL(path, "https://pds.example");
-      if (url.pathname.endsWith("listSpaces"))
-        return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
-      const status = statuses.shift() ?? 200;
-      return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
+test.each(["add", "remove"] as const)(
+  "a list says when `%s` took more than one request, as the first may still land",
+  async (change) => {
+    const listed = async (...statuses: number[]) => {
+      const fetchHandler = async (path: string) => {
+        const url = new URL(path, "https://pds.example");
+        if (url.pathname.endsWith("listSpaces"))
+          return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
+        const status = statuses.shift() ?? 200;
+        return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
+      };
+      const { pdsCall } = createPdsCall({
+        client: { restore: async () => ({ did: DID, fetchHandler }) },
+        attempt: (use) => use(),
+        forgetGrant: async () => undefined,
+        tokenSetRemains: async () => true,
+        log: { warn: () => undefined } as never,
+      });
+      return createMemberLists(pdsCall, { warn: () => undefined })[change](DID, "sh.unset.space.followers", [
+        "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      ]);
     };
-    const { pdsCall } = createPdsCall({
-      client: { restore: async () => ({ did: DID, fetchHandler }) },
-      attempt: (use) => use(),
-      forgetGrant: async () => undefined,
-      tokenSetRemains: async () => true,
-      log: { warn: () => undefined } as never,
-    });
-    return createMemberLists(pdsCall, { warn: () => undefined }).add(DID, "sh.unset.space.followers", [
-      "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
-    ]);
+    expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
+    expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+  },
+);
+
+describe("a member's records that a later turn may overtake", () => {
+  const [BLOCK, FENCE, OTHER] = ["sh.unset.graph.block", "sh.unset.fence", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
+  const setUp = () => {
+    const w = pds();
+    const logged: string[] = [];
+    const own = createFencedRecords(w.pdsCall, { warn: (event) => void logged.push(event) });
+    const fence = () => [...w.state.records.keys()].filter((key) => key.startsWith(FENCE)).toSorted();
+    return { ...w, own, logged, fence, there: () => w.state.records.get(`${BLOCK}/${OTHER}`) };
   };
-  expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
-  expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+  const block = (n: number) => ({ $type: BLOCK, n });
+
+  test("are made, changed and removed, and each time the fence is ended", async () => {
+    const { own, state, fence, there } = setUp();
+    const fences = new Set<string>();
+    for (const n of [1, 2]) {
+      expect(await own.put(DID, BLOCK, OTHER, block(n))).toMatchObject({ ok: true });
+      expect(there()).toEqual(block(n));
+      fences.add(fence().join());
+    }
+    for (const _again of [1, 2]) {
+      expect(await own.remove(DID, BLOCK, OTHER)).toMatchObject({ ok: true });
+      expect(there()).toBeUndefined();
+      fences.add(fence().join());
+    }
+    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
+    fences.add(fence().join());
+    expect(fences.size).toBe(5);
+    expect(fence()).toHaveLength(2);
+    expect(state.created).toBe(1);
+  });
+
+  test.each(["put", "remove", "refuseLate"] as const)(
+    "are not touched by a removal on its way once a later %s landed",
+    async (later) => {
+      const { own, state, there } = setUp();
+      await own.put(DID, BLOCK, OTHER, block(1));
+      const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      state.arrives = async () => {
+        state.arrives = undefined;
+        left.resolve();
+        await arrives.promise;
+        // Its lease is gone by now, so nothing more of it leaves.
+        state.arrives = () => Promise.reject(new Error("write lease lost"));
+      };
+      const late = own.remove(DID, BLOCK, OTHER);
+      await left.promise;
+      if (later === "put") await own.put(DID, BLOCK, OTHER, block(2));
+      else if (later === "remove") await own.remove(DID, BLOCK, "someone-else");
+      else await own.refuseLate(DID);
+      arrives.resolve();
+      expect((await late).ok).toBe(false);
+      expect(there()).toEqual(block(later === "put" ? 2 : 1));
+    },
+  );
+
+  test("are written all the same when a save of the page lands first, but not for ever", async () => {
+    const { own, state, there } = setUp();
+    let saves = 0;
+    const overtakenBy = (most: number) => async () => {
+      if (saves === most) return;
+      saves += 1;
+      for (const key of state.records.keys())
+        if (key.startsWith(FENCE) && !key.endsWith("/first")) state.records.delete(key);
+      state.records.set(`${FENCE}/3n3nuu23k2l2${saves}`, {});
+    };
+    await own.put(DID, BLOCK, OTHER, block(1));
+    state.arrives = overtakenBy(2);
+    expect(await own.put(DID, BLOCK, OTHER, block(2))).toMatchObject({ ok: true });
+    expect([saves, there()]).toEqual([2, block(2)]);
+    state.arrives = overtakenBy(100);
+    expect(await own.put(DID, BLOCK, OTHER, block(3))).toMatchObject({ ok: false });
+    expect(there()).toEqual(block(2));
+  });
+
+  test("go without the fence for a sign-in from before it, and the log says so", async () => {
+    const { own, state, logged } = setUp();
+    state.space = SPACE;
+    state.beforeFence = true;
+    expect(await own.put(DID, BLOCK, OTHER, block(1))).toMatchObject({ ok: true });
+    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
+    expect([state.puts, logged]).toEqual([1, ["pds.space_unfenced", "pds.space_unfenced"]]);
+  });
+
+  test("need no space to have nothing on its way", async () => {
+    const { own, state } = setUp();
+    expect(await own.refuseLate(DID)).toMatchObject({ ok: true });
+    expect(await own.remove(DID, BLOCK, OTHER)).toMatchObject({ ok: true });
+    expect([state.created, state.rev]).toEqual([0, 0]);
+  });
 });
 
 describe("several of a member's private records at once", () => {

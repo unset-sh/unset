@@ -1,6 +1,6 @@
 // Two copies of the API change one member's blocks, chosen people or preferences, and the first sleeps between its last
-// look at its turn and the write's arrival. Nothing at the member's server refuses the late write, so the second copy
-// must wait for it: a newer change is never undone. A sleep is played by holding the request and ending every lease,
+// look at its turn and the write's arrival. A list takes the late write, so the second copy
+// must wait for it: a newer change is never undone. Where the lock itself is cut, the member's own records refuse it. A sleep is played by holding the request and ending every lease,
 // as time would; that a held lock outlives a real sleep is lock.integration.test.ts's to show. The member's server
 // stands in; the wiring, the pools and the locks are the real ones. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
@@ -12,6 +12,7 @@ import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
+import { createChatBlocks, type Localpart } from "../domains/chat/account.ts";
 import { wireGraph } from "./graph.ts";
 import { silent } from "./test-member-grants.ts";
 
@@ -38,12 +39,25 @@ afterEach(async () => {
 afterAll(() => postgres?.stop());
 
 type Member = { did: string; read: boolean; write: boolean };
+/** Whether a call, by its method and its body, is the one meant. */
+type Sent = (nsid: string, body: string) => boolean;
+/** The write that puts a record of `collection` there, or takes it away. */
+const writing =
+  (collection: string, how: "put" | "delete"): Sent =>
+  (nsid, body) =>
+    nsid === `com.atproto.space.${how}Record`
+      ? body.includes(`"${collection}"`)
+      : nsid === "com.atproto.space.applyWrites" &&
+        (JSON.parse(body) as { writes: { $type: string; collection: string }[] }).writes.some(
+          (write) => write.collection === collection && write.$type.endsWith("#delete") === (how === "delete"),
+        );
 /** Members' servers: each space by its address, with its records and its list. The next `hold`ed write waits to arrive. */
 function servers() {
   const spaces = new Map<string, { records: Map<string, unknown>; members: Map<string, Member> }>();
-  let held: { nsid: string; answered: boolean; reached: () => void; arrives: Promise<void> } | undefined;
+  let held: { is: Sent; answered: boolean; reached: () => void; arrives: Promise<void> } | undefined;
   const answer = async (caller: Did, url: URL, init: RequestInit): Promise<Response> => {
-    const waits = held?.answered === true && url.pathname === `/xrpc/${held.nsid}` ? held : undefined;
+    const sent = [url.pathname.slice("/xrpc/".length), typeof init.body === "string" ? init.body : ""] as const;
+    const waits = held?.answered === true && held.is(...sent) ? held : undefined;
     if (waits === undefined) return carryOut(caller, url, init);
     held = undefined;
     const done = await carryOut(caller, url, init);
@@ -54,7 +68,7 @@ function servers() {
   const carryOut = async (caller: Did, { pathname, searchParams }: URL, init: RequestInit): Promise<Response> => {
     const nsid = pathname.slice("/xrpc/".length);
     const body = (init.body === undefined ? {} : JSON.parse(init.body as string)) as Record<string, unknown>;
-    if (held?.nsid === nsid) {
+    if (held?.is(nsid, typeof init.body === "string" ? init.body : "") === true) {
       const { reached, arrives } = held;
       held = undefined;
       reached();
@@ -103,6 +117,21 @@ function servers() {
         });
       case "com.atproto.space.deleteRecord":
         return space.records.delete(key) ? Response.json({}) : refused("RecordNotFound");
+      // Whole or not at all, and refused as @atproto/pds 0.6.0 does (actor-store/space/transactor.js `applyWrites`).
+      case "com.atproto.space.applyWrites": {
+        const next = new Map(space.records);
+        for (const write of body.writes as { $type: string; collection: string; rkey: string; value?: unknown }[]) {
+          const path = `${write.collection}/${write.rkey}`;
+          const creates = write.$type.endsWith("#create");
+          if (creates && next.has(path)) return refused("RecordAlreadyExists");
+          if (!creates && !next.has(path)) return refused("RecordNotFound");
+          if (write.$type.endsWith("#delete")) next.delete(path);
+          else next.set(path, write.value);
+        }
+        space.records.clear();
+        for (const [path, value] of next) space.records.set(path, value);
+        return Response.json({ results: [] });
+      }
       case "com.atproto.memberspace.listMembers":
         return Response.json({ members: [...space.members.values()] });
       case "com.atproto.memberspace.putMembers":
@@ -126,19 +155,28 @@ function servers() {
       space.records.set(path, record);
     },
     /**
-     * Keeps the next call of `nsid` from arriving until `arrive`; it has left its process by then. `answered`: it does
+     * Keeps the next call that `is` one from arriving until `arrive`; it has left its process by then. `answered`: it does
      * arrive, and the answer is kept back instead.
      */
-    hold(nsid: string, answered = false) {
+    hold(is: string | Sent, answered = false) {
       const [reached, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-      held = { nsid, answered, reached: reached.resolve, arrives: arrives.promise };
+      held = {
+        is: typeof is === "string" ? (nsid) => nsid === is : is,
+        answered,
+        reached: reached.resolve,
+        arrives: arrives.promise,
+      };
       return { left: reached.promise, arrive: () => arrives.resolve() };
     },
   };
 }
 
 /** One copy of the API, as far as a member's graph and preferences go. */
-function copy({ answer }: ReturnType<typeof servers>, chat: string[] = []) {
+function copy(
+  { answer }: ReturnType<typeof servers>,
+  chat: string[] = [],
+  looks: { held: { reached: () => void; goesOn: Promise<void> } | undefined } = { held: undefined },
+) {
   const database = createDatabase(
     {
       PG_HOST: connection.hostname,
@@ -177,13 +215,22 @@ function copy({ answer }: ReturnType<typeof servers>, chat: string[] = []) {
         resolve: async () => Promise.reject(new Error("no directory")),
       },
     } as never,
-    {
-      keep: async (_me, _other, on) => {
-        chat.push(on ? "ignored" : "heard");
-        return true;
+    createChatBlocks(
+      {
+        find: async (did) => {
+          looks.held?.reached();
+          await looks.held?.goesOn;
+          return { localpart: did.slice(-24) as Localpart, state: "ready" };
+        },
       },
-      sync: async () => true,
-    },
+      {
+        ignore: async (_me, _others, on, may) => {
+          if (may !== undefined && !(await may())) return false;
+          chat.push(on ? "ignored" : "heard");
+          return true;
+        },
+      },
+    ),
     undefined,
   );
 }
@@ -207,6 +254,12 @@ async function overtaken(
 
 const newMember = () => `did:plc:${"cdefghijlmnopqrst".charAt((members += 1) - 1).repeat(24)}` as Did;
 const OK = { ok: true };
+/** Has `did` signed in here, so others may follow them. */
+const signUp = (did: Did) =>
+  postgres.sql(
+    name,
+    `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+  );
 
 test("an unblock that arrives late does not lift a newer block", async () => {
   const world = servers();
@@ -291,7 +344,7 @@ test("an unblock whose lock was cut after its last write opens no chat once a ne
   const [first, second] = [copy(world, chat), copy(world, chat)];
   const me = newMember();
   expect(await first.graph.block(me, OTHER)).toMatchObject(OK);
-  const last = world.hold("com.atproto.space.deleteRecord", true);
+  const last = world.hold(writing("sh.unset.graph.block", "delete"), true);
   const lifting = first.graph.unblock(me, OTHER);
   await last.left;
   await cutLocks();
@@ -300,6 +353,103 @@ test("an unblock whose lock was cut after its last write opens no chat once a ne
   expect(await lifting).toMatchObject({ ok: false });
   expect(chat).toEqual(["ignored", "ignored"]);
   expect(await second.graph.safety(me, OTHER)).toMatchObject({ value: { blocked: true } });
+});
+
+/** `late`'s write leaves its copy, which then loses its lock; `newer` is done before that write arrives. */
+async function outrun(
+  world: ReturnType<typeof servers>,
+  sent: Sent,
+  late: () => Promise<unknown>,
+  newer: () => Promise<unknown>,
+) {
+  const write = world.hold(sent);
+  const cut = late();
+  await write.left;
+  await cutLocks();
+  expect(await newer()).toMatchObject(OK);
+  write.arrive();
+  return cut;
+}
+
+test("a block's removal that was already sent does not take a newer block with it", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = newMember();
+  expect(await first.graph.block(me, OTHER)).toMatchObject(OK);
+  const lifted = await outrun(
+    world,
+    writing("sh.unset.graph.block", "delete"),
+    () => first.graph.unblock(me, OTHER),
+    () => second.graph.block(me, OTHER),
+  );
+  expect(lifted).toMatchObject({ ok: false });
+  expect(await second.graph.safety(me, OTHER)).toMatchObject({ value: { blocked: true } });
+  expect(await second.memberLists.barred(me)).toEqual({ ok: true, value: [OTHER] });
+});
+
+test("someone let into the inbox late, after a newer block, leaves a visit due that bars them again", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = newMember();
+  expect(await first.graph.block(me, OTHER)).toMatchObject(OK);
+  const lifted = await outrun(
+    world,
+    (nsid, body) => nsid.endsWith(".removeMembers") && body.includes("sh.unset.space.inbox"),
+    () => first.graph.unblock(me, OTHER),
+    () => second.graph.block(me, OTHER),
+  );
+  expect(lifted).toMatchObject({ ok: false });
+  // The list takes no condition, so the late write lands; the block itself stands all along. What the visit does is
+  // modules/graph/overtaken.test.ts's to show: these servers cannot be asked who wrote to an inbox.
+  expect(await second.memberLists.barred(me)).toEqual({ ok: true, value: [] });
+  expect(await second.graph.safety(me, OTHER)).toMatchObject({ value: { blocked: true } });
+  expect(Number(await postgres.sql(name, `SELECT count(*) FROM app.graph_due WHERE did = '${me}'`))).toBe(1);
+});
+
+test("an unblock that nothing overtakes leaves no visit behind", async () => {
+  const world = servers();
+  const { graph } = copy(world);
+  const me = newMember();
+  expect(await graph.block(me, OTHER)).toMatchObject(OK);
+  expect(await graph.unblock(me, OTHER)).toMatchObject(OK);
+  expect(await graph.safety(me, OTHER)).toMatchObject({ value: { blocked: false } });
+  expect(Number(await postgres.sql(name, `SELECT count(*) FROM app.graph_due WHERE did = '${me}'`))).toBe(0);
+});
+
+test("a follow that was already sent does not come back once it was ended", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const [me, other] = [newMember(), newMember()];
+  await signUp(other);
+  expect(await first.graph.ask(me, other, "follow")).toMatchObject(OK);
+  expect(await first.graph.end(me, other, "follow")).toMatchObject(OK);
+  const again = await outrun(
+    world,
+    writing("sh.unset.graph.follow", "put"),
+    () => first.graph.ask(me, other, "follow"),
+    () => second.graph.end(me, other, "follow"),
+  );
+  expect(again).toMatchObject({ ok: false });
+  expect(await second.graph.side(me, other, "follow")).toEqual({ ok: true, value: "none" });
+  expect(world.listOf(other, "sh.unset.space.followers")).toEqual([]);
+});
+
+test("an unblock that loses its lock while chat looks up the accounts does not open chat after a newer block", async () => {
+  const world = servers();
+  const chat: string[] = [];
+  const looks = { held: undefined as { reached: () => void; goesOn: Promise<void> } | undefined };
+  const [first, second] = [copy(world, chat, looks), copy(world, chat)];
+  const me = newMember();
+  expect(await first.graph.block(me, OTHER)).toMatchObject(OK);
+  const [reached, goesOn] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  looks.held = { reached: reached.resolve, goesOn: goesOn.promise };
+  const lifting = first.graph.unblock(me, OTHER);
+  await reached.promise;
+  await cutLocks();
+  expect(await second.graph.block(me, OTHER)).toMatchObject(OK);
+  goesOn.resolve();
+  expect(await lifting).toMatchObject({ ok: false });
+  expect(chat).toEqual(["ignored", "ignored"]);
 });
 
 test.each([

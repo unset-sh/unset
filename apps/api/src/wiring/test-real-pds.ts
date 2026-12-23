@@ -10,7 +10,7 @@ import { createIdentity } from "../libs/atproto/identity.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
-  createPrivateRecords,
+  createFencedRecords,
   createPublicRecords,
 } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
@@ -321,7 +321,7 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
   const reading = { pdsCall, fetch: send, identity: { documentOf, pdsOf } };
   const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
-    own: createPrivateRecords(pdsCall),
+    own: createFencedRecords(pdsCall, log),
     published: createPublicRecords(pdsCall),
     foreign: createForeignSpaceWrites(pdsCall),
     members: createMemberLists(pdsCall, log),
