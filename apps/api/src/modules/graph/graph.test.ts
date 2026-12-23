@@ -1131,6 +1131,20 @@ describe("telling the other member", () => {
     expect(told.filter((line) => line.startsWith("friend_request"))).toEqual([]);
   });
 
+  test.each(["answered", "withdrawn"] as const)(
+    "a request that is %s is taken back by the name it was told by",
+    async (how) => {
+      const { graph, ports } = world();
+      const names: (string | undefined)[] = [];
+      const notices = ports as { tell: typeof ports.tell; untell: NonNullable<typeof ports.untell> };
+      notices.tell = async (_to, reason, _about, event) => void (reason === "friend_request" && names.push(event));
+      notices.untell = async (_to, _reason, _about, what) => void names.push(what === "all" ? what : what.event);
+      await graph.ask(A, B, "friend");
+      await (how === "answered" ? graph.answer(B, A, true) : graph.end(A, B, "friend"));
+      expect(names).toEqual([expect.stringContaining("#"), names[0]]);
+    },
+  );
+
   test("a withdrawn friend request takes its pointer back; an ended friendship keeps the old ones", async () => {
     const { graph, told } = world();
     await graph.ask(A, B, "friend");
