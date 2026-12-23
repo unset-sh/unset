@@ -68,7 +68,8 @@ metadata:
   labels: { unset.sh/phase: app }
   # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026).
-  annotations: { unset.sh/member-locks: leases }
+  # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
+  annotations: { unset.sh/member-locks: leases, unset.sh/plugin-source: approved-with-store }
 spec:
   replicas: 2
   # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,

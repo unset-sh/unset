@@ -23,14 +23,15 @@ let repo = "";
 let log = "";
 
 // Answers as the cluster FAKE_UID names. A pod or lock that exists cannot be created again. It stops a deployment at
-// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS is what
-// the running API is marked with.
+// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS and
+// FAKE_PLUGINS are what the running API is marked with.
 const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
+  *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
@@ -278,16 +279,28 @@ test("deploy.sh takes the database and the plugin package the cluster names, and
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
-/** Deploys the API as this repository marks it, or as `mark` makes it, beside a running one marked `live`. */
-async function deployBeside(live: string, mark = (manifest: string) => manifest) {
-  writeFileSync(join(repo, K3S, "secrets.sh"), "");
+/** The API's mark in this repository's manifest. */
+const marked = (mark: string) =>
+  new RegExp(`${mark}: ([a-z-]+)`).exec(readFileSync(join(root, API), "utf8"))?.[1] ?? "";
+/**
+ * Deploys the API as this repository marks it, or as `mark` makes it, beside a running one whose locks are marked `live`
+ * and whose plugins `plugins`.
+ */
+async function deployBeside(
+  live: string,
+  mark = (manifest: string) => manifest,
+  plugins = marked("plugin-source"),
+  env: Record<string, string> = {},
+) {
+  writeFileSync(join(repo, K3S, "secrets.sh"), '#!/usr/bin/env bash\necho "secrets.sh" >> "$FAKE_LOG"\n');
   chmodSync(join(repo, K3S, "secrets.sh"), 0o755);
   writeFileSync(join(repo, API), mark(readFileSync(join(root, API), "utf8")));
   release(commit(), digests());
-  return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_JOBS: "1", FAKE_LOCKS: live });
+  return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_JOBS: "1", FAKE_LOCKS: live, FAKE_PLUGINS: plugins, ...env });
 }
 const at = (words: string) => calls().findIndex((call) => call.includes(words));
-const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m, "");
+const unmarked = (manifest: string) => manifest.replace(/unset\.sh\/member-locks: [a-z-]+,? ?/, "");
+const withoutApprovals = (manifest: string) => manifest.replace(/unset\.sh\/plugin-source: [a-z-]+/, "");
 
 test.each([
   { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
@@ -310,6 +323,42 @@ test("deploy.sh replaces the API's copies one after the other when both take the
   expect(await deployBeside("leases")).toMatchObject({ code: 0, err: "" });
   expect(at("delete deployment/api")).toBe(-1);
   expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
+});
+
+test.each([
+  {
+    how: "a release that asks for approvals, over one from before them",
+    plugins: "",
+    mark: undefined,
+    offered: "package",
+  },
+  { how: "a rollback to one from before them", plugins: undefined, mark: withoutApprovals, offered: "" },
+])(
+  "$how: every running API is gone before anything it reads is changed, and only what is approved is offered",
+  async ({ plugins, mark, offered }) => {
+    const ids = JSON.stringify({ data: { PLUGIN_PACKAGES: "package" } });
+    const { code, out, err } = await deployBeside("leases", mark, plugins, { FAKE_IDS: ids });
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    expect(out).toContain("Stopping the running API: its plugins");
+    const order = [
+      "create configmap deploy-lock",
+      "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+      "secrets.sh",
+      "-l unset.sh/phase=config ",
+      "-l unset.sh/phase=app ",
+    ].map(at);
+    expect(order).not.toContain(-1);
+    expect(order).toEqual(order.toSorted((a, b) => a - b));
+    const lists = calls().flatMap((call) => /PLUGIN_PACKAGES=(.*)/.exec(call)?.slice(1) ?? []);
+    expect(new Set(lists)).toEqual(new Set([offered]));
+  },
+);
+
+test("deploy.sh changes nothing but the lock when it cannot read which plugins the running API offers", async () => {
+  const { code, err } = await deployBeside("leases", undefined, "unread");
+  expect(code).not.toBe(0);
+  expect(err).toContain("Could not read which plugins");
+  expect([at("delete deployment/api"), at("secrets.sh"), at("-l unset.sh/phase=")]).toEqual([-1, -1, -1]);
 });
 
 test("deploy.sh starts no new API when it cannot read what the running one takes", async () => {
@@ -368,6 +417,7 @@ describe("going back to a release with OpenFGA", () => {
   const OWN_DEPLOY = `#!/usr/bin/env bash
 set -euo pipefail
 k() { kubectl -n unset "$@"; }
+id() { echo "kept-$1"; }
 locked=""
 trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi' EXIT
 k create configmap deploy-lock --from-literal=deploying="$1" >/dev/null || {
@@ -375,6 +425,7 @@ k create configmap deploy-lock --from-literal=deploying="$1" >/dev/null || {
   exit 1
 }
 locked=yes
+echo "      - PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)" >> "$FAKE_LOG"
 k apply -f its-own
 echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
 `;
@@ -386,7 +437,7 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
     writeFileSync(settings, `${kept}${mode}\n`);
     writeFileSync(deploySh(), ownDeploy);
     const api = readFileSync(join(repo, API), "utf8");
-    writeFileSync(join(repo, API), unmarked(api));
+    writeFileSync(join(repo, API), withoutApprovals(unmarked(api)));
     const commit_ = commit();
     writeFileSync(join(repo, API), api);
     writeFileSync(settings, kept);
@@ -413,6 +464,13 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
       "delete configmap deploy-lock",
     ]);
     expect(out).toContain(`its own deploy.sh: ${back}, CONTEXT=ours`);
+    // It asks nobody which plugin is approved, so it is given none to offer.
+    expect(
+      calls()
+        .filter((call) => call.includes("PLUGIN_PACKAGES="))
+        .at(-1)
+        ?.trim(),
+    ).toBe("- PLUGIN_PACKAGES=");
     expect(code).toBe(0);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
@@ -430,8 +488,11 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
     expect(changes()[0]).toContain("create configmap deploy-lock");
   });
 
-  test("stops nothing when that release takes its lock in another way", async () => {
-    const other = OWN_DEPLOY.replace("k create configmap deploy-lock", "k create configmap other-lock");
+  test.each([
+    ["takes its lock in another way", "k create configmap deploy-lock", "k create configmap other-lock"],
+    ["lists its plugins in another way", "PLUGIN_PACKAGES=$(id PLUGIN_PACKAGES)", "PLUGIN_PACKAGES=$(cat packages)"],
+  ])("stops nothing when that release %s", async (_how, known, unknown) => {
+    const other = OWN_DEPLOY.replace(known, () => unknown);
     const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", undefined, other)));
     expect(code).not.toBe(0);
     expect(err).toContain("in a way this one does not know");
