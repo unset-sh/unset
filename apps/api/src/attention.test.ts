@@ -1,7 +1,7 @@
 // When the check that tells a person speaks up (attention.ts): from which number on, only for what lasts, and never
 // "all well" when the numbers are missing.
 import { describe, expect, test } from "bun:test";
-import { lasting, signsIn } from "./attention.ts";
+import { lasting, lastingAt, signsIn } from "./attention.ts";
 
 const WELL = { status: "ok", certDaysLeft: 60, queueAway: 0, jobsExhausted: 0, pagesOldestS: 0, graphOldestS: 0 };
 const names = (body: Record<string, unknown>, status = 200) => [...signsIn({ status, body }).keys()];
@@ -58,6 +58,30 @@ describe("lasting", () => {
     const { told, looks } = looking([{ ...WELL, queueAway: 1 }, WELL]);
     expect(await told).toEqual([]);
     expect(looks()).toBe(2);
+  });
+});
+
+describe("copies in other pods", () => {
+  const none = () => Promise.resolve();
+  const answers = (bodies: Record<string, Record<string, unknown> | undefined>) => (_port: number, host: string) => {
+    const body = bodies[host];
+    return Promise.resolve(body === undefined ? undefined : { status: 200, body });
+  };
+
+  test("each_copy_of_each_service_is_asked_and_named_by_its_service_alone", async () => {
+    const copies: Record<string, string[]> = { api: ["10.0.0.1", "10.0.0.2"], indexer: ["10.0.0.3"] };
+    const ask = answers({ "10.0.0.1": WELL, "10.0.0.2": { ...WELL, queueAway: 1 }, "10.0.0.3": WELL });
+    const told = await lastingAt(["api", "indexer"], 8081, none, (name) => Promise.resolve(copies[name] ?? []), ask);
+    expect(told).toEqual(["api: queueAway: 1, the queue does not answer: no uploads and no background jobs"]);
+  });
+
+  test("a_service_with_no_copy_is_a_sign_and_one_that_comes_back_is_none", async () => {
+    expect(await lastingAt(["api"], 8081, none, () => Promise.resolve([]), answers({}))).toEqual([
+      "api: health: no answer",
+    ]);
+    let asked = 0;
+    const later = () => Promise.resolve((asked += 1) > 1 ? ["10.0.0.1"] : []);
+    expect(await lastingAt(["api"], 8081, none, later, answers({ "10.0.0.1": WELL }))).toEqual([]);
   });
 });
 

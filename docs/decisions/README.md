@@ -99,6 +99,7 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   wins and a missing record ends nothing. Off until accepted.
 - 0035: a member's private choices are one record with optional sections, `sh.unset.preferences`; every save takes the
   record's one lock and says only what it changes.
+- 0036: the health answers stay on loopback unless a setting opens them; on K3s one pod may ask, by a network rule.
 
 ## Organisation records
 

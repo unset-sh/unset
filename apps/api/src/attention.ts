@@ -1,8 +1,19 @@
 // Says whether somebody has to act, from the numbers in this container's own health answer. A scheduler outside runs it
 // and tells a person when it fails (the staging README, "Health, metrics and alerts"):
 //   bun --no-env-file src/attention.ts
-// It prints one line for each sign, with a number and nobody's name, and ends with 1 when there is one.
-import { askProbe, bootOrExit, CERT_WARN_DAYS, defineConfig, int, type ProbeAnswer } from "@unset-sh/server-kit";
+// It prints one line for each sign, with a number and nobody's name, and ends with 1 when there is one. On Kubernetes it
+// runs in a pod of its own, and ATTENTION_HOSTS names the services whose copies it asks there (docs/decisions/0036).
+import { lookup } from "node:dns/promises";
+import {
+  askProbe,
+  bootOrExit,
+  CERT_WARN_DAYS,
+  defineConfig,
+  int,
+  list,
+  type ProbeAnswer,
+  str,
+} from "@unset-sh/server-kit";
 
 /** The number in the health answer, from what value somebody has to act, and what it means. */
 const SIGNS: readonly { readonly name: string; readonly from: number; readonly means: string }[] = [
@@ -52,13 +63,46 @@ export async function lasting(
   return [...found.values()];
 }
 
-if (import.meta.main) {
-  // This key alone, as config.ts declares it: the app's whole config would open every secret for one number.
-  const { PROBE_PORT: port } = bootOrExit(defineConfig({ PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }) }));
-  const wrong = await lasting(
-    () => askProbe(port),
-    () => Bun.sleep(60_000),
+/** The address of each copy of `service` that runs now; none when it has none. */
+const copiesOf = (service: string): Promise<string[]> =>
+  lookup(service, { all: true, family: 4 }).then(
+    (found) => found.map(({ address }) => address),
+    () => [],
   );
+
+/** The lasting signs at every copy of `services`, each with its service's name: an address says nothing to a person. */
+export async function lastingAt(
+  services: readonly string[],
+  port: number,
+  pause: () => Promise<void>,
+  copies: (service: string) => Promise<readonly string[]> = copiesOf,
+  ask: (port: number, host: string) => Promise<ProbeAnswer | undefined> = askProbe,
+): Promise<string[]> {
+  const atEach = services.map(async (service) => {
+    const first = await copies(service);
+    // One that is not there yet, or no more, is looked for again each time.
+    const anyCopy = async () => {
+      const [found] = await copies(service);
+      return found === undefined ? undefined : ask(port, found);
+    };
+    const looks = first.length === 0 ? [anyCopy] : first.map((host) => () => ask(port, host));
+    const found = (await Promise.all(looks.map((look) => lasting(look, pause)))).flat();
+    return [...new Set(found)].map((sign) => `${service}: ${sign}`);
+  });
+  return (await Promise.all(atEach)).flat();
+}
+
+if (import.meta.main) {
+  // These keys alone, as config.ts declares the port: the app's whole config would open every secret for one number.
+  const { PROBE_PORT: port, ATTENTION_HOSTS: services } = bootOrExit(
+    defineConfig({
+      PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
+      ATTENTION_HOSTS: list(str({ pattern: /[a-z][a-z0-9-]*/ }), { default: [] }),
+    }),
+  );
+  const pause = () => Bun.sleep(60_000);
+  const wrong =
+    services.length > 0 ? await lastingAt(services, port, pause) : await lasting(() => askProbe(port), pause);
   process.stdout.write(wrong.length === 0 ? "nothing to do\n" : `${wrong.join("\n")}\n`);
   process.exit(wrong.length === 0 ? 0 : 1);
 }
