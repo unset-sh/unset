@@ -7,6 +7,7 @@ import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import { untilStopped } from "../shared/change-time.ts";
 import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
 import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
@@ -70,9 +71,9 @@ function visitPorts(
   const { published, tell, untell } = ports;
   return {
     ...ports,
-    serialize: (did, work) => {
+    serialize: (did, work, about) => {
       signal.throwIfAborted();
-      return lease.run(did, work, async () => !signal.aborted && (await stays(me)));
+      return lease.run(did, work, async () => !signal.aborted && (await stays(me)), about);
     },
     own: asking(ports.own, "put", "remove"),
     foreign: asking(ports.foreign, "create", "put", "remove"),
@@ -119,7 +120,9 @@ export function wireGraphJob(
         return true;
       },
       reconcile: (did, place, signal) =>
-        createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place),
+        untilStopped(signal, VISIT_MS, () =>
+          createGraph(visitPorts(ports, hold, eligibility, did, signal)).reconcile(did, place),
+        ),
       report: (ok, tries) =>
         ok ? log.info("graph.sync_done", { attempt: tries }) : log.warn("graph.sync_failed", { attempt: tries }),
     },

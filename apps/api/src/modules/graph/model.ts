@@ -83,5 +83,5 @@ export const GraphRefused = {
   /** A new member used today's follows or friend requests (GET /me/trust). */
   429: Problem(429, ["new_member_limit"]),
   502: Problem(502, ["failed"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "trust_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "trust_unavailable"]),
 } as const;

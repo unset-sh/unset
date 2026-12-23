@@ -10,6 +10,8 @@
 // Unset stores none of this, only what a member ended until the records say so too (./ended.ts): the inbox is read when the member opens it, and the notices in it bring the
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
+import { isBusy } from "../../shared/busy.ts";
+import type { TurnFor } from "../../shared/documents/page-lease.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { asOneView } from "../../shared/one-view.ts";
 import { createBlocks } from "./blocks.ts";
@@ -101,14 +103,17 @@ export function createGraph(ports: GraphPorts) {
 
   // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
   const locked =
-    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>, about?: TurnFor) =>
     async (me: Did, ...args: Args): Promise<Outcome<T>> => {
       try {
-        return ports.serialize ? await ports.serialize(me, () => operation(me, ...args)) : await operation(me, ...args);
-      } catch {
-        return fail("failed");
+        const work = () => operation(me, ...args);
+        return ports.serialize ? await ports.serialize(me, work, about) : await work();
+      } catch (error) {
+        return fail(isBusy(error) ? "busy" : "failed");
       }
     };
+  /** The same, for what only takes away. */
+  const lockedToEnd = (operation: (me: Did) => Promise<Outcome>) => locked(operation, { removal: true });
   /**
    * A read of what one member's own records say now, which no lock makes truer. Others ask it about a member too, and
    * that member's server may be slow, so it holds none.
@@ -117,10 +122,10 @@ export function createGraph(ports: GraphPorts) {
     <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
-  const unchoose = removals.remove(["remove_chosen"], locked);
+  const unchoose = removals.remove(["remove_chosen"], lockedToEnd);
   /** Ends a relationship, and brings the public copies in line. */
   const ending = (work: (me: Did) => Promise<Outcome>) =>
-    locked(async (me: Did) => {
+    lockedToEnd(async (me: Did) => {
       const done = await work(me);
       return done.ok ? publish(me) : done;
     });
@@ -138,14 +143,17 @@ export function createGraph(ports: GraphPorts) {
       operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
     ) =>
     (me: Did, other: Did, watching: Watch, ...args: Args): Promise<Outcome<T>> =>
-      locked(async () => {
-        const first = await removals.finishFirst(me, other, action);
-        if (!first.ok) return first;
-        // Whoever asked was active then, and may no longer be after the wait for the lock.
-        if (!(await ports.active(me))) return fail("failed");
-        // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
-        return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
-      })(me);
+      locked(
+        async () => {
+          const first = await removals.finishFirst(me, other, action);
+          if (!first.ok) return first;
+          // Whoever asked was active then, and may no longer be after the wait for the lock.
+          if (!(await ports.active(me))) return fail("failed");
+          // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
+          return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
+        },
+        { other },
+      )(me);
   const lettingIn = <Args extends readonly unknown[], T>(
     action: EndedAction,
     operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
@@ -210,7 +218,7 @@ export function createGraph(ports: GraphPorts) {
       const blocked = await shutOut(me, other);
       if (!blocked.ok) return blocked;
       // Not once the member has lifted it again meanwhile.
-      const chat = await locked(async () => {
+      const chat = await lockedToEnd(async () => {
         const held = await ctx.blocked(me, other);
         return held.ok && !held.value ? OK : graph.blockInChat(me, other);
       })(me);

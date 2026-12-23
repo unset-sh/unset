@@ -14,12 +14,14 @@ import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { eachInChangeTime, fetchInTime } from "../shared/change-time.ts";
+import { memberTurns } from "./member-turns.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
 import { createPreferences, publishedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
@@ -62,7 +64,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     identity,
   } = deps;
   const spaces = memberSpaces(pdsCall, log);
-  const spaceFetch = libraryFetch(guard);
+  const turns = memberTurns(deps);
+  const spaceFetch = fetchInTime(libraryFetch(guard));
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined
       ? undefined
@@ -100,7 +103,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   };
   const spaceReader = onePerCall(readerOptions);
   // Not on graphLockPool: work there may hold all of its connections while its notices ask for this lock.
-  const preferencesRecord = memberPreferencesRecord(pdsCall, { pool: memberServerLockPool, log });
+  const preferencesRecord = memberPreferencesRecord(pdsCall, turns, memberServerLockPool);
   // Which senders' notifications the member wants shown and counted, from their private space, as last read.
   const notificationSettings = memberNotificationSettings(
     preferencesRecord,
@@ -124,18 +127,18 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
   // One change at a time to whom a member follows, admits or blocks, in every process. Only
   // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
   // process keeps.
-  const lease = createPageLease(
-    lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
-  );
+  const lease = createPageLease(turns(graphLockPool, LockNamespace.graph, { leaves: 1, removalsLeave: 0 }));
   const leasedCall = underLease(pdsCall, lease);
-  const graph = createGraph({
+  const requests = createGraph({
     ...ports,
     ...memberSpaces(leasedCall, log),
-    serialize: lease.run,
+    serialize: (did, work, about) => lease.run(did, work, undefined, about),
     // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
     // waits for the member's list in chat and closes it after (./chat-accounts.ts).
     chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),
   });
+  // One change may take several turns, which share its time.
+  const graph = eachInChangeTime(requests);
   const job = wireGraphJob(
     {
       log,
@@ -143,7 +146,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: lockOn({ pool: memberServerLockPool, log }, LockNamespace.graph),
+      // It leaves a place to the members' own changes, and one more to those whose server is ours.
+      hold: turns(memberServerLockPool, LockNamespace.graph, { leaves: 1, job: true }),
       memberUser,
       pdsOf: (did) => identity.pdsOf(did),
     },

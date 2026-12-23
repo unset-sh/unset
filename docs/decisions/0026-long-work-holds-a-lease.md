@@ -67,15 +67,32 @@ in the manifest too.
 
 Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
 waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
-the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up
-bookmarks, community tabs, preferences, follows and blocks, and the graph job of others, but no saved page that has the
-fence. They can also hold up others' sign-ins, last sign-outs and account deletions: three such turns at once have all
-connections of `sign-in-lock`, and two erasures those of `erasure-lock`. A plugin's install or removal and a request to
-delete the account hold a lease, so no slow server keeps others from those. A request waits up to 20
-seconds for a connection, apart from the time it waits for others' work on the same thing, so other members' work never
-reads as "another change is being saved" on one's own page. A page saved with a sign-in from before the
-fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
-in vain, until those members have signed in again.
+the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). They can also hold
+up others' sign-ins, last sign-outs and account deletions: three such turns at once have all connections of
+`sign-in-lock`, and two erasures those of `erasure-lock`. A plugin's install or removal and a request to delete the
+account hold a lease, so no slow server keeps others from those.
+
+Follows, friends, blocks, lists, preferences, bookmarks and community tabs share their places so that slow servers do not
+hold up everyone (`apps/api/src/wiring/member-turns.ts`):
+
+- **A change has 20 seconds,** tries again and its waits for a place included. Then every request it has open ends, and
+  it fails. A visit of the graph job has five minutes instead, since a member may have many records, and its requests end
+  as soon as the job is stopped.
+- **A server that is not ours has one place at a time** in each pool, whether it is the member's or that of the person
+  they follow. Ours is the one in `SIGN_UP_SERVER`; without that setting no server has a share. Servers nobody can name
+  count as one. The graph job counts its visits apart from the requests.
+- **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, and members on other
+  servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
+  one, and two for a member on another server.
+- **Who gets no place in three seconds is told `busy`,** and nothing was changed. A block or removal is on record by then
+  and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
+
+So members on one other server take turns in each API copy, also when that server is well, and at most one member on
+another server at a time follows or befriends someone there. Both pools can grow if that is felt.
+
+A page saved with a sign-in from before the fence keeps a connection of the second pool for all of its change, for up to
+five minutes, and waits up to 20 seconds for it. It leaves one place, but a few of them on slow servers still make
+bookmarks and preferences of members on other servers `busy`, until those members have signed in again.
 
 One API copy may open 25 connections as `backend`, and that role may hold 112. During a rollout two copies that are
 stopping may live on beside two new ones, and those four may open 100. Kubernetes does not count a copy that is

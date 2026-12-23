@@ -32,6 +32,8 @@ export function createPageTurns(
   const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, {
     waitMs,
     queueMs: REQUEST_QUEUE_MS,
+    // A change to a whole page may take minutes.
+    share: { servers: [], leaves: 1 },
   });
 
   /**

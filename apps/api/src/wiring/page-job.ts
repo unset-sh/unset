@@ -120,7 +120,7 @@ export function wirePageJob(
     log,
     pool,
     pageChanges,
-    pageLease: { held: pageLease.held, run: (did, ...work) => levelTurns.run(did as Did, ...work) },
+    pageLease: { held: pageLease.held, run: (did, work, goesOn) => levelTurns.run(did as Did, work, goesOn) },
     finishPage,
     confirmPage,
     unpublished,

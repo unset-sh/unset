@@ -19,6 +19,12 @@ import { testDeps } from "../app-tests/test-deps/index.ts";
 import { wireTabLease } from "./communities.ts";
 import { startGroupHost } from "./test-group-host.ts";
 
+/** Nobody knows a server as ours, so nobody has to leave places for it. */
+const NO_SHARE = {
+  config: { SIGN_UP_SERVER: undefined },
+  identity: { pdsOf: () => Promise.resolve(new URL("https://pds.example")) },
+};
+
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 
 /** A community is made through the host each time, some seconds on a machine that emulates its processor. */
@@ -46,7 +52,7 @@ type Answered = {
 
 /** The API as `who` uses it; `between` sees each request to the host first. */
 function api(between?: Parameters<typeof host.through>[0]) {
-  const lease = wireTabLease({ log: silent, memberServerLockPool: locks });
+  const lease = wireTabLease({ log: silent, memberServerLockPool: locks, ...NO_SHARE });
   const fetch = host.through(between);
   const options = { url: host.url, did: host.did, identity: host.identity, pdsCall: host.pdsCall, fetch };
   const acting = { ...options, asGroup: host.asGroup(fetch), stillHeld: lease.stillHeld };

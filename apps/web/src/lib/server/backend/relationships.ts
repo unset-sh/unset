@@ -37,6 +37,7 @@ const GRAPH = {
   new_member_limit: "graph.new_member_limit",
   trust_unavailable: "graph.unavailable",
   not_found: "http.not_found",
+  busy: "graph.unavailable",
   failed: "graph.unavailable",
   pds_unreachable: "graph.unavailable",
   authorization_unavailable: "graph.unavailable",

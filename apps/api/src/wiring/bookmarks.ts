@@ -1,16 +1,19 @@
 // Bookmarks in the member's private space, each member's changes taking turns across replicas.
 import { LIMITS } from "@unset-sh/plugin-contract";
 import { createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
-import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createBookmarks } from "../modules/bookmarks/service.ts";
+import { memberTurns, type TurnStores } from "./member-turns.ts";
 import { pluginBookmarkLimit } from "./plugin-bookmarks.ts";
 import type { Stores } from "./stores.ts";
 
-type BookmarkDeps = Pick<Stores, "log" | "pdsCall" | "queueValkey" | "memberServerLockPool">;
+type BookmarkDeps = TurnStores & Pick<Stores, "pdsCall" | "queueValkey" | "memberServerLockPool">;
 
-export const wireBookmarks = ({ log, pdsCall, queueValkey, memberServerLockPool }: BookmarkDeps) =>
-  createBookmarks({
+export function wireBookmarks(deps: BookmarkDeps) {
+  const { log, pdsCall, queueValkey, memberServerLockPool } = deps;
+  const turn = memberTurns(deps)(memberServerLockPool, LockNamespace.bookmarks);
+  return createBookmarks({
     own: createPrivateRecords(pdsCall),
     now: () => new Date().toISOString(),
     newKey: newRecordKey,
@@ -20,9 +23,7 @@ export const wireBookmarks = ({ log, pdsCall, queueValkey, memberServerLockPool 
         ? undefined
         : createNoticeLimit(queueValkey, LIMITS.bookmarksPerHour, "plugin-bookmarks"),
     ),
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: memberServerLockPool, log }, LockNamespace.bookmarks, did, work, {
-        keepAlive: true,
-        queueMs: REQUEST_QUEUE_MS,
-      }),
+    // A bookmark is one write, so nothing asks later whether the turn is still held; losing it is logged.
+    serialize: (did, work) => turn(did, work, () => undefined),
   });
+}
