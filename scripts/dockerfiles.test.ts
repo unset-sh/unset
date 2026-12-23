@@ -223,8 +223,7 @@ const testFiles = ["apps", "packages"]
   .flatMap((folder) => [...new Bun.Glob(`${folder}/*/src/**/*.ts`).scanSync({ cwd: ROOT, dot: true })])
   .filter((path) => /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$/.test(path));
 
-// The API's image has a test of its own (apps/api/scripts/image.test.ts).
-test.each(installing.filter((app) => app !== "api"))("%s's build context holds no test, check or fake", (app) => {
+test.each(installing)("%s's build context holds no test, check or fake", (app) => {
   const ignore = readFileSync(join(ROOT, "apps", app, "Dockerfile.dockerignore"), "utf8")
     .split("\n")
     .map((line) => line.trim())
