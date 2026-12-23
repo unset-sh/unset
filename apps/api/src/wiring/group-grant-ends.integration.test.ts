@@ -10,13 +10,14 @@ import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import type { MembershipPort } from "../modules/communities/contracts.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import { Relay } from "../libs/valkey/test-relay.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
-import { createGrantEndPass, wireGrantEnds } from "./group-grant-ends.ts";
+import { createGrantEndPass, createUnsavedGrantEnd, endingGrants, wireGrantEnds } from "./group-grant-ends.ts";
 import { until } from "./test-process.ts";
 
 const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
@@ -24,6 +25,7 @@ const OTHER = `did:plc:${"b".repeat(24)}` as Did;
 const GROUP = `did:plc:${"g".repeat(24)}`;
 const SECOND = `did:plc:${"h".repeat(24)}`;
 const MINUTE = 60_000;
+type Leave = NonNullable<MembershipPort>["leave"];
 const DAY = KEPT_MS / MINUTE;
 
 const sealerWith = (id: string, fill: number) => {
@@ -117,7 +119,7 @@ async function servers(answers: Record<string, () => Promise<Response>> = {}) {
       revoke: (grant, signal) => revoke(grant, AbortSignal.any([signal, AbortSignal.timeout(200)])),
       now: () => new Date(Date.now() + minutes * MINUTE),
     })(AbortSignal.timeout(30_000));
-  return { asked, pass };
+  return { asked, pass, revoke };
 }
 const never = () => new Promise<Response>(() => undefined);
 
@@ -204,21 +206,29 @@ test("someone who comes back never gets an old grant, and keeps the one they mad
   expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-new");
 });
 
-test("a grant under a key this copy lacks waits for one that has it; one that can't be opened goes", async () => {
+test("a grant that does not open waits for the key that opens it, also when a key id was used again", async () => {
   await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
   await leaves(MEMBER);
   const { asked, pass } = await servers();
   await pass(0, endsUnder(sealerWith("k2", 8)));
+  await pass(16, endsUnder(sealerWith("k1", 8)));
   expect(asked).toEqual([]);
   expect(await kept()).toBe("1");
-  await pass(20);
+  expect(logged).toEqual([
+    ["oauth.unseal_key_missing", { kind: "group_grant_end" }],
+    ["oauth.unseal_failed", { kind: "group_grant_end" }],
+  ]);
+  await pass(80);
   expect(asked).toEqual(["rt-one"]);
   expect(await kept()).toBe("0");
   const moved = sealer.sealJson({}, sealContext("app.group_grant_end.sealed", "another-row"));
   await admin(`INSERT INTO app.group_grant_end (id, sealed, expires_at)
     VALUES (gen_random_uuid(), '${moved}', now() + interval '1 day')`);
   await pass();
+  expect(await kept()).toBe("1");
+  await pass(DAY);
   expect(await kept()).toBe("0");
+  expect(logged.at(-1)).toEqual(["community.grant_unrevoked", { count: 1, reason: "expired" }]);
 });
 
 test("one the queue was away for past its 24 hours is counted, and goes once the queue is back", async () => {
@@ -256,4 +266,55 @@ test("no role but backend may read them", async () => {
       AND rolname <> (SELECT tableowner FROM pg_tables WHERE tablename = 'group_grant_end')
       AND has_any_column_privilege(rolname, 'app.group_grant_end', 'SELECT')`);
   expect(readers).toBe("backend");
+});
+
+test("leaving a community ends the grant on it alone, once the host has let the member go", async () => {
+  const { asked, pass } = await servers();
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
+  await grantsOf(OTHER).set(GROUP, grantAt("https://one.test", "rt-other"));
+  let answer: Awaited<ReturnType<Leave>> = { ok: false, failure: "last_admin" };
+  const leave: Leave = async () => answer;
+  const membership = endingGrants({ leave }, { log, ends: endsUnder() });
+  expect(await membership.leave(MEMBER, GROUP as Did)).toEqual(answer);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeDefined();
+  answer = { ok: true, value: null };
+  expect(await membership.leave(MEMBER, GROUP as Did)).toEqual(answer);
+  // Leaving again, as after an answer that was lost, changes nothing.
+  expect(await membership.leave(MEMBER, GROUP as Did)).toEqual(answer);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeUndefined();
+  expect(await grantsOf(MEMBER).get(SECOND)).toBeDefined();
+  expect(await grantsOf(OTHER).get(GROUP)).toBeDefined();
+  await pass();
+  expect(asked).toEqual(["rt-one"]);
+  expect(await kept()).toBe("0");
+});
+
+test("a member has left also when their grant could not be moved, which is logged", async () => {
+  const ends = { retireOne: () => Promise.reject(new TypeError("gone")) };
+  const leave: Leave = async () => ({ ok: true, value: null });
+  const membership = endingGrants({ leave }, { log, ends });
+  expect(await membership.leave(MEMBER, GROUP as Did)).toEqual({ ok: true, value: null });
+  expect(logged).toEqual([["community.grant_kept", { kind: "TypeError" }]]);
+});
+
+test("a grant that could not be saved is ended at once, or by the pass when its server does not answer", async () => {
+  const grant = endedGrantOf(grantAt("https://one.test", "rt-new"));
+  const at = await servers();
+  await createUnsavedGrantEnd({ log, ends: endsUnder(), revoke: at.revoke })(grant);
+  expect(at.asked).toEqual(["rt-new"]);
+  expect(await kept()).toBe("0");
+
+  const away = await servers({ "https://one.test": async () => new Response(null, { status: 503 }) });
+  await createUnsavedGrantEnd({ log, ends: endsUnder(), revoke: away.revoke })(grant);
+  expect(await kept()).toBe("1");
+  await at.pass();
+  expect(at.asked).toEqual(["rt-new", "rt-new"]);
+  expect(await kept()).toBe("0");
+  expect(logged).toEqual([["community.grant_revoked", { count: 1 }]]);
+
+  logged.length = 0;
+  const add = () => Promise.reject(new Error("Postgres is away"));
+  await createUnsavedGrantEnd({ log, ends: { add }, revoke: away.revoke })(grant);
+  expect(logged).toEqual([["community.grant_unrevoked", { count: 1, reason: "never_kept" }]]);
 });

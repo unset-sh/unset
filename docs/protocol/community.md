@@ -26,7 +26,9 @@ space and role records unset first drew up.
 
 unset holds no group's password or keys. To write as a group it holds an OAuth grant the group host issued when a
 member approved unset for that group; the host checks that member's roles at every write, under the group's write
-lock, and ends the grant when they leave or lose the role. unset.sh keeps no copy of the roles.
+lock, and ends the grant when they leave or are put out; unset ends its own copy when they leave. unset.sh keeps no copy
+of the roles. The host is not believed about who a group is: its DID document and handle are checked as anyone's are
+(`apps/api/docs/libs.md`, "Whether a community is the host's").
 
 ## Records
 
@@ -48,7 +50,8 @@ under a policy built from that list that also gives the editing role (`admin`) i
 - Founding: unset calls the host's `provisionGroup` for the signed-in person (unset's client is in the host's
   `PROVISIONING_CLIENTS`), which makes the group with them as founder and admin and signs unset in to it at once.
   Then unset ends the host-level founder status its admission gave (`removeFounder`, as one of the host's
-  `HOST_ADMINS`), so a member starts groups only through unset; the group and their admin role stay.
+  `HOST_ADMINS`), so a member starts groups through unset; the group and their admin role stay. A job ends it later when
+  the host did not answer. As an operator unset is shown no more of a closed community than any stranger.
 - Joining: `org.atgrp.config.joinPolicy` is `open`, `approval` or `invite`. The founder picks one on the founding
   form (open unless they choose), and `provisionGroup` writes it. An admin changes it on the community's settings page
   (`PATCH /communities/:actor`): unset writes the config record in the meta space as the group, with a token from
@@ -60,7 +63,8 @@ under a policy built from that list that also gives the editing role (`admin`) i
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
   Public space whose policy does not give that write refuses it ([Saving a tab](#saving-a-tab)). Someone
   who asks to join is told to try again while the host does not say how the community lets people in, so its questions
-  are never skipped. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  are never skipped. The host says it only to those who may read the meta space, so nobody asks through unset to join a
+  community that keeps its meta space to members. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
   private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
   the members space, which people asking to join cannot read, so it is not used for this.

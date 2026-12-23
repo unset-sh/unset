@@ -1,8 +1,8 @@
 // A community as anyone sees it, from unset's group host. The host names its own groups
-// (com.atproto.identity.resolveHandle) and shows one through org.atgrp.internal.getGroup by who asks: a caller who may
-// read its meta space gets its about record, with its avatar's CID, which is anyone while meta is publicRead. unset asks as itself, with
-// service auth signed by its #atproto key, so a visitor sees what any signed-in stranger would, and a community whose
-// meta is members-only shows only its handle.
+// (com.atproto.identity.resolveHandle), each checked against its own DID document (hosted.ts), and shows one through
+// org.atgrp.internal.getGroup by who asks: a caller who may read its meta space gets its about record, with its avatar's
+// CID, which is anyone while meta is publicRead. unset asks as itself, with service auth signed by its #atproto key, so a
+// visitor sees what any signed-in stranger would, and a community whose meta is members-only shows only its handle.
 import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { CommunityRead } from "../../../modules/communities/contracts.ts";
@@ -11,6 +11,7 @@ import { shownName } from "../../../shared/records/member-text.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { refusalOf } from "../pds/pds-errors.ts";
 import { publicClient } from "../pds/repo-client.ts";
+import type { HostedGroups } from "./hosted.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
 type Handle = com.atproto.identity.resolveHandle.$Params["handle"];
@@ -25,6 +26,8 @@ export type GroupDirectoryOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly identity: ServiceIdentity;
+  /** Whether a DID is a group of this host, by its own document. */
+  readonly hosted: HostedGroups;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
 };
@@ -63,21 +66,23 @@ export function createGroupDirectory(options: GroupDirectoryOptions) {
       if (resolved === null) return { ok: false, reason: "not_found" };
       const group = resolved.did;
       const auth = await options.identity.signServiceJwt({ aud: options.did, lxm: GET_GROUP, ttlS: AUTH_TTL_S });
-      const response = await get(GET_GROUP, { group }, auth);
+      const [response, own] = await Promise.all([get(GET_GROUP, { group }, auth), options.hosted(group)]);
       if (response.status >= 500) return { ok: false, reason: "unavailable" };
       if (!response.ok) return { ok: false, reason: "not_found" };
       const { group: view } = (await response.json()) as { group?: Record<string, unknown> };
       if (view === undefined || view.deactivated === true) return { ok: false, reason: "not_found" };
-      const did = text(view.did);
-      const handle = text(view.handle);
-      if (did !== group || handle === undefined) return { ok: false, reason: "not_found" };
+      if (view.did !== group) return { ok: false, reason: "not_found" };
+      if (!own.ok) return own;
+      // The verified handle, which is also the one asked for if a handle was.
+      const { handle } = own;
+      if (!actor.startsWith("did:") && actor.toLowerCase() !== handle) return { ok: false, reason: "not_found" };
       const displayName = text(view.displayName);
       const description = text(view.description);
       const avatar = text(view.avatar);
       return {
         ok: true,
         community: {
-          did: did as Did,
+          did: group as Did,
           handle,
           ...(displayName === undefined
             ? {}

@@ -18,8 +18,8 @@ import { createTrust } from "../shared/trust.ts";
 import { areFriends } from "../modules/graph/friendships.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
+import type { HeldPictures } from "./held-pictures.ts";
 import type { Stores } from "./stores.ts";
-import type { Uploads } from "./uploads.ts";
 
 /** How long a member's report of an account stands as their one open report of it. */
 const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
@@ -27,7 +27,7 @@ const REPORT_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 export async function wireModeration(
   { config, log, pool, guard, pdsCall, authDatabase, queueValkey, publicProfiles }: Stores,
   { memberLists, graph }: Pick<GraphWiring, "memberLists" | "graph">,
-  { serviceReports }: Uploads,
+  { reports: serviceReports }: HeldPictures,
 ) {
   const dailyCounts = queueValkey === undefined ? createLocalDailyCounts() : createDailyCounts(queueValkey);
   // The standing in Postgres, today's allowances in the queue Valkey (or this process without it), and the ways to
