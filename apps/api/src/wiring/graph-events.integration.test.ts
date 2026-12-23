@@ -26,10 +26,13 @@ describe("what one member does to another, delivered again", () => {
   type Sent = Parameters<GraphPorts["tell"]>;
   type Taken = Parameters<NonNullable<GraphPorts["untell"]>>;
 
-  /** The graph over the real inboxes of `A` and `B`, with everything it sent there, to send again. */
-  async function sending() {
+  /**
+   * The graph over the real inboxes of `A` and `B`, with everything it sent there, to send again. The API's clock is
+   * `aheadMs` ahead of Postgres's.
+   */
+  async function sending(aheadMs = 0) {
     const [userId = "", otherId = ""] = await signUp((text) => postgres.sql(database, text), B, A);
-    const store = createNotificationStore(backend);
+    const store = createNotificationStore(backend, () => Date.now() + aheadMs);
     const notices = graphNotices({
       log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
       memberUser: async (did) => (did === B ? userId : otherId),
@@ -45,7 +48,7 @@ describe("what one member does to another, delivered again", () => {
     const graph = createGraph({
       ...ports,
       // The inbox keeps the real time.
-      now: () => new Date().toISOString(),
+      now: () => new Date(Date.now() + aheadMs).toISOString(),
       tell: async (...what) => {
         sent.push(what);
         const first = onTheWay;
@@ -173,6 +176,37 @@ describe("what one member does to another, delivered again", () => {
     await graph.answer(A, B, true);
     expect(await inbox()).toEqual([]);
   });
+
+  /** By another app: what names it is no id unset can use as a key. */
+  const nameless = (createdAt = new Date().toISOString()) => ({
+    $type: FRIEND,
+    subject: B,
+    state: "pending",
+    requestId: "a b",
+    createdAt,
+  });
+
+  test.each([
+    ["behind", -2_000],
+    ["ahead", 2_000],
+  ])(
+    "a request without an id is taken back, and the next one is not, by an API whose clock is %s",
+    async (_how, by) => {
+      const { graph, ports, inbox, loseWithdrawals, late } = await sending(by);
+      await ports.own.put(A, FRIEND, B, nameless());
+      await graph.ask(A, B, "friend");
+      await graph.end(A, B, "friend");
+      expect(await inbox()).toEqual([]);
+      await ports.own.put(A, FRIEND, B, nameless());
+      await graph.ask(A, B, "friend");
+      loseWithdrawals(true);
+      await graph.end(A, B, "friend");
+      await later(25);
+      await graph.ask(A, B, "friend");
+      await late();
+      expect(await inbox()).toEqual(["friend_request"]);
+    },
+  );
 
   test.each(["withdrawn", "declined"])("a request without an id that is %s late leaves the next one", async (how) => {
     const { graph, ports, inbox, loseWithdrawals, late } = await sending();
