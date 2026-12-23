@@ -3,10 +3,10 @@
 // nothing sweeps. The cache (deploy/services/valkey) keeps nothing on disk and evicts the least recently used keys when
 // full, so a restart or memory pressure can lose a draft, and the member uploads again.
 // A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
-// only ever found by its owner. What one account can store is bounded by a count per member and UTC day, on the queue
+// only ever found by its owner. What one account can have converted and stored is bounded by a count per member and UTC day, on the queue
 // Valkey: the cache may evict a count, and a restart would forget it.
 import type { ValkeyClient } from "./client.ts";
-import { countOne } from "./counter.ts";
+import { countOne, uncountOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../modules/image/served.ts";
 import type { ConvertedImage } from "../../shared/records/image.ts";
@@ -14,7 +14,7 @@ import type { DraftStore, StillSignedIn } from "../../modules/image/upload.ts";
 
 /** How long a draft lasts. */
 const DAY_S = 24 * 60 * 60;
-/** Drafts one member may make a day: 50 at 1.5 MB is at most 75 MB of memory per member. */
+/** Pictures one member may send a day, refused ones too: 50 at 1.5 MB is at most 75 MB of memory per member. */
 const DRAFTS_A_DAY = 50;
 
 export function createDraftStore(
@@ -25,15 +25,19 @@ export function createDraftStore(
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
   return {
-    async put(did, image: ConvertedImage, stillSignedIn: StillSignedIn) {
-      const made = await countOne(queue, `image-drafts-day:${did}:${utcDay(now())}`, DRAFTS_A_DAY, KEEP_DAY_MS);
+    async start(did) {
+      const day = `image-drafts-day:${did}:${utcDay(now())}`;
+      const made = await countOne(queue, day, DRAFTS_A_DAY, KEEP_DAY_MS);
       if (!made.ok) return { ok: false, code: "too_many" };
-      const id = crypto.randomUUID();
-      // Last before the file is stored, as each command above may have waited.
-      if (!(await stillSignedIn())) return { ok: false, code: "no_session" };
-      await cache.set(file(did, id), image.webp, "EX", DAY_S);
-      await cache.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
-      return { ok: true, id };
+      const keep = async (image: ConvertedImage, stillSignedIn: StillSignedIn) => {
+        const id = crypto.randomUUID();
+        // Last before the file is stored, as the conversion may have taken long.
+        if (!(await stillSignedIn())) return { ok: false, code: "no_session" } as const;
+        await cache.set(file(did, id), image.webp, "EX", DAY_S);
+        await cache.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
+        return { ok: true, id } as const;
+      };
+      return { ok: true, draft: { keep, giveBack: () => uncountOne(queue, day) } };
     },
     async take(did, id) {
       const [webp, size] = await Promise.all([cache.getBuffer(file(did, id)), cache.get(pixels(did, id))]);

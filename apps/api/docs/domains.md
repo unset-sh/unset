@@ -401,8 +401,9 @@ without those cards.
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
-([Limits](libs.md#limits)).
+by the PDS, so an abandoned upload stays on our side. A member sends at most 50 pictures a UTC day
+([Limits](libs.md#limits)), counted before the worker has them: one it refuses or fails on counts too, and one it had no
+place for does not.
 
 Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
 out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
@@ -438,16 +439,25 @@ gets their own private pictures, to see, move or remove them. Ozone cannot label
 labels that count are the account's and those of a public copy under the same key.
 
 An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
-(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
-profile, the file and the check, so a removed or blocked avatar is gone at once.
+(`libs/image-worker/kept.ts`). Avatars not kept yet, members' and communities', are converted one at a time: at most 16
+are under way in an API process, each account has one of them, and one waits at most 5 seconds. The worker's two places
+are for uploads alone. It converts an avatar only while no upload is there, and stops it for the first that comes
+(apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
+keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
+asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
 
 ### The known-abuse screen
 
 The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
-ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
-against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
-and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
-the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+ones are all covered. The worker answers the PDQ hashes of the very WebP it wrote, and the API matches them in memory
+against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match.
+A picture without transparency has one hash. One with transparency has three, of its stored colours, on white and on
+black, and any of them can match, so it is judged as people see it on a light or a dark page. A faint picture is judged
+by the quality it has with its contrast stretched. A hash of quality under 50 after that matches nothing: the picture is
+close to one plain colour or a plain slope. No picture or hash leaves unset for this check. A picture reused from
+the library is screened the same way; the worker only hashes it, and the stored file is kept as it is. Pictures are
+screened when they are added or reused, not again later: a published one is not looked at when the list or the hashing
+changes.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
@@ -592,7 +602,7 @@ allowance is a counter in Valkey that expires after two days (`libs/valkey/daily
 only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
 ([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
 charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
-worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+worker is busy or down or the day's 50 pictures are used. A picture the check refused stays charged. An action that was not
 charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the

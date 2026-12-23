@@ -112,7 +112,7 @@ function api() {
         check: async () => check,
         convert: async () => {
           await converting();
-          return { ok: true, image: { webp: WEBP, width: 10, height: 20 }, pdq: { hash, quality: 100 } };
+          return { ok: true, image: { webp: WEBP, width: 10, height: 20 }, pdqs: [{ hash, quality: 100 }] };
         },
         screen: createPictureScreen({
           list: parseHeldList(`${LISTED} test-list`),
