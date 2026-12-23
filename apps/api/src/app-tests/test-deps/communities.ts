@@ -18,6 +18,7 @@ export const communityDefaults = {
     setAvatar: unused("membership.setAvatar"),
   },
   memberHandle: () => Promise.resolve({ status: "unavailable" as const }),
+  inactiveAmong: () => Promise.resolve(new Set<never>()),
   tabs: unused("tabs"),
   tabStore: unused("tabStore"),
   tabLease: { run: (_tab, save) => save(), guard: (repo) => repo },

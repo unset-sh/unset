@@ -631,6 +631,71 @@ describe("a member and their communities", () => {
       });
     });
 
+    test("are left out while the host of their account does not serve it, without a word, and are let in by nobody", async () => {
+      const admitted: Did[] = [];
+      const port = membership({
+        members: async () => ({
+          ok: true,
+          value: { members: [VERIFIED, LAPSED].map((did) => ({ did, roles: ["member"] })), cursor: "next" },
+        }),
+        joined: async () => ({
+          ok: true,
+          value: { joined: [VERIFIED, LAPSED].map((did) => ({ did, createdAt: at })), more: false },
+        }),
+        standing: async () => ({
+          ok: true,
+          value: {
+            status: "member",
+            admits: true,
+            tabs: ["public", "members", "admins"],
+            requests: [VERIFIED, LAPSED].map((did) => ({ did, createdAt: at })),
+          },
+        }),
+        answer: async (_member, _group, requester) => (admitted.push(requester), { ok: true, value: null }),
+      });
+      const away = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: ownWrites,
+          communities: riders,
+          memberHandle: async (did) => verdicts.get(did) ?? { status: "invalid" },
+          membership: port,
+          inactiveAmong: async (dids) => new Set(dids.filter((did) => did === LAPSED)),
+        }),
+      );
+      const riding = "/communities/riders.c.unset.test";
+      const answer = async (path: string) => (await call(away, "GET", path)).json();
+      const dee = { did: VERIFIED, handle: "dee.unset.test" };
+      expect(await answer(`${riding}/members`)).toEqual({ data: [{ ...dee, roles: ["member"] }], cursor: "next" });
+      expect(((await answer(`/me${riding}`)) as { requests: unknown }).requests).toEqual([{ ...dee, createdAt: at }]);
+      expect(await answer(`${riding}/activity`)).toEqual({
+        data: [
+          { kind: "joined", ...dee, at },
+          { kind: "asked", ...dee, at },
+        ],
+      });
+      expect((await call(away, "PUT", `${riding}/members/${LAPSED}`)).status).toBe(403);
+      // Turning them down only takes away.
+      expect((await call(away, "DELETE", `${riding}/requests/${LAPSED}`)).status).toBe(204);
+      expect(admitted).toEqual([LAPSED]);
+      expect((await call(away, "PUT", `${riding}/members/${VERIFIED}`)).status).toBe(204);
+    });
+
+    test("cannot be listed while nobody can say who is away", async () => {
+      const unsure = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: ownWrites,
+          communities: riders,
+          membership: membership({
+            members: async () => ({ ok: true, value: { members: [{ did: VERIFIED, roles: ["member"] }] } }),
+          }),
+          inactiveAmong: () => Promise.reject(new Error("the database is down")),
+        }),
+      );
+      expect((await call(unsure, "GET", "/communities/riders.c.unset.test/members")).status).toBe(500);
+    });
+
     test("are named so in the requests waiting and in the activity too", async () => {
       const standing = (await read("/me/communities/riders.c.unset.test")) as { requests: unknown };
       expect(standing.requests).toEqual(named.map((each) => ({ ...each, createdAt: at })));
