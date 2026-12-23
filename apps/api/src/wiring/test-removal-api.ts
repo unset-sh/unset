@@ -59,7 +59,9 @@ export function removalApi(options: RemovalApiOptions) {
       members: createMembers(pool),
       privatePages: { read: () => Promise.resolve({ ok: true, cards: [] }) },
       audiencePages,
-      libraryImages: {
+      // The picture is on a card for an audience, so its file is in the owner's private space and nowhere else.
+      libraryImages: { read: () => Promise.resolve({ ok: false, reason: "not_found" }) } as never,
+      privateImages: {
         read: async () => {
           await pictureRead();
           return { ok: true, bytes: new Uint8Array([1]) };
