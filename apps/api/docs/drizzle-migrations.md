@@ -104,14 +104,17 @@ The chat door makes no such check.
 While the release from before `notice_arrival` (2026-12-23) still runs beside a later one, a notice it is storing at that
 moment can count as seen before it was shown. A new environment starts empty and has no such moment.
 
-The same check reads who may take an advisory lock. Postgres gives that to every login, and only the superuser can take
-it back, so the step that makes the database does (`packages/db/src/advisory-locks.ts` lists the rights), and a migration
-gives each process its own:
+The same check reads what each login may do. Postgres lets every login take any advisory lock and store large objects, which
+belong to no table, so that no deletion or export would find them. Only the superuser can take that back, so the step that
+makes the database does (`packages/db/src/public-rights.ts` lists the rights), and a migration gives each process the locks
+it needs:
 
-- **A login lacks a right its work needs:** `database.schema_refused` with `locks_refused`, exit 1.
-- **A login has more than it needs,** as in a database where the step did not run: the process logs the error
-  `database.locks_open` with the number of rights and starts. Run
-  [`close-advisory-locks.sql`](../../../deploy/services/postgres/close-advisory-locks.sql) there once, as the superuser.
+- **A login is not there:** `database.schema_refused` with `login_missing`, exit 1. `plugin_operator` is optional.
+- **A login lacks a lock its work needs:** `database.schema_refused` with `locks_refused`, exit 1.
+- **A login may do more than it needs,** as in a database where the step did not run: where every account is a test account
+  the process logs the error `database.rights_open` with the number of rights, and starts. Anywhere else the API does not:
+  `database.schema_refused` with `rights_open`, exit 1. The same setting decides as for the known-abuse picture list. Run
+  [`close-public-rights.sql`](../../../deploy/services/postgres/close-public-rights.sql) there once, as the superuser.
 
 A migration that needs a lock function `migrator` does not hold fails with 42501: add it to the list, to the places its
 test names, and run the file on every database that exists.

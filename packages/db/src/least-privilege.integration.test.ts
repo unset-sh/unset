@@ -3,7 +3,7 @@
 // And what no process may take back: that a member deleted their account.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { LOCK_FUNCTIONS, LOCK_RIGHTS, SPARE_DATABASES } from "./advisory-locks.ts";
+import { LOCK_FUNCTIONS, LOCK_RIGHTS, SPARE_DATABASES } from "./public-rights.ts";
 import { MIGRATIONS, MIGRATE_LOCK_ID, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";

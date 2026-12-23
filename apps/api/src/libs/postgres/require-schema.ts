@@ -9,7 +9,7 @@ export async function requireSchema(connection: Connection, log: Logger): Promis
   const state = await schemaState({ connection });
   if (state.ok) {
     if (state.ahead > 0) log.warn("database.schema_ahead", { count: state.ahead });
-    if (state.openLocks !== undefined) log.error("database.locks_open", { count: state.openLocks });
+    if (state.openRights !== undefined) log.error("database.rights_open", { count: state.openRights });
     return;
   }
   const { reason, count, sqlstate } = state;

@@ -491,11 +491,11 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ```
 
 The template takes advisory locks from every login that needs none. A cluster made before its manifest had
-`postInitTemplateSQL` logs `database.locks_open` when the API starts. Run this once on its database, after the migrations,
+`postInitTemplateSQL` logs `database.rights_open` when the API starts. Run this once on its database, after the migrations,
 on each older database the cluster kept, and once with `-d template1` for those made later:
 
 ```sh
-./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- psql -X -v ON_ERROR_STOP=1 -d unset < ../../services/postgres/close-advisory-locks.sql
+./cluster.sh kubectl -n unset exec -i <the primary> -c postgres -- psql -X -v ON_ERROR_STOP=1 -d unset < ../../services/postgres/close-public-rights.sql
 ```
 
 These keep what they had, and nothing brings them in line with the empty database:

@@ -1,6 +1,10 @@
+// What Postgres lets every login do, and no login here may: take any advisory lock, and store large objects.
+//
+// A large object belongs to no table: no migration, deletion or export of ours would find it. Nothing here uses them.
+//
 // Who may take which advisory lock. Postgres lets every login take any of them, and one login's lock stops another's
 // work: a migration, a member's sign-in. The whole server keeps them in one table, so what holds many stops everyone.
-// Only the superuser can take that right back, so the step that makes the database does it (`CLOSE_LOCKS`), before any
+// Only the superuser can take that right back, so the step that makes the database does it (`CLOSE_RIGHTS`), before any
 // migration runs; it lets `migrator` pass on what it was given, and migration 20261223173505_lock_rights gives each
 // process its own. schema-state.ts compares a database with this list.
 
@@ -34,17 +38,39 @@ export const LOCK_FUNCTIONS: readonly string[] = ["", "try_"].flatMap((attempt) 
   ),
 );
 
-/**
- * What the superuser runs in a new database, in this order, once `migrator` exists. The Compose init script and the
- * CloudNativePG manifest hold the same statements (advisory-locks.test.ts).
- */
-export const CLOSE_LOCKS: readonly string[] = [
-  `REVOKE EXECUTE ON FUNCTION ${LOCK_FUNCTIONS.join(", ")} FROM PUBLIC`,
-  `GRANT EXECUTE ON FUNCTION ${LOCK_RIGHTS["migrator"]?.join(", ")} TO migrator WITH GRANT OPTION`,
+/** Every function a login could make, read or change a large object with; `lo_import` and `lo_export` are the superuser's already. */
+export const LARGE_OBJECT_FUNCTIONS: readonly string[] = [
+  "lo_close(integer)",
+  "lo_creat(integer)",
+  "lo_create(oid)",
+  "lo_from_bytea(oid, bytea)",
+  "lo_get(oid)",
+  "lo_get(oid, bigint, integer)",
+  "lo_lseek(integer, integer, integer)",
+  "lo_lseek64(integer, bigint, integer)",
+  "lo_open(oid, integer)",
+  "lo_put(oid, bigint, bytea)",
+  "lo_tell(integer)",
+  "lo_tell64(integer)",
+  "lo_truncate(integer, integer)",
+  "lo_truncate64(integer, bigint)",
+  "lo_unlink(oid)",
+  "loread(integer, integer)",
+  "lowrite(integer, bytea)",
 ];
 
-/** The databases every server has. No process uses them, and in them the lock functions stay open. */
+/**
+ * What the superuser runs in a new database, in this order, once `migrator` exists. The Compose init script and the
+ * CloudNativePG manifest hold the same statements (public-rights.integration.test.ts).
+ */
+export const CLOSE_RIGHTS: readonly string[] = [
+  `REVOKE EXECUTE ON FUNCTION ${LOCK_FUNCTIONS.join(", ")} FROM PUBLIC`,
+  `GRANT EXECUTE ON FUNCTION ${LOCK_RIGHTS["migrator"]?.join(", ")} TO migrator WITH GRANT OPTION`,
+  `REVOKE EXECUTE ON FUNCTION ${LARGE_OBJECT_FUNCTIONS.join(", ")} FROM PUBLIC`,
+];
+
+/** The databases every server has. No process uses them, and in them these functions stay open. */
 export const SPARE_DATABASES = ["postgres", "template1"] as const;
 
-/** What the superuser runs once for the server, beside `CLOSE_LOCKS`: a login reaches only the databases it is let into. */
+/** What the superuser runs once for the server, beside `CLOSE_RIGHTS`: a login reaches only the databases it is let into. */
 export const CLOSE_SPARE_DATABASES = `REVOKE CONNECT ON DATABASE ${SPARE_DATABASES.join(", ")} FROM PUBLIC`;

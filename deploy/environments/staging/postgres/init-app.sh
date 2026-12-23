@@ -99,9 +99,9 @@ main() {
   }
   psql -X -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<SQL
 CREATE ROLE migrator LOGIN NOSUPERUSER NOCREATEDB CREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${verifier}';
--- Every login may take any advisory lock until the superuser takes that back, which counts for one database and those
+-- Every login may take any advisory lock and store large objects until the superuser takes that back, which counts for one database and those
 -- made from it. So it is done in the template first, and no other login enters the server's own databases
--- (packages/db/src/advisory-locks.ts, which has a test on this text).
+-- (packages/db/src/public-rights.ts, which has a test on this text).
 \connect template1
 REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_lock(integer, integer),
   pg_advisory_lock_shared(bigint), pg_advisory_lock_shared(integer, integer), pg_advisory_xact_lock(bigint),
@@ -114,6 +114,11 @@ REVOKE EXECUTE ON FUNCTION pg_advisory_lock(bigint), pg_advisory_lock(integer, i
 GRANT EXECUTE ON FUNCTION pg_try_advisory_lock(bigint), pg_advisory_xact_lock(bigint),
   pg_advisory_xact_lock(integer, integer), pg_advisory_xact_lock_shared(integer, integer),
   pg_try_advisory_xact_lock(bigint) TO migrator WITH GRANT OPTION;
+REVOKE EXECUTE ON FUNCTION lo_close(integer), lo_creat(integer), lo_create(oid), lo_from_bytea(oid, bytea),
+  lo_get(oid), lo_get(oid, bigint, integer), lo_lseek(integer, integer, integer),
+  lo_lseek64(integer, bigint, integer), lo_open(oid, integer), lo_put(oid, bigint, bytea), lo_tell(integer),
+  lo_tell64(integer), lo_truncate(integer, integer), lo_truncate64(integer, bigint), lo_unlink(oid),
+  loread(integer, integer), lowrite(integer, bytea) FROM PUBLIC;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
 \connect postgres
 CREATE DATABASE unset OWNER migrator;

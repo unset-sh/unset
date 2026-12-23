@@ -14,7 +14,7 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { SQL } from "bun";
 import type { Connection } from "@unset-sh/server-kit";
-import { CLOSE_LOCKS, CLOSE_SPARE_DATABASES } from "./advisory-locks.ts";
+import { CLOSE_RIGHTS, CLOSE_SPARE_DATABASES } from "./public-rights.ts";
 import { MIGRATIONS, type MigrateOptions, type MigrateResult, migrate } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 
@@ -129,7 +129,7 @@ export async function startTestPostgres(): Promise<TestPostgres> {
     await admin.unsafe(`CREATE DATABASE ${name} OWNER migrator`);
     databases.push(name);
     // Here and not in the template, which belongs to the server and not to one test run.
-    await sql(name, CLOSE_LOCKS.join("; "));
+    await sql(name, CLOSE_RIGHTS.join("; "));
     return name;
   };
   // The promise, so two pools asked for at once for one role share its password.

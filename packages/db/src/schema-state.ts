@@ -1,19 +1,20 @@
 // The check a process makes before it uses the database: every migration this code holds is applied, from the same SQL.
-// It also reads who may take which advisory lock. It only reads, as the process's own runtime role; packages/db's command is what applies migrations.
+// It also reads whether each login is there, and what it may do that Postgres lets everyone do. It only reads, as the process's own runtime role; packages/db's command is what applies migrations.
 import type { Connection } from "@unset-sh/server-kit";
 import type { SQL } from "bun";
-import { LOCK_FUNCTIONS, LOCK_RIGHTS, SPARE_DATABASES } from "./advisory-locks.ts";
+import { LARGE_OBJECT_FUNCTIONS, LOCK_FUNCTIONS, LOCK_RIGHTS, SPARE_DATABASES } from "./public-rights.ts";
 import { compareLedger, connect, loadMigrations, type Migration, readLedger } from "./migrate.ts";
 import { sqlstateOf } from "./db.ts";
 import { migrationsDir } from "./migrations-dir.ts";
+import { ROSTER } from "./roles.ts";
 
 export type SchemaState =
   /** `ahead` counts applied migrations this code does not have: an older release after a rollback. */
   | {
       readonly ok: true;
       readonly ahead: number;
-      /** Rights to take an advisory lock, or to enter a database with them all, that a login has and does not need: the superuser's step did not run here. */
-      readonly openLocks?: number;
+      /** Rights to take an advisory lock, use a large object or enter a spare database that a login has and does not need: the superuser's step did not run here. */
+      readonly openRights?: number;
     }
   | {
       readonly ok: false;
@@ -27,26 +28,33 @@ export type SchemaState =
         | "mixed_history"
         /** A migration from before the newest applied one never ran; the command refuses it as well. */
         | "out_of_order"
+        /** The server lacks a login that is not optional (roles.ts). */
+        | "login_missing"
         /** A login may not take an advisory lock its work needs. */
         | "locks_refused"
         | "behind";
-      /** The migrations not applied, without a file, or applied from other SQL; the rights a login lacks. */
+      /** The migrations not applied, without a file, or applied from other SQL; the logins that are not there; the rights a login lacks. */
       readonly count?: number;
       readonly sqlstate?: string;
     };
 
-/** How many rights to take an advisory lock the logins lack, and how many they have beyond LOCK_RIGHTS, a way into a spare database included. */
-async function lockRights(client: SQL): Promise<{ missing: number; open: number }> {
-  const rows = await client<{ login: string; lock: string; may: boolean }[]>`
-    SELECT r.rolname AS login, l.lock, pg_catalog.has_function_privilege(r.oid, l.lock, 'EXECUTE') AS may
-      FROM pg_catalog.pg_roles r, unnest(${client.array([...LOCK_FUNCTIONS], "text")}) AS l (lock)
-     WHERE r.rolname IN ${client(Object.keys(LOCK_RIGHTS))}`;
+/** Which logins are not there, and how many rights the others lack, or have beyond public-rights.ts, a way into a spare database included. */
+async function loginRights(client: SQL): Promise<{ absent: number; missing: number; open: number }> {
+  const logins = Object.keys(LOCK_RIGHTS);
+  const present = await client<{ name: string }[]>`
+    SELECT rolname AS name FROM pg_catalog.pg_roles WHERE rolname IN ${client(logins)}`;
+  const expected = logins.filter((login) => ROSTER.find(({ name }) => name === login)?.optional !== true);
+  const rows = await client<{ login: string; call: string; may: boolean }[]>`
+    SELECT r.rolname AS login, f.call, pg_catalog.has_function_privilege(r.oid, f.call, 'EXECUTE') AS may
+      FROM pg_catalog.pg_roles r, unnest(${client.array([...LOCK_FUNCTIONS, ...LARGE_OBJECT_FUNCTIONS], "text")}) AS f (call)
+     WHERE r.rolname IN ${client(logins)}`;
   const spare = await client<{ role: string }[]>`
     SELECT r.rolname AS role FROM pg_catalog.pg_roles r, pg_catalog.pg_database d
-     WHERE r.rolname IN ${client(Object.keys(LOCK_RIGHTS))} AND d.datname IN ${client([...SPARE_DATABASES])}
+     WHERE r.rolname IN ${client(logins)} AND d.datname IN ${client([...SPARE_DATABASES])}
        AND d.datname <> current_database() AND pg_catalog.has_database_privilege(r.oid, d.oid, 'CONNECT')`;
-  const needs = (row: { login: string; lock: string }) => LOCK_RIGHTS[row.login]?.includes(row.lock) === true;
+  const needs = (row: { login: string; call: string }) => LOCK_RIGHTS[row.login]?.includes(row.call) === true;
   return {
+    absent: expected.filter((login) => !present.some(({ name }) => name === login)).length,
     missing: rows.filter((row) => needs(row) && !row.may).length,
     open: rows.filter((row) => !needs(row) && row.may).length + spare.length,
   };
@@ -82,9 +90,10 @@ export async function schemaState(options: {
         reason: REASONS[verdict.kind],
         count: (verdict.kind === "gone" ? verdict.names : verdict.migrations).length,
       };
-    const { missing, open } = await lockRights(client);
+    const { absent, missing, open } = await loginRights(client);
+    if (absent > 0) return { ok: false, reason: "login_missing", count: absent };
     if (missing > 0) return { ok: false, reason: "locks_refused", count: missing };
-    return { ok: true, ahead: verdict.ahead, ...(open === 0 ? {} : { openLocks: open }) };
+    return { ok: true, ahead: verdict.ahead, ...(open === 0 ? {} : { openRights: open }) };
   } catch (error) {
     const sqlstate = sqlstateOf(error);
     return { ok: false, reason: "ledger_unreadable", ...(sqlstate === undefined ? {} : { sqlstate }) };

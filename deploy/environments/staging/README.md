@@ -249,10 +249,10 @@ Inspect an existing deployment and use an explicit reviewed migration procedure;
 to make first-boot instructions apply.
 
 The script also takes advisory locks from every login that needs none. A database from before that logs
-`database.locks_open` when the API or the indexer starts. After the migrations, run once:
+`database.rights_open` when the API or the indexer starts. After the migrations, run once:
 
 ```sh
-dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d unset < deploy/services/postgres/close-advisory-locks.sql
+dc exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d unset < deploy/services/postgres/close-public-rights.sql
 ```
 
 From the repository root, with `dc` defined above and the approved image references in `staging.env`:
