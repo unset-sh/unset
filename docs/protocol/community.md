@@ -53,13 +53,14 @@ under a policy built from that list that also gives the editing role (`admin`) i
   form (open unless they choose), and `provisionGroup` writes it. An admin changes it on the community's settings page
   (`PATCH /communities/:actor`): unset writes the config record in the meta space as the group, with a token from
   `getGroupAuth` for the meta space, which the host gives only to roles that may write it. A person asks with
-  `org.atgrp.requestJoin`, sent through their own PDS (`atproto-proxy` to the host's `#atgrp` service), then writes
-  their `org.atgrp.confirmation`. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
+  `org.atgrp.requestJoin`, signed for by their own PDS. unset does not write their `org.atgrp.confirmation` yet; membership does not depend
+  on it. Admins see and turn down requests with `listJoinRequests` and `denyJoinRequest`, and
   let someone in by writing their membership.
 - Asking to join: a community that approves members keeps a join form, `sh.unset.community.joinForm/self` in its
   Public space (anyone reads it): up to 10 rules and 5 questions. Admins save it on the settings page as the group; a
-  Public space made before join forms first gets the tabs' current policy (`updateSpace`), which lets admins write the
-  collection there. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
+  Public space made before join forms first gains that write in its policy ([Saving a tab](#saving-a-tab)). Someone
+  who asks to join is told to try again while the host does not say how the community lets people in, so its questions
+  are never skipped. The request form at `/communities/<handle>/join` shows the rules and asks the questions; the
   answers go in `requestJoin`'s `message`, each question on its line with the answer below, which the host keeps
   private to the asker and those who admit, and admins see it beside each request. AG's own `org.atgrp.rule` sits in
   the members space, which people asking to join cannot read, so it is not used for this.
@@ -100,7 +101,17 @@ handles under `.c.staging.unset.name` (`.c.unset.name` in production), beside me
 relies on: `PROVISIONING_CLIENTS` (unset's OAuth client id), `PLC_URL` (on staging, its own PLC directory behind a fall-through to `plc.directory`, so groups' DIDs stay out of the public one; the PDS keeps the public directory), and `INVITE_REQUIRED` left on,
 with unset's members becoming founders through `FOUNDER_ISSUERS` (unset's DID).
 
+## Running the check
+
+`bun run check:communities` runs [`community-rights.check.ts`](../../apps/api/src/wiring/community-rights.check.ts)
+against the group host image staging pins, which it starts in Docker and removes, with the Postgres that `PGHOST` and
+`PGPORT` name. It changes roles, policies and requests the way another app would while unset's own routes are in use, and
+pauses the host. It fails, rather than skips, without either.
+
 ## Not yet verified
+
+That a member's grant from a real sign-in covers these calls, and that another app reads the
+policies unset changes as unset does: `check:communities` signs for its members itself.
 
 That our PDS image lets members make an `org.atgrp.inbox`, and that its `getServiceAuth` honours the `rpc:` scopes
 above for the host's `org.atgrp.*` methods.
@@ -138,7 +149,7 @@ for the group are not told yet.
 
 A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
 first, fifty at a time: who joined, from the `org.atgrp.membership` records in its members space (read as the member
-with `listSpaceRecords`, so only those the host lets read it see it), and, to whoever may admit, the requests waiting.
+with `listSpaceRecords`, so only those the host lets read it see it; the newest five thousand), and, to whoever may admit, the requests waiting.
 Nothing is stored for it: the group host's own records are the history. Turned-down requests and people who left are
 not shown, because the host keeps no record of them; keeping one needs an admin-only space and a lexicon of our own.
 
@@ -163,8 +174,23 @@ A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
 `sh.unset.embed.image` record in the tab's space holds it. The host keeps a blob only while a record references it and
 sweeps uploads no record took within a day, so unset deletes no community files itself. The host's limit of 1000
-uploads a day per group, and its size limit, come back as `image_limit`. A space made before pictures has its policy
-updated to the image collection on the first save that needs it.
+uploads a day per group, and its size limit, come back as `image_limit`.
+
+### Saving a tab
+
+A community's admins may change who reads a tab with any app that manages groups, and unset never changes that back.
+When the host refuses a save, unset reads the space's policy (`com.atproto.space.getSpace`). If the editing role still
+has exactly the writes unset once gave it, from before tabs held pictures or a join form, unset adds the missing
+collections, leaves every reader and every other grant as they are (`updateSpace`), and tries once more. Any other policy
+is left alone and the save is refused (`libs/atproto/group-host/tab-policy.ts`).
+
+### When the host answers late, short or not at all
+
+One answer to a member has ten seconds, their PDS's signature and every page of a list included; after that it is
+`host_unreachable`. A list that is missing, repeats a cursor or holds one that is no text is a failure, never the end of
+the list: read as the end, it would show a tab without some of its cards, and save the page over without them
+(`libs/atproto/group-host/space-index.ts`). The activity is refused whole when the host does not say who is asking to
+join.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
 (`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
