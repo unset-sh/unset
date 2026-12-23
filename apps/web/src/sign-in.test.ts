@@ -165,6 +165,9 @@ const freshState = () => ({
   reconnecting: null as { nonce: string; token: string } | null,
   /** Whether backend names no sign-up server, so `POST /auth/sign-up/atproto` answers sign_up_closed. */
   signUpClosed: false,
+  /** The nonces whose open sign-ins `POST /auth/sign-in/atproto/end` ended, and whether it answers 503 instead. */
+  ended: [] as string[],
+  endFails: false,
   /** The query of each `GET /search/people`, as web sent it. */
   peopleAsked: [] as string[],
   /** The member's bookmarks: the page or card each names, by its key. */
@@ -198,6 +201,11 @@ function answer(
   body: Record<string, string>,
   query = new URLSearchParams(),
 ) {
+  if (method === "POST" && path === "/auth/sign-in/atproto/end") {
+    if (state.endFails) return problem(503, "unavailable");
+    state.ended.push(body.nonce ?? "");
+    return { status: 204, body: undefined, type: "" };
+  }
   if (state.broken) return problem(state.broken, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
@@ -693,9 +701,16 @@ afterAll(() => {
   expect(over, "members who asked for more than their limit holds at once").toEqual([]);
 });
 
+/** A browser that has the sign-in form open, which gives it its nonce. */
+async function atTheForm(): Promise<Browser> {
+  const browser = new Browser();
+  await browser.call("/login");
+  return browser;
+}
+
 /** A browser that has signed in through the form and the callback. */
 async function signedIn(): Promise<Browser> {
-  const browser = new Browser();
+  const browser = await atTheForm();
   await browser.call("/login", { form: { handle: "alice.example.com" } });
   const nonce = browser.jar.get("__Host-oauth_nonce");
   expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
@@ -1052,13 +1067,14 @@ describe("session reads", () => {
 describe("signing in", () => {
   test("the_form_starts_a_sign_in_bound_to_this_browser_and_the_continue_page_moves_on", async () => {
     const browser = new Browser();
-    expect((await browser.call("/login")).body).toContain('name="handle"');
+    const form = await browser.call("/login");
+    expect(form.body).toContain('name="handle"');
+    expect(cookieLine(form, "__Host-oauth_nonce")).toMatch(/httponly.*secure.*samesite=lax|samesite=lax.*secure/);
     const posted = await browser.call("/login", { form: { handle: "  @Alice.Example.COM " } });
     expect(posted.status).toBe(303);
     expect(posted.headers.location).toBe("/login/continue");
     const nonce = browser.jar.get("__Host-oauth_nonce") ?? "";
     expect(state.started.at(-1)).toEqual({ handle: "alice.example.com", nonce });
-    expect(cookieLine(posted, "__Host-oauth_nonce")).toMatch(/httponly.*secure.*samesite=lax|samesite=lax.*secure/);
     expect(cookieLine(posted, "__Host-login_target")).toContain("samesite=strict");
     // The authorization URL is never in a URL of ours.
     expect(posted.headers.location).not.toContain("pds.example");
@@ -1088,11 +1104,11 @@ describe("signing in", () => {
 
   test("create_an_account_goes_back_to_the_form_when_sign_up_is_closed", async () => {
     state.signUpClosed = true;
-    const browser = new Browser();
+    const browser = await atTheForm();
     const posted = await browser.call("/login/create", { form: {} });
     expect(posted.status).toBe(303);
     expect(posted.headers.location).toBe("/login?error=login.sign_up_closed");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    expect(browser.jar.has("__Host-login_target")).toBe(false);
     expect((await browser.call("/login?error=login.sign_up_closed")).body).toContain("Creating an account here isn");
   });
 
@@ -1118,6 +1134,7 @@ describe("signing in", () => {
     const sent = await browser.call("/settings/profile?tab=name");
     expect(sent.headers.location).toBe("/login");
     await browser.call("/me/images", { method: "POST" });
+    await browser.call("/login");
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect((await browser.call("/auth/callback?code=c&state=s")).headers.location).toBe("/setup/continue");
     expect((await browser.call("/setup/continue")).headers.location).toBe("/settings/profile?tab=name");
@@ -1137,7 +1154,7 @@ describe("signing in", () => {
   });
 
   test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
-    const browser = new Browser();
+    const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
@@ -1151,7 +1168,7 @@ describe("signing in", () => {
   test("an_opaque_maximum_length_token_round_trips_within_the_cookie_budget", async () => {
     const token = "+/".repeat(511) + "==";
     state.callbackResult = { sessionToken: token, expiresAt: state.expiresAt };
-    const browser = new Browser();
+    const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
@@ -1202,12 +1219,12 @@ describe("signing in", () => {
   });
 
   test("refusals_go_back_to_the_form_with_their_text", async () => {
-    const browser = new Browser();
+    const browser = await atTheForm();
     const typo = await browser.call("/login", { form: { handle: "not a handle" } });
     expect(typo.headers.location).toBe("/login?error=login.handle_invalid");
     const gone = await browser.call("/login", { form: { handle: "gone.example.com" } });
     expect(gone.headers.location).toBe("/login?error=login.handle_not_found");
-    expect(browser.jar.has("__Host-oauth_nonce")).toBe(false);
+    expect(browser.jar.has("__Host-login_target")).toBe(false);
     expect((await browser.call("/login?error=login.handle_not_found")).body).toContain("No account uses that handle.");
 
     await browser.call("/login", { form: { handle: "alice.example.com" } });
@@ -1215,6 +1232,36 @@ describe("signing in", () => {
     expect(denied.headers.location).toBe("/login?error=login.consent_denied");
     // It may be the one of a sign-in started in another tab since, so it is left to expire.
     expect(cookieLine(denied, "__Host-oauth_nonce")).toBeUndefined();
+  });
+
+  test("a_form_sent_without_the_browser's_nonce_starts_nothing_and_goes_back_to_a_form_that_works", async () => {
+    for (const [address, form] of [
+      ["/login", { handle: "alice.example.com" }],
+      ["/login/create", {}],
+    ] as const) {
+      const [browser, before] = [new Browser(), state.started.length];
+      const answer = await browser.call(address, { form });
+      expect(answer.headers.location).toBe("/login?error=login.expired");
+      expect([state.started.length, browser.jar.has("__Host-oauth_nonce")]).toEqual([before, false]);
+      expect((await browser.call("/login?error=login.expired")).body).toContain("That sign-in step expired.");
+      expect((await browser.call(address, { form })).headers.location).toBe("/login/continue");
+    }
+  });
+
+  test("of_two_first_visits_at_once_every_form_is_sent_with_the_nonce_the_browser_kept", async () => {
+    const browser = new Browser();
+    const [first, second] = [new Browser(), new Browser()];
+    await Promise.all([first.call("/login"), second.call("/login")]);
+    const kept = second.jar.get("__Host-oauth_nonce") ?? "";
+    expect(first.jar.get("__Host-oauth_nonce")).not.toBe(kept);
+    browser.jar.set("__Host-oauth_nonce", kept);
+    const answers = [
+      await browser.call("/login", { form: { handle: "alice.example.com" } }),
+      await browser.call("/login/create", { form: {} }),
+    ];
+    expect(state.started.slice(-2).map((each) => each.nonce)).toEqual([kept, kept]);
+    // An answer that lands late puts back no nonce of its own.
+    for (const answer of answers) expect(cookieLine(answer, "__Host-oauth_nonce")).toBeUndefined();
   });
 
   test("the_form_gives_the_browser_its_nonce_uncached_and_each_start_keeps_it", async () => {
@@ -1279,10 +1326,10 @@ describe("signing in", () => {
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {
     state.broken = 500;
-    const browser = new Browser();
+    const browser = await atTheForm();
     const answer = await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect(answer.headers.location).toBe("/login?error=login.failed");
-    expect(browser.jar.size).toBe(0);
+    expect([...browser.jar.keys()]).toEqual(["__Host-oauth_nonce"]);
   });
 });
 
@@ -2053,6 +2100,21 @@ describe("signing out", () => {
     expect(answer.status).toBe(503);
     expect(answer.body).toContain(`<title>${title}</title>`);
     expect(browser.jar.has("__Host-sid")).toBe(true);
+  });
+
+  test("ends_the_sign_ins_open_in_other_tabs_first_and_stays_signed_in_when_that_fails", async () => {
+    const browser = await signedIn();
+    const nonce = browser.jar.get("__Host-oauth_nonce");
+    const asked = () => state.calls.filter((call) => /\/end$|sign-out/.test(call.path)).map((call) => call.path);
+    state.calls.length = 0;
+    state.endFails = true;
+    expect((await browser.call("/logout", { form: {} })).status).toBe(503);
+    expect([browser.jar.has("__Host-sid"), asked()]).toEqual([true, ["/auth/sign-in/atproto/end"]]);
+    state.endFails = false;
+    state.calls.length = 0;
+    expect((await browser.call("/logout", { form: {} })).status).toBe(303);
+    expect(asked()).toEqual(["/auth/sign-in/atproto/end", "/auth/sign-out"]);
+    expect(state.ended.at(-1)).toBe(nonce);
   });
 
   test("a_link_or_another_site_cannot_sign_a_member_out", async () => {
@@ -2948,6 +3010,7 @@ describe("chat", () => {
     const answer = await browser.call(hop());
     expect([answer.status, answer.headers.location]).toEqual([303, "/login"]);
     expect(cookieLine(answer, "__Host-chat_return")).toMatch(/samesite=lax/);
+    await browser.call("/login");
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const back = await browser.call("/auth/callback?code=c&state=s&iss=https%3A%2F%2Fpds.example");
     expect([back.status, back.headers.location]).toEqual([303, `/chat/sign-in?state=${STATE}`]);

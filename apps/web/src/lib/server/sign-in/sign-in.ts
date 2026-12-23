@@ -38,13 +38,22 @@ export function single(form: FormData, name: string): string | null {
 }
 
 /**
- * This browser's nonce, or a new one: every tab starts with the same, so backend knows which sign-ins are one browser's
- * and lets only the last one started finish. Each start and each visit to the form keeps it for longer.
+ * This browser's nonce, or null: every tab starts with the same, so backend knows which sign-ins are one browser's and
+ * lets only the last one started finish.
  */
-const browserNonce = (request: Request): string => {
+const nonceOf = (request: Request): string | null => {
   const nonce = cookieValue(request.headers.get("cookie"), "nonce");
-  return nonce !== null && NONCE.test(nonce) ? nonce : newNonce();
+  return nonce !== null && NONCE.test(nonce) ? nonce : null;
 };
+
+/** The same, or a new one. Each start of a signed-in browser and each visit to the form keeps it for longer. */
+const browserNonce = (request: Request): string => nonceOf(request) ?? newNonce();
+
+/**
+ * The nonce a form was sent with. Two first visits at once are given two, and the browser keeps the last: a form that
+ * brings none, or a start that put its own back, could make two browsers of one. So neither happens here.
+ */
+const formNonce = (request: Request): string => nonceOf(request) ?? back("login.expired");
 
 /** GET /login: the nonce is there before a form is sent, so two tabs that start at once start as one browser. */
 export const keepNonce = (request: Request, cookies: Cookies): void =>
@@ -58,14 +67,12 @@ export async function startSignIn(request: Request, cookies: Cookies, deadline: 
   const form = await request.formData();
   const handle = typedHandle(single(form, "handle") ?? "");
   if (handle === null) back("login.handle_invalid");
-  const nonce = browserNonce(request);
-  return go(await services().accounts.startSignIn(handle, nonce, deadline), nonce, cookies);
+  return go(await services().accounts.startSignIn(handle, formNonce(request), deadline), cookies);
 }
 
 /** POST /login/create: as startSignIn, at the sign-up server's account creation page. Always throws a 303. */
 export async function startSignUp(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
-  const nonce = browserNonce(request);
-  return go(await services().accounts.startSignUp(nonce, deadline), nonce, cookies);
+  return go(await services().accounts.startSignUp(formNonce(request), deadline), cookies);
 }
 
 /**
@@ -83,8 +90,9 @@ export async function startSignInAgain(
   const nonce = browserNonce(request);
   const started = await services().accounts.startSignIn(member.did, nonce, deadline, member.token);
   if (!started.ok) back(started.code);
+  putCookie(cookies, "nonce", nonce);
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
-  return go(started, nonce, cookies);
+  return go(started, cookies);
 }
 
 /**
@@ -102,18 +110,18 @@ export async function startReconnect(
   const nonce = browserNonce(request);
   const started = await services().accounts.startReconnect(member.token, nonce, deadline);
   if (!started.ok) return started;
+  putCookie(cookies, "nonce", nonce);
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
-  return go(started, nonce, cookies);
+  return go(started, cookies);
 }
 
-function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, nonce: string, cookies: Cookies): never {
+function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, cookies: Cookies): never {
   if (!started.ok) back(started.code);
   const target = allowed(started.url);
   if (target === null) {
     services().log.warn("oauth.authorize_failed", { kind: "insecure_target" });
     back("login.failed");
   }
-  putCookie(cookies, "nonce", nonce);
   putCookie(cookies, "target", encodeTarget(target));
   redirect(303, "/login/continue");
 }

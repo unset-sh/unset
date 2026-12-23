@@ -25,6 +25,7 @@ export async function startMembers() {
       if (path === "/auth/sign-in/atproto") {
         return json({ url: `https://${SIGN_IN_HOST}/?as=${sent()["identifier"] ?? sent()["handle"] ?? ""}` });
       }
+      if (path === "/auth/sign-in/atproto/end") return { status: 204 };
       if (path === "/auth/sign-in/atproto/callback") {
         const asker = reconnecting.get(sent()["nonce"] ?? "");
         if (asker !== undefined) {

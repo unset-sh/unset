@@ -96,6 +96,18 @@ describe("backend session", () => {
     }
   });
 
+  test("ending_a_browser's_sign_ins_sends_its_nonce_and_its_session_if_it_has_one", async () => {
+    const { accounts, seen } = over(204);
+    await accounts.endSignIns(NONCE, deadline(), TOKEN);
+    await accounts.endSignIns(NONCE, deadline());
+    expect(seen.map(({ url, body }) => [url, body])).toEqual([
+      ["http://backend.internal:3000/auth/sign-in/atproto/end", { nonce: NONCE }],
+      ["http://backend.internal:3000/auth/sign-in/atproto/end", { nonce: NONCE }],
+    ]);
+    expect(seen.map(({ headers }) => headers.get("authorization"))).toEqual([`Bearer ${TOKEN}`, null]);
+    await expect(over(503).accounts.endSignIns(NONCE, deadline())).rejects.toThrow("service.unavailable");
+  });
+
   test("sign_out_sends_a_bodyless_post_and_a_lost_answer_is_not_called_failed", async () => {
     const { accounts, seen } = over(204);
     const signal = deadline();

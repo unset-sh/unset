@@ -168,6 +168,19 @@ export function createSession(client: BackendClient) {
         return { ok: true as const, token: sessionToken, expiresAt };
       }),
 
+    /**
+     * Ends the sign-ins this browser has open in other tabs, so none signs it in again. `held`: the session it has.
+     * Throws when nobody knows whether they are over.
+     */
+    endSignIns: (nonce: string, deadline: AbortSignal, held?: string) =>
+      call(async () => {
+        const result = await api.auth["sign-in"].atproto.end.post(
+          { nonce },
+          held === undefined ? { fetch: { signal: deadline } } : as(held, deadline),
+        );
+        if (result.error) throw new AppError("service.unavailable");
+      }),
+
     /** Ends this session only; `ended` when there was none to end. */
     signOut: (token: string, deadline: AbortSignal) =>
       call(async () => {
