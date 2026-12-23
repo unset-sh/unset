@@ -30,7 +30,8 @@ echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
   *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
-  *"get deployment/api "*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
+  *"get deployment/"*"spec.replicas"*) printf 2 ;;
+  *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
@@ -54,7 +55,6 @@ case "$*" in
   *"get configmap api-old"*) if [[ -n \${FAKE_MEANWHILE:-} ]] && grep -q "create configmap deploy-lock" "$FAKE_LOG"; then echo "$FAKE_MEANWHILE"; else echo "$FAKE_SETTINGS"; fi ;;
   *"get namespace unset"*) if [[ -n \${FAKE_NAMESPACE:-} ]]; then echo namespace/unset; fi ;;
   # How the comparison ends (FAKE_COMPARED), and the numbers it waits for: FAKE_WAITING's words in turn, then the last again.
-  *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api -o json"*) echo '{"spec":{"template":{"metadata":{"labels":{"app":"api"}},"spec":{"topologySpreadConstraints":[],"containers":[{"name":"api","image":"i","args":["src/main.ts"],"livenessProbe":{},"env":[{"name":"X","value":"1"}]}]}}}}' ;;
   *"psql "*) n=$(grep -c "psql " "$FAKE_LOG"); set -- $FAKE_WAITING; ((n <= $#)) || n=$#; echo "\${!n}" | tr , ' ' ;;
   *"create -f -"*) echo "created: $(tr -d ' \n' )" >> "$FAKE_LOG" ;;
