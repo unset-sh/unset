@@ -18,6 +18,9 @@ const EVENTS = [
   // The index compared with a member's PDS: how many rows were wrong, or why it could not be compared.
   "index.corrected",
   "index.compare_failed",
+  "index.repos_added",
+  "index.repos_failed",
+  "index.repos_removed",
   // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
   "graph.look_failed",
   "graph.sync_done",

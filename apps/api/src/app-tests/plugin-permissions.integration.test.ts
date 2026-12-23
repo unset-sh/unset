@@ -251,9 +251,9 @@ beforeAll(async () => {
         await beforeValues();
         return read;
       },
-      remove: async (...from) => {
+      version: async (...from) => {
         stopping("the stored values");
-        await stored.remove(...from);
+        return await stored.version(...from);
       },
     },
     serializeInstall: (key, work) => oneChange(key, work),

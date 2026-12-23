@@ -266,6 +266,11 @@ export const erasedMember = app.table("erased_member", {
     .default(sql`now()`),
   /** What their plugins may have left was cleaned once more a day or later after `erasedAt`. */
   settled: boolean().notNull().default(false),
+  /** The plugins they had installed, whose stored values that cleaning looks for; emptied once `settled`. */
+  plugins: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
 });
 
 /**
@@ -856,6 +861,24 @@ export const appviewAccount = appview.table(
 export const appviewReaderTurn = appview.table("reader_turn", {
   channel: text().primaryKey(),
   turn: bigint({ mode: "bigint" }).notNull(),
+});
+
+/**
+ * Members who deleted their account, for what Tap keeps of their repo (apps/api left-repos.ts). `backend` writes the row
+ * with the deletion. While they are gone it is due when `removed_at` is null or Tap has sent something of the repo
+ * since. Once they are back Tap is told to follow the repo, at `added_at`, and the row goes when it does. `left_at`
+ * tells one deletion from the next.
+ */
+export const appviewLeftRepo = appview.table("left_repo", {
+  did: did().primaryKey(),
+  seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  removedAt: timestamp("removed_at", { withTimezone: true, mode: "date" }),
+  leftAt: timestamp("left_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  addedAt: timestamp("added_at", { withTimezone: true, mode: "date" }),
 });
 
 export const appviewPageChange = appview.table("page_change", {

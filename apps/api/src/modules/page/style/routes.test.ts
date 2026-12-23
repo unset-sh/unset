@@ -28,7 +28,15 @@ function api(styles: StylesPort, signedIn = true, decision: "allow" | "deny" = "
 function stored(record: unknown) {
   let value = record;
   let cid = record === null ? null : "cid";
+  const noPage = {
+    latestCommit: async () => ({ ok: true, cid: "head" }) as const,
+    loadPage: async () => ({ ok: true, value: null }) as const,
+    applyWrites: async () => {
+      throw new Error("there is no page to write");
+    },
+  };
   const styles = createStyles(
+    noPage,
     {
       load: async () => ({ ok: true, value, cid }),
       save: async (_did, build) => {

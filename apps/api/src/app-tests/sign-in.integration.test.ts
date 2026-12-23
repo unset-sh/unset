@@ -1463,15 +1463,18 @@ describe("deleting the account", () => {
       const { id } = (await asked.json()) as { id: string };
       await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
         'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' ${id}' WHERE identifier = 'account-delete-request:${userId}'`);
-      const cancel = async () => {
+      const cancel = async (by = token) => {
         requestLocks = otherCopy;
-        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(token) });
+        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(by) });
         return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
       };
       return { token, userId, cancel };
     }
     let own: Pool;
-    beforeEach(() => void (own = requestLocks));
+    beforeEach(() => {
+      own = requestLocks;
+      recordsCleared.length = 0;
+    });
     const loseLock = () => admin(endHolders(LockNamespace.deletionRequest));
     afterEach(async () => {
       requestLocks = own;
@@ -1483,19 +1486,80 @@ describe("deleting the account", () => {
 
     test("does not begin once the cancel was answered", async () => {
       const { token, userId, cancel } = await mayDelete();
-      let cancelled: unknown;
-      clearing = async () => {
-        await loseLock();
-        cancelled = await cancel();
-        return "ok";
-      };
-      const deleted = await remove(token, "?records=delete");
-      expect(cancelled).toEqual([204]);
-      expect(deleted).toEqual([503, "failed"]);
+      const [held, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      // The deletion has found the request, and waits for the member's sign-in lock.
+      const other = signInLockOf().exclusive(DID_C, async () => {
+        held.resolve();
+        await released.promise;
+      });
+      await held.promise;
+      const removing = remove(token, "?records=delete");
+      const has = `SELECT count(*) FROM pg_locks
+        WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND granted`;
+      while ((await admin(has)) === "0") await Bun.sleep(5);
+      await loseLock();
+      expect(await cancel()).toEqual([204]);
+      released.resolve();
+      await other;
+      expect(await removing).toEqual([503, "failed"]);
+      expect(recordsCleared).toEqual([]);
       expect(await userIdOf(DID_C)).toBe(userId);
       expect(await whoami(token)).toBe(DID_C);
       expect(await admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`)).toBe("0");
     });
+
+    test("tells a cancel it is too late once records may be gone, and the next try finishes it", async () => {
+      const { token, userId, cancel } = await mayDelete();
+      let cancelled: unknown;
+      clearing = async () => {
+        await loseLock();
+        cancelled = await cancel();
+        return "failed";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "records_failed"]);
+      expect(cancelled).toEqual([409, "deletion_begun"]);
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await cancel()).toEqual([409, "deletion_begun"]);
+      const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+      expect(await asked.json()).toMatchObject({ request: { begun: true } });
+      clearing = async () => "ok";
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(await userIdOf(DID_C)).toBe("");
+      expect(
+        await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`),
+      ).toBe("0");
+    });
+
+    test.each(["?records=delete", ""])(
+      "one whose process stopped before anything was deleted stays begun, until a later sign-in finishes it with '%s'",
+      async (query) => {
+        const { token, userId, cancel } = await mayDelete();
+        clearing = async () => {
+          await loseLock();
+          throw new Error("the process stopped");
+        };
+        expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+        clearing = async () => "ok";
+        recordsCleared.length = 0;
+        const erasures = `SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`;
+        expect([await admin(erasures), await userIdOf(DID_C)]).toEqual(["0", userId]);
+        // Long past the days a request that has not begun can be used, and nobody is signed in any more.
+        await admin(`UPDATE auth.verification SET value = to_char((now() - interval '60 days') AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || substr(value, strpos(value, ' ')),
+          "expiresAt" = "expiresAt" - interval '60 days'
+          WHERE identifier = 'account-delete-request:${userId}'`);
+        await signOutEverywhere(DID_C);
+        expect(await retryErasures()).toBe(0);
+        const later = await signIn(DID_C);
+        expect(await userIdOf(DID_C)).toBe(userId);
+        const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(later) });
+        expect(await asked.json()).toMatchObject({ request: { begun: true } });
+        expect(await cancel(later)).toEqual([409, "deletion_begun"]);
+        expect(await remove(later, query)).toEqual([204]);
+        expect(recordsCleared).toEqual(query === "" ? [] : [DID_C]);
+        expect(await userIdOf(DID_C)).toBe("");
+      },
+    );
 
     test("once begun, tells the cancel so, and goes on", async () => {
       const { token, cancel } = await mayDelete();
