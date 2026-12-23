@@ -8,6 +8,8 @@ export type ReasonScreen = {
   readonly title: string;
   /** The title when the entry names its topic: `{topic}` stands for it. */
   readonly topicTitle?: string;
+  /** Titles by topic, for a reason whose topic is a code of the API's; one not here keeps `title`. */
+  readonly titles?: Readonly<Record<string, string>>;
   /** The body when the entry names its topic. */
   readonly topicBody?: string;
   readonly hint: string;
@@ -134,6 +136,24 @@ export const REASON_SCREENS = {
     action: "Review the request",
     icon: "warning",
     href: "/(app)/settings/account",
+  },
+  // The topic is what changed (the API's libs/auth/factor-notices.ts `FactorChange`).
+  security_changed: {
+    title: "A way to confirm it's you was changed",
+    titles: {
+      passkey_added: "A passkey was added to your account",
+      passkey_removed: "A passkey was removed from your account",
+      authenticator_added: "An authenticator app was connected to your account",
+      authenticator_removed: "The authenticator app was removed from your account",
+      email_added: "An email for codes was added to your account",
+      email_changed: "Your email for codes was changed",
+      email_removed: "Your email for codes was removed",
+    },
+    hint: "Not you? Check your ways to confirm in Security.",
+    body: "A browser signed in to your account did this. If it was you, there is nothing to do. If not, sign that browser out in Security, then check your ways to confirm there.",
+    action: "Review Security",
+    icon: "tabler:key",
+    href: "/(app)/settings/security",
   },
 } as const satisfies Record<string, ReasonScreen>;
 

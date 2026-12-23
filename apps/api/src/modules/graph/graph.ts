@@ -185,9 +185,28 @@ export function createGraph(ports: GraphPorts) {
       const over = await removals.settled(watching.settles);
       return over.ok ? done : over;
     };
-  /** A no lets nobody in, so it settles nothing. */
-  const answer = (me: Did, other: Did, watching: Watch, approved: boolean): Promise<Outcome> =>
-    (approved ? settling(graph.answer) : graph.answer)(me, other, watching, approved);
+  const answers = {
+    yes: lettingIn("end_friendship", publishing(settling(graph.answer))),
+    // It lets nobody in, so it settles nothing.
+    no: lettingIn("end_friendship", publishing(graph.answer)),
+  } as const;
+  const decline = removals.decline(endingWith);
+  const approving = reading(friendships.approving);
+  /** Answers a friend request. A no holds in any case: `waiting` when the member's server is still to be told. */
+  const answer = async (me: Did, other: Did, approved: boolean): Promise<Outcome<Removed | undefined>> => {
+    if (approved) return answers.yes(me, other, true);
+    // Before the lock: the graph job may hold it, about to finish the yes that this takes back.
+    let yes = await approving(me, other);
+    if (yes.ok && yes.value === null) {
+      const said = await answers.no(me, other, false);
+      if (said.ok) return said;
+      yes = said.failure === "pds_unreachable" ? said : await approving(me, other);
+      if (yes.ok && yes.value === null) return said;
+    }
+    if (!yes.ok && yes.failure !== "pds_unreachable") return yes;
+    const done = await decline(me, other, yes.ok ? yes.value?.id : undefined);
+    return done.ok && !done.value.waiting ? OK : done;
+  };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
   const SHUT_OUT = ["block", "unfollow", "end_friendship"] as const;
   const lift = lettingInSince("block", settling(graph.unblock));
@@ -208,7 +227,7 @@ export function createGraph(ports: GraphPorts) {
     ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
     end: (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => ends[kind](me, other),
-    answer: lettingIn("end_friendship", publishing(answer)),
+    answer,
     /** Stops `other` following the member, and tells them. */
     removeFollower: removing("remove_follower"),
     /**

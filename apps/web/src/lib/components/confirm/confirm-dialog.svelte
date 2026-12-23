@@ -1,8 +1,8 @@
 <!--
   "Confirm it's you": the step a sensitive action asks for (`passkey_required`), by passkey, authenticator code, email
-  code or backup code. A page calls `ask()` and sends its form again once it answers null. A passkey alone, or `ask(true)` for an
-  action only a passkey confirms, runs the browser's prompt with no dialog; if the passkey is not used, the dialog asks
-  again with a button that runs it. Focus returns as focus-return.ts describes, to what had it when `ask()` was called. The page's actions must include those in lib/server/passkey-check.ts.
+  code or backup code. A page calls `ask()` and sends its form again once it answers null; `ask("strong")` for an action a
+  code by email does not confirm offers none and says why. When only a passkey is left, or for `ask("passkey")`, the
+  browser's prompt runs with no dialog; if the passkey is not used, the dialog asks again with a button that runs it. Focus returns as focus-return.ts describes, to what had it when `ask()` was called. The page's actions must include those in lib/server/passkey-check.ts.
 -->
 <script lang="ts">
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -10,6 +10,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import {
+    type Accepts,
     type CodeMethod,
     type ConfirmMethods,
     confirmCode,
@@ -30,6 +31,7 @@
   };
 
   let open = $state(false);
+  let accepts = $state<Accepts>("any");
   let mode = $state<"choose" | "passkey" | CodeMethod>("choose");
   let code = $state("");
   let problem = $state<string | null>(null);
@@ -38,16 +40,22 @@
   let settle: ((answer: string | null) => void) | null = null;
   const focus = focusReturn();
 
-  const only = $derived(methods === null || (methods.passkeys > 0 && !methods.authenticator && methods.email === null));
+  const email = $derived(accepts === "any" ? (methods?.email ?? null) : null);
+  const only = $derived(
+    accepts === "passkey" || methods === null || (methods.passkeys > 0 && !methods.authenticator && email === null),
+  );
+  /** Said only to one who gets codes by email, and so would look for them. */
+  const notByEmail = $derived(accepts === "strong" && methods !== null && methods.email !== null);
 
   /** Null once this session is confirmed; otherwise the text the page shows. */
-  export async function ask(passkeyOnly = false): Promise<string | null> {
+  export async function ask(by: Accepts = "any"): Promise<string | null> {
     focus.from();
+    accepts = by;
     code = "";
     note = null;
     problem = null;
     mode = "choose";
-    if (only || passkeyOnly) {
+    if (only) {
       const missed = await confirmPasskey(chatReset);
       if (missed === null || !passkeysSupported()) return missed;
       problem = missed === PASSKEY_TEXT.cancelled ? null : missed;
@@ -96,14 +104,17 @@
       <Dialog.Description>
         {#if mode === "passkey"}
           Your passkey wasn't used, so nothing was confirmed yet. Use it to go on.
-        {:else if mode === "email" && methods?.email}
-          Enter the security code unset sent to {methods.email}.
+        {:else if mode === "email" && email !== null}
+          Enter the security code unset sent to {email}.
         {:else if mode === "authenticator"}
           Open your authenticator app and enter the code it shows for unset.
         {:else if mode === "backup"}
           Enter one of the backup codes you saved. Each one works once.
         {:else}
           Choose how to confirm this action.
+        {/if}
+        {#if notByEmail && (mode === "choose" || mode === "passkey")}
+          A code by email isn't enough to change how you confirm it's you.
         {/if}
       </Dialog.Description>
     </Dialog.Header>
@@ -117,7 +128,7 @@
         {#if methods.authenticator}
           <Button variant="outline" onclick={() => (mode = "authenticator")}>Use your authenticator app</Button>
         {/if}
-        {#if methods.email !== null}
+        {#if email !== null}
           <Button variant="outline" onclick={sendEmail} disabled={busy}>Email me a code</Button>
         {/if}
         {#if methods.backupCodes > 0}

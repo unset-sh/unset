@@ -87,6 +87,13 @@ test("answering fills that status line and removes the controls", () => {
   expect(screen.queryByRole("button", { name: "Accept request" })).not.toBeInTheDocument();
 });
 
+test("a no that the member's data server has not heard of says so", () => {
+  const form = { answered: { did: DID, approved: false, waiting: true } };
+  const { container } = render(Page, { props: { data, form } as unknown as Props });
+  expect(statusOf(container)).toHaveTextContent("Request declined");
+  expect(statusOf(container)).toHaveTextContent("We're still telling your data server.");
+});
+
 test("a failed answer is shown once, beside the request", () => {
   const form = {
     error: "The service is unavailable.",

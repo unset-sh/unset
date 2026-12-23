@@ -153,6 +153,8 @@ export type SeenCards =
       readonly ok: true;
       readonly cards: readonly PublicCard[];
       readonly restricted?: true;
+      /** Whom it was read for as a member: not a visitor, nor someone whose account is inactive. */
+      readonly reader?: Did;
       /** Set for the owner alone: those of the cards that are in their repo now. */
       readonly open?: readonly PublicCard[];
       /** Set for the owner alone: how many of their cards could not be shown. */
@@ -163,6 +165,6 @@ export type SeenCards =
 /** Which of a member's cards one viewer sees (./visible-cards.ts). */
 export type VisibleCardsPort = {
   seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards>;
-  /** Asked last, before anyone but the owner is answered with something of `page`. */
-  narrowedSince(owner: Did, page: OwnerPage): Promise<"no" | "yes" | "unavailable">;
+  /** Asked last, before anyone but the owner is answered with something of `page`; `reader` is that of what was seen. */
+  narrowedSince(owner: Did, page: OwnerPage, reader: Did | undefined): Promise<"no" | "yes" | "unavailable">;
 };

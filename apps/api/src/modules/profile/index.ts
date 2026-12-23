@@ -1,3 +1,4 @@
+import { inReadTime, READ_MS } from "../../shared/change-time.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
 import { presentCards, uniqueCards } from "../../shared/documents/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
@@ -7,7 +8,7 @@ import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { type LastLooks, levelHeld } from "../../shared/documents/narrowing.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discoverability.ts";
 import type { DiscoverabilityPort } from "./discoverability/contracts.ts";
@@ -52,7 +53,7 @@ export type ProfileDeps = {
   /** The caller's own cards where they are kept, in their repo and in that space. */
   readonly cards: CardRepo;
   readonly privateCards: SpaceCardRepo;
-  readonly narrowings: Pick<Narrowings, "of">;
+  readonly narrowings: LastLooks;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
@@ -69,6 +70,8 @@ export type ProfileDeps = {
   readonly textScreens?: (where: Where) => TextScreen;
   /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
   readonly viewerPatienceMs?: number;
+  /** READ_MS unless a test is in a hurry. */
+  readonly readMs?: number;
 };
 
 /**
@@ -95,6 +98,7 @@ export function plugin({
   trust,
   textScreens = () => OPEN_SCREEN,
   viewerPatienceMs = VIEWER_PATIENCE_MS,
+  readMs = READ_MS,
 }: ProfileDeps) {
   const visible = createVisibleCards({
     cards,
@@ -250,115 +254,120 @@ export function plugin({
           tags: ["profile"],
         },
       },
-      async ({ params, query, request, status }) => {
-        const patienceEnds = performance.now() + viewerPatienceMs;
-        const viewer = await sessions.current(request.headers);
-        // A preview is an outsider's read, so what is hidden from them is hidden in it.
-        const previewing = query.as !== undefined && query.as !== "me";
-        const read = () => publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
-        let result = await read();
-        // Read once more when fewer people may see the page by the time the answer is ready.
-        for (let again = true; result.ok; again = false) {
-          const { profile, visibility, held } = result;
-          const owner = profile.did as Did;
-          const newcomer = trust.newcomer(owner);
-          // A choice that cannot be read is no choice: the page stays out of search, and still shows.
-          const choices =
-            visibility === "public" && result.noPage !== true
-              ? await discoverability.get(owner).catch(() => DISCOVERABILITY_OFF)
-              : DISCOVERABILITY_OFF;
-          const search = searchPresence(visibility, choices);
-          const shown = {
-            did: profile.did,
-            ...(profile.handle === undefined ? {} : { handle: profile.handle }),
-            ...(profile.lastHandle === undefined ? {} : { lastHandle: profile.lastHandle }),
-            ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
-            ...(profile.description === undefined ? {} : { description: profile.description }),
-            ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
-            search: { ...search },
-            style: result.style,
-            ...((await newcomer) ? { newMember: true as const } : {}),
-          };
-          const isOwner = viewer?.did === owner;
-          // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
-          // the space hosts follow, so the preview cannot show more than they would.
-          if (isOwner && query.as !== undefined && query.as !== "me") {
-            const as = query.as;
-            if (result.noPage === true || !audienceIncludes(as, visibility))
-              return { ...shown, cards: [], restricted: true as const };
-            if (as === "public" || result.noLevel === true)
-              return {
-                ...shown,
-                cards: presentCards(result.cards, result.cards),
+      async ({ params, query, request, status }) =>
+        inReadTime(
+          async () => {
+            const patienceEnds = performance.now() + viewerPatienceMs;
+            const viewer = await sessions.current(request.headers);
+            // A preview is an outsider's read, so what is hidden from them is hidden in it.
+            const previewing = query.as !== undefined && query.as !== "me";
+            const read = () => publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
+            let result = await read();
+            // Read once more when fewer people may see the page by the time the answer is ready.
+            for (let again = true; result.ok; again = false) {
+              const { profile, visibility, held } = result;
+              const owner = profile.did as Did;
+              const newcomer = trust.newcomer(owner);
+              // A choice that cannot be read is no choice: the page stays out of search, and still shows.
+              const choices =
+                visibility === "public" && result.noPage !== true
+                  ? await discoverability.get(owner).catch(() => DISCOVERABILITY_OFF)
+                  : DISCOVERABILITY_OFF;
+              const search = searchPresence(visibility, choices);
+              const shown = {
+                did: profile.did,
+                ...(profile.handle === undefined ? {} : { handle: profile.handle }),
+                ...(profile.lastHandle === undefined ? {} : { lastHandle: profile.lastHandle }),
+                ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
+                ...(profile.description === undefined ? {} : { description: profile.description }),
+                ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
+                search: { ...search },
+                style: result.style,
+                ...((await newcomer) ? { newMember: true as const } : {}),
               };
-            const extra = await privatePages.read(owner, (ref) =>
-              audienceIncludes(as, levelHeld(visibility, ref, held)),
-            );
-            if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
-            return {
-              ...shown,
-              cards: presentCards(
-                uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards]),
-                result.cards,
-              ),
-            };
-          }
-          const seeing = visible.seen(viewer === null ? null : viewer.did, owner, result);
-          // A server that does not answer leaves a reader with what a visitor sees, never with less.
-          const seen =
-            visibility === "public" && viewer !== null && !isOwner
-              ? ((await within(seeing, Math.max(0, patienceEnds - performance.now()), null)) ??
-                (await visible.seen(null, owner, result)))
-              : await seeing;
-          if (!seen.ok) return status(503, problem(503, seen.reason));
-          const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
-          const address = seen.restricted
-            ? undefined
-            : addressIn(owner, visibility, `at://${owner}/${PAGE_COLLECTION}/${MAIN_PAGE}`);
-          const answer = {
-            ...shown,
-            ...(address === undefined ? {} : { address }),
-            cards: presentCards(seen.cards, seen.open ?? result.cards),
-            ...(seen.restricted ? { restricted: true as const } : {}),
-            // A page kept from this reader is never offered to search, whatever its record says.
-            ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
-            ...(unpublished ? { unpublished: true as const } : {}),
-            ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
-          };
-          if (isOwner || seen.restricted) return answer;
-          const narrowed = await visible.narrowedSince(owner, result);
-          if (narrowed === "no") return answer;
-          if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
-          result = await read();
-        }
-        // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
-        if (result.reason === "no_records") {
-          if (await members.has(result.did)) {
-            return {
-              did: result.did,
-              ...(result.handle === undefined ? {} : { handle: result.handle }),
-              ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
-              cards: [],
-              ...(viewer?.did === result.did ? {} : { restricted: true as const }),
-              unpublished: true as const,
-              ...((await trust.newcomer(result.did)) ? { newMember: true as const } : {}),
-              search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
-              style: result.style,
-            };
-          }
-          return status(404, problem(404, "not_found"));
-        }
-        const { reason } = result;
-        switch (reason) {
-          case "not_found":
-            return status(404, problem(404, reason));
-          case "unavailable":
-            return status(503, problem(503, "pds_unreachable"));
-          case "failed":
-            return status(502, problem(502, reason));
-          default:
-            return unreachable(reason);
-        }
-      },
+              const isOwner = viewer?.did === owner;
+              // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
+              // the space hosts follow, so the preview cannot show more than they would.
+              if (isOwner && query.as !== undefined && query.as !== "me") {
+                const as = query.as;
+                if (result.noPage === true || !audienceIncludes(as, visibility))
+                  return { ...shown, cards: [], restricted: true as const };
+                if (as === "public" || result.noLevel === true)
+                  return {
+                    ...shown,
+                    cards: presentCards(result.cards, result.cards),
+                  };
+                const extra = await privatePages.read(owner, (ref) =>
+                  audienceIncludes(as, levelHeld(visibility, ref, held)),
+                );
+                if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
+                return {
+                  ...shown,
+                  cards: presentCards(
+                    uniqueCards([...(visibility === "public" ? result.cards : []), ...extra.cards]),
+                    result.cards,
+                  ),
+                };
+              }
+              const seeing = visible.seen(viewer === null ? null : viewer.did, owner, result);
+              // A server that does not answer leaves a reader with what a visitor sees, never with less.
+              const seen =
+                visibility === "public" && viewer !== null && !isOwner
+                  ? ((await within(seeing, Math.max(0, patienceEnds - performance.now()), null)) ??
+                    (await visible.seen(null, owner, result)))
+                  : await seeing;
+              if (!seen.ok) return status(503, problem(503, seen.reason));
+              const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
+              const address = seen.restricted
+                ? undefined
+                : addressIn(owner, visibility, `at://${owner}/${PAGE_COLLECTION}/${MAIN_PAGE}`);
+              const answer = {
+                ...shown,
+                ...(address === undefined ? {} : { address }),
+                cards: presentCards(seen.cards, seen.open ?? result.cards),
+                ...(seen.restricted ? { restricted: true as const } : {}),
+                // A page kept from this reader is never offered to search, whatever its record says.
+                ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
+                ...(unpublished ? { unpublished: true as const } : {}),
+                ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
+              };
+              if (isOwner || seen.restricted) return answer;
+              const narrowed = await visible.narrowedSince(owner, result, seen.reader);
+              if (narrowed === "no") return answer;
+              if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
+              result = await read();
+            }
+            // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
+            if (result.reason === "no_records") {
+              if (await members.has(result.did)) {
+                return {
+                  did: result.did,
+                  ...(result.handle === undefined ? {} : { handle: result.handle }),
+                  ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
+                  cards: [],
+                  ...(viewer?.did === result.did ? {} : { restricted: true as const }),
+                  unpublished: true as const,
+                  ...((await trust.newcomer(result.did)) ? { newMember: true as const } : {}),
+                  search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) },
+                  style: result.style,
+                };
+              }
+              return status(404, problem(404, "not_found"));
+            }
+            const { reason } = result;
+            switch (reason) {
+              case "not_found":
+                return status(404, problem(404, reason));
+              case "unavailable":
+                return status(503, problem(503, "pds_unreachable"));
+              case "failed":
+                return status(502, problem(502, reason));
+              default:
+                return unreachable(reason);
+            }
+          },
+          () => status(503, problem(503, "pds_unreachable")),
+          readMs,
+        ),
     );
 }

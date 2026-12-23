@@ -1,3 +1,4 @@
+import type { LastLook } from "../../shared/documents/narrowing.ts";
 import { describe, expect, test } from "bun:test";
 import { type Authorizer, type Decision, ownProfile } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -115,7 +116,7 @@ function world(
         };
       },
     },
-    narrowings: { of: async () => [] },
+    narrowings: { lastLook: async () => ({ changes: [], owner: "member", reader: "member" }) },
     audiencePages: {
       read: async (_viewer, _owner, audience) => {
         reads.push(audience);
@@ -135,10 +136,12 @@ function world(
     asked,
     deps,
     visible,
-    /** Without the cards' addresses, which have a test of their own. */
+    /** Without the cards' addresses and whom they were read for, which have tests of their own. */
     seen: async (visibility: Visibility = "public", viewer: Did | null = VIEWER) => {
       const seen = await visible.seen(viewer, OWNER, { visibility, cards: visibility === "public" ? [PUBLIC] : [] });
-      return seen.ok ? { ...seen, cards: seen.cards.map(({ address: _, ...card }) => card) } : seen;
+      if (!seen.ok) return seen;
+      const { reader: _, ...rest } = seen;
+      return { ...rest, cards: seen.cards.map(({ address: _address, ...card }) => card) };
     },
   };
 }
@@ -500,6 +503,48 @@ describe("cumulative audience reads", () => {
     expect(friend.ok && showsImage(friend.cards, OWNER, "photo", "version-2")).toBe(false);
     const anonymous = await w.seen("followers", null);
     expect(anonymous.ok && showsImage(anonymous.cards, OWNER, "photo", "version-1")).toBe(false);
+  });
+});
+
+describe("the last look at a page that was read", () => {
+  const PAGE = { visibility: "public", cards: [PUBLIC], changes: new Set(["known"]) } as const;
+  const look = async (now: LastLook | "away", reader: Did | undefined) => {
+    const lastLook = async (...asked: [Did, Did | undefined]) => {
+      expect(asked).toEqual([OWNER, reader]);
+      if (now === "away") throw new Error("away");
+      return now;
+    };
+    const visible = createVisibleCards({ ...world({}).deps, narrowings: { lastLook } });
+    return visible.narrowedSince(OWNER, PAGE, reader);
+  };
+  const [owner, reader] = ["member", "member"] as const;
+
+  test.each<[string, LastLook | "away", "no" | "yes" | "unavailable"]>([
+    ["nothing changed", { changes: ["known"], owner, reader }, "no"],
+    ["the owner never joined", { changes: [], owner: "outsider", reader }, "no"],
+    ["there is a change the page was read without", { changes: ["known", "new"], owner, reader }, "yes"],
+    ["the owner's page closed", { changes: [], owner: "closed", reader }, "yes"],
+    ["the owner's account is inactive", { changes: [], owner: "inactive", reader }, "yes"],
+    ["the reader's account is inactive", { changes: [], owner, reader: "inactive" }, "yes"],
+    ["the owner was not read", { changes: [], owner: undefined, reader }, "unavailable"],
+    ["the reader was not read", { changes: [], owner, reader: undefined }, "unavailable"],
+    ["nothing can be read", "away", "unavailable"],
+  ])("when %s", async (_what, now, narrowed) => {
+    expect(await look(now, VIEWER)).toBe(narrowed);
+  });
+
+  test("asks about no reader for what a visitor sees", async () => {
+    expect(await look({ changes: ["known"], owner, reader: undefined }, undefined)).toBe("no");
+  });
+
+  test("is told whom the page was read for as a member", async () => {
+    const readerOf = async (viewer: Did | null, reads: "member" | "visitor") => {
+      const seen = await world({ page: "allow", reads }).visible.seen(viewer, OWNER, PAGE);
+      return seen.ok ? seen.reader : seen;
+    };
+    expect(await readerOf(VIEWER, "member")).toBe(VIEWER);
+    expect(await readerOf(VIEWER, "visitor")).toBeUndefined();
+    expect(await readerOf(null, "member")).toBeUndefined();
   });
 });
 

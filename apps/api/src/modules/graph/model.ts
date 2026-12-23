@@ -73,6 +73,7 @@ export const AnswerBody = closed({
   kind: Asked,
   answer: t.UnionEnum(["approved", "denied"]),
 });
+export const AnsweredBody = closed({ ...AnswerBody.properties, waiting });
 export const ChosenBody = closed({ members: t.Array(Did, { maxItems: 1000 }) });
 
 export const GraphRefused = {

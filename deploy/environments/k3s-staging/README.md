@@ -57,8 +57,8 @@ The second shows what runs without a request, and how identity is resolved.
 
 ```mermaid
 flowchart LR
-  indexer[Indexer] -->|reads events| tap[Tap]
-  indexer -->|writes projections| pg[(Postgres x3)]
+  api[API x2] -->|one copy reads events| tap[Tap]
+  api -->|writes projections| pg[(Postgres x3)]
   tap -->|reads repositories| pds[PDS]
   tap -->|account documents| plc[PLC directory]
   pds -->|registers accounts, tells of changes in spaces| edge[Traefik x3]
@@ -69,7 +69,7 @@ flowchart LR
   groups[Group host] -->|registers communities| plc
   ozone -->|takedowns, repositories| pds
   ozone -->|unset's own identity, cluster only| edge
-  api[API x2] -->|account documents| plc
+  api -->|account documents| plc
   api -->|page, graph and plugin event jobs| queue[(Valkey: queue)]
   api -->|plugin runs for events| runner[Plugin runner]
   dns[Cluster DNS] -->|handle questions| names[handle-dns x2]
@@ -78,7 +78,8 @@ flowchart LR
   api -->|codes and warnings by mail| mail
 ```
 
-The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's calls through Traefik.
+Here the API does the indexer's work, so no indexer runs: [who reads the public
+records](#who-reads-the-public-records). The diagrams leave out DNS lookups, the set-up Jobs, and Tap's and the API's calls through Traefik.
 
 What holds the arrows in place is `app/network.yaml` and `edge/network.yaml`: every pod starts with no connections
 allowed, in or out, and each rule opens one path. The plugin runner and the image worker can open none: a plugin asks for
@@ -126,6 +127,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
 | `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
 | `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
+| `index-in-api/`                               | The API reads the public records and no indexer runs; one line in `app/kustomization.yaml` adds it |
 | `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
 | `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
 | `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
@@ -242,7 +244,7 @@ fails if one reaches a log, or if a statement was not refused with the expected 
 log names a slow query either.
 
 A refused statement is not in the database's log, because its error quotes the key or row, such as a member's DID. Look
-in the log of the API, its worker or the indexer: each writes `database.refused` with the SQLSTATE
+in the log of the API, or of the indexer where one runs: each writes `database.refused` with the SQLSTATE
 (https://www.postgresql.org/docs/18/errcodes-appendix.html) and the constraint. The first of a kind is written at once,
 and those that follow as a `count` each minute. A failed migration writes
 `migrate.failed` with the SQLSTATE. `log_error_verbosity: terse`, which removes the detail on Compose, does not help here:
@@ -268,7 +270,8 @@ record straight to the PDS until it shows on the page. The search asks real engi
 engine may refuse this address. It also sends the one picture on staging's list of known abuse, which is synthetic, and
 a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers.
 It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
-Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
+Many runs close together meet the app's own sign-in limit and the edge's limit on reports, which each node counts alone,
+and more than two pictures at once are told to try again.
 
 ## Open it
 
@@ -342,6 +345,38 @@ To change a value, delete the Secret `mail`, create it again, run `deploy.sh`, a
 `./cluster.sh kubectl -n unset rollout restart deploy/mailpit`, because a running Mailpit does not read it again. To switch
 it off, delete the Secret and run `deploy.sh`: that takes the login and the way out away.
 
+## Who reads the public records
+
+Members' public records reach the site through Tap. Here the API reads them and compares them with members' PDSes, and
+the separate indexer is not started. One line in `app/kustomization.yaml` is the setting:
+
+```yaml
+components: [../index-in-api]
+```
+
+> **Ask Alex before real members come.** He decided on this for made-up accounts only. This environment starts empty, so
+> nothing was taken over from a running index. Real members need his yes (decision 4), here and on Compose, where the
+> indexer still reads.
+
+**One copy reads at a time.** Each copy of the API asks Postgres for the same lock, and so does the indexer. The one that
+has it reads, and the others wait. When it stops or its connection ends, another takes over, and Tap sends it whatever
+was not confirmed. What the first may still be writing is refused.
+
+**See who reads.** One copy says `"indexReader":1`. `indexSilentS` is for how many seconds Tap has not answered it, and
+`indexFailing` is how many events could not be stored:
+
+```sh
+for pod in $(./cluster.sh kubectl -n unset get pods -l app=api -o name); do
+  ./cluster.sh kubectl -n unset exec "$pod" -- bun --no-env-file -e \
+    'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
+done
+```
+
+**Switch back to the indexer.** Remove the line, commit, and build and deploy that commit. The indexer starts, waits until
+the last copy of the API that reads has stopped, and goes on where it was. The API then has neither Tap's password nor the
+login that writes the index, and nothing is compared with the PDSes any more. Put the line back to switch again. Nothing
+needs to be emptied or read anew either way. `network-test.sh` looks for the paths of whichever way is deployed.
+
 ## Differences from Compose
 
 - **The PDS's SSRF guard is off** (`app/pds.env`). It refuses private addresses, and here every name has one. The PDS's
@@ -398,7 +433,7 @@ commands below run as `migrator`. To give that login a password, put one of at l
 ([why empty and not gone](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)).
 
 The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
-database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
+database, so on a new cluster, in a new database, and after a deployment with another version of one, it is off until this is done. The id is
 its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
 This runs one of them as the `migrate` Job runs, with its image and login; for `off`, leave out the id:
 
@@ -441,12 +476,15 @@ images of all our services on every node. `deploy.sh` does not wait for it: afte
 - **No address moves.** A client whose node is gone must use another one.
 - **With copies elsewhere:** web, the API, `handle-dns`, Traefik and Postgres. Web needs a ready API, and the API
   needs Postgres. When either is away, pages, sign-in and saves may fail although web answers.
-- **One copy and no data:** the indexer, the plugin runner, the image worker, SearXNG, Smokescreen, the cache
+- **One copy and no data:** the plugin runner, the image worker, SearXNG, Smokescreen, the cache
   Valkey, the PLC server and Mailpit. Kubernetes starts them elsewhere about five minutes after the node is lost.
 - **One copy with a volume:** the PDS, Tap, RustFS, the queue Valkey, the PLC directory's database and the image registry.
   Longhorn has the data on the other nodes, but these **do not move by themselves**: Kubernetes cannot know that the lost
   node stopped writing. They return with the node, or after an operator who is sure that it is off
   [removes its pods](https://longhorn.io/docs/1.13.1/high-availability/node-failure/).
+
+The copy of the API that reads the public records may be on the lost node. The other takes over once Postgres sees that
+connection as gone.
 
 While the PDS is away nobody can sign in. While the queue is away the site works, [with less](#recover).
 
@@ -464,7 +502,7 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 | The API's health answer shows `queueAway: 1`                              | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart.                                         |
 | The API is not ready, and the queue Valkey was just changed               | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                                                         |
 | Uploads are refused while the cache Valkey is away                        | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                                               |
-| Pages do not follow what members change                                   | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                                                  |
+| Pages do not follow what members change                                   | Check `tap-0` and [which copy of the API reads](#who-reads-the-public-records). After Tap returns, it may take a minute to connect again.                                                                                                                                                          |
 | A pod stays at `ImagePullBackOff`                                         | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                                            |
 | Saving fails with `too many connections`                                  | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                                                         |
 | Saving a page answers `busy`                                              | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                                                                   |
@@ -499,7 +537,12 @@ then take an empty database and keep the old one beside it. **Only for made-up m
    ./cluster.sh kubectl -n unset exec postgres-1 -c postgres -- psql -XAtc "select datacl from pg_database where datname = '<name>'"
    ```
 
+5. Approve the plugins again ([how](#approve-a-plugin-or-switch-it-off)): approvals are kept in the database. `smoke.ts` needs Hello.
+
 The template takes advisory locks from every login that needs none, and large objects from all.
+
+No key is added for a new database or a new sign-in: what the API seals, community grants included, is sealed with the
+`seal_keyring` that `secrets.sh` made with the cluster. It has to stay, or nothing sealed before opens again.
 
 **Once, for a cluster made before 2026-12-24, right before the first deployment with this in it.** Its manifest had no
 `postInitTemplateSQL`, and the operator runs that only for a new cluster. This cluster has a known-abuse list, so the API
@@ -509,8 +552,10 @@ lock it uses.
 
 1. Find the primary: `./cluster.sh kubectl -n unset get cluster postgres -o jsonpath='{.status.currentPrimary}'`.
 2. From a checkout of the commit to deploy, run the script on the database in use (`PG_DATABASE` in the ConfigMap `ids`,
-   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to. Each
-   answers `COMMIT`, and running it again changes nothing:
+   else `unset`), on `template1`, from which later ones are made, and on each older database you may go back to whose
+   release has the migration `20261223011248_account_leaving`. An earlier release takes a shared lock as `backend`, which
+   the script leaves to `migrator` alone, so it could no longer write notifications. Each answers `COMMIT`, and running
+   it again changes nothing:
 
    ```sh
    for database in <the database in use> template1; do
@@ -581,7 +626,7 @@ still runs it goes in this order. Write down what the comparisons print, with th
    ./compare-openfga.sh && ./deploy.sh
    ```
 
-   `compare-openfga.sh` stops web and the indexer, waits until the API has finished every page change and deletion, stops the
+   `compare-openfga.sh` stops web, and the indexer where one runs, waits until the API has finished every page change and deletion, stops the
    API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
    ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
    account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:

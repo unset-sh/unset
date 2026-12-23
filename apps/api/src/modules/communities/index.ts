@@ -1,5 +1,6 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
+import { inReadTime, READ_MS } from "../../shared/change-time.ts";
 import { Elysia, t } from "elysia";
 import { inChangeTime } from "../../shared/change-time.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
@@ -103,6 +104,8 @@ export type CommunityDeps = AuthzDeps & {
    */
   readonly textScreens?: (where: Where) => TextScreen;
   readonly notices?: CommunityNotices;
+  /** READ_MS unless a test is in a hurry. */
+  readonly readMs?: number;
 };
 
 const MEMBER_FAILURE_STATUS = {
@@ -175,6 +178,7 @@ export function plugin({
   official,
   textScreens = () => OPEN_SCREEN,
   notices,
+  readMs = READ_MS,
 }: CommunityDeps) {
   /** The group `actor` names, by unset's own view of the host: its DID, or the problem to answer. */
   const groupOf = async (actor: string) => {
@@ -645,19 +649,24 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
-        const read = await group.membership.standing(session.did, group.did);
-        if (!read.ok) return refuseMember(status, read.failure);
-        // Open so that anyone can leave; managing is for an active member, and no decision is no.
-        const manages = read.value.admits && (await isActiveMember(authorizer, session)) === "allow";
-        const { requests, moreRequests, ...standing } = read.value;
-        return standingBody(group.did, manages ? read.value : { ...standing, admits: false });
-      },
+      async ({ session, params, status }) =>
+        inReadTime(
+          async () => {
+            const group = await groupOf(params.actor);
+            if (!group.ok)
+              return group.failure === "unavailable"
+                ? status(503, problem(503, "communities_unavailable"))
+                : refuseMember(status, group.failure);
+            const read = await group.membership.standing(session.did, group.did);
+            if (!read.ok) return refuseMember(status, read.failure);
+            // Open so that anyone can leave; managing is for an active member, and no decision is no.
+            const manages = read.value.admits && (await isActiveMember(authorizer, session)) === "allow";
+            const { requests, moreRequests, ...standing } = read.value;
+            return standingBody(group.did, manages ? read.value : { ...standing, admits: false });
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .put(
       "/me/communities/:actor",
@@ -825,27 +834,32 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, query, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
-        const [joined, standing] = await Promise.all([
-          group.membership.joined(session.did, group.did),
-          group.membership.standing(session.did, group.did),
-        ]);
-        if (!joined.ok) return refuseMember(status, joined.failure);
-        // Without it the page would say nobody is asking to join, when the host has not said.
-        if (!standing.ok) return refuseMember(status, standing.failure);
-        const entries = activityEntries(joined.value.joined, standing.value.requests ?? []);
-        const page = activityPage(entries, query.cursor);
-        return {
-          data: await named(page.entries),
-          ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-          ...(joined.value.more || standing.value.moreRequests ? { limited: true as const } : {}),
-        };
-      },
+      async ({ session, params, query, status }) =>
+        inReadTime(
+          async () => {
+            const group = await groupOf(params.actor);
+            if (!group.ok)
+              return group.failure === "unavailable"
+                ? status(503, problem(503, "communities_unavailable"))
+                : refuseMember(status, group.failure);
+            const [joined, standing] = await Promise.all([
+              group.membership.joined(session.did, group.did),
+              group.membership.standing(session.did, group.did),
+            ]);
+            if (!joined.ok) return refuseMember(status, joined.failure);
+            // Without it the page would say nobody is asking to join, when the host has not said.
+            if (!standing.ok) return refuseMember(status, standing.failure);
+            const entries = activityEntries(joined.value.joined, standing.value.requests ?? []);
+            const page = activityPage(entries, query.cursor);
+            return {
+              data: await named(page.entries),
+              ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+              ...(joined.value.more || standing.value.moreRequests ? { limited: true as const } : {}),
+            };
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .get(
       "/communities/:actor/members",
@@ -863,21 +877,26 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, query, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
-        const listed = await group.membership.members(session.did, group.did, query.cursor);
-        if (!listed.ok) return refuseMember(status, listed.failure);
-        const { cursor } = listed.value;
-        const members = await named(listed.value.members);
-        return {
-          data: members.map((member) => ({ ...member, roles: [...member.roles] })),
-          ...(cursor === undefined ? {} : { cursor }),
-        };
-      },
+      async ({ session, params, query, status }) =>
+        inReadTime(
+          async () => {
+            const group = await groupOf(params.actor);
+            if (!group.ok)
+              return group.failure === "unavailable"
+                ? status(503, problem(503, "communities_unavailable"))
+                : refuseMember(status, group.failure);
+            const listed = await group.membership.members(session.did, group.did, query.cursor);
+            if (!listed.ok) return refuseMember(status, listed.failure);
+            const { cursor } = listed.value;
+            const members = await named(listed.value.members);
+            return {
+              data: members.map((member) => ({ ...member, roles: [...member.roles] })),
+              ...(cursor === undefined ? {} : { cursor }),
+            };
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .get(
       "/communities/:actor/tabs/public",
@@ -931,16 +950,21 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
-        const group = await groupOf(params.actor);
-        if (!group.ok || tabs === undefined)
-          return !group.ok && group.failure !== "unavailable"
-            ? refuseMember(status, group.failure)
-            : status(503, problem(503, "communities_unavailable"));
-        const read = await tabs(group.did, { tab: params.tab, member: session.did });
-        if (read.ok) return { cards: presentCards(read.value) };
-        return refuseMember(status, read.failure);
-      },
+      async ({ session, params, status }) =>
+        inReadTime(
+          async () => {
+            const group = await groupOf(params.actor);
+            if (!group.ok || tabs === undefined)
+              return !group.ok && group.failure !== "unavailable"
+                ? refuseMember(status, group.failure)
+                : status(503, problem(503, "communities_unavailable"));
+            const read = await tabs(group.did, { tab: params.tab, member: session.did });
+            if (read.ok) return { cards: presentCards(read.value) };
+            return refuseMember(status, read.failure);
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .get(
       "/communities/:actor/tabs/:tab/documents",
@@ -957,15 +981,20 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
-        const tab = await tabOf(params);
-        if (!tab.ok) return refuseTab(status, tab.failure);
-        const store = await tab.openFor(session.did);
-        if (!store.ok) return refuseMember(status, store.failure);
-        const read = await readOwnedDocuments(store.value, tab.group);
-        if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
-        return { cards: read.cards.map((card) => ({ ...card })) };
-      },
+      async ({ session, params, status }) =>
+        inReadTime(
+          async () => {
+            const tab = await tabOf(params);
+            if (!tab.ok) return refuseTab(status, tab.failure);
+            const store = await tab.openFor(session.did);
+            if (!store.ok) return refuseMember(status, store.failure);
+            const read = await readOwnedDocuments(store.value, tab.group);
+            if (!read.ok) return refuseMember(status, memberFailureOf(read.reason));
+            return { cards: read.cards.map((card) => ({ ...card })) };
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .get(
       "/communities/:actor/tabs/:tab/pictures",
@@ -982,23 +1011,28 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
-        const tab = await tabOf(params);
-        if (!tab.ok) return refuseTab(status, tab.failure);
-        const store = await tab.openFor(session.did);
-        if (!store.ok) return refuseMember(status, store.failure);
-        const listed = await store.value.listRecords(tab.group, IMAGE_COLLECTION);
-        if (!listed.ok) return refuseMember(status, memberFailureOf(listed.failure));
-        return {
-          did: tab.group,
-          data: listed.records.flatMap(({ rkey, cid, value }) => {
-            const parsed = parseImageRecord(value);
-            if (!parsed.ok || parsed.record.aspectRatio === undefined) return [];
-            const { width, height } = parsed.record.aspectRatio;
-            return [{ rkey, cid, width, height }];
-          }),
-        };
-      },
+      async ({ session, params, status }) =>
+        inReadTime(
+          async () => {
+            const tab = await tabOf(params);
+            if (!tab.ok) return refuseTab(status, tab.failure);
+            const store = await tab.openFor(session.did);
+            if (!store.ok) return refuseMember(status, store.failure);
+            const listed = await store.value.listRecords(tab.group, IMAGE_COLLECTION);
+            if (!listed.ok) return refuseMember(status, memberFailureOf(listed.failure));
+            return {
+              did: tab.group,
+              data: listed.records.flatMap(({ rkey, cid, value }) => {
+                const parsed = parseImageRecord(value);
+                if (!parsed.ok || parsed.record.aspectRatio === undefined) return [];
+                const { width, height } = parsed.record.aspectRatio;
+                return [{ rkey, cid, width, height }];
+              }),
+            };
+          },
+          () => refuseMember(status, "host_unreachable"),
+          readMs,
+        ),
     )
     .patch(
       "/communities/:actor/tabs/:tab/documents",

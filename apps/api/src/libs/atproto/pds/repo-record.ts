@@ -28,8 +28,16 @@ export type PdsCall = <T>(
   opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
+/** A `PdsCall` for reads that takes no limit, stop or lease of its own. view-reads.ts `forReads` refuses any other request. */
+export type PdsRead = <T>(
+  ctx: PdsContext | null,
+  did: Did,
+  op: PdsOperation<T>,
+  opts: { readonly idempotent: true },
+) => Promise<PdsResult<T>>;
+
 export function loadRecord(
-  pdsCall: PdsCall,
+  pdsCall: PdsRead,
   ctx: PdsContext | null,
   did: Did,
   at: RecordAddress,
@@ -110,7 +118,7 @@ export async function saveRecord<C extends string>(
 
 /** The repo's current commit, its CID and revision (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
 export function latestCommit(
-  pdsCall: PdsCall,
+  pdsCall: PdsRead,
   ctx: PdsContext | null,
   did: Did,
 ): Promise<PdsResult<{ readonly cid: string; readonly rev: string }>> {

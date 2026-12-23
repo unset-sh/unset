@@ -104,6 +104,15 @@ function converting<V, S>(
   };
 }
 
+/** Whether `did` is known to be hosted elsewhere by now than where `saved` is for. */
+export function hasMoved(knownPds: OAuthClientOptions["knownPds"], did: Did, saved: SavedSession): boolean {
+  // A set without these is one the library refuses by itself.
+  const aud = saved.tokenSet?.aud;
+  if (aud === undefined || !URL.canParse(aud)) return false;
+  const known = knownPds(did);
+  return known !== undefined && known.origin !== new URL(aud).origin;
+}
+
 /**
  * `store`, where the token set of an account known to be hosted elsewhere by now reads as expired. The library sends to
  * the PDS a set was issued for until it renews the set, so without this a member who moved would go on writing to the
@@ -117,11 +126,7 @@ function followingMoves(
   return {
     async get(did, options) {
       const saved = await store.get(did, options);
-      // A set without these is one the library refuses by itself.
-      const aud = saved?.tokenSet?.aud;
-      if (saved === undefined || aud === undefined || !URL.canParse(aud)) return saved;
-      const known = knownPds(did as Did);
-      if (known === undefined || known.origin === new URL(aud).origin) return saved;
+      if (saved === undefined || !hasMoved(knownPds, did as Did, saved)) return saved;
       return { ...saved, tokenSet: { ...saved.tokenSet, expires_at: new Date(0).toISOString() } };
     },
     set: (did, value) => store.set(did, value),

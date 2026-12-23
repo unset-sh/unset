@@ -453,6 +453,51 @@ async function seen(
 }
 const sorted = (what: Seen) => (what === NOTHING ? what : what.toSorted());
 
+/**
+ * A reader over an owner's host that is as a PDS is: it looks at its list when it gives a credential, and not when it
+ * answers with one. `answers` is waited for before each record; `asked` are the records asked for.
+ */
+async function hostWithList(
+  viewer: Did,
+  records: ReadonlyMap<string, unknown>,
+  answers: () => Promise<void> = async () => {},
+) {
+  const list = new Set<string>([viewer]);
+  const asked: string[] = [];
+  const host = await spaceHost();
+  const session = (by: Did) => ({ fetchHandler: async () => Response.json({ token: `${by} ${host.delegation()}` }) });
+  const reading = online<SpaceReaderOptions>({
+    pdsCall: async (_context, by, op) => ({
+      kind: "ok",
+      value: await op(session(by) as never, memberClient(session(by), by)),
+    }),
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (url.host === "plc.test") {
+        const asked = decodeURIComponent(url.pathname.slice(1));
+        return Response.json({
+          ...didDocument(asked, "https://pds.test"),
+          verificationMethod: [host.verificationMethod(asked)],
+        });
+      }
+      if (url.pathname.endsWith("authorizeSpaceSync")) {
+        const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+        const { delegationToken } = (await request.clone().json()) as { delegationToken: string };
+        return list.has(delegationToken.split(" ")[0] ?? "")
+          ? host.credential({ input: request })
+          : Response.json({ error: "NotAuthorized", message: "not on the list" }, { status: 403 });
+      }
+      asked.push(url.searchParams.get("rkey") ?? "");
+      await answers();
+      const value = records.get(`${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`);
+      return value === undefined
+        ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
+        : host.record({ input, init }, value as object);
+    },
+  });
+  return { reading, list, asked };
+}
+
 beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
@@ -723,37 +768,7 @@ describe("a page with something missing", () => {
       $type: CARD_COLLECTION,
       content: { $type: "sh.unset.card.pictures", images: [{ image: { uri, cid }, alt: "" }] },
     });
-    // The owner's host as a PDS is: it looks at its list when it gives a credential, and not when it answers with one.
-    const list = new Set<string>([viewer]);
-    const host = await spaceHost();
-    const session = (by: Did) => ({ fetchHandler: async () => Response.json({ token: `${by} ${host.delegation()}` }) });
-    const reading = online<SpaceReaderOptions>({
-      pdsCall: async (_context, by, op) => ({
-        kind: "ok",
-        value: await op(session(by) as never, memberClient(session(by), by)),
-      }),
-      fetch: async (input, init) => {
-        const url = new URL(input instanceof Request ? input.url : String(input));
-        if (url.host === "plc.test") {
-          const asked = decodeURIComponent(url.pathname.slice(1));
-          return Response.json({
-            ...didDocument(asked, "https://pds.test"),
-            verificationMethod: [host.verificationMethod(asked)],
-          });
-        }
-        if (url.pathname.endsWith("authorizeSpaceSync")) {
-          const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
-          const { delegationToken } = (await request.clone().json()) as { delegationToken: string };
-          return list.has(delegationToken.split(" ")[0] ?? "")
-            ? host.credential({ input: request })
-            : Response.json({ error: "NotAuthorized", message: "not on the list" }, { status: 403 });
-        }
-        const value = records.get(`${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`);
-        return value === undefined
-          ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
-          : host.record({ input, init }, value as object);
-      },
-    });
+    const { reading, list } = await hostWithList(viewer, records);
     const served = api(
       {},
       {
@@ -773,6 +788,61 @@ describe("a page with something missing", () => {
     expect(await picture()).toBe(200);
     list.delete(viewer);
     expect(await picture()).toBe(404);
+  });
+
+  test("someone taken off the list while the page's cards are read gets nothing once the read's time is over", async () => {
+    const owner = OWNERS.followers;
+    const viewer = VIEWERS.follower;
+    const names = Array.from({ length: 24 }, (_, at) => `card${at}`);
+    const records = new Map<string, object>([
+      [
+        `${PAGE_COLLECTION}/${MAIN_PAGE}`,
+        {
+          $type: PAGE_COLLECTION,
+          visibility: "followers",
+          cards: names.map((name) => ({ uri: `at://${owner}/${CARD_COLLECTION}/${name}`, visibility: "followers" })),
+        },
+      ],
+      ...names.map(
+        (name) =>
+          [
+            `${CARD_COLLECTION}/${name}`,
+            { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: name } },
+          ] as const,
+      ),
+    ]);
+    const { reading, list, asked } = await hostWithList(viewer, records, () => Bun.sleep(150));
+    const read = (readMs: number) =>
+      seen(owner, viewer, {}, "", {
+        readMs,
+        audiencePages: createAudiencePages(() => createSpaceReader(reading)),
+        privatePages: {
+          read: async (_owner, keep) => {
+            const listed = names.map((rkey) => ({
+              uri: `at://${owner}/${CARD_COLLECTION}/${rkey}`,
+              rkey,
+              visibility: "followers",
+            })) as unknown as CardRef[];
+            return { ok: true, cards: [], listed: listed.filter((ref) => keep(ref) || true) };
+          },
+        },
+      });
+    const whole = await read(5_000);
+    expect(whole).toEqual(names.toSorted());
+
+    // Each audience's space is asked for its copy.
+    const all = asked.splice(0).length;
+    const began = performance.now();
+    const under = read(400);
+    while (asked.length === 0) await Bun.sleep(5);
+    // The host gave them a credential, and does not look at its list again for the cards.
+    list.delete(viewer);
+    expect(await under).toBe("503 pds_unreachable");
+    expect(performance.now() - began).toBeLessThan(550);
+    const sent = asked.length;
+    await Bun.sleep(400);
+    expect(asked).toHaveLength(sent);
+    expect(sent).toBeLessThan(all);
   });
 
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {

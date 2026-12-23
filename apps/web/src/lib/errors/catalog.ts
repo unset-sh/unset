@@ -147,6 +147,8 @@ export const ERROR_CODES = {
   "security.unavailable": { status: 503, public: true },
   /** Adding, renaming, removing a passkey or opening chat needs a confirmation from the last five minutes. */
   "security.passkey_required": { status: 403, public: true },
+  /** Changing the ways to confirm, for a member who has a passkey or an authenticator app: a mailed code does not count. */
+  "security.strong_confirmation_required": { status: 403, public: true },
   /** Renaming a passkey needs one of the member's passkeys; a code does not count. */
   "security.rename_needs_passkey": { status: 403, public: true },
   "security.passkey_missing": { status: 403, public: true },
