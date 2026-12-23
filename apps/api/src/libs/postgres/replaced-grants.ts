@@ -1,6 +1,6 @@
 // Grants a new sign-in took the place of. Each is written with that sign-in (oauth-stores.ts `setOver`) and deleted once
 // its server has ended it, so a process that stops in between, or a server that is away, leaves the hourly cleanup
-// something to go by. A value is sealed to its own row here, not to the row it came from.
+// something to go by. A value is sealed to its member and its own row here, not to the row it came from.
 import { asc, eq, sql } from "drizzle-orm";
 import { compile, createDb, replacedGrant } from "@unset-sh/db";
 import type { JweSealer } from "@unset-sh/seal";
@@ -9,6 +9,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import { createJweRows } from "./jwe-row.ts";
 import { failingAsStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
+import { ownedKey } from "./sealed-columns.ts";
 
 /** One replaced grant. `open` rejects when its key is not in the ring. */
 export type ReplacedGrant<V> = { readonly id: string; readonly did: Did; readonly open: () => Promise<V> };
@@ -40,7 +41,7 @@ export function createReplacedGrantStore<V>(options: {
   const grantOf = (row: Row): ReplacedGrant<V> => ({
     id: row.id,
     did: row.did,
-    open: () => values.openJwe(row.id, row.jwe),
+    open: () => values.openJwe(ownedKey(row.did, row.id), row.jwe),
   });
   return failingAsStore({
     async of(did) {

@@ -1,7 +1,7 @@
 // The sealed column registry. A seal context is never a free string: it comes only from a column
 // listed in sealed-columns.json and that row's key, so two call sites can never share or drift on one. Every column of
 // type `types.sealed` (migration 0004) or `types.jwe` (`sign_in_jwe`) has a row; a `retired` one is no longer read
-// (jwe-row.ts); a row with a `form` registers a text or bytea column that names a
+// (jwe-row.ts); one with an `owner` is sealed to that column's value as well as to the row; a row with a `form` registers a text or bytea column that names a
 // stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
 // Raw SQL, since it reads Postgres's own catalog.
@@ -12,7 +12,12 @@ import type { Pool } from "./pool.ts";
 import registry from "./sealed-columns.json" with { type: "json" };
 
 export type SealedForm = "sealStream" | "sealToStream" | "sealTo";
-export type SealedRow = { readonly rowKey: string; readonly form?: SealedForm; readonly retired?: true };
+export type SealedRow = {
+  readonly rowKey: string;
+  readonly owner?: string;
+  readonly form?: SealedForm;
+  readonly retired?: true;
+};
 export type SealedRegistry = Readonly<Record<string, SealedRow>>;
 /** A registered column, `<schema>.<table>.<column>`: the keys of sealed-columns.json, typed with no generator. */
 export type SealedColumnId = keyof typeof registry;
@@ -26,11 +31,12 @@ const FORMS: readonly string[] = ["sealStream", "sealToStream", "sealTo"];
 function rowProblem(key: string, row: unknown): string | undefined {
   if (!COLUMN.test(key)) return `${key} is not <schema>.<table>.<column>`;
   if (typeof row !== "object" || row === null) return `${key} has no row`;
-  const { rowKey, form, retired, ...rest } = row as Record<string, unknown>;
+  const { rowKey, owner, form, retired, ...rest } = row as Record<string, unknown>;
   if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey)) return `${key} needs a rowKey column name`;
+  if (owner !== undefined && (typeof owner !== "string" || !ROW_KEY.test(owner))) return `${key} has an unusable owner`;
   if (form !== undefined && (typeof form !== "string" || !FORMS.includes(form))) return `${key} has an unknown form`;
   if (retired !== undefined && retired !== true) return `${key} is retired or has no such field`;
-  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey, form and retired`;
+  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey, owner, form and retired`;
   return undefined;
 }
 
@@ -56,6 +62,9 @@ export function contextIn(registry_: SealedRegistry, column: string, rowKey: str
 /** The seal context of one row of a registered column. */
 export const sealedContext = (column: SealedColumnId, rowKey: string): SealContext =>
   contextIn(SEALED_COLUMNS, column, rowKey);
+
+/** The row key of a column with an `owner`. */
+export const ownedKey = (owner: string, rowKey: string): string => `${owner} ${rowKey}`;
 
 export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "jwe" | "text" | "bytea" };
 

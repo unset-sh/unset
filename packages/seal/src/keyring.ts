@@ -6,6 +6,8 @@ import type { Field } from "@unset-sh/server-kit";
 
 /** A key id: what a sealed value names in its second part. */
 export const KID = /^[a-z0-9]{1,16}$/;
+/** Never a key's id: `s1.jwe.` is what the API writes where an older release looks for a sealed value (jwe-row.ts). */
+const RESERVED_KID = "jwe";
 const KEY_BYTES = 32;
 const MAX_KEYS = 4;
 const HIDDEN = "[keyring]";
@@ -68,8 +70,8 @@ function key32(value: unknown): Buffer | undefined {
 }
 
 /**
- * `{ "active": "<kid>", "keys": { "<kid>": "<base64 of 32 bytes>", … } }`: one to four keys, every kid matching `KID`,
- * `active` among them, no other field. Anything else is undefined (the loader reports the key `invalid`).
+ * `{ "active": "<kid>", "keys": { "<kid>": "<base64 of 32 bytes>", … } }`: one to four keys, every kid matching `KID` and
+ * not reserved, `active` among them, no other field. Anything else is undefined (the loader reports the key `invalid`).
  */
 export function parseKeyring(raw: string): Keyring | undefined {
   let json: unknown;
@@ -87,7 +89,7 @@ export function parseKeyring(raw: string): Keyring | undefined {
   const parsed = new Map<string, Buffer>();
   for (const [kid, value] of entries) {
     const key = key32(value);
-    if (!KID.test(kid) || key === undefined) return undefined;
+    if (!KID.test(kid) || kid === RESERVED_KID || key === undefined) return undefined;
     parsed.set(kid, key);
   }
   return parsed.has(active) ? new Keyring(active, parsed) : undefined;

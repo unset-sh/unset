@@ -28,7 +28,8 @@
     "retired": true
   },
   "app.replaced_grant.jwe": {
-    "rowKey": "id"
+    "rowKey": "id",
+    "owner": "did"
   },
   "door.browser.lock_key": {
     "rowKey": "id"

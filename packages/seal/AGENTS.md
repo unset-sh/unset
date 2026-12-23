@@ -19,6 +19,8 @@ accepts, through the [specialist guide](../../.agents/specialists/README.md).
 - The `s1`, JWE and `b1` formats, the additional-data labels and the known answers in `src/seal.test.ts`,
   `src/jwe.test.ts` and `src/box.test.ts` never change: stored values depend on them. `jweUnder` relies on the JWE
   header's field order, so that order never changes either.
+- `jwe` is never a key id, in any keyring, for good: the API writes `s1.jwe.` where a release before the JWEs looks for a
+  sealed value, and that release must find no such key. `parseKeyring` refuses it.
 - A server process loads only a box's public key; `boxPrivateKey` and `openSealed` are for the offline opener. A new format is a new version prefix or a new JWE `alg`/`enc` pair.
 - A context comes only from `sealContext`, and each app names its columns in its own registry (the API's
   `libs/postgres/sealed-columns.json`, which also lists the door's).

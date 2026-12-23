@@ -12,6 +12,7 @@ import { compile, createDb, type Db, oauthSession, oauthState, replacedGrant } f
 import type { Pool } from "./pool.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { untilAbort } from "./until-abort.ts";
+import { ownedKey } from "./sealed-columns.ts";
 import { createJweRows, isMarked, type JweRow } from "./jwe-row.ts";
 
 /**
@@ -195,7 +196,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
     // What is not read cannot be ended at its server.
     if (over.value === undefined) return compile<{ count: number }>(pool, update);
     const id = crypto.randomUUID();
-    const jwe = await replacedRows.sealJwe(id, over.value);
+    const jwe = await replacedRows.sealJwe(ownedKey(did, id), over.value);
     const replaced = db.$with("replaced").as(update.returning({ did: oauthSession.did }));
     return compile<{ count: number }>(
       pool,

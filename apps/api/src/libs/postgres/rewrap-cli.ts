@@ -10,7 +10,7 @@ import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import { connectionOf, postgresFields } from "./config.ts";
 import { createPool, type Pool } from "./pool.ts";
-import { contextIn, SEALED_COLUMNS, type SealedRegistry } from "./sealed-columns.ts";
+import { contextIn, SEALED_COLUMNS, type SealedRegistry, type SealedRow } from "./sealed-columns.ts";
 
 const DOOR_SCHEMA = "door.";
 
@@ -22,23 +22,27 @@ export const rewrapConfig = defineConfig({
 });
 
 /** One registered column as a rewrap store; its names come only from the checked registry, quoted as identifiers. */
-export function columnStore(pool: Pool, column: string, rowKey: string): RewrapStore {
+export function columnStore(pool: Pool, column: string, { rowKey, owner }: SealedRow): RewrapStore {
   const db = createDb(pool);
   const [schema = "", name = "", field = ""] = column.split(".");
   const table = sql`${sql.identifier(schema)}.${sql.identifier(name)}`;
   const value = sql.identifier(field);
-  const key = sql.identifier(rowKey);
+  // As `ownedKey` writes it.
+  const key =
+    owner === undefined
+      ? sql`${sql.identifier(rowKey)}::text`
+      : sql`(${sql.identifier(owner)}::text || ' ' || ${sql.identifier(rowKey)}::text)`;
   return {
     stale: (active, after, limit) =>
       db.execute(sql`
-      SELECT ${key}::text AS key, ${value}::text AS value FROM ${table}
-       WHERE NOT starts_with(${value}::text, ${jweUnder(active)}) AND ${key}::text > ${after}
+      SELECT ${key} AS key, ${value}::text AS value FROM ${table}
+       WHERE NOT starts_with(${value}::text, ${jweUnder(active)}) AND ${key} > ${after}
        ORDER BY 1 LIMIT ${limit}`),
     swap: async (row, next) =>
       (
         await db.execute(sql`
         UPDATE ${table} SET ${value} = ${next}
-         WHERE ${key}::text = ${row.key} AND ${value}::text = ${row.value} RETURNING 1`)
+         WHERE ${key} = ${row.key} AND ${value}::text = ${row.value} RETURNING 1`)
       ).length === 1,
     left: async (active) => {
       const [row] = await db.execute<{ left: number }>(sql`
@@ -61,14 +65,15 @@ export async function rewrapSealedColumns(options: {
   const keyring = options.keyring.namedByKey();
   const sealer = createJweSealer(keyring);
   let left = 0;
-  for (const [column, { rowKey, form, retired }] of Object.entries(registry)) {
+  for (const [column, row] of Object.entries(registry)) {
     if (column.startsWith(DOOR_SCHEMA)) continue;
+    const { form, retired } = row;
     if (form !== undefined || retired) {
       log.info("seal.rewrap_skipped", { column, kind: form ?? "retired" });
       continue;
     }
     const counts = await resealColumn(
-      columnStore(pool, column, rowKey),
+      columnStore(pool, column, row),
       sealer,
       (key) => contextIn(registry, column, key),
       keyring.active,

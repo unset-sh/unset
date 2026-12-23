@@ -8,6 +8,7 @@ import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } from "./oauth-stores.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
+import { createReplacedGrantStore } from "./replaced-grants.ts";
 import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -227,6 +228,25 @@ describe("oauth stores", () => {
     // A renewal brings nothing back after a sign-out.
     await expect(mine.renew(did, [latest], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
     expect(await stored()).toBeUndefined();
+  });
+
+  test("a replaced grant opens for the member it was, and not once its row names another", async () => {
+    const { session } = setup();
+    const [mine, other] = ["did:plc:kkkkkkkkkkkkkkkkkkkkkkkk", "did:plc:llllllllllllllllllllllll"] as Did[] as [
+      Did,
+      Did,
+    ];
+    const grant = (a: string): Saved => ({ authMethod: { method: "none" }, tokenSet: { a } });
+    await signUp(admin, mine);
+    await session.setOver(mine, undefined, grant("old"));
+    await session.setOver(mine, await session.replaceable(mine), grant("new"));
+    const replaced = createReplacedGrantStore<Saved>({ pool: backend, sealer, log: silent });
+    expect(await (await replaced.of(mine))[0]?.open()).toEqual(grant("old"));
+    await admin(`UPDATE app.replaced_grant SET did = '${other}' WHERE did = '${mine}'`);
+    const moved = (await replaced.of(other))[0];
+    if (moved === undefined) throw new Error("no replaced grant");
+    await expect(moved.open()).rejects.toMatchObject({ code: "store.unavailable" });
+    await replaced.ended(moved.id);
   });
 
   test("what an earlier release stored is not read: a started sign-in is over, a grant stays until a new one replaces it", async () => {

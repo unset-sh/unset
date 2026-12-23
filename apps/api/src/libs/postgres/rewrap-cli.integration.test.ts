@@ -2,11 +2,14 @@
 // with it alone, a value under a key the keyring lacks is counted and left, and the door's columns are not touched.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createJweSealer, type Keyring, parseKeyring, jweUnder, type RewrapStore, resealColumn } from "@unset-sh/seal";
+import type { Did } from "../../shared/identity/index.ts";
 import type { LogEvent, LogFields, Logger } from "../../shared/log/index.ts";
-import { createOAuthStateStore } from "./oauth-stores.ts";
+import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
+import { createReplacedGrantStore } from "./replaced-grants.ts";
 import { columnStore, rewrapSealedColumns } from "./rewrap-cli.ts";
 import { sealedContext } from "./sealed-columns.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -66,6 +69,21 @@ describe("seal:rewrap", () => {
     expect(JSON.stringify(lines)).not.toContain("state-");
   });
 
+  test("a replaced grant, sealed to its member as well as its row, moves with them and opens for that member", async () => {
+    type Saved = { authMethod: { method: "none" }; n: number };
+    const DID = `did:plc:${"r".repeat(24)}` as Did;
+    const using = (ring: Keyring) => ({ pool: backend, sealer: createJweSealer(ring.namedByKey()), log: silent });
+    await signUp(admin, DID);
+    const sessions = createOAuthSessionStore<Saved>(using(onlyA));
+    await sessions.setOver(DID, undefined, { authMethod: { method: "none" }, n: 1 });
+    await sessions.setOver(DID, await sessions.replaceable(DID), { authMethod: { method: "none" }, n: 2 });
+
+    expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
+
+    const [old] = await createReplacedGrantStore<Saved>(using(onlyB)).of(DID);
+    expect(await old?.open()).toEqual({ authMethod: { method: "none" }, n: 1 });
+  });
+
   test("a second run finds nothing to move", async () => {
     await store(onlyA).set("state-again", { n: 1 });
     const first = recorder();
@@ -80,7 +98,7 @@ describe("seal:rewrap", () => {
 
   test("works through more rows than one batch", async () => {
     for (let n = 0; n < 5; n += 1) await store(onlyA).set(`batch-${n}`, { n });
-    const states = columnStore(backend, "app.oauth_state.jwe", "key");
+    const states = columnStore(backend, "app.oauth_state.jwe", { rowKey: "key" });
     const counts = await resealColumn(states, createJweSealer(aThenB.namedByKey()), contextOf, B, 2);
     expect(counts.rewrapped.get(A)).toBe(5);
     expect(counts.left).toBe(0);
@@ -130,7 +148,7 @@ describe("seal:rewrap", () => {
     await store(onlyB).set("replacement", { n: 2 });
     const replacement = await admin(`SELECT jwe FROM app.oauth_state WHERE key = 'replacement'`);
     await admin(`DELETE FROM app.oauth_state WHERE key = 'replacement'`);
-    const real = columnStore(backend, "app.oauth_state.jwe", "key");
+    const real = columnStore(backend, "app.oauth_state.jwe", { rowKey: "key" });
     const racing: RewrapStore = {
       ...real,
       swap: async (row, next) => {

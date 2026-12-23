@@ -926,7 +926,7 @@ file the container was created with.
 one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings never share a key.
 
 1. Add: write 32 random bytes to a private file, `(umask 077; openssl rand -base64 32 > next-seal-key)`, and put
-   them under a new kid beside the existing keys as the `active` one without printing them:
+   them under a new kid (never `jwe`, which is reserved) beside the existing keys as the `active` one without printing them:
    `(umask 077; jq --arg kid <new-kid> --rawfile key next-seal-key '.keys[$kid] = ($key | rtrimstr("\n")) | .active = $kid' seal-keyring.json > seal-keyring.next.json)`,
    then move the new file over the old one and delete `next-seal-key`. Recreate every service that reads the keyring:
    the API for `seal-keyring.json`, the chat door for `door-seal-keyring.json`. New values seal
