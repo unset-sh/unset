@@ -3,11 +3,16 @@
 // read its meta space gets its about record, with its avatar's CID, which is anyone while meta is publicRead. unset asks as itself, with
 // service auth signed by its #atproto key, so a visitor sees what any signed-in stranger would, and a community whose
 // meta is members-only shows only its handle.
+import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { CommunityRead } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { refusalOf } from "../pds/pds-errors.ts";
+import { publicClient } from "../pds/repo-client.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
+
+type Handle = com.atproto.identity.resolveHandle.$Params["handle"];
 
 const GET_GROUP = "org.atgrp.internal.getGroup";
 const CALL_TIMEOUT_MS = 5_000;
@@ -28,20 +33,26 @@ const text = (value: unknown): string | undefined =>
 
 export function createGroupDirectory(options: GroupDirectoryOptions) {
   const hostFetch = boundAtprotoFetch(options.fetch);
-  const get = (method: string, query: Record<string, string>, bearer?: string) =>
+  const host = publicClient(hostFetch, options.url);
+  const get = (method: string, query: Record<string, string>, bearer: string) =>
     hostFetch(new URL(`/xrpc/${method}?${new URLSearchParams(query).toString()}`, options.url), {
-      headers: bearer === undefined ? {} : { authorization: `Bearer ${bearer}` },
+      headers: { authorization: `Bearer ${bearer}` },
       signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
     });
 
   /** The group's DID for a handle this host names, or a DID as given; null when the host names no such handle. */
   const groupOf = async (actor: string): Promise<{ readonly did: string } | null | "unavailable"> => {
     if (actor.startsWith("did:")) return { did: actor };
-    const response = await get("com.atproto.identity.resolveHandle", { handle: actor });
-    if (response.status >= 500) return "unavailable";
-    if (!response.ok) return null;
-    const { did } = (await response.json()) as { did?: unknown };
-    return typeof did === "string" ? { did } : null;
+    try {
+      const { body } = await host.xrpc(com.atproto.identity.resolveHandle, {
+        params: { handle: actor as Handle },
+        signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      });
+      return { did: body.did };
+    } catch (error) {
+      const { status = 502 } = refusalOf(error);
+      return status >= 500 ? "unavailable" : null;
+    }
   };
 
   return async function community(actor: string): Promise<CommunityRead> {

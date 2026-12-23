@@ -72,7 +72,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/postgres/evidence-store.ts", "modules/image/evidence.ts"],
   ["libs/postgres/member-export.ts", "modules/account/export.ts"],
   ["libs/postgres/member-rows.ts", "modules/account/erasure.ts"],
-  ["libs/postgres/notification-store.ts", "modules/notifications/store.ts"],
   ["libs/postgres/page-unpublished.ts", "modules/page/copies.ts"],
   ["libs/postgres/plugin-installations.ts", "modules/plugins/broker.ts"],
   ["libs/valkey/image-drafts.ts", "modules/image/served.ts"],

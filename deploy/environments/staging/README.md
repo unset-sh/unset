@@ -962,9 +962,24 @@ Alex sets the alert in Coolify's UI (documented events:
 3. Save. Each channel keeps its own events, so repeat for a second channel.
 
 Coolify notifies when a container stops or exits unexpectedly, or when it restarts one, after a two-minute recheck and
-at most once per resource in 15 minutes. It has no event for a container that is running but unhealthy, so a stuck
-worker shows as unhealthy in `docker ps` and Coolify's resource view without a notification. Telling Alex about that
-needs a scraper or uptime check, which is a later piece of work.
+at most once per resource in 15 minutes. It has no event for a container that is running but unhealthy.
+[`src/attention.ts`](../../../apps/api/src/attention.ts) covers that for the API and the indexer: it reads the health
+answer inside its container and fails when a number above needs somebody. It looks four times, a minute apart, and tells
+only what every look showed. Coolify runs it as a scheduled task and sends the message:
+
+1. In the application, open **Scheduled Tasks** and add two tasks, one with container `api` and one with `indexer`:
+   command `bun --no-env-file src/attention.ts`, schedule `*/10 * * * *`, timeout 300 seconds,
+   **Run in a shell** off, since the image has none.
+2. Press **Execute Now** on each. It should say `nothing to do`.
+3. In **Notifications**, turn on **Scheduled task failure** for the channel. Leave **Scheduled task success** off.
+
+Coolify tells the first failure, then at most one a day while it goes on, so a second sign in the same stretch comes with
+the next day's message; the task's page lists each run. After more than a day of failures it switches the task off and
+says so: turn it on again once the cause is gone.
+
+Not covered: `indexWaiting`, which has to be compared over 15 minutes; web's certificate and the image worker's, which
+only their logs tell of; and the nightly backup, which runs on the VM outside Coolify. For the backup, look at
+`systemctl status unset-backup` until it has a way to reach a person.
 
 These instructions and configuration require live verification on the target VM. Certificate issuance,
 DNS changes, credentials, registry publication and an end-to-end OAuth login were not performed while

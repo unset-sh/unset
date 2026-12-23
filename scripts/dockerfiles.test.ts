@@ -218,6 +218,39 @@ describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {
   });
 });
 
+test("the API's image takes no peer packages, which would bring test runners and build tools", () => {
+  const dockerfile = readFileSync(join(ROOT, "apps/api/Dockerfile"), "utf8");
+  const installs = dockerfile.split("\n").filter((line) => /^RUN bun install .*--filter @unset-sh\/api$/.test(line));
+  expect(installs).toHaveLength(1);
+  expect(installs[0]).toContain("--production --omit=peer ");
+});
+
+// Elysia, for one, goes on without exact-mirror and only warns, so a missing peer would not stop the server.
+test("the API installs every peer its packages cannot do without", () => {
+  type Needs = Record<"dependencies" | "peerDependencies", Record<string, string> | undefined>;
+  type Entry = Needs & { optionalPeers?: string[] };
+  const lock = Bun.JSONC.parse(readFileSync(join(ROOT, "bun.lock"), "utf8")) as {
+    workspaces: Record<string, Needs & { name: string }>;
+    packages: Record<string, [string, string?, Entry?]>;
+  };
+  const workspaces = new Map(Object.values(lock.workspaces).map((workspace) => [workspace.name, workspace]));
+  const installed = new Set<string>();
+  const peers = new Set<string>();
+  const add = (name: string) => {
+    if (installed.has(name)) return;
+    installed.add(name);
+    const entry: Entry | undefined = workspaces.get(name) ?? lock.packages[name]?.[2];
+    for (const needed of Object.keys(entry?.dependencies ?? {})) add(needed);
+    for (const peer of Object.keys(entry?.peerDependencies ?? {})) {
+      if (!entry?.optionalPeers?.includes(peer)) peers.add(peer);
+    }
+  };
+  add("@unset-sh/api");
+  expect(peers).toContain("typebox");
+  // Types alone, which nothing reads at run time.
+  expect([...peers].filter((peer) => !installed.has(peer))).toEqual(["openapi-types"]);
+});
+
 /** Every test, check run by hand, fake, fixture and helper of theirs, by the names they follow. */
 const testFiles = ["apps", "packages"]
   .flatMap((folder) => [...new Bun.Glob(`${folder}/*/src/**/*.ts`).scanSync({ cwd: ROOT, dot: true })])
