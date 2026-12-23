@@ -23,8 +23,12 @@ const COOKIES = {
    * session, and an answer that set it again could arrive late, over a newer sign-in's.
    */
   session: { name: "__Host-sid", sameSite: "lax", maxAge: 34_560_000 },
-  /** The sign-in's nonce, an hour from the form's last visit. Lax, so the authorization server's redirect back (a top-level GET from another site) has it. */
-  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 3600, shape: BASE64URL },
+  /**
+   * The browser's name for its sign-ins. Lax, so the authorization server's redirect back (a top-level GET from another
+   * site) has it. A day from when it was given and never set again (sign-in.ts `giveNonce`), so that hardly any
+   * sign-in, which can take ten minutes, meets its end; one that does starts again.
+   */
+  nonce: { name: "__Host-oauth_nonce", sameSite: "lax", maxAge: 86_400, shape: BASE64URL },
   /**
    * Anonymous identity for the sign-in rate limiter in socket mode, kept a day. Lax so the callback redirect sends it.
    * Signed by web (login-attempt.ts); not a session and never logged.

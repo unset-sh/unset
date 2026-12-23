@@ -397,17 +397,22 @@ the stored set is touched:
    cleanup's: a sign-in asks for one.
 
 **A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
-whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and every start
-names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When that one has
-made a session the start does not bring, its form was sent before the browser had the session, and nothing in it says
-whether the browser has it by now. The session's first use does (`auth.session` `arrived`). A read of the API itself is
-none (`made` in `auth/index.ts`). One not used yet ends there: its answer was still on the way. One in use stays, and a
-start without any session is refused as `already_signed_in`: it was late, and whoever is signed in signs out first.
-Between the answer and its first use lies one redirect (`/auth/callback` to `/setup/continue`), and a start that lands
-just then still wins, before anyone was shown as signed in. A browser that lost its session but kept the nonce looks the
-same, so web answers that refusal with a new nonce, and the next try goes through. A callback makes a session only while
-its sign-in is the open one, which is asked and written under one lock. Signing out ends the open one first
-(`endSignIns`), so an answer still on its way signs nobody in.
+whichever lands last. Web gives the browser one nonce, for a day, and every start names itself under the nonce's hash in
+`auth.verification`. A start ends the sign-in open before it. When that one has made a session the start does not bring,
+its form was sent before the browser had the session, and nothing in it says whether the browser has it by now. The
+session's first use does (`auth.session` `arrived`). A read of the API itself is none (`made` in `auth/index.ts`). One
+not used yet ends there: its answer was still on the way. One in use stays, and a start without any session is refused
+as `already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
+one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
+shown as signed in. A browser that lost its session but kept the nonce looks the same, so web answers that refusal with
+a new nonce, and the next try goes through. A callback makes a session only while its sign-in is the open one, which is
+asked and written under one lock. Signing out ends the open one first (`endSignIns`), so an answer still on its way
+signs nobody in.
+
+**A nonce lands in a browser once.** Web gives one only where the request brought none, and never sets it again
+(`giveNonce` in web's `sign-in/sign-in.ts`). A form is sent only with a nonce the browser has, so the one answer that
+gives it has landed before any session is made for it. Once another has taken its place, or a sign-out has cleared it,
+no answer brings it back, and nothing made for it counts any more.
 
 **A session works in the browser it was made for alone.** Until its first use it keeps that browser's key (`browser`), and
 the request that brings it first says which nonce its browser has, or that it has none (the header `browser-nonce`,

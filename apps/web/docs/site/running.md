@@ -351,7 +351,8 @@ pull request.
 Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `Secure` and `HttpOnly`:
 
 - `__Host-sid`: the signed session token backend issued, sent to backend as a bearer header on every call for the member.
-- `__Host-oauth_nonce`: for an hour from the last visit to the form, the random value backend checks at the callback. A
+- `__Host-oauth_nonce`: for a day, the random value backend checks at the callback. The form gives it to a browser that
+  has none, and no answer sets it again: one that came late could bring back a nonce that another had replaced. A
   callback another browser started, or one in a browser without this value, is refused and ends that sign-in: the
   address it came with finishes nothing anywhere. The page says so and offers the form.
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
@@ -382,7 +383,8 @@ takes effect at once.
 
 `__Host-sid` is set once, by the callback, for 400 days: the longest browsers are to keep a cookie
 ([draft-ietf-httpbis-rfc6265bis-20 §5.5](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-20#section-5.5)).
-Backend alone ends the session, after seven days without use, and moves that end itself when a request uses it. No
+Backend alone ends the session, six to seven days after its last use: a request that uses it moves the end to seven days
+from then, once a day. A reconnect answers the session the browser has, so it sets no cookie either. No
 page sets the cookie again: its answer could arrive after another tab has signed in, and put the earlier session over that
 one's. So somebody who never stops using unset signs in anew after 400 days.
 

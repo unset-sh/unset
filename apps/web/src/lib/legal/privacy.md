@@ -61,7 +61,7 @@ Needed for the site to work:
 | Cookie                 | What it does                                             | How long                        |
 | ---------------------- | -------------------------------------------------------- | ------------------------------- |
 | `__Host-sid`           | Keeps you signed in                                      | 400 days, or until you sign out |
-| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 1 hour                          |
+| `__Host-oauth_nonce`   | Ties a sign-in to this browser                           | 1 day                           |
 | `__Host-login_attempt` | Counts sign-in attempts from this browser, naming no one | 1 day                           |
 | `__Host-login_target`  | Holds the sign-in server's address for the next step     | 2 minutes                       |
 | `__Host-passkey`       | Holds a passkey setup that this browser started          | 5 minutes                       |
@@ -179,4 +179,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-22: Added our copy of which notifications you hide, which we keep so that they stay hidden while your server is away. Not reviewed by a lawyer.
 - 2026-12-23: Added what we keep after you delete your account when someone had removed or blocked you and their sign-in server has not taken it yet. Not reviewed by a lawyer.
 - 2026-12-23: Added the 30-day note of which events you were notified of, so that none is repeated. Not reviewed by a lawyer.
-- 2026-12-23: The cookie that keeps you signed in now stays for up to 400 days. After 7 days without use you are still signed out. The one that ties a sign-in to this browser stays for an hour. Not reviewed by a lawyer.
+- 2026-12-23: The cookie that keeps you signed in now stays for up to 400 days. After 7 days without use you are still signed out. The one that ties a sign-in to this browser stays for a day. Not reviewed by a lawyer.
