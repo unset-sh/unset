@@ -882,6 +882,7 @@ describe("what a member took back or removed", () => {
     // Listed as installed, so the member sees there is something to remove.
     expect((await as("GET", "/me/plugins", undefined, withoutPlugins)).body).toEqual({
       data: [],
+      valuesStay: false,
       withdrawn: [{ name: "one", author: AUTHOR }],
     });
     const removal = await as("DELETE", "/me/plugins/one", undefined, withoutPlugins);
