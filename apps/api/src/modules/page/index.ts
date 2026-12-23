@@ -59,6 +59,7 @@ import {
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
 import type { PagesPort, Visibility } from "./contracts.ts";
+import type { PicturesLeft } from "./copies.ts";
 import type { Chosen } from "./level-turns.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 
@@ -84,8 +85,8 @@ export type PageDeps = {
     readonly withdraw: (did: Did) => Promise<boolean>;
     /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
     readonly expect: (did: Did) => Promise<boolean>;
-    /** Whether pictures a change took off the last public card can still be public (copies.ts). */
-    readonly picturesPublic: (did: Did) => Promise<boolean>;
+    /** Which pictures a change took off the last public card can still be public (copies.ts). */
+    readonly picturesLeft: (did: Did) => Promise<PicturesLeft>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
      * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
@@ -162,8 +163,6 @@ export function plugin({
     now: () => new Date().toISOString(),
     held: audiences.held,
   };
-  /** What every answer about the caller's cards says of pictures that are still public without one. */
-  const pictures = async (did: Did) => ((await audiences.picturesPublic(did)) ? { picturesPublic: true as const } : {});
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -190,8 +189,9 @@ export function plugin({
             "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
             "says so with `firstPage`. `pageGone`: the page is missing though the caller had one or chose who sees it, and nothing can be " +
             "saved to it until they choose who sees it. `picturesPublic`: pictures that no public card shows any more can " +
-            "still be opened by anyone, until the server has made them private; every change to the cards or who sees " +
-            "them says so too. `scope_missing` (403): the sign-in has no permission for " +
+            "still be opened by anyone, until the server has made them private. `picturesStay`: some that another app stored " +
+            "larger than 1,500,000 bytes or in another form can too, and the server cannot make those private. Every change " +
+            "to the cards or who sees them says both. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -233,7 +233,7 @@ export function plugin({
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
             ...(noPage ? { noPage: true as const } : {}),
             ...(pageGone ? { pageGone: true as const } : {}),
-            ...(await pictures(session.did)),
+            ...(await audiences.picturesLeft(session.did)),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));
@@ -307,7 +307,7 @@ export function plugin({
             const published = await audiences.publish(did);
             if (published) {
               if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
-              return { cid: result.cid, ...level, ...(await pictures(did)) };
+              return { cid: result.cid, ...level, ...(await audiences.picturesLeft(did)) };
             }
             const late = result.narrowing === undefined;
             if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
@@ -316,7 +316,7 @@ export function plugin({
               cid: result.cid,
               ...level,
               ...(late ? { late } : { unfinished: "moving" as const }),
-              ...(await pictures(did)),
+              ...(await audiences.picturesLeft(did)),
             };
           }
           const { reason } = result;
@@ -483,7 +483,7 @@ export function plugin({
           return {
             ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
-            ...(await pictures(session.did)),
+            ...(await audiences.picturesLeft(session.did)),
           };
         }),
     )
@@ -598,7 +598,7 @@ export function plugin({
               ...(undecided === 0 ? {} : { undecided }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
               ...(late ? { late } : {}),
-              ...(await pictures(did)),
+              ...(await audiences.picturesLeft(did)),
             };
           }
           const { reason } = result;

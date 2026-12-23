@@ -40,12 +40,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
-const show = (cards: readonly OwnedCard[], versions: readonly OwnedCard[], picturesPublic = false) =>
+const show = (
+  cards: readonly OwnedCard[],
+  versions: readonly OwnedCard[],
+  picturesPublic = false,
+  picturesStay = false,
+) =>
   render(UnfinishedNotice, {
     props: {
       drafts: cards.map(openedDraft),
       versions,
       picturesPublic,
+      picturesStay,
       owner: OWNER,
       member: OWNER,
       announce: (message: string) => said.push(message),
@@ -186,4 +192,25 @@ test("a card made private while a picture of it is still public never says that 
   await waitFor(() => expect(said).toEqual([`Text card: set to only me. Saved. ${PICTURES_LEFT}`]));
   // The page is read again, so that the notice shows.
   await waitFor(() => expect(navigation.refreshAll).toHaveBeenCalled());
+});
+
+const PICTURES_STAY =
+  "Some pictures that another app added to your account stay public. They are larger than unset can move, or in a form it can't read, so anyone can still open them outside unset, though unset finds no public card that shows them. To take them away, delete them with that app.";
+
+test("pictures of another app that unset cannot make private are said to stay, and why, with no promise", () => {
+  show([], [], false, true);
+  expect(screen.getByRole("status")).toHaveTextContent(`Some pictures stay public ${PICTURES_STAY}`);
+  document.body.replaceChildren();
+  show([], [], true, true);
+  expect(screen.getAllByRole("status").map((each) => each.textContent)).toEqual([
+    expect.stringContaining(PICTURES_LEFT),
+    expect.stringContaining(PICTURES_STAY),
+  ]);
+});
+
+test("a card made private whose picture stays public says so at once", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", picturesStay: true });
+  show([{ ...MINE, visibility: "only-me" }], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() => expect(said).toEqual([`Text card: set to only me. Saved. ${PICTURES_STAY}`]));
 });

@@ -14,6 +14,8 @@ export type EditorView = {
     readonly pageGone?: boolean;
     /** Pictures no public card shows can still be opened by anyone. */
     readonly picturesPublic?: boolean;
+    /** Some of those are another app's that unset cannot make private. */
+    readonly picturesStay?: boolean;
     /** The page shows an audience's read instead of the editor. */
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */

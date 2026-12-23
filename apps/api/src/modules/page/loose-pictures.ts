@@ -21,11 +21,14 @@ const cardOf = (value: unknown): Card | undefined =>
 /**
  * How a try ended. `later`: something is left for another one. `permission`: the sign-in may not write to the space, so
  * only the next one can go on. `unproven`: how many pictures stayed that no card is known to show, since the space is not
- * known to have them or a card this version does not know may show them.
+ * known to have them or a card this version does not know may show them. `stays`: how many no try can move, as unset
+ * cannot keep them: another app stored them larger than the largest picture, or in another form. Every later try finds
+ * them again, so that the member is told of them for as long as they are there.
  */
 export type LooseMoved = {
   readonly ended: "done" | "later" | "permission";
   readonly unproven: number;
+  readonly stays: number;
 };
 
 /** How long one try goes on beginning with pictures after its first: the member may be waiting for the save it follows. */
@@ -98,12 +101,13 @@ function showing(
 type Narrowed = Pick<CardMoves["narrowings"], "of">;
 
 /**
- * The pictures of the repo `open` that none of its cards is known to show. `staying`: the addresses of those that cannot
- * leave, as their record names no file that could be kept or a card may show them after all. Undefined when a card cannot be read.
+ * The pictures of the repo `open` that none of its cards is known to show. `unsure`: the addresses of those that a card may
+ * show after all. `stays`: how many name no file unset could keep. Undefined when a card cannot be read.
  */
 async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "images" | "cards">) {
-  const [found, staying]: [Loose[], string[]] = [[], []];
-  if (open.images.length === 0) return { found, staying };
+  const [found, unsure]: [Loose[], string[]] = [[], []];
+  let stays = 0;
+  if (open.images.length === 0) return { found, unsure, stays };
   const shown = showing(did, open.cards);
   if (shown === undefined) return undefined;
   const recorded = await narrowings.of(did);
@@ -113,20 +117,26 @@ async function looseIn(narrowings: Narrowed, did: Did, open: Pick<Stored, "image
     const [file, uri] = [fileOf(record)?.file, imageUri(did, record.rkey)];
     // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
     if (file !== undefined && heldFor(recorded, pictureRow(file)) !== undefined) continue;
-    if (file === undefined || is === "unsure") staying.push(uri);
+    if (file === undefined) stays += 1;
+    else if (is === "unsure") unsure.push(uri);
     else found.push({ record, file, uri });
   }
-  return { found, staying };
+  return { found, unsure, stays };
 }
 
-/** Whether the repo has a picture no public card is known to show; undefined when that cannot be told now. */
-export async function hasLoosePictures(
+/**
+ * Whether the repo has pictures no public card is known to show: `moves` for those a try takes out of it, `stays` for
+ * those none can. Undefined when that cannot be told now.
+ */
+export async function loosePictures(
   { stores, narrowings }: { readonly stores: Pick<Stores, "public">; readonly narrowings: Narrowed },
   did: Did,
-): Promise<boolean | undefined> {
+): Promise<{ readonly moves: boolean; readonly stays: boolean } | undefined> {
   const open = await readStore(stores.public, did);
   const loose = open.ok ? await looseIn(narrowings, did, open) : undefined;
-  return loose === undefined ? undefined : loose.found.length + loose.staying.length > 0;
+  return loose === undefined
+    ? undefined
+    : { moves: loose.found.length + loose.unsure.length > 0, stays: loose.stays > 0 };
 }
 
 /** The space's record of the same file: under the picture's own key, else, when another picture has that key, any. */
@@ -185,7 +195,10 @@ export async function moveLoosePictures(
 ): Promise<LooseMoved> {
   /** The pictures that stay in the repo for now, by address. */
   const unproven = new Set<string>();
-  const end = (ended: LooseMoved["ended"]): LooseMoved => ({ ended, unproven: unproven.size });
+  let stays = 0;
+  const end = (ended: LooseMoved["ended"]): LooseMoved => ({ ended, unproven: unproven.size, stays });
+  /** Whether nothing is left once this try did all it could. */
+  const rest = () => end(unproven.size + stays > 0 ? "later" : "done");
   const stopped = (failure: string) => {
     if (failure !== "scope_missing") return end("later");
     for (const { uri } of loose) unproven.add(uri);
@@ -198,8 +211,9 @@ export async function moveLoosePictures(
   const inRepo = await looseIn(narrowings, did, open);
   if (inRepo === undefined) return end("later");
   const { found } = inRepo;
-  for (const uri of inRepo.staying) unproven.add(uri);
-  if (found.length === 0) return end(unproven.size === 0 ? "done" : "later");
+  for (const uri of inRepo.unsure) unproven.add(uri);
+  ({ stays } = inRepo);
+  if (found.length === 0) return rest();
 
   // From here on, as reading long lists must not take the time of every try.
   const began = now();
@@ -283,6 +297,6 @@ export async function moveLoosePictures(
       const written = await stores.public.applyWrites(did, deletes, open.head);
       if (!written.ok) return end("later");
     }
-    return end(postponed || unproven.size > 0 ? "later" : "done");
+    return postponed ? end("later") : rest();
   }
 }

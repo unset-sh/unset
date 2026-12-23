@@ -3,7 +3,13 @@
 // recorded as owed before the copies or the page change, and only one that finished ends it. While it is owed the page's
 // job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import type { Did } from "../../shared/identity/index.ts";
-import type { LooseMoved } from "./loose-pictures.ts";
+import type { LooseMoved, loosePictures } from "./loose-pictures.ts";
+
+/**
+ * What the member is told of pictures no public card shows that anyone can still open. `picturesPublic`: unset makes them
+ * private when it can. `picturesStay`: unset cannot keep them, so they stay.
+ */
+export type PicturesLeft = { readonly picturesPublic?: true; readonly picturesStay?: true };
 
 export type Unpublished = {
   /** Records that `did`'s copies may differ from their page from now on. Answers the record's version. */
@@ -25,7 +31,7 @@ export function recordedCopies({
   withdraw,
   publish,
   moveLoose,
-  hasLoose,
+  loose,
 }: {
   readonly unpublished: Unpublished;
   /** Whether the member's account is active. While it is not, a publication stays owed. */
@@ -34,8 +40,8 @@ export function recordedCopies({
   readonly publish: (did: Did) => Promise<boolean>;
   /** Takes the pictures the change left on no public card out of the repo (loose-pictures.ts). */
   readonly moveLoose: (did: Did) => Promise<LooseMoved["ended"]>;
-  /** Whether the repo has such a picture; undefined when that cannot be told now (loose-pictures.ts). */
-  readonly hasLoose: (did: Did) => Promise<boolean | undefined>;
+  /** Whether the repo has such pictures; undefined when that cannot be told now (loose-pictures.ts). */
+  readonly loose: (did: Did) => ReturnType<typeof loosePictures>;
 }) {
   /** Undefined when it could not be recorded, and then nothing may change: the caller refuses, and says so. */
   // ast-grep-ignore: no-silent-catch
@@ -63,11 +69,14 @@ export function recordedCopies({
       return published;
     },
     /**
-     * Whether pictures a change took off the last public card can still be public, for the member to be told. It asks the
-     * repo only while something is owed, and says so when nobody can tell.
+     * Which pictures a change took off the last public card can still be public, for the member to be told. It asks the repo
+     * only while something is owed, and says `picturesPublic` when nobody can tell.
      */
-    picturesPublic: async (did: Did): Promise<boolean> =>
-      (await unpublished.owed(did)) !== null && (await hasLoose(did)) !== false,
+    picturesLeft: async (did: Did): Promise<PicturesLeft> => {
+      if ((await unpublished.owed(did)) === null) return {};
+      const { moves, stays } = (await loose(did)) ?? { moves: true, stays: false };
+      return { ...(moves ? { picturesPublic: true } : {}), ...(stays ? { picturesStay: true } : {}) };
+    },
     /** Whether something is owed that can be tried now. */
     owed: async (did: Did): Promise<boolean> => (await unpublished.owed(did))?.waits === false,
   };

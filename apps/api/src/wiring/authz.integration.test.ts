@@ -179,7 +179,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
       narrowings,
       withdraw: async () => true,
       expect: async () => true,
-      picturesPublic: async () => false,
+      picturesLeft: async () => ({}),
       now: () => new Date().toISOString(),
       held: lease.held,
     },

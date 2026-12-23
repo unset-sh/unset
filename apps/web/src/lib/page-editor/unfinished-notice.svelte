@@ -14,13 +14,14 @@
   import { levelName, PRIVACY_NAMES } from "./card-actions.ts";
   import { setPrivacy } from "./card-privacy.ts";
   import type { Draft } from "./drafts.ts";
-  import { PICTURES_PUBLIC } from "./pictures-public.ts";
+  import { PICTURES_PUBLIC, PICTURES_STAY } from "./pictures-public.ts";
   import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 
   let {
     drafts,
     versions,
     picturesPublic = false,
+    picturesStay = false,
     owner,
     member,
     announce,
@@ -31,6 +32,8 @@
     versions: readonly OwnedCard[];
     /** Pictures no public card shows can still be opened by anyone. */
     picturesPublic?: boolean;
+    /** Some of those are another app's that unset cannot make private. */
+    picturesStay?: boolean;
     owner: string;
     /** Whom the editor was opened by. */
     member: string | null;
@@ -65,6 +68,12 @@
   <Alert.Root role="status">
     <Alert.Title>Some pictures are still public</Alert.Title>
     <Alert.Description>{PICTURES_PUBLIC}</Alert.Description>
+  </Alert.Root>
+{/if}
+{#if picturesStay}
+  <Alert.Root role="status">
+    <Alert.Title>Some pictures stay public</Alert.Title>
+    <Alert.Description>{PICTURES_STAY}</Alert.Description>
   </Alert.Root>
 {/if}
 {#each moving as draft (draft.id)}

@@ -4,7 +4,7 @@ import { refreshAll } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
-import { PICTURES_PUBLIC } from "./pictures-public.ts";
+import { picturesLeft } from "./pictures-public.ts";
 import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 import type { Draft } from "./drafts.ts";
 
@@ -37,6 +37,7 @@ export async function setPrivacy(
         unfinished?: "moving";
         late?: true;
         picturesPublic?: true;
+        picturesStay?: true;
       } | null)
     : null;
   if (card !== null) {
@@ -44,15 +45,15 @@ export async function setPrivacy(
     draft.visibility = card.visibility ?? null;
     draft.unfinished = card.unfinished ?? null;
     draft.deleting = false;
-    const left = card.picturesPublic === true;
+    const left = picturesLeft(card);
     const said =
       card.unfinished === "moving"
         ? `${name}: ${notOnlyYet(level)}. ${CARD_MOVING}`
         : level === null
           ? `${name} follows the page. Saved.`
-          : `${name}: ${left ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
-    if (left) {
-      void announce(`${said} ${PICTURES_PUBLIC}`);
+          : `${name}: ${left !== "" ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
+    if (left !== "") {
+      void announce(`${said} ${left}`);
       // The notice above the board comes with the page's own read.
       await refreshAll();
       return true;

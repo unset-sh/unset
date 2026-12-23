@@ -15,7 +15,7 @@ import {
 } from "../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
-import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
+import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
@@ -804,7 +804,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       const { ended } = await moveLoosePictures({ stores: cardStores, files, narrowings }, member);
       return lease.held() ? ended : "later";
     },
-    hasLoose: (member) => hasLoosePictures({ stores: cardStores, narrowings }, member),
+    loose: (member) => loosePictures({ stores: cardStores, narrowings }, member),
   });
   const { publish, withdraw } = copies;
   if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");

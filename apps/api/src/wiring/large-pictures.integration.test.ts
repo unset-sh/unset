@@ -4,6 +4,7 @@
 // set (`bun run with:pds bun run check:fence`). Fails, never skips, without PGHOST and PGUSER.
 import { afterAll, beforeAll, beforeEach, afterEach, expect, test } from "bun:test";
 import { recordCid } from "@unset-sh/lexicons";
+import { LARGEST_PICTURE_BYTES } from "@unset-sh/server-kit";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
@@ -291,4 +292,15 @@ test("a large picture on a card for friends is shown to a friend and to nobody e
   expect(await w.picture(null)).toBe(404);
   await w.show(null);
   expect(await w.picture(null)).toBe(named(bytes));
+}, 60_000);
+
+test("a picture another app stored larger than unset reads stays when its card is closed, and the member is told so", async () => {
+  const w = await world(webp(LARGEST_PICTURE_BYTES + 100_000));
+  expect(await w.told()).toEqual(NOTHING);
+  const told = { picturesPublic: undefined, picturesStay: true };
+  expect(await w.show("only-me")).toMatchObject({ visibility: "only-me", picturesStay: true });
+  expect(await w.told()).toEqual(told);
+  await w.work();
+  expect(await w.told()).toEqual(told);
+  expect(await w.fileIsPublic()).toBe(true);
 }, 60_000);
