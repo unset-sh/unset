@@ -58,6 +58,18 @@ http:
       rule: Host(`k3s.unset.sh`) && Path(`/oauth-client-metadata.json`) && Method(`GET`)
       middlewares: [request-id]
       service: web
+    # The key unset signs its own reports with, which Ozone reads there.
+    service-did:
+      entryPoints: [internal]
+      rule: Host(`k3s.unset.sh`) && Path(`/.well-known/did.json`) && Method(`GET`)
+      middlewares: [request-id]
+      service: web
+    # Moderators sign in here, and members' PDSs forward reports to this name.
+    ozone:
+      entryPoints: [websecure, internal]
+      rule: Host(`ozone.k3s.unset.ac`)
+      middlewares: [ozone-headers]
+      service: ozone
     # Without these the PDS confirms no registration, and nobody's inbox is read (apps/api/src/shared/ingestion/space-notify.ts).
     space-notify:
       entryPoints: [internal]
@@ -85,7 +97,15 @@ http:
         stsIncludeSubdomains: true
         contentTypeNosniff: true
         customResponseHeaders: { X-Powered-By: "" }
+    ozone-headers:
+      headers:
+        stsSeconds: 86400
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        customResponseHeaders: { X-Powered-By: "" }
   services:
     web: { loadBalancer: { servers: [{ url: "http://web.unset.svc.cluster.local:3000" }] } }
     pds: { loadBalancer: { servers: [{ url: "http://pds.unset.svc.cluster.local:2583" }] } }
+    ozone: { loadBalancer: { servers: [{ url: "http://ozone.unset.svc.cluster.local:3000" }] } }
     plc: { loadBalancer: { servers: [{ url: "http://plc.unset.svc.cluster.local:2582" }] } }

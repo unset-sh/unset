@@ -88,8 +88,9 @@ test("the databases' pods can send no ping, and keep what the operator would set
   const clusters = [
     ...(await read("deploy/services/postgres/kubernetes.yaml")),
     ...(await read("deploy/services/atproto/kubernetes.yaml")),
+    ...(await read("deploy/services/ozone/kubernetes.yaml")),
   ].filter(({ kind }) => kind === "Cluster");
-  expect(clusters).toHaveLength(2);
+  expect(clusters).toHaveLength(3);
   for (const { spec } of clusters)
     expect(spec).toMatchObject({ podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: noPing } });
 });
@@ -119,7 +120,7 @@ test("the network is closed unless a rule opens it, and no rule opens it to ever
   for (const { metadata, spec } of policies) {
     // The databases' instance managers call the Kubernetes API, whose address is each node's own.
     const open = (spec.egress ?? []).filter(({ to }) => to === undefined).flatMap(({ ports }) => ports ?? []);
-    const allowed = ["postgres", "plc-db"].includes(metadata.name) ? [{ port: 6443 }] : [];
+    const allowed = ["postgres", "plc-db", "ozone-db"].includes(metadata.name) ? [{ port: 6443 }] : [];
     expect(open, metadata.name).toEqual(allowed);
     expect(
       (spec.ingress ?? []).every(({ from }) => from !== undefined),
@@ -186,12 +187,14 @@ test("the plugin runner and the image worker open no connection", () => {
   }
 });
 
-test("they and the PDS start only once their network rules hold", () => {
-  for (const name of ["plugin-runner", "image-worker", "pds"]) {
+test("they, the PDS and Ozone start only once their network rules hold", () => {
+  for (const name of ["plugin-runner", "image-worker", "pds", "ozone"]) {
     expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
       {
         name: "await-policy",
-        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}:release`,
+        image: ["pds", "ozone"].includes(name)
+          ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string)
+          : `unset/${name}:release`,
         securityContext: locked,
       },
     ]);
@@ -212,7 +215,7 @@ test("no database logs a statement's text, its values or a refusal that quotes t
   const databases = ((await Promise.all(files.map(read))).flat() as Database[]).filter(
     ({ kind }) => kind === "Cluster",
   );
-  expect(databases).toHaveLength(2);
+  expect(databases).toHaveLength(3);
   for (const { spec } of databases) {
     expect(spec.postgresql?.parameters).toMatchObject({
       log_min_duration_statement: "-1",
@@ -225,7 +228,7 @@ test("no database logs a statement's text, its values or a refusal that quotes t
 });
 
 test("what this cluster runs beside our images is what Compose runs", async () => {
-  for (const service of ["valkey", "mailpit", "traefik", "rustfs"]) {
+  for (const service of ["valkey", "mailpit", "traefik", "rustfs", "ozone"]) {
     const compose = YAML.parse(await Bun.file(`${root}deploy/services/${service}/compose.yaml`).text()) as {
       services: Record<string, { image?: string }>;
     };

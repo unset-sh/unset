@@ -190,7 +190,7 @@ k delete deployment/plugin-worker --ignore-not-found --cascade=foreground --wait
 k delete networkpolicy/plugin-worker secret/plugin-worker --ignore-not-found
 phase config
 phase data
-k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db --timeout=900s
+k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
 
 phase identity
@@ -222,7 +222,7 @@ phase config
 stop_other member-locks locks
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
-  statefulset/tap deployment/indexer
+  statefulset/tap deployment/indexer deployment/ozone
 # A copy that is replaced still finishes its requests, which a rollout does not wait for. OpenFGA goes after the last one.
 # Its database, its role and its values in `material` stay (README, Take OpenFGA away).
 if [[ -n $leaving ]]; then

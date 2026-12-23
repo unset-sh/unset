@@ -69,14 +69,15 @@ pair web client-ca clientAuth
 for name in image-worker valkey valkey-queue; do pair "$name" data-ca serverAuth "$(service "$name")"; done
 pair postgres data-ca serverAuth "$(service postgres-rw),$(service postgres-ro),$(service postgres-r)"
 pair plc-db data-ca serverAuth "$(service plc-db-rw),$(service plc-db-ro),$(service plc-db-r)"
-pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:*.k3s.unset.name"
+pair ozone-db data-ca serverAuth "$(service ozone-db-rw),$(service ozone-db-ro),$(service ozone-db-r)"
+pair edge edge-ca serverAuth "DNS:k3s.unset.sh,DNS:k3s.unset.ac,DNS:plc.k3s.unset.ac,DNS:ozone.k3s.unset.ac,DNS:groups.k3s.unset.ac,DNS:*.k3s.unset.name,DNS:*.c.k3s.unset.name"
 
-for role in migrator backend backend_auth door indexer plc; do create "pg_${role}_password" random; done
+for role in migrator backend backend_auth door indexer plc ozone; do create "pg_${role}_password" random; done
 for name in better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
-  pds_admin_password valkey_password valkey_queue_api_password valkey_queue_web_password; do
+  pds_admin_password ozone_admin_password valkey_password valkey_queue_api_password valkey_queue_web_password; do
   create "$name" random
 done
-create pds_plc_rotation_key k256
+for name in pds_plc_rotation_key ozone_signing_key service_signing_key; do create "$name" k256; done
 create seal_keyring keyring
 create atproto_oauth_keyset oauth_keyset
 for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api; do
@@ -131,9 +132,10 @@ basic() {
 for namespace in unset unset-edge; do kubectl get namespace "$namespace" >/dev/null; done
 basic pg_migrator_password migrator
 basic pg_plc_password plc
+basic pg_ozone_password ozone
 give unset postgres-server-ca ca.crt=data-ca.crt
-for db in postgres plc-db; do give unset "$db-server-tls" type=kubernetes.io/tls "tls.crt=$db.crt" "tls.key=$db.key"; done
-kubectl -n unset label --overwrite secret postgres-server-ca postgres-server-tls plc-db-server-tls cnpg.io/reload=true >/dev/null
+for db in postgres plc-db ozone-db; do give unset "$db-server-tls" type=kubernetes.io/tls "tls.crt=$db.crt" "tls.key=$db.key"; done
+kubectl -n unset label --overwrite secret postgres-server-ca postgres-server-tls plc-db-server-tls ozone-db-server-tls cnpg.io/reload=true >/dev/null
 give unset migrate data-ca.crt pg_migrator_password pg_backend_password pg_backend_auth_password pg_door_password pg_indexer_password
 give unset valkey valkey.conf data-ca.crt tls.crt=valkey.crt tls.key=valkey.key
 give unset valkey-queue valkey.conf=valkey-queue.conf data-ca.crt tls.crt=valkey-queue.crt tls.key=valkey-queue.key
@@ -147,7 +149,7 @@ earlier=""
 if [[ -n $(kubectl -n unset get deployment/openfga --ignore-not-found -o name) ]]; then earlier="openfga_key outbound-cas.crt"; fi
 # shellcheck disable=SC2086
 give unset api $earlier data-ca.crt client-ca.crt edge-ca.crt api.crt api.key pg_backend_password pg_backend_auth_password \
-  better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key valkey_password \
+  better_auth_secret seal_keyring atproto_oauth_keyset space_notify_key service_signing_key valkey_password \
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset web web.crt web.key server-ca.crt data-ca.crt valkey_queue_web_password rate_limit_key
@@ -156,6 +158,7 @@ give unset indexer data-ca.crt pg_indexer_password tap_admin_password
 give unset tap tap_admin_password edge-ca.crt
 give unset pds pds_jwt_secret pds_admin_password pds_plc_rotation_key edge-ca.crt
 give unset pds-setup pds_admin_password
+give unset ozone data-ca.crt edge-ca.crt ozone_signing_key ozone_admin_password ozone_db_password=pg_ozone_password
 give unset plc data-ca.crt plc_db_password=pg_plc_password
 give unset-edge edge-tls edge.crt edge.key
 kubectl create configmap public-keys -n unset --from-file=edge-ca.crt --dry-run=client -o yaml | kubectl apply -f - >/dev/null

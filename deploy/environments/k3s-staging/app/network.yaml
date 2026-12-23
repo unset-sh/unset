@@ -7,7 +7,8 @@
 #   plugin-store api and two Jobs to rustfs
 #   index, pds   indexer to tap; tap, handle-dns, a Job and the edge to pds
 #   web-edge     the edge alone to web
-#   pds-api      api, pds and tap to the edge's internal listener
+#   pds-api      api, pds, tap and ozone to the edge's internal listener
+#   moderation   api, pds and the edge to ozone, and ozone to pds and plc
 #   egress       none
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -45,6 +46,8 @@ spec:
       to: [{ podSelector: { matchLabels: { app: plugin-runner } } }]
     - ports: [{ port: 8090 }]
       to: [{ podSelector: { matchLabels: { app: image-worker } } }]
+    - ports: [{ port: 3000 }]
+      to: [{ podSelector: { matchLabels: { app: ozone } } }]
     - ports: [{ port: 8444 }]
       to:
         [
@@ -162,6 +165,81 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: ozone
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: ozone } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 3000 }]
+      from:
+        - podSelector: { matchLabels: { app: api } }
+        - podSelector: { matchLabels: { app: pds } }
+    - ports: [{ port: 3000 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 5432 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 2583 }]
+      to: [{ podSelector: { matchLabels: { app: pds } } }]
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 8444 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# Also the operator, the other instances, and the Kubernetes API, which its instance manager reports to.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: ozone-db
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 5432 }]
+      from:
+        - podSelector: { matchLabels: { app: ozone } }
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      from:
+        - podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } }
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: cnpg-system } }
+  egress:
+    - ports: [{ port: 5432 }, { port: 8000 }]
+      to: [{ podSelector: { matchLabels: { cnpg.io/cluster: ozone-db } } }]
+    - ports: [{ port: 6443 }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: pds
   labels: { unset.sh/phase: config }
 spec:
@@ -173,6 +251,7 @@ spec:
         - podSelector: { matchLabels: { app: tap } }
         - podSelector: { matchLabels: { app: handle-dns } }
         - podSelector: { matchLabels: { app: pds-setup } }
+        - podSelector: { matchLabels: { app: ozone } }
     - ports: [{ port: 2583 }]
       from:
         [
@@ -184,6 +263,8 @@ spec:
   egress:
     - ports: [{ port: 1025 }]
       to: [{ podSelector: { matchLabels: { app: mailpit } } }]
+    - ports: [{ port: 3000 }]
+      to: [{ podSelector: { matchLabels: { app: ozone } } }]
     - ports: [{ port: 8444 }]
       to:
         [
@@ -234,6 +315,7 @@ spec:
       from:
         - podSelector: { matchLabels: { app: api } }
         - podSelector: { matchLabels: { app: tap } }
+        - podSelector: { matchLabels: { app: ozone } }
     - ports: [{ port: 2582 }]
       from:
         [
