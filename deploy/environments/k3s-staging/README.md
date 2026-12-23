@@ -154,7 +154,9 @@ going back to one from before it. The name changes too when a running copy would
 not read it, as with a look saved in the page (`page-look`,
 [0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)), or would show what the new ones hide, as with a
 sender hidden in Postgres (`inbox-choices`,
-[0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)). Use this `deploy.sh` for going back too: that
+[0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)) or an event a member was told
+of already or that was taken back (`notice-events`,
+[One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
 ### Keep room on the nodes
