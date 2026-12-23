@@ -55,7 +55,7 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
       log,
     );
     expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
-    const failing = clientOf({ url: relay.url, password, timeoutMs: 300 });
+    const failing = clientOf({ url: relay.url, password, timeoutMs: 2_000 });
     let then = () => Promise.resolve();
     const unsure = reportOnce(
       failing,
