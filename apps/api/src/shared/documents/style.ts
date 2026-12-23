@@ -80,8 +80,8 @@ export type OwnStyle = MemberStyle & { readonly cid: string };
 const TRIES = 3;
 
 /**
- * The caller's look, in their main page's record, or in the earlier record of its own while the page carries none. The
- * caller holds the page's lease for an edit.
+ * The caller's look, read from their main page's record, or from the earlier one while the page carries none. A save puts
+ * it in the page, which leaves the earlier record as it is. The caller holds the page's lease for an edit.
  */
 export function createStyles(
   repo: Pick<CardRepo, "latestCommit" | "loadPage" | "applyWrites">,
@@ -102,14 +102,24 @@ export function createStyles(
     };
   }
 
+  /** The look the member has now: the page's, else the earlier record's. */
+  async function lookOf(
+    did: Did,
+    { look }: { readonly look: { readonly value: unknown; readonly cid: string } | undefined },
+  ) {
+    if (look !== undefined) return { ok: true as const, ...look };
+    const loaded = await earlier.load(did);
+    return loaded.ok
+      ? { ok: true as const, value: loaded.value, cid: loaded.cid }
+      : { ok: false as const, reason: loaded.failure };
+  }
+
   return {
     async get(did: Did): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure }> {
       const read = await readPage(did);
       if (!read.ok) return read;
-      if (read.look !== undefined) return { ok: true, style: { ...readStyle(read.look.value), cid: read.look.cid } };
-      const loaded = await earlier.load(did);
-      if (!loaded.ok) return { ok: false, reason: loaded.failure };
-      return { ok: true, style: { ...readStyle(loaded.value), cid: loaded.cid } };
+      const look = await lookOf(did, read);
+      return look.ok ? { ok: true, style: { ...readStyle(look.value), cid: look.cid } } : look;
     },
     async edit(
       did: Did,
@@ -123,12 +133,14 @@ export function createStyles(
         if (!head.ok) return { ok: false, reason: head.failure };
         const read = await readPage(did);
         if (!read.ok) return read;
-        const { look: stored } = read;
-        if (stored === undefined) {
+        // A look alone makes no page: until the member has one it stays in the earlier record.
+        if (read.page === null) {
           const saved = await earlier.save(did, { cid, fields }, (existing) => withStyle(edit, existing, now()));
           if (!saved.ok) return { ok: false, reason: saved.failure };
           return { ok: true, style: { ...readStyle(saved.value), cid: saved.cid } };
         }
+        const stored = await lookOf(did, read);
+        if (!stored.ok) return stored;
         const look = lookWith(edit, stored.value);
         if (stored.cid !== cid) {
           // The look already holds the choice, as when a save's answer was lost and it is sent again.

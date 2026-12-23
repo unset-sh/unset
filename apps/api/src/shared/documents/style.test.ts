@@ -295,3 +295,54 @@ describe("a look in the page's record", () => {
     expect(w.page.held.page).toEqual({ ...page, style: { typography: "mono" } });
   });
 });
+
+describe("the first look saved on a page that has none yet", () => {
+  const page = { $type: "sh.unset.actor.page", visibility: "only-me", cards: [], another: "field" };
+  const earlier = {
+    $type: "sh.unset.actor.style",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    accent: "rose",
+    typography: "mono",
+    tokens: { radius: "2" },
+  };
+
+  test("goes into the page with the rest of the earlier look, whose record stays as it was", async () => {
+    const w = repo(earlier, undefined, pageOf(page));
+    const saved = await w.styles.edit(DID, { accent: "blue" }, "cid-0");
+    expect(saved).toMatchObject({ ok: true, style: { accent: "blue", typography: "mono" } });
+    expect(w.page.held.page).toEqual({
+      ...page,
+      style: { accent: "blue", typography: "mono", tokens: { radius: "2" } },
+    });
+    expect(w.held).toMatchObject({ record: earlier, writes: 0 });
+    // The next save is made over the look in the page.
+    if (!saved.ok) throw new Error(saved.reason);
+    expect(await w.styles.edit(DID, { accent: "green" }, saved.style.cid)).toMatchObject({ ok: true });
+  });
+
+  test("needs no earlier look", async () => {
+    const w = repo(null, undefined, pageOf(page));
+    expect(await w.styles.edit(DID, { typography: "classic" }, "")).toMatchObject({ ok: true });
+    expect(w.page.held.page).toEqual({ ...page, style: { typography: "classic" } });
+    expect(w.held.record).toBeNull();
+  });
+
+  test("chosen over an earlier look that changed since is a conflict and writes nothing", async () => {
+    const w = repo(earlier, undefined, pageOf(page));
+    expect(await w.styles.edit(DID, { accent: "blue" }, "older")).toEqual({ ok: false, reason: "conflict" });
+    expect([w.page.held.writes, w.held.writes]).toEqual([0, 0]);
+  });
+
+  test("is not saved when the earlier look cannot be read: it would be lost", async () => {
+    const w = repo(earlier, "pds_unreachable", pageOf(page));
+    expect(await w.styles.edit(DID, { accent: "blue" }, "cid-0")).toEqual({ ok: false, reason: "pds_unreachable" });
+    expect(w.page.held.writes).toBe(0);
+  });
+
+  test("on an account with no page stays in the earlier record: a look publishes no page", async () => {
+    const w = repo(null, undefined, pageOf(null));
+    expect(await w.styles.edit(DID, { accent: "blue" }, "")).toMatchObject({ ok: true });
+    expect(w.page.held).toMatchObject({ page: null, writes: 0 });
+    expect(w.held.record).toMatchObject({ accent: "blue" });
+  });
+});

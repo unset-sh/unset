@@ -68,10 +68,11 @@ export function plugin({ sessions, styles, authorizer }: StyleDeps) {
         detail: {
           summary: "Change the caller's look",
           description:
-            "Sets the fields given in the look where it is now, keeps every other field of it and of the page, and " +
+            "Sets the fields given in the main page's `style` (with no page yet, in the earlier " +
+            "`sh.unset.actor.style/self`), keeps every other field of the look and of the page, and " +
             "writes it back with a compare-and-swap. `cid` is the version the edit was chosen over: a look changed " +
-            "since answers `conflict` and writes nothing, unless it already holds the choice. A grant from before the " +
-            "style scope answers `scope_missing`.",
+            "since answers `conflict` and writes nothing, unless it already holds the choice. With no page yet, a grant " +
+            "from before the style scope answers `scope_missing`.",
           tags: ["style"],
         },
       },
