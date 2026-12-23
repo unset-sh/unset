@@ -112,12 +112,7 @@ async function signedIn(scope: string) {
     tokenSetRemains: () => Promise.resolve(true),
     log,
   });
-  let unfenced = 0;
-  const space = (type: (typeof TYPES)[number]) =>
-    createSpaceCardRepo(pdsCall, type, () => {
-      unfenced += 1;
-      return true;
-    });
+  const space = (type: (typeof TYPES)[number]) => createSpaceCardRepo(pdsCall, type);
   return {
     did,
     pdsCall,
@@ -125,7 +120,6 @@ async function signedIn(scope: string) {
     logged,
     statuses,
     space,
-    unfenced: () => unfenced,
     cleanUp: () => createMemberRecordsCleanup(pdsCall)(did),
     revoke: () => client.revoke(did),
     hold(method: "applyWrites" | "putRecord" = "applyWrites") {
@@ -170,19 +164,17 @@ describe("a sign-in, with our lexicons published nowhere", () => {
       expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toHaveLength(2);
     }
-    expect(m.unfenced()).toBe(0);
   }, 60_000);
 
-  test("from before the fence still saves, without it, and each batch is counted", async () => {
+  test("from before the fence saves nothing in any space, and says why", async () => {
     expect(BEFORE_FENCE).not.toContain(FENCE_COLLECTION);
     const m = await signedIn(BEFORE_FENCE);
     for (const type of TYPES) {
-      expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
+      expect(await firstCard(m.space(type), m.did)).toEqual({ ok: false, failure: "scope_missing" });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toEqual([]);
-      expect(await keysOf(m.space(type), m.did, CARD_COLLECTION)).toEqual([KEY]);
+      expect(await keysOf(m.space(type), m.did, CARD_COLLECTION)).toEqual([]);
     }
-    expect(m.unfenced()).toBe(TYPES.length);
-    expect(m.logged).not.toContain("pds.scope_missing");
+    expect(m.logged).toContain("pds.scope_missing");
   }, 60_000);
 });
 

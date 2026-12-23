@@ -302,10 +302,10 @@ built on.
 A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
 it was. Only the whole page's level holds before its turn (`level-turns.ts`).
 
-A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
-`pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
-anything, and a turn that can write the fence waits until nobody holds it (`libs/postgres/page-turns.ts`). Every other
-batch goes with the fence or not at all. An API image from before the fence takes neither. After taking the
+A batch goes with the fence or not at all. A member whose sign-in is older than the permission to write the fence saves
+nothing in a space: the answer is `scope_missing`, and they are asked to sign in again. Their turn also takes the page's
+lock, which a sleeping process keeps, before it reads anything, and a turn that can write the fence waits until nobody
+holds it (`libs/postgres/page-turns.ts`). An API image from before the fence takes neither. After taking the
 public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
 publish to an audience starts with an empty page, so that taking copies away always meets something to end
 (`modules/page/audience-copies.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never

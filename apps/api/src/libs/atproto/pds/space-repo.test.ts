@@ -123,6 +123,7 @@ function pds() {
       return { kind: "ok", value: await op(agent, memberClient(agent, DID)) };
     } catch (error) {
       const { status, error: xrpcError } = error as { status: number; error: string };
+      if (xrpcError === "ScopeMissingError") return { kind: "scope_missing" };
       return status === 400 ? { kind: "rejected", xrpcError, status } : { kind: "transient", code: "pds_unavailable" };
     }
   }) as PdsCall;
@@ -131,18 +132,13 @@ function pds() {
     pdsCall(context(), DID, (_agent, client) => applyWrites(client, SPACE, writes.map(spaceWrite)), {
       idempotent: false,
     });
-  const unfenced = { batches: 0, allowed: true };
-  const repo = createSpaceCardRepo(pdsCall, undefined, () => {
-    unfenced.batches += 1;
-    return unfenced.allowed;
-  });
+  const repo = createSpaceCardRepo(pdsCall);
   return {
     state,
     repo,
     /** The same repo, which keeps the space's address in `turn`. */
-    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, undefined, () => turn),
+    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, () => turn),
     older,
-    unfenced,
     pdsCall,
     preferences: createPrivateRecord(pdsCall, "sh.unset.actor.preferences", "self"),
   };
@@ -411,15 +407,14 @@ test("an older image, which knows no fence, and this one both write to the same 
   expect(await create(w.repo, await headOf(w.repo))).toMatchObject({ ok: true });
 });
 
-test("each batch of a sign-in older than the fence is counted, and none once it may write the fence", async () => {
+test("a sign-in that may not write the fence saves nothing and is told so, until the member signs in again", async () => {
   const w = pds();
-  w.state.beforeFence = true;
   await create(w.repo, await headOf(w.repo));
-  expect(await update(w.repo, await headOf(w.repo), "newer")).toMatchObject({ ok: true });
-  expect(w.unfenced.batches).toBe(2);
+  w.state.beforeFence = true;
+  expect(await update(w.repo, await headOf(w.repo), "newer")).toEqual({ ok: false, failure: "scope_missing" });
+  expect(await w.repo.loadCard(DID, KEY)).toMatchObject({ value: card });
   w.state.beforeFence = false;
   expect(await update(w.repo, await headOf(w.repo), "newest")).toMatchObject({ ok: true });
-  expect(w.unfenced.batches).toBe(2);
 });
 
 describe("a library image in a member's private space", () => {

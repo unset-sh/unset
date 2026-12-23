@@ -102,11 +102,10 @@ function readHead(head: string): { readonly rev: string; readonly fence: Fence }
   return { rev, fence: { begun: begun === "begun", newest: newest === "" ? undefined : newest } };
 }
 
-/** `unfenced` is asked whether a batch may go without the fence, once the grant turned out not to allow one. */
+/** A grant that may not write the fence saves nothing here: `scope_missing`, until the member signs in again. */
 export function createSpaceCardRepo(
   pdsCall: PdsCall,
   type: SpaceType = PRIVATE_SPACE,
-  unfenced: () => boolean = () => false,
   known: () => Map<string, string> | undefined = () => undefined,
 ): SpaceCardRepo {
   const together = new AsyncLocalStorage<Map<string, string>>();
@@ -214,14 +213,7 @@ export function createSpaceCardRepo(
         async (client) => {
           const space = await spaceFor(did, () => ensureSpace(client, did, type));
           if ((await revOf(client, space)) !== rev) return { kind: "conflict" as const };
-          try {
-            return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
-          } catch (error) {
-            // A sign-in from before the fence may not write it, and the refusal wrote nothing. The member keeps their
-            // page, with the protection it had before, until they sign in again. Decision 0024 says when this goes.
-            if (opFailure(error).kind !== "scope_missing" || !unfenced()) throw error;
-            return { kind: "saved" as const, records: await send(client, space, writes) };
-          }
+          return { kind: "saved" as const, records: await send(client, space, [...writes, ...pass.writes]) };
         },
         false,
       );

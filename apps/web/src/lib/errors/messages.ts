@@ -53,7 +53,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "profile.forbidden": "Your account is not allowed to see or change this page.",
   "profile.pds_unavailable": "Your account provider is not answering. The save may be incomplete. Try again.",
   "profile.sign_in_again":
-    "Your pictures were not saved: unset needs a fresh sign-in for them. Sign in again, then save.",
+    "Your changes were not saved: unset needs a fresh sign-in for your page. Sign in again, then save.",
   "picture.off": "Pictures can't be added here yet.",
   "picture.forbidden": "Your account is not allowed to add pictures.",
   "picture.too_large":

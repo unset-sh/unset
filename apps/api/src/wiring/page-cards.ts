@@ -59,7 +59,7 @@ export function wirePageLease(
   },
   times: LeaseTimes = { totalMs: SAVE_MS },
 ) {
-  const { hold, locked, taken, within } = createPageTurns(
+  const { hold, taken, within } = createPageTurns(
     {
       ...stores,
       pageLockPool,
@@ -70,7 +70,7 @@ export function wirePageLease(
     },
     times,
   );
-  return { ...createPageLease(hold), locked, taken, written: within };
+  return { ...createPageLease(hold), taken, written: within };
 }
 
 export function wirePageCards(
@@ -78,16 +78,10 @@ export function wirePageCards(
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const { log, pool, pdsCall: unleased, facts, publicRepos, publicProfiles } = deps;
-  const { locked, taken, written, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
+  const { taken, written, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
-  /** A grant from before the fence keeps the page's lock for its whole turn; any other turn sends nothing without it. */
-  const unfenced = () => {
-    if (locked()) log.warn("pds.space_unfenced");
-    return locked();
-  };
-  const guardedSpace = (type: SpaceType) =>
-    pageLease.guard(createSpaceCardRepo(pdsCall, type, unfenced, pageLease.spaces));
+  const guardedSpace = (type: SpaceType) => pageLease.guard(createSpaceCardRepo(pdsCall, type, pageLease.spaces));
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const levels = createLevelTurns({
@@ -134,7 +128,7 @@ export function wirePageCards(
       const published = await publishPage(did, {
         pages,
         narrowings,
-        private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, undefined, pageLease.spaces),
+        private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, pageLease.spaces),
         audiences: audienceStores,
       });
       if (!published) log.warn("page.audience_unpublished");

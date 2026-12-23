@@ -45,7 +45,7 @@ exclude each other always use the same one.
 - **One mechanism on both sides of a sign-in** (`createSignInTurn`). A sign-in from its callback to its session, a last
   sign-out and a deletion with its retries take the lock, and inside it the lease that renewals take. A renewal never waits
   for the lock and holds no connection.
-- **A sign-in from before the fence** is not asked for a new permission. Its turn takes the page's lock inside its lease,
+- **A sign-in from before the fence** saves nothing in a space (decision 0024). Its turn takes the page's lock inside its lease,
   before anything is read. A turn that can write the fence first waits until nobody holds that lock.
 - **A page that stays busy** for five seconds answers 503 `busy` with `Retry-After`, and so does any request whose turn
   does not come in time. The member reads that another change is being saved, never that their server is away.

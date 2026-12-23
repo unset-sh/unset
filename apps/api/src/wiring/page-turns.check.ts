@@ -123,12 +123,15 @@ describe.each<Place>(["public", "private", "friends"])("a batch to the %s page t
   }, 30_000);
 });
 
+/** The PDS refused the batch for its fence, and nothing was sent again without it. */
+const REFUSED = { statuses: [403], saved: { ok: false, failure: "scope_missing" } };
+
 describe.each<Place>(["private", "friends"])("a batch to the %s page from before the fence", (place) => {
   test.each([
     ["such a sign-in", true],
     ["a newer sign-in", undefined],
   ] as const)(
-    "keeps the next turn, from %s, waiting while its process sleeps",
+    "saves nothing, and keeps the next turn, from %s, waiting while its process sleeps",
     async (_who, unfenced) => {
       const { made, words } = await member(place);
       const slow = turn({ member: made, place, text: "late", guarded: true, sleeps: true, unfenced: true });
@@ -146,9 +149,9 @@ describe.each<Place>(["private", "friends"])("a batch to the %s page from before
       expect(quick.running()).toBe(true);
       expect(await words()).toBe("first");
       slow.wake();
-      expect(await slow.ended()).toMatchObject({ statuses: [200], saved: { ok: true } });
-      expect(await quick.ended()).toMatchObject({ statuses: [200], saved: { ok: true } });
-      expect(await words()).toBe("newer");
+      expect(await slow.ended()).toMatchObject(REFUSED);
+      expect(await quick.ended()).toMatchObject(unfenced ? REFUSED : { statuses: [200], saved: { ok: true } });
+      expect(await words()).toBe(unfenced ? "first" : "newer");
     },
     60_000,
   );

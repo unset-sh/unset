@@ -1,7 +1,7 @@
 // A turn on a member's page: one writer at a time for the page, its cards and their audience copies, in every process. The
 // turn is a lease, as the PDS refuses a save that comes too late: the public repo by its head, the private and audience
-// spaces by their fence. A sign-in from before the fence may not write one, so its turn also holds the page's lock,
-// which a paused process keeps (docs/decisions/0026).
+// spaces by their fence. A sign-in from before the fence saves nothing in a space; its turn also holds the page's lock,
+// which a paused process keeps, for an API copy that still saved without the fence (docs/decisions/0026).
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
@@ -28,7 +28,7 @@ export function createPageTurns(
   { waitMs = 5_000, ...times }: LeaseTimes = {},
 ) {
   const db = createDb(pool);
-  const turns = new AsyncLocalStorage<{ readonly lease: Lease; readonly locked: boolean }>();
+  const turns = new AsyncLocalStorage<{ readonly lease: Lease }>();
   const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, {
     waitMs,
     queueMs: REQUEST_QUEUE_MS,
@@ -58,12 +58,11 @@ export function createPageTurns(
         if (onLost !== undefined) lease.signal.addEventListener("abort", onLost, { once: true });
         if (await fenced(did)) {
           await lockFree(did);
-          return turns.run({ lease, locked: false }, () => work(lease.stillHeld));
+          return turns.run({ lease }, () => work(lease.stillHeld));
         }
         return lock(
           did,
-          (locked) =>
-            turns.run({ lease, locked: true }, () => work(async () => (await locked()) && (await lease.stillHeld()))),
+          (locked) => turns.run({ lease }, () => work(async () => (await locked()) && (await lease.stillHeld()))),
           onLost,
         );
       },
@@ -79,8 +78,6 @@ export function createPageTurns(
          WHERE namespace = ${LockNamespace.pageAudience}::int4 AND key = ${did} AND expires_at > clock_timestamp()`);
       return row !== undefined;
     },
-    /** Whether this turn holds the page's lock too, so that its saves may go without the fence. */
-    locked: (): boolean => turns.getStore()?.locked === true,
     /** `write` in one transaction with the check that this turn is still on. Throws, with nothing written, if it is not. */
     within: <T>(write: (tx: Pool) => Promise<T>): Promise<T> => {
       const turn = turns.getStore();

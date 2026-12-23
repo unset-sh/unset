@@ -69,10 +69,12 @@ if (import.meta.main) {
   const send = writeCheckedFetch(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const isBatch = url.endsWith(".applyWrites");
-    if (isBatch && options.unfenced && (init?.body as string).includes("sh.unset.fence"))
-      return Response.json({ error: "ScopeMissingError", message: "Missing required scope" }, { status: 403 });
     // The lease has just been asked for. SIGSTOP stops every thread, the lease's renewal too, until the check's SIGCONT.
     if (isBatch && options.sleeps) process.kill(process.pid, "SIGSTOP");
+    if (isBatch && options.unfenced && (init?.body as string).includes("sh.unset.fence")) {
+      statuses.push(403);
+      return Response.json({ error: "ScopeMissingError", message: "Missing required scope" }, { status: 403 });
+    }
     const body = isBatch && !options.guarded ? unguarded(init?.body as string) : init?.body;
     const answer = await loopbackFetch(url, { ...init, ...(body ? { body } : {}) });
     if (isBatch) statuses.push(answer.status);
@@ -111,7 +113,7 @@ if (import.meta.main) {
   const repo =
     place === "public"
       ? createCardRepo(call)
-      : createSpaceCardRepo(call, place === "friends" ? AUDIENCE_SPACES.friends : undefined, lease.locked);
+      : createSpaceCardRepo(call, place === "friends" ? AUDIENCE_SPACES.friends : undefined);
   const now = async () => {
     const [row] = await pool<{ ms: number }[]>`SELECT extract(epoch FROM clock_timestamp())::float8 * 1000 AS ms`;
     return row?.ms ?? Number.NaN;
