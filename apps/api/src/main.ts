@@ -6,7 +6,7 @@ import { connectionOf } from "./libs/postgres/config.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
-import { backendConfig } from "./config.ts";
+import { backendConfig, membersAreReal } from "./config.ts";
 import type { InternalApiDeps } from "./app.ts";
 import { createServer, serve } from "./serve.ts";
 import { createLogger } from "./shared/log/index.ts";
@@ -39,7 +39,7 @@ if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 
-await requireSchema(connectionOf(config), log);
+await requireSchema(connectionOf(config), log, { membersAreReal: membersAreReal(config) });
 const stores = await wireStores({ config, log });
 const heldPictures = await wireHeldPictures(stores);
 const images = wireImages(stores, heldPictures);

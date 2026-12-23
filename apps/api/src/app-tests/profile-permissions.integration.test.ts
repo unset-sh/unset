@@ -950,14 +950,15 @@ describe("an account its host does not serve", () => {
     }
   });
 
-  test("signed in, they reach only the routes named as open to them", async () => {
-    const app = api();
-    for (const owner of Object.values(INACTIVE)) {
+  test.each(Object.entries(INACTIVE))(
+    "signed in, a %s member reaches only the routes named as open to them",
+    async (_status, owner) => {
+      const app = api();
       const open: string[] = [];
+      // Once for all routes: had one ended the session, those after it would answer 401 and count as open.
+      tokens.set(owner, await members.signIn(owner));
       for (const [route, policy] of Object.entries(routeAuthz(app))) {
         if (policy === "public" || route.startsWith("GET /openapi")) continue;
-        // Each route anew: some of them end the session.
-        tokens.set(owner, await members.signIn(owner));
         const { path, init } = sampleOf(route);
         const headers = { ...init.headers, authorization: `Bearer ${tokens.get(owner)}` };
         const response = await app.handle(new Request(`http://backend${path}`, { ...init, headers }));
@@ -965,8 +966,8 @@ describe("an account its host does not serve", () => {
         if (response.status !== 403 || !body.includes('"forbidden"')) open.push(route);
       }
       expect(open.toSorted()).toEqual(Object.values(OPEN_WHILE_INACTIVE).flat().toSorted());
-    }
-  });
+    },
+  );
 
   test("signed in, they see of another member's page what a visitor sees", async () => {
     for (const reader of Object.values(INACTIVE)) tokens.set(reader, await members.signIn(reader));

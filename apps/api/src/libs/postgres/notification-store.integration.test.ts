@@ -235,6 +235,114 @@ describe("notification store", () => {
     expect(left.entries.filter((entry) => entry.seen).map((entry) => entry.reason)).toEqual(["new_follower"]);
   });
 
+  test("marking the inbox seen where a notice is hidden marks it seen neither there later nor in another browser", async () => {
+    const store = createNotificationStore(backend);
+    const asking = member(at(0));
+    const other = member(at(0), asking.userId);
+    const { userId } = asking;
+    await store.insert(
+      userId,
+      { reason: "account_deletion_requested", requesterSessionId: asking.sessionId },
+      undefined,
+    );
+    await store.insert(userId, { reason: "new_follower", topic: "bob.test" }, undefined);
+    const newest = async (viewer: typeof asking) => (await store.list(viewer, 10)).entries[0]?.id as NotificationId;
+    await store.markSeen(asking, await newest(asking));
+    expect((await store.list(asking, 10)).unseen).toBe(0);
+    const seenIn = async (viewer: typeof asking) =>
+      (await store.list(viewer, 10)).entries.map(({ reason, seen }) => [reason, seen]);
+    expect(await seenIn(other)).toEqual([
+      ["new_follower", true],
+      ["account_deletion_requested", false],
+    ]);
+    // A day later it is shown there, as new and first, and what was seen stays so.
+    await admin(`UPDATE app.notification SET created_at = created_at - interval '25 hours', arrived_at = arrived_at - interval '25 hours'
+                  WHERE user_id = '${userId}'`);
+    await admin(
+      `UPDATE app.notification_session_seen SET seen_at = seen_at - interval '25 hours' WHERE session_id = '${asking.sessionId}'`,
+    );
+    await admin(
+      `UPDATE app.notification_account_seen SET seen_at = seen_at - interval '25 hours' WHERE user_id = '${userId}'`,
+    );
+    expect(await seenIn(asking)).toEqual([
+      ["account_deletion_requested", false],
+      ["new_follower", true],
+    ]);
+    expect((await store.list(asking, 10)).unseen).toBe(1);
+    // It pages from there, and is seen once it is marked.
+    const [first] = (await store.list(asking, 1)).entries;
+    expect((await store.list(asking, 10, first?.position)).entries.map(({ reason }) => reason)).toEqual([
+      "new_follower",
+    ]);
+    await store.markSeen(asking, await newest(asking));
+    expect((await store.list(asking, 10)).unseen).toBe(0);
+    await store.insert(userId, { reason: "new_follower", topic: "cleo.test" }, undefined);
+    expect((await store.list(asking, 10)).unseen).toBe(1);
+  });
+
+  test("a notice that arrives late is new, whatever time it tells of", async () => {
+    const store = createNotificationStore(backend);
+    const mine = member(at(0));
+    const [shown] = await sent(mine, [10]);
+    if (shown === undefined) throw new Error("not stored");
+    // Sent before the one shown, stored after it, and not in the list the member opened.
+    await store.insert(mine.userId, { reason: "sign_in", olderSessionsOnly: true }, at(5));
+    await store.markSeen(mine, shown);
+    const { entries, unseen } = await store.list(mine, 10);
+    expect(entries.map(({ reason, seen }) => [reason, seen])).toEqual([
+      ["sign_in", false],
+      ["new_follower", true],
+    ]);
+    expect(unseen).toBe(1);
+    expect(entries[0]?.sentAt).toEqual(at(5));
+    // Clearing what was shown leaves it, a list goes on past it, and once it is shown the mark covers it.
+    const page = await store.list(mine, 1, entries[0]?.position);
+    expect(page.entries.map(({ reason }) => reason)).toEqual(["new_follower"]);
+    expect((await store.list(mine, 1, page.entries[0]?.position)).entries).toEqual([]);
+    expect((await store.dismissUpTo(mine, shown)).map(({ id }) => id)).toEqual([shown]);
+    const [late] = (await store.list(mine, 10)).entries;
+    if (late === undefined) throw new Error("the late notice is gone");
+    await store.markSeen(mine, late.id);
+    expect((await store.list(mine, 10)).unseen).toBe(0);
+  });
+
+  test("a notice on its way when a later one is shown is new once it is there", async () => {
+    const store = createNotificationStore(backend);
+    const mine = member(at(0));
+    // The sign-in alert is written, and its transaction stays open until the lock is free.
+    const HELD = 7_303;
+    await admin(`CREATE FUNCTION public.hold_notice() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+        PERFORM pg_advisory_xact_lock(${HELD}); RETURN NULL; END $$;
+      CREATE TRIGGER hold_notice AFTER INSERT ON app.notification FOR EACH ROW
+        WHEN (NEW.user_id = '${mine.userId}' AND NEW.reason = 'sign_in') EXECUTE FUNCTION public.hold_notice()`);
+    const waiting = async (count: number, over: () => boolean) => {
+      const text = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND wait_event_type = 'Lock'`;
+      while (!over() && Number(await admin(text)) < count);
+    };
+    const holder = await postgres.connectAs(database, "backend");
+    try {
+      const writing = await holder.begin(async (tx) => {
+        await tx`SELECT pg_advisory_xact_lock(${HELD})`;
+        const alert = store.insert(mine.userId, { reason: "sign_in", olderSessionsOnly: true }, at(5));
+        await waiting(1, () => false);
+        let stored = false;
+        const follower = store
+          .insert(mine.userId, { reason: "new_follower" }, undefined)
+          .finally(() => (stored = true));
+        await waiting(2, () => stored);
+        const [shown] = (await store.list(mine, 10)).entries;
+        if (shown !== undefined) await store.markSeen(mine, shown.id);
+        return { alert, follower };
+      });
+      await Promise.all([writing.alert, writing.follower]);
+      const { entries } = await store.list(mine, 10);
+      expect(entries.find(({ reason }) => reason === "sign_in")?.seen).toBe(false);
+    } finally {
+      await holder.close();
+      await admin("DROP TRIGGER hold_notice ON app.notification; DROP FUNCTION public.hold_notice()");
+    }
+  });
+
   test("marking seen moves forward only, and another member's id marks nothing", async () => {
     const store = listingEntries();
     const alice = member(at(0));

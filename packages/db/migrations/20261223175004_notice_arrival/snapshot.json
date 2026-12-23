@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "fe6f47a2-005e-4bc0-9728-2e280942ab42",
+  "prevIds": [
+    "c94a3a6d-e145-4c0d-851f-ca983767b50a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "notification",
+        "arrived_at"
+      ],
+      "writes": [
+        "s|col|app.notification.arrived_at",
+        "n|col|app.notification.arrived_at",
+        "e|col|app.notification.arrived_at"
+      ],
+      "reads": [
+        "n|tbl|app.notification",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification",
+        "name": "arrived_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "clock_timestamp()",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

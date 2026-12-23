@@ -112,7 +112,9 @@ A restore puts data back as it was at the snapshot, which drops every write made
 1. List snapshots: `restic snapshots`, with the same repository, keys and password as the scripts use.
 2. Restore one into a directory: `restic restore <id> --target <dir>`.
 3. Stop the services that use the volume. Load a dump into a fresh database with
-   `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept.
+   `pg_restore --clean --if-exists -d <db>`, or copy a `files` volume back with its ownership kept. The dump leaves out
+   who may enter the database: running the app's migrations (step 5) sets that for its processes, and a login given to a
+   person has to be let in again by hand.
 4. A restore also brings back members erased after the snapshot. Before restoring, save the DIDs in
    `app.erased_member`, then erase those members again once the restore is done.
 5. After loading the app's database and running its migrations, and before the API starts, run `bun packages/db/src/plugin-restore-cli.ts` with the

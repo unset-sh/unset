@@ -217,15 +217,12 @@ test("the plugin runner and the image worker open no connection", () => {
 
 test("they, the PDS, Ozone and SearXNG start only once their network rules hold", () => {
   for (const name of ["plugin-runner", "image-worker", "pds", "ozone", "searxng"]) {
-    expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
-      {
-        name: "await-policy",
-        image: ["pds", "ozone", "searxng"].includes(name)
-          ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string)
-          : `unset/${name}:release`,
-        securityContext: locked,
-      },
-    ]);
+    const waits = named(workloads, name).template?.spec.initContainers;
+    expect(waits, name).toMatchObject([{ name: "await-policy", securityContext: locked }]);
+    // Apart, not as a matcher above: Bun 1.4.4 writes the matcher into the manifests the other tests read.
+    expect(waits?.[0]?.image, name).toMatch(
+      ["pds", "ozone", "searxng"].includes(name) ? /^oven\/bun:.*@sha256:/ : new RegExp(`^unset/${name}:release$`),
+    );
   }
 });
 
@@ -315,6 +312,23 @@ test("every node keeps the image of each of our services, so a pod can move whil
   const needed = new Set(services.flatMap(({ spec }) => ours(spec)));
   expect(needed.size).toBeGreaterThan(4);
   expect(ours(named(workloads, "images")).toSorted()).toEqual([...needed].toSorted());
+});
+
+test("the indexer goes by the API's own word on whether members are real", async () => {
+  const from = (key: string) => ({ valueFrom: { configMapKeyRef: { name: "api", key } } });
+  const env = named(workloads, "indexer").template?.spec.containers[0]?.env;
+  expect(env).toContainEqual({ name: "WEB_ORIGIN", ...from("WEB_ORIGIN") } as never);
+  const optional = { valueFrom: { configMapKeyRef: { name: "api", key: "PICTURE_CHECK", optional: true } } };
+  expect(env).toContainEqual({ name: "PICTURE_CHECK", ...optional } as never);
+  const compose = YAML.parse(await Bun.file(`${root}deploy/environments/staging/compose.coolify.yaml`).text()) as {
+    services: Record<string, { environment: Record<string, string> }>;
+  };
+  const word = (service: string) => {
+    const { WEB_ORIGIN, PICTURE_CHECK } = compose.services[service]?.environment ?? {};
+    return { WEB_ORIGIN, PICTURE_CHECK };
+  };
+  expect(word("api").WEB_ORIGIN).toStartWith("https://");
+  expect(word("indexer")).toEqual(word("api"));
 });
 
 test("one indexer reads Tap", () => {

@@ -97,8 +97,10 @@ export type ContentWrite = CardContent extends infer C
 /** Where a save finds the member's drafts: undefined when it expired, is not theirs or uploads are off. */
 export type DraftPictures = {
   draft(did: Did, id: string): Promise<ConvertedImage | undefined | "unavailable">;
+  /** Told of the drafts a record now holds, once it is written. Never fails. */
+  saved(did: Did, ids: readonly string[]): Promise<void>;
 };
-const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined) };
+const NO_DRAFTS: DraftPictures = { draft: () => Promise.resolve(undefined), saved: () => Promise.resolve() };
 
 export type DocumentDraft = DocumentEdit | DocumentDelete | DocumentPlace | DocumentRestyle | DocumentContent;
 export type Stopped = "pds_unreachable" | "session_ended" | "scope_missing";
@@ -234,6 +236,8 @@ type Step = {
   readonly layout?: CardLayout | null;
   /** The library images a content write adds, each with the CID its card's strong ref names. */
   readonly images?: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+  /** The picture drafts a content write publishes. */
+  readonly drafts?: readonly string[];
 };
 
 /** The draft's reference in the answer: a create keeps the empty rkey it was sent with. */
@@ -404,6 +408,7 @@ export async function saveOwnedDocuments(
         cid: "",
         write: { op: "create", rkey, record: created.record },
         ...(published.images.length === 0 ? {} : { images: published.images }),
+        drafts: published.drafts,
         ...placed,
       });
       continue;
@@ -500,6 +505,7 @@ export async function saveOwnedDocuments(
         cid: draft.cid,
         ...(next.changed || surface !== undefined ? { write: { op: "update", rkey: draft.rkey, record } } : {}),
         ...(published.images.length === 0 ? {} : { images: published.images }),
+        drafts: published.drafts,
         ...placed,
       });
       continue;
@@ -603,6 +609,8 @@ export async function saveOwnedDocuments(
     unsaved.push(...steps.map(refOf));
     return answer(stoppedOf(failure));
   }
+  const drafted = steps.flatMap((step) => step.drafts ?? []);
+  if (drafted.length > 0) await pictures.saved(did, drafted);
   const kept = writes.filter((write) => write.op !== "delete");
   // shortcut: checked in the background after the answer, so a classifier outage never holds a save; a flag lost to a
   // restart is not retried.
@@ -676,6 +684,7 @@ type Published =
       readonly content: CardContent;
       readonly added: ReadonlySet<string>;
       readonly images: readonly { readonly write: DocumentWrite; readonly cid: string }[];
+      readonly drafts: readonly string[];
     }
   | {
       readonly ok: false;
@@ -736,6 +745,7 @@ async function publishDrafts(
     content: withPublished(content, published),
     added: new Set([...published.values()].map((image) => imageKey({ image, alt: "" }))),
     images,
+    drafts: [...published.keys()],
   };
 }
 

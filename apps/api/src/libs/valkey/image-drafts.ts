@@ -2,7 +2,8 @@
 // rate limits are (apps/web/src/lib/server/valkey/buckets.ts). Valkey's own key expiry removes a draft after a day, so
 // nothing sweeps. The cache (deploy/services/valkey) keeps nothing on disk and evicts the least recently used keys when
 // full, so a restart or memory pressure can lose a draft, and the member uploads again.
-// A draft is two keys with the same expiry: the WebP, and its pixel size. Keys hold the member's DID, so a draft is
+// A draft is three keys with the same expiry: the WebP, its pixel size, and its hashes, which go to Postgres only once a
+// save puts the picture in a record. Keys hold the member's DID, so a draft is
 // only ever found by its owner. What one account can have converted and stored is bounded by a count per member and UTC day, on the queue
 // Valkey: the cache may evict a count, and a restart would forget it.
 import type { ValkeyClient } from "./client.ts";
@@ -10,7 +11,7 @@ import { countOne, uncountOne } from "./counter.ts";
 import { KEEP_DAY_MS, utcDay } from "./daily-counts.ts";
 import type { CheckVerdicts } from "../../modules/image/served.ts";
 import type { ConvertedImage } from "../../shared/records/image.ts";
-import type { ScreenCounts } from "../../modules/image/contracts.ts";
+import { type FileHashes, pictureHashes, type ScreenCounts } from "../../modules/image/contracts.ts";
 import type { DraftStore, StillSignedIn } from "../../modules/image/upload.ts";
 
 /** How long a draft lasts. */
@@ -25,17 +26,19 @@ export function createDraftStore(
   const { cache, queue } = valkeys;
   const file = (did: string, id: string) => `image-draft:${did}:${id}`;
   const pixels = (did: string, id: string) => `image-draft-size:${did}:${id}`;
+  const hashed = (did: string, id: string) => `image-draft-hashes:${did}:${id}`;
   return {
     async start(did) {
       const day = `image-drafts-day:${did}:${utcDay(now())}`;
       const made = await countOne(queue, day, DRAFTS_A_DAY, KEEP_DAY_MS);
       if (!made.ok) return { ok: false, code: "too_many" };
-      const keep = async (image: ConvertedImage, stillSignedIn: StillSignedIn) => {
+      const keep = async (image: ConvertedImage, hashes: FileHashes, stillSignedIn: StillSignedIn) => {
         const id = crypto.randomUUID();
         // Last before the file is stored, as the conversion may have taken long.
         if (!(await stillSignedIn())) return { ok: false, code: "no_session" } as const;
         await cache.set(file(did, id), image.webp, "EX", DAY_S);
         await cache.set(pixels(did, id), `${image.width}x${image.height}`, "EX", DAY_S);
+        await cache.set(hashed(did, id), JSON.stringify(hashes), "EX", DAY_S);
         return { ok: true, id } as const;
       };
       return { ok: true, draft: { keep, giveBack: () => uncountOne(queue, day) } };
@@ -45,6 +48,13 @@ export function createDraftStore(
       const match = size === null ? null : /^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/.exec(size);
       if (webp === null || match === null) return undefined;
       return { webp, width: Number(match[1]), height: Number(match[2]) };
+    },
+    async hashes(did, id) {
+      const value = await cache.get(hashed(did, id));
+      if (value === null) return undefined;
+      const { file, pdqs } = JSON.parse(value) as FileHashes;
+      const read = pictureHashes(pdqs);
+      return read === undefined ? undefined : { file, pdqs: read };
     },
   };
 }

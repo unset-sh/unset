@@ -6,6 +6,7 @@
 // The worker is one fixed, configured origin on a private network, so the public egress guard (libs/egress) does
 // not apply.
 import { readCapped, requestIdHeaders } from "@unset-sh/server-kit";
+import { pictureHashes } from "../../modules/image/contracts.ts";
 import type { ImageConverter, PictureCode } from "../../modules/image/upload.ts";
 import { MAX_WEBP_BYTES } from "../../modules/image/upload.ts";
 
@@ -24,19 +25,14 @@ const size = (header: string | null) => {
   return header !== null && /^[1-9][0-9]{0,4}$/.test(header) ? value : undefined;
 };
 
-type Hashes = Extract<Awaited<ReturnType<ImageConverter>>, { ok: true }>["pdqs"];
-
 /** The hashes the worker answered, or undefined for anything but one to three hashes with a quality each. */
-function hashesOf(headers: Headers): Hashes | undefined {
+function hashesOf(headers: Headers) {
   const hashes = headers.get("picture-pdq")?.split(" ") ?? [];
   const qualities = headers.get("picture-pdq-quality")?.split(" ") ?? [];
-  const whole =
-    hashes.length > 0 &&
-    hashes.length <= 3 &&
-    hashes.length === qualities.length &&
-    hashes.every((hash) => /^[0-9a-f]{64}$/.test(hash)) &&
-    qualities.every((quality) => /^(100|[1-9]?[0-9])$/.test(quality));
-  return whole ? hashes.map((hash, at) => ({ hash, quality: Number(qualities[at]) })) : undefined;
+  // Read strictly first, as Number() takes "" and "1e2" as well.
+  if (hashes.length !== qualities.length || !qualities.every((quality) => /^(0|[1-9][0-9]{0,2})$/.test(quality)))
+    return undefined;
+  return pictureHashes(hashes.map((hash, at) => ({ hash, quality: Number(qualities[at]) })));
 }
 
 export function createImageConverter(options: {

@@ -113,9 +113,14 @@ export const notification = app.table(
     pluginPlace: text("plugin_place"),
     dedupeKey: text("dedupe_key"),
     olderSessionsOnly: boolean("older_sessions_only").notNull().default(false),
+    /** When what it tells of happened, which is what a member reads. */
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** When it was stored: what the list goes by and how far a member has seen it, as it can tell of something earlier. */
+    arrivedAt: timestamp("arrived_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`clock_timestamp()`),
     /** When a sign-in alert was marked seen for every session. Kept for rows that have it: nothing writes or reads it to list. */
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
     /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
@@ -211,7 +216,7 @@ export const notificationChoices = app.table(
   ],
 );
 
-/** How far this browser has marked the inbox seen. One row per Better Auth session id; the session row is not referenced. */
+/** How far this browser has marked the inbox seen, by when entries arrived. One row per Better Auth session id; the session row is not referenced. */
 export const notificationSessionSeen = app.table("notification_session_seen", {
   sessionId: uuid("session_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
@@ -402,7 +407,10 @@ export const pictureHash = app.table(
   },
   (table) => [
     check("picture_hash_file", sql`length(${table.file}) = 32`),
-    check("picture_hash_pdqs", sql`jsonb_typeof(${table.pdqs}) = 'array'`),
+    check(
+      "picture_hash_pdqs",
+      sql`CASE WHEN jsonb_typeof(${table.pdqs}) = 'array' THEN jsonb_array_length(${table.pdqs}) BETWEEN 1 AND 3 ELSE false END`,
+    ),
     index("picture_hash_seen").on(table.seenOn),
   ],
 );
@@ -1000,7 +1008,7 @@ export const appviewPageChange = appview.table("page_change", {
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
  * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
- * is committed. Packages are destroyed 21 days after the police were notified unless a court order holds them longer.
+ * is committed. Packages are destroyed 21 days (504 hours) after the police were notified unless a court order holds them longer.
  */
 const evidence = pgSchema("evidence");
 
@@ -1025,7 +1033,8 @@ export const evidencePackage = evidence.table(
 /**
  * Who asked for a package, or changed one, and why; an `open` line is committed before the package can be read. `who` is
  * the database login, and `askedIn` the transaction that wrote the line. Where `askedIn` is null, `who` is `retention` for
- * the sweep, or, on a line from before 2026-12-23, the name the reader gave.
+ * the sweep, or, on a line from before 2026-12-23, the name the reader gave. An action that ends in `_attempt` changed nothing; on a
+ * line from before then the other words do not say whether it did.
  */
 export const evidenceAccess = evidence.table(
   "access",
@@ -1041,7 +1050,10 @@ export const evidenceAccess = evidence.table(
     askedIn: transactionId("asked_in"),
   },
   (table) => [
-    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check(
+      "access_action",
+      sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed', 'notify_attempt', 'hold_attempt', 'dismiss_attempt')`,
+    ),
     check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
     check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
   ],
