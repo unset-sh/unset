@@ -47,6 +47,7 @@ function world() {
   let version = 0;
   const { narrowings } = testDeps();
   const copies = recordedCopies({
+    active: () => Promise.resolve(true),
     unpublished: {
       expect: async () => (owed = `v${(version += 1)}`),
       owed: async () => owed,

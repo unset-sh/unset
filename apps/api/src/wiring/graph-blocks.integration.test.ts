@@ -154,6 +154,7 @@ beforeEach(async () => {
         ended: createAccessEnded(pool),
         serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
+        active: async () => true,
         ...graphNotices({
           log,
           memberUser: (did) => userOf(did as Did),

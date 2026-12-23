@@ -81,7 +81,7 @@ type Left = {
 /** Writers named together after the cursor `from`, all of them in `names`; the blocked ones were not read. */
 type Batch = { readonly from: string | undefined; readonly names: readonly Did[]; readonly writers: readonly Left[] };
 /** What one read of the inbox in `space` took; `cursor` asks for the rest. */
-type Fetched = {
+export type Fetched = {
   readonly space: string;
   readonly batches: readonly Batch[];
   readonly cursor: string | undefined;
@@ -123,6 +123,21 @@ function readPlace(text: string | undefined): Place {
     return start;
   }
 }
+
+/** The notices that only take away. */
+const ENDINGS: ReadonlySet<unknown> = new Set(["friend-ended", "follow-ended", "follower-removed", DECLINED]);
+
+/** Of `fetched` only what takes away; the rest stays in the inbox for a later visit. */
+export const endingsIn = (fetched: Fetched): Fetched => ({
+  ...fetched,
+  batches: fetched.batches.map((batch) => ({
+    ...batch,
+    writers: batch.writers.map((left) => ({
+      ...left,
+      notices: left.notices.filter(({ value }) => ENDINGS.has(field(value, "kind"))),
+    })),
+  })),
+});
 
 /** The notices of one writer worth applying, in the order they were left but endings first. */
 function newest<T extends Stored>(records: readonly T[]): T[] {
@@ -501,11 +516,16 @@ export function createInbox(
     return bar.ok ? { ok: true, value: true } : fail(bar.failure);
   }
 
-  /** The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. */
-  async function sendPending(me: Did): Promise<Outcome<Sent>> {
+  /**
+   * The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. Not
+   * `active`, it sends only the endings, and makes no inbox.
+   */
+  async function sendPending(me: Did, active = true): Promise<Outcome<Sent>> {
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
-    const unfinished = deliveries.value.filter(({ value }) => isUnfinished(value));
+    const unfinished = deliveries.value.filter(
+      ({ value }) => isUnfinished(value) && (active || ENDINGS.has(field(value, "kind"))),
+    );
     let pending = false;
     for (const record of endingsFirst(unfinished)) {
       const held = await own.get(me, DELIVERY, record.rkey);
@@ -515,6 +535,11 @@ export function createInbox(
       if (!sent.delivered) pending = true;
       if (!sent.local.ok) return sent.local;
     }
+    if (!active)
+      return {
+        ok: true,
+        value: { space: spaceOf(me, INBOX), waiting: [], delivered: unfinished.length > 0, pending },
+      };
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
     const waiting: { other: Did; request: string }[] = [];

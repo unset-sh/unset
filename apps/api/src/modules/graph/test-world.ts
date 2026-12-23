@@ -17,6 +17,7 @@ export function world(chatKeeps = true) {
   const ahead = new Set<Did>(); // members a change under way asked a visit for
   const chat: string[] = [];
   const gone = new Set<string>(); // members whose grant ended
+  const inactive = new Set<Did>(); // members whose host does not serve their account
   const localMembers = new Set<Did>([A, B, C]);
   const discoveryFailures = new Map<Did, "not_found" | "unavailable" | "unsupported">();
   const ended = Promise.resolve({ ok: false as const, failure: "session_ended" as const });
@@ -104,6 +105,7 @@ export function world(chatKeeps = true) {
     },
     ended: endedInMemory(ahead),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
+    active: (did) => Promise.resolve(!inactive.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
       return Promise.resolve();
@@ -144,6 +146,7 @@ export function world(chatKeeps = true) {
     told,
     chat,
     gone,
+    inactive,
     localMembers,
     discoveryFailures,
     pending,

@@ -347,6 +347,7 @@ describe("records others wrote in a space", () => {
       reader,
       ended: endedInMemory(),
       isMember: async () => true,
+      active: async () => true,
       tell: async () => undefined,
       now: () => "2026-12-06T12:00:00.000Z",
       newKey: () => "3jzfcijpj2z2a",
