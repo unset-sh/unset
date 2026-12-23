@@ -19,7 +19,7 @@ Reads go straight to the member's PDS, and that stays the baseline. One pilot, a
 
 ## Spaces and membership
 
-At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Setup will confirm support before it publishes a new profile, and tell an unsupported host apart from a missing permission and an outage. A member whose PDS loses support keeps their profile, recovery, export and deletion. Today's setup doesn't check this yet (until N33, [what changes](../current-status.md#rules-that-are-changing)).
+At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Every sign-in asks the PDS for the member's private space, and is refused when the PDS doesn't know the call, when the permission is missing or when the PDS gives no answer; the member is told which of the three it was. A first profile is published only once the private space is there. A member whose PDS loses support keeps their profile, but can't sign in again, and so can't export or delete once their last sign-in is too old for it. They should be able to (until N33, [what changes](../current-status.md#rules-that-are-changing)).
 
 ## How the graph job learns of changes
 
@@ -84,5 +84,5 @@ Each check creates throwaway accounts and fails, rather than skips, when the PDS
 ## Risks we accept
 
 - **Spaces are pre-1.0.** `@atproto/pds` 0.6 and `@atproto/space` 0.1 can change names or semantics. The check is the early warning. A change that breaks it blocks the PDS update until the adapters follow.
-- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Until N33 their public page still works; after it, membership needs spaces.
+- **Another PDS may lack spaces.** Nobody can sign in with a PDS that has no spaces. If a member's PDS loses them, their public page stays, and private cards, friendships and the inbox stop working.
 - **Moving PDS is unverified.** Nothing here yet shows that a member's spaces survive an account migration to another PDS. Until a check covers it, treat moving as losing the private graph. The roadmap's "move your PDS" depends on this being solved.
