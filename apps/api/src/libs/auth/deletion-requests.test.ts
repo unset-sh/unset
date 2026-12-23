@@ -19,6 +19,7 @@ function world(
     email?: string;
     confirmed?: boolean;
     announceFails?: boolean;
+    beforeAnnounced?: () => Promise<void>;
     mail?: "failed" | "unanswered";
   } = {},
 ) {
@@ -38,7 +39,19 @@ function world(
         count: () => options.passkeys ?? 1,
         deleteMany: ({ where }: { where: { field: string; value: unknown }[] }) => {
           const id = where.find((w) => w.field === "identifier")?.value as string;
-          if ((kept.get(id)?.expiresAt.getTime() ?? Infinity) <= clock) kept.delete(id);
+          const row = kept.get(id);
+          const matches = where.every(({ field, value }) => {
+            if (field === "expiresAt") return row !== undefined && row.expiresAt.getTime() <= clock;
+            return field !== "value" || row?.value === value;
+          });
+          return row !== undefined && matches ? Number(kept.delete(id)) : 0;
+        },
+        updateMany: ({ where, update }: { where: { field: string; value: unknown }[]; update: object }) => {
+          const id = where.find((w) => w.field === "identifier")?.value as string;
+          const row = kept.get(id);
+          if (row === undefined || row.value !== where.find((w) => w.field === "value")?.value) return 0;
+          kept.set(id, { ...row, ...update });
+          return 1;
         },
       },
       internalAdapter: {
@@ -65,9 +78,9 @@ function world(
   const unsent: string[] = [];
   let held = Promise.resolve();
   let lockDown = false;
-  const alone = <T>(_userId: string, work: () => Promise<T>): Promise<T> => {
+  const alone = <T>(_userId: string, work: (lost: AbortSignal) => Promise<T>): Promise<T> => {
     if (lockDown) return Promise.reject(new Error("lock.timeout"));
-    const run = held.then(work);
+    const run = held.then(() => work(new AbortController().signal));
     held = run.then(
       () => undefined,
       () => undefined,
@@ -76,7 +89,9 @@ function world(
   };
   const requests = createDeletionRequests(auth, {
     alone,
+    leaving: async () => false,
     announce: async (userId, sessionId) => {
+      await options.beforeAnnounced?.();
       if (announceFails) throw new Error("notice store down");
       announced.push({ userId, sessionId });
     },
@@ -103,6 +118,13 @@ function world(
 }
 
 const h = new Headers();
+type Requests = ReturnType<typeof world>["requests"];
+/** The id of the request pending now. */
+const pendingId = async (requests: Requests): Promise<string> => {
+  const pending = await requests.current(h);
+  return pending === null || pending === "no_session" ? "none" : pending.id;
+};
+const cancelNow = async (requests: Requests) => requests.cancel(h, await pendingId(requests));
 const erase = async () => "erased";
 
 describe("asking to delete without a confirmation", () => {
@@ -128,9 +150,11 @@ describe("asking to delete without a confirmation", () => {
       ok: true,
       created: true,
       request: {
+        id: await pendingId(requests),
         requestedAt: START,
         deletableFrom: new Date(START.getTime() + DELETE_WAIT_S * 1000),
         expiresAt: new Date(START.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
+        begun: false,
       },
     });
     expect(DELETE_WAIT_S).toBe(72 * HOUR_S);
@@ -168,9 +192,10 @@ describe("asking to delete without a confirmation", () => {
   test("another member neither sees nor cancels the request", async () => {
     const { requests, as, kept } = world();
     await requests.request(h);
+    const id = await pendingId(requests);
     as("u2");
     expect(await requests.current(h)).toBeNull();
-    expect(await requests.cancel(h)).toBe("not_found");
+    expect(await requests.cancel(h, id)).toBe("not_found");
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
   });
 
@@ -195,7 +220,7 @@ test.each(["failed", "unanswered"] as const)(
     expect(await requests.request(h)).toMatchObject({ ok: true, created: true });
     expect(await requests.request(h)).toMatchObject({ ok: true, created: false });
     expect(announced).toHaveLength(1);
-    expect(await requests.cancel(h)).toBe("ok");
+    expect(await cancelNow(requests)).toBe("ok");
     await requests.tellDeleted("me@example.com");
     expect(sent).toHaveLength(2);
     expect(unsent).toEqual([`requested ${mail}`, `deleted ${mail}`]);
@@ -247,7 +272,7 @@ describe("deleting with a request", () => {
     });
     await Bun.sleep(0);
     let cancelled: string | undefined;
-    const cancelling = requests.cancel(h).then((answer) => (cancelled = answer));
+    const cancelling = cancelNow(requests).then((answer) => (cancelled = answer));
     await Bun.sleep(0);
     expect(cancelled).toBeUndefined();
     finish();
@@ -260,18 +285,56 @@ describe("deleting with a request", () => {
     const { requests, kept, lockFails } = world();
     await requests.request(h);
     lockFails();
-    await expect(requests.cancel(h)).rejects.toThrow("lock.timeout");
+    await expect(cancelNow(requests)).rejects.toThrow("lock.timeout");
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
+  });
+
+  test("a cancel names one request, and leaves a newer one", async () => {
+    const { requests, after } = world();
+    const first = await requests.request(h);
+    if (!first.ok) throw new Error("refused");
+    expect(await requests.cancel(h, first.request.id)).toBe("ok");
+    // Asked again in the same millisecond, and a minute on.
+    for (const wait of [0, 60]) {
+      after(wait);
+      const newer = await requests.request(h);
+      if (!newer.ok) throw new Error("refused");
+      expect(await requests.cancel(h, first.request.id)).toBe("not_found");
+      expect(await requests.current(h)).toEqual(newer.request);
+      expect(await requests.cancel(h, newer.request.id)).toBe("ok");
+    }
+  });
+
+  test("a request whose notice fails takes back only itself, not one made meanwhile", async () => {
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let notices = 0;
+    const { requests } = world({
+      beforeAnnounced: async () => {
+        notices += 1;
+        if (notices > 1) return;
+        reached.resolve();
+        await released.promise;
+        throw new Error("notice store down");
+      },
+    });
+    const first = requests.request(h);
+    await reached.promise;
+    expect(await cancelNow(requests)).toBe("ok");
+    const second = await requests.request(h);
+    if (!second.ok) throw new Error("refused");
+    released.resolve();
+    await expect(first).rejects.toThrow("notice store down");
+    expect(await requests.current(h)).toEqual(second.request);
   });
 
   test("a cancelled request deletes nothing", async () => {
     const { requests, after, signIn } = world();
     await requests.request(h);
-    expect(await requests.cancel(h)).toBe("ok");
+    expect(await cancelNow(requests)).toBe("ok");
     after(73 * HOUR_S);
     signIn("s2");
     expect(await requests.deleteWith(h, erase)).toEqual({ ok: false, reason: "none" });
-    expect(await requests.cancel(h)).toBe("not_found");
+    expect(await cancelNow(requests)).toBe("not_found");
   });
 
   test("a pending request shows its times on GET and can be cancelled from any session", async () => {
@@ -282,7 +345,25 @@ describe("deleting with a request", () => {
     after(HOUR_S);
     use(older);
     expect(await requests.current(h)).toEqual(asked.ok ? asked.request : null);
-    expect(await requests.cancel(h)).toBe("ok");
+    expect(await cancelNow(requests)).toBe("ok");
     expect(await requests.current(h)).toBeNull();
+  });
+
+  test("one whose deletion has begun is kept past its lapse, cannot be cancelled and is used by the next try", async () => {
+    const { requests, after, signIn } = world();
+    await requests.request(h);
+    after(73 * HOUR_S);
+    signIn("s2");
+    const stopped = await requests.deleteWith(h, async (claim) => [await claim.commit(), await claim.commit()]);
+    const kept = stopped.ok ? stopped.result : [];
+    expect(kept[0]).toMatch(/ begun$/);
+    expect(kept[1]).toBe(kept[0] ?? "");
+    expect(await cancelNow(requests)).toBe("begun");
+    after(DELETE_WINDOW_S * 2);
+    signIn("s3");
+    expect(await requests.current(h)).toMatchObject({ begun: true });
+    expect(await requests.request(h)).toMatchObject({ ok: true, created: false, request: { begun: true } });
+    expect(await cancelNow(requests)).toBe("begun");
+    expect(await requests.deleteWith(h, async ({ request }) => request)).toMatchObject({ ok: true, result: kept[0] });
   });
 });

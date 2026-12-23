@@ -16,7 +16,7 @@ import {
 } from "@unset-sh/plugin-contract";
 import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
 import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type AccountUser, type Did, parseDid } from "../../shared/identity/index.ts";
 
 /**
  * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
@@ -48,8 +48,10 @@ export type HeldPlugin = {
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
-  save(did: Did, plugin: string, state: InstallationState): Promise<void>;
-  remove(did: Did, plugin: string): Promise<void>;
+  /** Throws once the account of `who` is being deleted or is another user's. */
+  save(who: AccountUser, plugin: string, state: InstallationState): Promise<void>;
+  /** With `version`, only the installation that has it. */
+  remove(did: Did, plugin: string, version?: string): Promise<void>;
 };
 
 /** Every installation a member holds, each with its version, as one read; none once the member's erasure began. */
@@ -284,7 +286,10 @@ export type PluginData = {
    * therefore changes nothing once the values were removed, however late it arrives.
    */
   write(member: Did, plugin: string, values: Readonly<Record<string, object>>, version: string): Promise<void>;
-  remove(member: Did, plugin: string): Promise<void>;
+  /** Which copy is stored now, null for none; also of an object that holds no values. */
+  version(member: Did, plugin: string): Promise<string | null>;
+  /** Deletes the copy `version` and no other; false when it is not the one stored. */
+  remove(member: Did, plugin: string, version: string): Promise<boolean>;
 };
 
 /**
@@ -315,8 +320,11 @@ function localQueue(): Serialize {
   };
 }
 
+/** How often `clear` starts again when what it read was replaced. */
+const CLEAR_TRIES = 3;
+
 /** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
-function serialized(data: PluginData, serialize: Serialize) {
+export function serialized(data: PluginData, serialize: Serialize) {
   const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
     serialize(`${member}/${plugin}`, work);
   return {
@@ -339,7 +347,21 @@ function serialized(data: PluginData, serialize: Serialize) {
         await data.write(member, plugin, values, version);
         return "ok";
       }),
-    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.remove(member, plugin)),
+    /**
+     * Deletes what is stored while `allowed`. The turn can be lost with its connection, and new values stored since. So
+     * it asks after it read which copy is there and deletes only that one. Throws when `allowed` says no, or when
+     * others kept storing.
+     */
+    clear: (member: Did, plugin: string, allowed: StillAllowed) =>
+      queued(member, plugin, async () => {
+        for (let tries = 0; tries < CLEAR_TRIES; tries += 1) {
+          const version = await data.version(member, plugin);
+          if (version === null) return;
+          if (!(await allowed())) throw new Error("plugin data: no longer to be deleted");
+          if (await data.remove(member, plugin, version)) return;
+        }
+        throw new Error("plugin data: stored again each time");
+      }),
     all: (member: Did, plugin: string) => queued(member, plugin, async () => (await data.read(member, plugin)).values),
   };
 }
@@ -585,10 +607,10 @@ export type MemberPlugins = {
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
 
 /** Switches an installation off, before anything else of its removal; false when there is none. */
-async function switchOff(store: InstallationStore, did: Did, name: string): Promise<boolean> {
-  const installation = await store.get(did, name);
+async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
+  const installation = await store.get(who.did, name);
   if (installation === null) return false;
-  await store.save(did, name, { ...installation, enabled: false });
+  await store.save(who, name, { ...installation, enabled: false });
   return true;
 }
 
@@ -614,8 +636,8 @@ export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "seriali
      * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
      * there is none.
      */
-    switchOff: (did: Did, name: string): Promise<boolean> =>
-      serializeInstall(`${did}/${name}`, () => switchOff(ports.store, did, name)),
+    switchOff: (who: AccountUser, name: string): Promise<boolean> =>
+      serializeInstall(`${who.did}/${name}`, () => switchOff(ports.store, who, name)),
   };
 }
 export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
@@ -716,10 +738,15 @@ export function createPlugins(ports: PluginPorts) {
       await slots.give(did, place).catch(() => {});
     }
   };
-  /** Deletes a plugin's stored values and the places in its page the member bookmarked; false when one could not be. */
-  const clearKept = async (did: Did, name: string): Promise<boolean> => {
+  /**
+   * Deletes a plugin's stored values and the places in its page the member bookmarked, while its installation is still
+   * the one switched off as `off` (null: there is none). False when one could not be deleted.
+   */
+  const clearKept = async (did: Did, name: string, off: string | null): Promise<boolean> => {
     try {
-      await data.clear(did, name);
+      const still = async () => ((await ports.store.get(did, name))?.version ?? null) === off;
+      await data.clear(did, name, still);
+      if (!(await still())) return false;
       await ports.core.clearBookmarkPlaces(did, name);
       return true;
     } catch {
@@ -764,7 +791,7 @@ export function createPlugins(ports: PluginPorts) {
      * record cannot be read or written.
      */
     async install(
-      did: Did,
+      who: AccountUser,
       name: string,
       operations: readonly OperationName[],
       author: string,
@@ -779,6 +806,7 @@ export function createPlugins(ports: PluginPorts) {
             "not_requested" | "author_changed" | "removal_unfinished" | "switched_off" | "unconfirmed" | "unavailable";
         }
     > {
+      const { did } = who;
       return oneChange(did, name, async () => {
         const found = await entry(name);
         if (found === undefined) return { ok: false, reason: "unknown" } as const;
@@ -795,10 +823,12 @@ export function createPlugins(ports: PluginPorts) {
         if (previous !== null && (previous.author !== author || !previous.enabled)) {
           // Off first, so no run of what was installed writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
-          await ports.store.save(did, name, { ...previous, enabled: false });
-          if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;
+          await ports.store.save(who, name, { ...previous, enabled: false });
+          const off = await ports.store.get(did, name);
+          if (off?.enabled !== false || !(await clearKept(did, name, off.version)))
+            return { ok: false, reason: "unavailable" } as const;
         }
-        await ports.store.save(did, name, { enabled: true, operations: [...new Set(operations)], author });
+        await ports.store.save(who, name, { enabled: true, operations: [...new Set(operations)], author });
         return { ok: true } as const;
       });
     },
@@ -810,46 +840,22 @@ export function createPlugins(ports: PluginPorts) {
      * Without a record it is `not_installed`, and anything still kept under the name is deleted all the same. Throws
      * when the record cannot be read or written.
      */
-    async remove(did: Did, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
+    async remove(who: AccountUser, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
+      const { did } = who;
       return oneChange(did, name, async () => {
-        const wasInstalled = await switchOff(ports.store, did, name);
-        if (!(await clearKept(did, name))) return "data_unavailable";
-        if (!wasInstalled) return "not_installed";
-        await ports.store.remove(did, name);
+        const wasInstalled = await switchOff(ports.store, who, name);
+        const off = wasInstalled ? await ports.store.get(did, name) : null;
+        if (wasInstalled && off?.enabled !== false) return "data_unavailable";
+        if (!(await clearKept(did, name, off?.version ?? null))) return "data_unavailable";
+        if (off === null) return "not_installed";
+        await ports.store.remove(did, name, off.version);
         return "removed";
       });
-    },
-
-    /**
-     * Every plugin the member installed, with what it may do, and what any plugin stored for them, for their data
-     * export. Throws when the store cannot answer.
-     */
-    async held(did: Did): Promise<readonly HeldPlugin[]> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = [...new Set([...mine.keys(), ...catalog.map((e) => e.manifest.name)])].toSorted();
-      const held = await Promise.all(
-        names.map(async (name): Promise<HeldPlugin | null> => {
-          const values = await data.all(did, name);
-          const installed = mine.get(name) ?? null;
-          return installed === null && Object.keys(values).length === 0 ? null : { name, installed, values };
-        }),
-      );
-      return held.filter((plugin) => plugin !== null);
     },
 
     /** Each plugin Core offers, by name, with its title. */
     async titles(): Promise<ReadonlyMap<string, string>> {
       return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
-    },
-
-    /**
-     * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
-     * repeating is harmless.
-     */
-    async forget(did: Did): Promise<void> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = new Set([...catalog.map((e) => e.manifest.name), ...mine.keys()]);
-      await Promise.all([...names].map((name) => data.clear(did, name)));
     },
 
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */

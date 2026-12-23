@@ -16,6 +16,7 @@ import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { silent as log } from "./test-member-grants.ts";
 import { removalApi } from "./test-removal-api.ts";
@@ -337,6 +338,45 @@ describe("a member whose deletion began, and waits because a step of it failed",
     expect(await seen()).toEqual(open);
   });
 });
+
+describe.each(ENDINGS.filter(({ actor }) => actor === OWNER))(
+  "$name, unfinished when the other deletes their account",
+  ({ audience, letIn, end }) => {
+    /** The owner ends it while their data server is away, and the reader's account is deleted before it is back. */
+    async function endedThenErased(api: Copy) {
+      await letIn(api);
+      servers.away.add(OWNER);
+      expect((await end(api)).body).toMatchObject({ waiting: true });
+      await eraseRows(pool, { did: READER });
+      servers.away.clear();
+      expect(listed(audience)).toBe(true);
+    }
+    /** The start of the deletion signed them out; agreeing to the terms again lets them back in. */
+    async function comeBack() {
+      await sql(`DELETE FROM app.erased_member WHERE did = '${READER}'`);
+      tokens.set(READER, await members.signIn(READER));
+    }
+    afterEach(comeBack);
+
+    test("holds for them when they come back, until the owner's list says it", async () => {
+      const api = copy();
+      await endedThenErased(api);
+      await comeBack();
+      expect(await api.shown()).toEqual([]);
+      await visits(api);
+      expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+      expect(await api.shown()).toEqual([]);
+    });
+
+    test("is finished while they are gone, and then nothing names them", async () => {
+      const api = copy();
+      await endedThenErased(api);
+      servers.world.localMembers.delete(READER);
+      await api.graph.reconcile(OWNER);
+      expect({ listed: listed(audience), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
+    });
+  },
+);
 
 describe("the people chosen", () => {
   test("someone who deleted their account is taken off without a row that names them", async () => {

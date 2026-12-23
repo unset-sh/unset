@@ -4,13 +4,20 @@ import { Problem } from "../../shared/http/problem.ts";
 import { closed } from "../../shared/http/schema.ts";
 
 /**
- * No session (401); the origin gate, a denial, a session older than a day, or no passkey confirmed in the last five
- * minutes (403); no decision, records on the member's PDS that could not all be deleted, or an erasure that did
+ * No session (401); the origin gate, a denial, a session older than a day, no passkey confirmed in the last five
+ * minutes, or a PDS that does not let this sign-in delete the records there (403); no decision, records on the member's PDS that could not all be deleted, or an erasure that did
  * not finish (503), each of which may be tried again.
  */
 export const DeleteRefused = {
   401: Problem(401, ["no_session"]),
-  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required", "deletion_waiting"]),
+  403: Problem(403, [
+    "untrusted_origin",
+    "forbidden",
+    "sign_in_again",
+    "passkey_required",
+    "deletion_waiting",
+    "records_refused",
+  ]),
   503: Problem(503, ["authorization_unavailable", "failed", "records_failed"]),
 } as const;
 
@@ -112,12 +119,14 @@ export const ExportRefused = {
 } as const;
 
 const DeletionTimes = {
+  id: t.String(),
   requestedAt: date,
   deletableFrom: date,
   expiresAt: date,
+  begun: t.Boolean(),
 };
 
-/** A pending deletion request's times. */
+/** A pending deletion request: its id, which a cancel names, its times, and whether its deletion has begun. */
 export const DeletionRequestBody = closed(DeletionTimes);
 
 /** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */
@@ -144,5 +153,6 @@ export const DeletionCancelRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden"]),
   404: Problem(404, ["not_found"]),
+  409: Problem(409, ["deletion_begun"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;

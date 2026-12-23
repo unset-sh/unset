@@ -445,6 +445,7 @@ describe("erasing what a member wrote", () => {
     readonly keeps?: boolean;
     /** Carries out each first delete of a record and drops the connection before the answer. */
     readonly loses?: boolean;
+    readonly silent?: boolean;
     /** The first entry it lists of these holds a value nested 5,000 levels deep. */
     readonly deep?: (at: string) => boolean;
     /** Another private space of theirs, which the PDS names on a second page of spaces, after an empty first one. */
@@ -522,7 +523,6 @@ describe("erasing what a member wrote", () => {
         }
         case "space.listRecords": {
           const at = `${query.get("space")} ${query.get("collection")}`;
-          if (at.endsWith("/sh.unset.space.inbox/self sh.unset.graph.notice")) world.inboxes.push(at);
           const { rkeys, ...rest } = page(at, query);
           const deep = behaviour.deep?.(at) === true;
           const value = (rkey: string, index: number) => ({
@@ -542,6 +542,14 @@ describe("erasing what a member wrote", () => {
             value: {},
           }));
           return Response.json({ records, ...rest });
+        }
+        case "space.clearRecords": {
+          world.inboxes.push(String(body.space));
+          const there = [...kept.keys()].filter((at) => at.startsWith(`${String(body.space)} `));
+          for (const at of there) kept.delete(at);
+          // The PDS answers once it has told the owner's server, which may keep it waiting; it tells nobody of nothing.
+          if (behaviour.silent === true && there.length > 0) throw new TypeError("connection reset");
+          return Response.json({});
         }
         case "space.deleteRecord":
           return drop(`${String(body.space)} ${String(body.collection)}`, [String(body.rkey)], notFound);
@@ -635,24 +643,30 @@ describe("erasing what a member wrote", () => {
     expect(left()).toBe(0);
   });
 
+  test("is done in one try though the servers of the people it wrote to keep silent", async () => {
+    const { pdsCall, left } = store({ silent: true }, {}, PEOPLE.slice(0, 20));
+    expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+    expect(left()).toBe(PEOPLE.length - 20);
+  });
+
   test("fails on a server that still lists what it deleted", async () => {
     const { world, pdsCall } = store({ keeps: true }, full250, []);
     expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("failed");
     expect(world.asked).toBeLessThan(20);
   });
 
-  test("tries that run out of time get through a long list of followers, none of whose inboxes is read twice", async () => {
+  test("tries that run out of time get through a long list of followers, none of whose inboxes is cleared twice", async () => {
     const { world, pdsCall, left } = store({}, { [`${FOLLOWERS} members`]: PEOPLE }, []);
     const erase = createMemberRecordsCleanup(pdsCall);
     const tries: string[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 8) {
-      // Clearing 250 inboxes takes about 1,250 calls.
-      world.calls = world.asked + 450;
+      // Clearing 250 inboxes takes 250 calls, and a few to read the list.
+      world.calls = world.asked + 125;
       tries.push(await erase(ME));
     }
     expect(tries).toEqual(["failed", "failed", "ok"]);
-    // Each inbox is listed until it is empty, twice; those a try was cut off in are listed again.
-    expect(world.inboxes.length).toBeLessThan(2 * PEOPLE.length + 40);
+    // Those a try was cut off in are cleared again, eight at most each time.
+    expect(world.inboxes.length).toBeLessThanOrEqual(PEOPLE.length + 2 * 8);
     expect(left()).toBe(0);
     const again = world.inboxes.length;
     world.calls = Number.POSITIVE_INFINITY;
@@ -664,10 +678,10 @@ describe("erasing what a member wrote", () => {
     const { world, pdsCall, left } = store();
     const erase = createMemberRecordsCleanup(pdsCall);
     expect(left()).toBe(500);
-    // Each try gets 600 calls; clearing 250 inboxes takes about 1,000.
+    // Each try gets 120 calls; clearing 250 inboxes takes 250.
     const tries: string[] = [];
     while (tries.at(-1) !== "ok" && tries.length < 5) {
-      world.calls = world.asked + 600;
+      world.calls = world.asked + 120;
       const before = left();
       tries.push(await erase(ME));
       expect(left()).toBeLessThan(before);

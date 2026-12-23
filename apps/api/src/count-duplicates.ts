@@ -30,6 +30,8 @@ try {
   const { pdsCall } = await createAtprotoRuntime(
     config,
     { pool: data, lockPool: locks, signInLockPool: locks },
+    // No member asks for this count.
+    () => Promise.resolve(null),
     log,
   ).catch(exitOnConfigError);
   const counted = await countDuplicates(

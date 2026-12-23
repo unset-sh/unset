@@ -75,6 +75,7 @@ if (import.meta.main) {
       identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },
       facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: notFound, privateImages: notFound },
     jobs,

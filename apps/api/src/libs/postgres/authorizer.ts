@@ -29,6 +29,8 @@ const TIMEOUT_MS = 500;
 
 type Facts = {
   readonly owned: boolean;
+  /** They deleted their account; signed up again, they have not agreed to the terms, so only the account is theirs. */
+  readonly erased: boolean;
   /** Their erasure began and has not ended: what is left of them is theirs alone, to finish it or to sign in and stay. */
   readonly erasing: boolean;
   readonly level: string | null;
@@ -48,7 +50,7 @@ export function createPostgresAuthorizer({
 }): Authorizer {
   const db = createDb(pool);
   /**
-   * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` is the one place that
+   * One statement, so one snapshot: an erasure or a withdrawal is seen whole or not at all. `owned` and `erased` are what
    * closes everything of a member's, and `level` the one that says who else reads their page: a further reason to close
    * an account, or a restriction not yet carried out, joins the query there.
    */
@@ -57,8 +59,8 @@ export function createPostgresAuthorizer({
       compile<Facts[]>(
         pool,
         db.execute(sql`
-        SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${owner})
-             AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS owned,
+        SELECT EXISTS (SELECT 1 FROM app.member WHERE did = ${owner}) AS owned,
+          EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS erased,
           EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
           l.visibility AS level, coalesce(l.verified, false) AS verified,
           EXISTS (SELECT 1 FROM app.plugin_installation
@@ -113,7 +115,8 @@ const OWNER_ACTIONS: {
 };
 
 /**
- * The rules, in order: a page or account nobody owns is closed to all, one being erased to everyone but its owner, their
+ * The rules, in order: what nobody owns is closed to all, and so is everything but the account of someone who has not
+ * agreed to the terms since they deleted theirs; what is being erased is closed to everyone but its owner, their
  * plugins included, then the owner's own, then the page's level.
  */
 function allowed(
@@ -123,7 +126,7 @@ function allowed(
   owner: string,
   facts: Omit<Facts, "verified">,
 ): boolean {
-  if (!facts.owned) return false;
+  if (!facts.owned || (facts.erased && (kind !== "account" || facts.erasing))) return false;
   const isOwner = principal.kind === "member" && principal.did === owner;
   if (facts.erasing && (!isOwner || kind === "installation")) return false;
   switch (kind) {
@@ -153,8 +156,7 @@ export const createStandings =
         db.execute(sql`
         SELECT o.did,
           CASE
-            WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = o.did)
-              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = o.did) THEN 'closed'
+            WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
               WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did) THEN 'member'
@@ -204,13 +206,13 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
     },
     /**
      * The later read wins, however late the other arrives; the same one may be written again. As an erased member comes
-     * back their row is made again with that moment (erased-members.ts), so a level read before it is refused too.
+     * back their row is made again with that moment (migration agreed_comes_back), so a level read before it is refused too.
      */
     async record(did, visibility, readAt) {
       await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT ${did}::text, ${visibility}::text, true, ${readAt}::timestamptz
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+         WHERE app.hold_account(${did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE SET visibility = excluded.visibility, verified = true, read_at = excluded.read_at
           WHERE l.read_at <= excluded.read_at`);
     },
@@ -240,7 +242,7 @@ export function createProfileLevels(pool: Pool): Pick<AuthzFacts, "readingNow" |
       const rows = await db.execute(sql`
         INSERT INTO app.profile_level AS l (did, visibility, verified, read_at)
         SELECT did, 'owner-only', false, clock_timestamp() FROM app.member
-         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+         WHERE did = ${did} AND app.hold_account(${did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE
           SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at
           WHERE (l.verified OR l.read_at = '-infinity') AND l.read_at < excluded.read_at - ${UNREAD}::interval
