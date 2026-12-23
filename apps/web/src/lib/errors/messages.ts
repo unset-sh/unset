@@ -166,7 +166,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "agents.unavailable": "Connecting apps isn't available right now. Try again.",
   "agents.not_found": "That app is already disconnected. Reload to see your connected apps.",
   "plugins.not_removed":
-    "The plugin's permissions are off, but what it stored for you couldn't be deleted yet, so it is still listed. Remove it again to finish.",
+    "The plugin's permissions are off, but its removal couldn't be finished yet, so it is still listed. Remove it again to finish.",
   "plugins.sign_in_again":
     "To add a plugin or give it more permissions, sign out and sign in again, then come back within ten minutes.",
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",

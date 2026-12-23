@@ -249,7 +249,9 @@ refuses to start with it, because sign-in does not ask for the permission yet (`
   one batch, so a write that a removal or a deletion overtook is refused. Two plugins never share a fence.
 - All of a member's plugins together may write 100 times an hour (`VALUE_WRITES_PER_HOUR`), a small part of what the data
   server allows the account; past it a write answers `rate_limited`.
-- Removing a plugin leaves its values. Settings > Plugins lists them with a button to delete them, for a plugin that is
+- Removing a plugin leaves its values, and passes the fence of its space first, so a write that was still on its way does
+  not arrive afterwards. While the member's data server cannot be reached the removal is not finished: the plugin is off,
+  and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
 - A deletion is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
   cannot be added, and Settings says that not all of it is deleted.

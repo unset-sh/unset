@@ -592,7 +592,7 @@ export type PluginPorts = {
   /** Where plugins' values are kept, unless `inSpaces` is there. */
   readonly data: PluginData;
   /** Keeps values in the member's own data server instead, where they outlive a removal (space-values.ts). */
-  readonly inSpaces?: Pick<SpaceValues, "store" | "state" | "delete"> | undefined;
+  readonly inSpaces?: Pick<SpaceValues, "store" | "state" | "delete" | "endWrites"> | undefined;
   /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
   readonly serialize?: Serialize;
   /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
@@ -671,13 +671,13 @@ async function settleKept(
 /** How often a change starts over because the installation changed since it was read, before it is given up. */
 const CHANGE_TRIES = 3;
 
-/** Switches an installation off, before anything else of its removal; false when there is none. */
-async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
+/** Switches an installation off, before anything else of its removal; answers what stood, null when there is none. */
+async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<InstallationState | null> {
   for (let attempt = 0; attempt < CHANGE_TRIES; attempt += 1) {
     const installation = await store.get(who.did, name);
-    if (installation === null) return false;
+    if (installation === null) return null;
     const off = await store.save(who, name, { ...installation, enabled: false }, installation.version);
-    if (off !== null) return true;
+    if (off !== null) return installation;
   }
   throw new Error("plugin installation: changed at every try");
 }
@@ -705,7 +705,7 @@ export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "seriali
      * there is none.
      */
     switchOff: (who: AccountUser, name: string): Promise<boolean> =>
-      serializeInstall(`${who.did}/${name}`, () => switchOff(ports.store, who, name)),
+      serializeInstall(`${who.did}/${name}`, async () => (await switchOff(ports.store, who, name)) !== null),
   };
 }
 export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
@@ -807,11 +807,14 @@ export function createPlugins(ports: PluginPorts) {
     }
   };
   /**
-   * Deletes what unset kept for a plugin, by its name, and the places in its page the member bookmarked; false when one
-   * could not be. What is in the member's own data server stays theirs.
+   * After an installation was switched off: deletes what unset kept for the plugin, by its name, and the places in its
+   * page the member bookmarked; false when one could not be. What is in the member's own data server stays theirs, and
+   * nothing the plugin was still writing there arrives any more.
    */
-  const clearKept = async (did: Did, name: string): Promise<boolean> => {
+  const clearKept = async (did: Did, name: string, was: InstallationState | null): Promise<boolean> => {
     try {
+      // One that names no author never wrote there.
+      if (was?.author !== undefined) await inSpaces?.endWrites(did, { author: was.author, name });
       await data.clear(did, name);
       await ports.core.clearBookmarkPlaces(did, name);
       return true;
@@ -893,7 +896,7 @@ export function createPlugins(ports: PluginPorts) {
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
           since = await ports.store.save(who, name, { ...previous, enabled: false }, since);
           if (since === null) return null;
-          if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" };
+          if (!(await clearKept(did, name, previous))) return { ok: false, reason: "unavailable" };
         }
         const chosen = { enabled: true, operations: [...new Set(operations)], author };
         return (await ports.store.save(who, name, chosen, since)) === null ? null : { ok: true };
@@ -917,9 +920,9 @@ export function createPlugins(ports: PluginPorts) {
     async remove(who: AccountUser, name: string): Promise<"removed" | "not_installed" | "data_unavailable"> {
       const { did } = who;
       return oneChange(did, name, async () => {
-        const wasInstalled = await switchOff(ports.store, who, name);
-        if (!(await clearKept(did, name))) return "data_unavailable";
-        if (!wasInstalled) return "not_installed";
+        const was = await switchOff(ports.store, who, name);
+        if (!(await clearKept(did, name, was))) return "data_unavailable";
+        if (was === null) return "not_installed";
         await ports.store.remove(did, name);
         return "removed";
       });

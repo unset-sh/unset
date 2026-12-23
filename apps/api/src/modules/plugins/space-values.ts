@@ -133,11 +133,11 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
           const { fence, values } = await spaces.open(member, space);
           const after = Object.fromEntries([...values, [rkey, value]]);
           if (new TextEncoder().encode(JSON.stringify(after)).length > MAX_DATA_BYTES) return "too_large";
-          // After the fence was read: a deletion or a removal that these do not see yet passes the fence after it, and
-          // the write is then refused.
+          if (!(await countWrite(member))) return "rate_limited";
+          // Last, and after the fence was read: a deletion or a removal that these do not see yet passes the fence after
+          // it, and the write is then refused.
           if (await isDeleting(member, space)) throw new Error("plugin space: being deleted");
           if (!(await allowed())) return "denied";
-          if (!(await countWrite(member))) return "rate_limited";
           const change = { op: "put", rkey, value, held: values.has(rkey) } as const;
           if ((await spaces.change(member, space, fence, [change])) === "made") return "ok";
         }
@@ -148,6 +148,18 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
 
   return {
     store,
+
+    /**
+     * Ends the plugin's writes that are still on their way, once it may no longer write: each names a fence from before.
+     * Throws when the member's data server cannot be told.
+     */
+    endWrites: async (member: Did, plugin: PluginId): Promise<void> => {
+      const key = spaceKeyOf(plugin);
+      // A plugin no key can name has no space, and so nothing under way.
+      const held = key === null ? null : await spaces.read(member, key);
+      // `superseded` serves as well: then another write passed the fence that was read here.
+      if (key !== null && held !== null) await spaces.change(member, key, held.fence, []);
+    },
 
     /** Everything plugins stored for the member, installed or not. Throws unless all of it could be read. */
     kept: async (member: Did): Promise<readonly KeptValues[]> => {
