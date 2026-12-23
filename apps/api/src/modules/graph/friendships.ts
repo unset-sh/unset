@@ -445,6 +445,9 @@ export function createFriendships({
    */
   async function finishEnd(ended: Ended): Promise<Outcome<Finished>> {
     const { actor: me, other } = ended;
+    // As in `finishUnfollow`: an acceptance on its way would otherwise land after this found none.
+    const settled = await own.refuseLate(me);
+    if (!settled.ok) return fail(settled.failure);
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;

@@ -5,7 +5,7 @@ import {
   createForeignSpaceWrites,
   createMemberLists,
   createPrivateRecord,
-  createPrivateRecords,
+  createFencedRecords,
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
@@ -35,7 +35,7 @@ import type { Stores } from "./stores.ts";
 
 /** A member's spaces and public repo, as follows and friendships write them. */
 export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
-  own: createPrivateRecords(pdsCall),
+  own: createFencedRecords(pdsCall, log),
   published: createPublicRecords(pdsCall),
   foreign: createForeignSpaceWrites(pdsCall),
   members: createMemberLists(pdsCall, log),
@@ -107,8 +107,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
-  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
-  // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. Only
+  // the member's own records refuse a write that comes late (`createFencedRecords`), so the lock is one that a paused
+  // process keeps.
   const lease = createPageLease(
     lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
   );
@@ -117,8 +118,9 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     ...ports,
     ...memberSpaces(leasedCall, log),
     serialize: lease.run,
-    // Chat asks for no lock itself, so letting someone write again asks here, as each write to a member's server does.
-    chat: async (me, other, on) => (on || (await lease.stillHeld())) && chatBlocks.keep(me, other, on),
+    // Letting someone write again asks as that change is made, as each write to a member's server does. A newer block
+    // waits for the member's list in chat and closes it after (./chat-accounts.ts).
+    chat: (me, other, on) => chatBlocks.keep(me, other, on, on ? undefined : lease.stillHeld),
   });
   const job = wireGraphJob(
     {

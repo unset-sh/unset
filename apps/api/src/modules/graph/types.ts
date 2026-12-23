@@ -106,6 +106,11 @@ export type GraphPorts = {
     list(did: Did, collection: string): Done<readonly { readonly rkey: string; readonly value: unknown }[]>;
     put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
     remove(did: Did, collection: string, rkey: string): Done<unknown>;
+    /**
+     * Has every write to these records refused that left under an earlier turn and has not landed. A `put` or a `remove`
+     * does that too; this is for a step that may find nothing to write.
+     */
+    refuseLate(did: Did): Done<unknown>;
   };
   /** Records the member writes into another account's space. */
   readonly foreign: {
@@ -127,7 +132,8 @@ export type GraphPorts = {
       type: Exclude<ListSpace, typeof INBOX>,
       dids: readonly string[],
     ): Done<{ readonly repeated: boolean }>;
-    remove(did: Did, type: ListSpace, dids: readonly string[]): Done<unknown>;
+    /** `repeated` as for `add`. */
+    remove(did: Did, type: ListSpace, dids: readonly string[]): Done<{ readonly repeated: boolean }>;
     /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
     bar(did: Did, dids: readonly string[]): Done<unknown>;
     list(did: Did, type: Exclude<ListSpace, typeof INBOX>): Done<readonly string[]>;

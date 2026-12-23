@@ -64,6 +64,7 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
       list: (did, type) => ok(under(at(did, type))),
       put: (did, type, key, value) => ok(records.set(at(did, type, key), value)),
       remove: (did, type, key) => ok(records.delete(at(did, type, key))),
+      refuseLate: () => ok(undefined),
     },
     foreign: {
       put: (did, space, type, key, value) => ok(records.set(at(space, did, type, key), value)),
@@ -75,7 +76,10 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
         dids.forEach((one) => list(did, type).add(one));
         return ok({ repeated: false });
       },
-      remove: (did, type, dids) => ok(dids.forEach((one) => list(did, type).delete(one))),
+      remove: (did, type, dids) => {
+        dids.forEach((one) => list(did, type).delete(one));
+        return ok({ repeated: false });
+      },
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((one) => list(did, "barred").add(one))),
       barred: (did) => ok([...list(did, "barred")]),

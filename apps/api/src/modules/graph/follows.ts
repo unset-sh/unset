@@ -214,6 +214,9 @@ export function createFollows({
       await endings.update(ended, { state: "conflict", attempt: null });
       return STANDS;
     };
+    // A follow that is still on its way is refused from here on, so none comes after this found nothing to end.
+    const settled = await own.refuseLate(me);
+    if (!settled.ok) return fail(settled.failure);
     const held = await own.get(me, FOLLOW, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;

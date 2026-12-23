@@ -8,12 +8,26 @@ import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createMediaBucket } from "../libs/media-bucket/index.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createChatSessionEndStore } from "../libs/postgres/chat-session-end-store.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createChatAccountMaker, createChatBlocks, type Localpart } from "../domains/chat/account.ts";
+import { LockNamespace, type LockPool, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { type ChatServer, createChatAccountMaker, createChatBlocks } from "../domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../domains/chat/lifecycle.ts";
 import { createDeleteChatMedia } from "../domains/chat/media.ts";
 import { createSessionEnds } from "../domains/chat/session-end.ts";
 import type { Stores } from "./stores.ts";
+
+/**
+ * `server`'s `ignore`, one change at a time for each member, across every replica. The ignore list is one account-data
+ * value that Matrix replaces whole, with no compare-and-swap: two blocks changed at once would each write back the list
+ * they read, and one would be lost. A lock not taken in time is a failed change, which the caller repeats. `may` is asked
+ * under that lock, so whatever made it say no a moment later comes after this change, not before it.
+ */
+export const ignoringInTurn =
+  (server: Pick<ChatServer, "ignore">, on: LockPool): ChatServer["ignore"] =>
+  (localpart, others, ignored, may) =>
+    withAdvisoryLock(on, LockNamespace.chatIgnore, localpart, async () => {
+      if (may !== undefined && !(await may())) return false;
+      return server.ignore(localpart, others, ignored);
+    }).catch(() => false);
 
 export async function wireChatAccounts({ config, log, pool, chatLockPool, guard, pdsCall }: Stores) {
   const { CHAT_SERVER_URL: chatServerUrl, CHAT_TICKET_SIGNING_KEY: ticketKey } = config;
@@ -55,18 +69,12 @@ export async function wireChatAccounts({ config, log, pool, chatLockPool, guard,
           ...(eraseSigner ? { signErase: eraseSigner } : {}),
         })
       : undefined;
-  // The ignore list is one account-data value that Matrix replaces whole, with no compare-and-swap: two blocks changed
-  // at once would each write back the list they read, and one would be lost. Each member's changes take turns, across
-  // every replica; a lock not taken in time is a failed change, which the caller repeats.
   const chatServer =
     chatServerClient === undefined
       ? undefined
       : {
           ...chatServerClient,
-          ignore: (localpart: Localpart, others: readonly Localpart[], on: boolean) =>
-            withAdvisoryLock({ pool: chatLockPool, log }, LockNamespace.chatIgnore, localpart, () =>
-              chatServerClient.ignore(localpart, others, on),
-            ).catch(() => false),
+          ignore: ignoringInTurn(chatServerClient, { pool: chatLockPool, log }),
         };
   const sessionEndStore = createChatSessionEndStore(pool);
   // Without the door's URL and the ticket key there is nothing to end the queued sessions on: rows older than
