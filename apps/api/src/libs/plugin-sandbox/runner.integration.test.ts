@@ -10,6 +10,7 @@ import {
   type CoreOperations,
   createPlugins,
   type InstallationStore,
+  type OperationResult,
   type PluginRunner,
 } from "../../modules/plugins/broker.ts";
 import { createLogger } from "../../shared/log/index.ts";
@@ -70,12 +71,23 @@ const storePackage = async (fixture: string): Promise<string> => {
   return sha(text);
 };
 
+/** What Core answered the calls of the last run, whether or not its caller was given an answer. */
+let answered: OperationResult[] = [];
+
 /** The runner's client, with every answer to a plugin's call held to the method's output lexicon. */
 const checkedRunner = (timeoutMs: number): PluginRunner => {
   const runner = createPluginRunner({ url: runnerProcess?.url ?? "", timeoutMs });
   return {
     timeoutMs,
-    run: (plugin, module, input, call) => runner.run(plugin, module, input, lexiconCheckedCall(call)),
+    run: (plugin, module, input, call) => {
+      const checked = lexiconCheckedCall(call);
+      answered = [];
+      return runner.run(plugin, module, input, async (...sent) => {
+        const answer = await checked(...sent);
+        answered.push(answer);
+        return answer;
+      });
+    },
   };
 };
 
@@ -197,7 +209,7 @@ describe("the plugin boundary", () => {
   test("a plugin that loses its grant, or is switched off or removed, while it runs has its next call refused", async () => {
     const p = plugins();
     const calls = [readProfile(BOB), readProfile(BOB), readProfile(BOB)];
-    const runWith = async (after: () => Promise<void>) => {
+    const callsAnswered = async (after: () => Promise<void>) => {
       // `again`: the case before may have left it switched off.
       await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true, true);
       let reads = 0;
@@ -208,25 +220,26 @@ describe("the plugin boundary", () => {
           return { did: profile };
         },
       };
-      return p.invoke(ALICE, "driver", { calls });
+      expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
+      return answered;
     };
-    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied, denied] };
+    const firstOnly = [{ ok: true, value: { did: BOB } }, denied, denied] as const;
     // The member takes the grant back.
-    expect(await runWith(async () => void (await p.install(ALICE, "driver", [], "did:web:unset.sh", true)))).toEqual(
-      firstOnly,
-    );
+    expect(
+      await callsAnswered(async () => void (await p.install(ALICE, "driver", [], "did:web:unset.sh", true))),
+    ).toEqual([...firstOnly]);
     // It is switched off with its grant kept.
     expect(
-      await runWith(() =>
+      await callsAnswered(() =>
         store.save(ALICE, "driver", {
           enabled: false,
           operations: ["sh.unset.plugin.profile.read"],
           author: "did:web:unset.sh",
         }),
       ),
-    ).toEqual(firstOnly);
+    ).toEqual([...firstOnly]);
     // Removed while running.
-    expect(await runWith(async () => void (await p.remove(ALICE, "driver")))).toEqual(firstOnly);
+    expect(await callsAnswered(async () => void (await p.remove(ALICE, "driver")))).toEqual([...firstOnly]);
     expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
   });
 

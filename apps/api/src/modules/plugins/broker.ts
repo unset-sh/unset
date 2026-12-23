@@ -607,13 +607,18 @@ export function createPlugins(ports: PluginPorts) {
     const state = await ports.store.get(did, name);
     return state?.enabled === true && consented(state, found.manifest) ? { ...found, state } : undefined;
   };
+  /** Whether the member's installation is still the one a run was started for, not only one of the same plugin. */
+  const stands = async (did: Did, { manifest, state }: CatalogEntry & { readonly state: HeldInstallation }) => {
+    const held = await ports.store.get(did, manifest.name);
+    return held?.enabled === true && held.version === state.version && consented(held, manifest);
+  };
   const start = async (
     did: Did,
     found: CatalogEntry & { readonly state: HeldInstallation },
     input: unknown,
     signal?: AbortSignal,
     event?: string,
-  ): Promise<RunOutcome> => {
+  ): Promise<RunOutcome | null> => {
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
     const place = await slots.take(did, deadline).catch(() => null);
     if (place === null) return { ok: false, error: "unavailable" };
@@ -639,7 +644,11 @@ export function createPlugins(ports: PluginPorts) {
         ports.log?.logError(new AnswerOutsideLexicon());
         return { ok: false, error: "unavailable" };
       };
-      return await ports.runner.run(found.package, module, input, call, signal);
+      // Read again last: the member may have removed or changed it while this run waited for its place or its module.
+      if (!(await stands(did, found))) return null;
+      const outcome = await ports.runner.run(found.package, module, input, call, signal);
+      // Read after the run, so its answer reaches nobody who took the plugin away while it went on.
+      return (await stands(did, found)) ? outcome : null;
     } catch (error) {
       ports.log?.logError(error);
       return { ok: false, error: "unavailable" };
@@ -831,7 +840,10 @@ export function createPlugins(ports: PluginPorts) {
       return written === "too_large" ? "too_large" : "saved";
     },
 
-    /** The plugin's answer, or null when the caller has no enabled installation of it. */
+    /**
+     * The plugin's answer, or null when the caller has no enabled installation of it, or removed or changed the one it
+     * was started for before it answered.
+     */
     async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
       const found = await installed(did, name);
       return found === undefined ? null : await start(did, found, input);
