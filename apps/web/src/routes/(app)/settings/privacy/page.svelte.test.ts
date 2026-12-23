@@ -56,6 +56,29 @@ test("a page closed while a picture of it is still public says so", () => {
   );
 });
 
+const MOVING =
+  "unset is still moving your cards, and others may see them until then. If a card needs a choice from you, the editor asks you.";
+
+test.each([
+  ["only-me", "Your page: not only me yet."],
+  ["friends", "Your page: not only friends yet."],
+])(
+  "a page being closed to %s never says that it is saved or in effect, now and when it is opened again",
+  (level, says) => {
+    const { container } = draw({ saved: level, unmoved: 2, finishing: true, late: false });
+    expect(container.querySelector("#result")).toHaveTextContent(`${says} ${MOVING}`);
+    expect(container.querySelector("#result")).not.toHaveTextContent(/Saved|in effect/);
+    document.body.replaceChildren();
+    const show = (moving: boolean) =>
+      render(Page, { props: { data: { ...data, visibility: level, moving }, form: null } as unknown as Props });
+    show(true);
+    expect(screen.getByRole("status")).toHaveTextContent(`${says} ${MOVING}`);
+    document.body.replaceChildren();
+    show(false);
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
 test("each Save button has its own name", () => {
   const { container } = draw(null);
   const names = [...container.querySelectorAll("button[form]")].map((button) => button.textContent?.trim());

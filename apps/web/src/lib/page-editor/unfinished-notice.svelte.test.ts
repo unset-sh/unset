@@ -94,7 +94,7 @@ test("a card for everyone that another app opened again never says that everyone
 test("a card whose deletion is still tried says it is hidden and not deleted, and can be shown again", async () => {
   show([{ ...MINE, unfinished: "moving", deleting: true }], []);
   expect(screen.getByText("Text card: not deleted yet")).toBeInTheDocument();
-  expect(screen.getByText(/nobody else sees it/)).toHaveTextContent("unset keeps trying");
+  expect(screen.getByText(/unset shows it to nobody else/)).toHaveTextContent("unset keeps trying");
   expect(screen.queryByRole("button", { name: "Delete it again" })).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "Show it again" }));
   await waitFor(() => expect(said).toEqual(["Text card: seen by friends. Saved."]));
@@ -105,19 +105,65 @@ test("a card whose deletion is still tried says it is hidden and not deleted, an
 
 test("a card whose deletion was refused can be deleted again or shown again", async () => {
   show([{ ...MINE, deleting: true }], []);
-  expect(screen.getByText(/nobody else sees it/)).toHaveTextContent("unset stopped trying");
+  expect(screen.getByText(/unset shows it to nobody else/)).toHaveTextContent("unset stopped trying");
   expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
   await fireEvent.click(screen.getByRole("button", { name: "Delete it again" }));
   expect(deleted).toEqual(["card"]);
 });
 
-test("a card with one version asks for a level, and one still being moved asks for nothing", () => {
+test("a card with one version asks for a level", () => {
   show([MINE], []);
   expect(screen.getByText(/unset\s+shows it to friends at most/)).toBeInTheDocument();
   expect(screen.queryByRole("button")).toBeNull();
-  document.body.replaceChildren();
-  show([{ ...MINE, unfinished: "moving" }], []);
-  expect(screen.queryByRole("status")).toBeNull();
+});
+
+const MOVING = "unset is still moving it, and others may see it until then.";
+const levels = [
+  ["only-me", "Text card: not only me yet"],
+  ["friends", "Text card: not only friends yet"],
+  ["chosen", "Text card: not only close friends yet"],
+  // Held to the page's level, which is narrower than the card's own.
+  ["public", "Text card: not only your page's audience yet"],
+  [undefined, "Text card: not only your page's audience yet"],
+] as const;
+
+test.each(levels)(
+  "a card still being moved (%s) says who may see it, asks for nothing, and ends",
+  (visibility, title) => {
+    const { visibility: _, ...card } = MINE;
+    const moving = { ...card, ...(visibility === undefined ? {} : { visibility }), unfinished: "moving" as const };
+    show([moving], []);
+    expect(screen.getByRole("status")).toHaveTextContent(`${title} ${MOVING}`);
+    expect(screen.queryByRole("button")).toBeNull();
+    document.body.replaceChildren();
+    const { unfinished: _done, ...done } = moving;
+    show([done], []);
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
+test.each(levels)(
+  "a change to %s that is not over is never announced as saved or seen by them",
+  async (visibility, title) => {
+    answer = () => Response.json({ cid: "bafykept", ...(visibility ? { visibility } : {}), unfinished: "moving" });
+    const { visibility: _, ...card } = MINE;
+    show([{ ...card, ...(visibility === undefined ? {} : { visibility }) }], [THEIRS]);
+    await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+    await waitFor(() => expect(said).toEqual([`${title}. ${MOVING}`]));
+  },
+);
+
+test("a change that is not over says so of the pictures too", async () => {
+  answer = () => Response.json({ cid: "bafykept", visibility: "only-me", unfinished: "moving", picturesPublic: true });
+  show([{ ...MINE, visibility: "only-me" }], [THEIRS]);
+  await fireEvent.click(screen.getByRole("button", { name: "Keep this one" }));
+  await waitFor(() => expect(said).toEqual([`Text card: not only me yet. ${MOVING} ${PICTURES_LEFT}`]));
+});
+
+test("two versions are said to be kept from others by unset, not to be unseen", () => {
+  show([MINE], [THEIRS]);
+  expect(screen.getByText(/It changed while/)).toHaveTextContent("unset shows it only to you until you choose one.");
+  expect(screen.queryByText(/Only you see it/)).toBeNull();
 });
 
 const PICTURES_LEFT =

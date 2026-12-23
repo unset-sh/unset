@@ -8,6 +8,7 @@ import {
   draftsAfterDrag,
   draftsAfterMove,
   draftsAfterReload,
+  draftsAtLevels,
   draftsAfterResize,
   draftsAfterSave,
   draftsAfterSize,
@@ -572,6 +573,14 @@ test("a reload keeps a draft that only moved or changed surface", () => {
       local,
     ),
   ).toEqual(local);
+});
+
+test("a card with unsaved words stops being shown as still moving once the page says that it was moved", () => {
+  const moving = { ...openedDraft({ ...first, visibility: "only-me", unfinished: "moving" }), text: "Not saved" };
+  const [still] = draftsAtLevels([{ ...first, visibility: "only-me", unfinished: "moving" }], [moving]);
+  expect(still?.unfinished).toBe("moving");
+  const [done] = draftsAtLevels([{ ...first, visibility: "only-me" }], [moving]);
+  expect(done).toEqual({ ...moving, unfinished: null });
 });
 
 describe("draftsAfterResize", () => {

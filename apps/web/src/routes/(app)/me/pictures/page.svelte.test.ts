@@ -48,13 +48,13 @@ test.each([
   ["again", /unset keeps trying/],
   ["asks", /unset stopped trying. Delete it again, or show it again/],
 ])(
-  "a picture whose deletion waits (%s) says nobody else sees it, and can be shown or deleted again",
+  "a picture whose deletion waits (%s) says unset shows it to nobody else, and can be shown or deleted again",
   (deleting, says) => {
     state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
     const { container } = render(Page, {
       props: { data: { ...data, pictures: [{ ...PICTURE, deleting }] }, form: null } as unknown as Props,
     });
-    expect(screen.getByText(/Nobody else sees this picture/)).toHaveTextContent(says);
+    expect(screen.getByText(/unset shows this picture to nobody else/)).toHaveTextContent(says);
     expect(screen.getByRole("button", { name: "Show it again" }).closest("form")).toHaveAttribute("action", "?/keep");
     // What the API needs while the member's PDS is away.
     expect(container.querySelector('form[action="?/delete"] input[name="record"]')).toHaveValue("pic");
@@ -66,10 +66,10 @@ test.each([
   [{ again: true, reason: "session_ended" }, /after you sign in again/],
   [{ again: false, reason: "failed" }, /refused to delete it/],
   [{ again: false, reason: "scope_missing" }, /Sign in again, then delete it again/],
-  [{ again: false, reason: "card_kept" }, /nobody else sees that card either/],
+  [{ again: false, reason: "card_kept" }, /shows that card to nobody else either/],
 ])("a deletion answered %o never says deleted, also when the pictures cannot be read", (held, says) => {
   render(Page, { props: { data, form: { held, file: FILE } } as unknown as Props });
-  expect(screen.getByText(/Nobody else sees this picture any more/)).toHaveTextContent(says);
+  expect(screen.getByText(/unset shows this picture to nobody else/)).toHaveTextContent(says);
   expect(screen.queryByText(/The picture is deleted/)).toBeNull();
   expect(screen.getByRole("button", { name: "Show it again" })).toBeEnabled();
 });

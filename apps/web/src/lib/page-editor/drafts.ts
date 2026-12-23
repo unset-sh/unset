@@ -441,12 +441,14 @@ export function draftsAfterReload(cards: readonly OwnedCard[], drafts: readonly 
   return [...kept, ...cards.filter((card) => !held.has(card.rkey)).map(openedDraft)];
 }
 
-/** The drafts with each saved card's own level as the page was just read, whatever else of it the draft edits. */
+/** The drafts with each saved card's own level, and whether it is still moving there, as the page was just read. */
 export function draftsAtLevels(cards: readonly OwnedCard[], drafts: readonly Draft[]): Draft[] {
   const byRkey = new Map(cards.map((card) => [card.rkey, card]));
   return drafts.map((draft) => {
     const card = byRkey.get(draft.rkey);
-    return card === undefined ? draft : { ...draft, visibility: card.visibility ?? null };
+    if (card === undefined) return draft;
+    const moved = draft.unfinished === "moving" && card.unfinished === undefined;
+    return { ...draft, visibility: card.visibility ?? null, ...(moved ? { unfinished: null, deleting: false } : {}) };
   });
 }
 

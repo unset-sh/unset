@@ -1363,10 +1363,11 @@ describe("a change to fewer people that is not over", () => {
     state.sessionDid = "did:plc:dddddddddddddddddddddddd";
   });
 
-  test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
+  test("saving says it is not over, asks for no other save, and says the member may have to choose", async () => {
     state.saveUnfinished = "moving";
     const saved = await (await signedIn()).send("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
-    expect(saved.body).toContain("It is in effect now.");
+    expect(saved.body).toContain("Your page: not only me yet.");
+    expect(saved.body).not.toContain("It is in effect now.");
     expect(saved.body).not.toContain("Save again");
     expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
   });

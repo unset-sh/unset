@@ -58,9 +58,9 @@
   type Held = { readonly again: boolean; readonly reason: string };
   /** What became of a deletion that is not done: hidden already, and what happens next. */
   function heldText({ again, reason }: Held): string {
-    const hidden = "Nobody else sees this picture any more.";
+    const hidden = "unset shows this picture to nobody else.";
     if (reason === "card_kept")
-      return `${hidden} A card's text points at it in a way unset can't remove, so nobody else sees that card either. Edit the card's text, then delete the picture again.`;
+      return `${hidden} A card's text points at it in a way unset can't remove, so it shows that card to nobody else either. Edit the card's text, then delete the picture again.`;
     if (reason === "scope_missing")
       return `${hidden} To delete it, unset needs a fresh sign-in. Sign in again, then delete it again.`;
     if (reason === "session_ended") return `${hidden} Your sign-in ended, so unset deletes it after you sign in again.`;
@@ -305,7 +305,7 @@
               <Alert.Title>Not deleted yet</Alert.Title>
               <Alert.Description>
                 <p>
-                  Nobody else sees this picture.
+                  unset shows this picture to nobody else.
                   {selected.deleting === "again"
                     ? "Your account provider hasn't deleted it yet, so unset keeps trying."
                     : "It could not be deleted, and unset stopped trying. Delete it again, or show it again."}

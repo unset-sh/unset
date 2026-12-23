@@ -78,6 +78,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     unchosen: read.ok && read.chosen === false,
     /** The page was opened again outside unset, or opening it here did not finish: the level shown holds until they save. */
     reopened: read.ok && read.unfinished === "conflict",
+    /** A change to fewer people is not over: others may still see cards outside unset. */
+    moving: read.ok && read.unfinished === "moving",
     lists,
     listsError,
     connections,

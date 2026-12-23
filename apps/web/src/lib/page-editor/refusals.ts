@@ -123,6 +123,6 @@ export function problemsOf(
 export function undeletedText(undeleted: readonly { readonly again: boolean }[] = []): string {
   if (undeleted.length === 0) return "";
   return undeleted.every(({ again }) => again)
-    ? "Nobody else sees what you deleted. Your account provider hasn't deleted it yet, so unset keeps trying."
-    : "Nobody else sees what you deleted, but your account provider refused to delete it. Save to delete it again, or discard your changes to choose who sees it.";
+    ? "unset shows what you deleted to nobody else. Your account provider hasn't deleted it yet, so unset keeps trying."
+    : "unset shows what you deleted to nobody else, but your account provider refused to delete it. Save to delete it again, or discard your changes to choose who sees it.";
 }

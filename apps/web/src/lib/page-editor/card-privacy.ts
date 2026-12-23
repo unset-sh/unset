@@ -5,6 +5,7 @@ import { resolve } from "$app/paths";
 import { isErrorCode, messageOf } from "#lib/errors/index.ts";
 import { type CardPrivacy, PRIVACY_NAMES } from "#lib/page-editor/card-actions.ts";
 import { PICTURES_PUBLIC } from "./pictures-public.ts";
+import { CARD_MOVING, notOnlyYet } from "./still-moving.ts";
 import type { Draft } from "./drafts.ts";
 
 /**
@@ -45,9 +46,11 @@ export async function setPrivacy(
     draft.deleting = false;
     const left = card.picturesPublic === true;
     const said =
-      level === null
-        ? `${name} follows the page. Saved.`
-        : `${name}: ${left ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
+      card.unfinished === "moving"
+        ? `${name}: ${notOnlyYet(level)}. ${CARD_MOVING}`
+        : level === null
+          ? `${name} follows the page. Saved.`
+          : `${name}: ${left ? "set to" : "seen by"} ${label.toLowerCase()}. Saved.`;
     if (left) {
       void announce(`${said} ${PICTURES_PUBLIC}`);
       // The notice above the board comes with the page's own read.
