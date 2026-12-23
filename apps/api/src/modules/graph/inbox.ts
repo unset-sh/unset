@@ -9,6 +9,7 @@ import { type Ref, refOf } from "./handshake.ts";
 import {
   DONE,
   type Finished,
+  followsSince,
   isAnswered,
   isEnded,
   lostFollowers,
@@ -19,6 +20,7 @@ import {
 } from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
 import { type Away, awayFrom, type Stopped } from "./place.ts";
+import { NOTICE_MS } from "./follows.ts";
 import {
   ANSWER,
   DECLINED,
@@ -57,6 +59,9 @@ const READ_BATCH = 8;
  * PAGE_PATIENCE_MS and the askers' names (modules/graph), a page load stays below the web's 30 s for a request.
  */
 const READ_BUDGET_MS = 8_000;
+
+/** When a follow the member could not be told of is told of again. */
+const TELL_AGAIN_MS = 10 * 60_000;
 
 /** How long a page load waits for one batch of writers; a host slower than that is left to `reconcile`. */
 export const PAGE_PATIENCE_MS = 5_000;
@@ -259,7 +264,7 @@ export function createInbox(
   /**
    * Takes `from` off the member's followers once their follow ended at `at`, which `end` does at once unless the
    * member's grant was gone. Follows need no answer, so the follower's own record says whether the notice is history:
-   * a follow made again since keeps them listed. An unreachable host fails, so the notice is read again; any other
+   * an accepted follow made again since keeps them listed, one still pending or without a date does not. An unreachable host fails, so the notice is read again; any other
    * read failure, such as a grant that is gone, changes nothing. "later" leaves the notice for the next visit, without
    * holding up the rest of it. `known`: what says that the follow of then is gone (`settleUnfollow`).
    *
@@ -294,8 +299,7 @@ export function createInbox(
     const theirs = await theirFollow();
     if (!theirs.ok && (known === undefined || theirs.failure === "pds_unreachable"))
       return { ok: true, value: theirs.failure === "pds_unreachable" ? "later" : false };
-    const since = theirs.ok ? field(theirs.value?.value, "createdAt") : undefined;
-    if (theirs.ok && theirs.value !== null && (typeof since !== "string" || since > at))
+    if (theirs.ok && followsSince(theirs.value?.value, at))
       return known === undefined || known.attempt === null || wasListed
         ? { ok: true, value: false }
         : followsAgain(me, from, watchFrom(me, from, known.attempt));
@@ -307,8 +311,7 @@ export function createInbox(
       if (wasListed) await seeLater(me, from, at, watching);
       return { ok: true, value: "later" };
     }
-    const remade = field(again.value?.value, "createdAt");
-    if (typeof remade !== "string" || remade <= at) return { ok: true, value: true };
+    if (!followsSince(again.value?.value, at)) return { ok: true, value: true };
     return followsAgain(me, from, watching);
   }
 
@@ -385,7 +388,7 @@ export function createInbox(
 
   /**
    * Takes whoever is not wanted off the list `admission` is about, and tells `owner` of a follow in case nobody has yet:
-   * its event is told of once. When to look again; null once it is forgotten, or when it waits for the server of whoever
+   * its event is told of once. One that cannot be told now is tried again for a week. When to look again; null once it is forgotten, or when it waits for the server of whoever
    * was let in (`away`).
    */
   async function settleAdmission(admission: LeftAdmission, away: Away): Promise<Outcome<number | null>> {
@@ -402,7 +405,12 @@ export function createInbox(
       const dropped = stale ? await dropFollow(admission, away) : OK;
       if (!dropped.ok) return dropped;
       if (dropped.value === "away") return { ok: true, value: null };
-    } else if (made !== null) await tell(owner, "new_follower", person, followEvent(person, owner, made));
+    } else if (made !== null) {
+      const told = await tell(owner, "new_follower", person, followEvent(person, owner, made), { kept: true });
+      // Not a failure of the visit: it can be the follower's own sign-in that is over, and nobody else is to wait for that.
+      if (told === "not_now" && Date.parse(now()) - Date.parse(made) < NOTICE_MS)
+        return { ok: true, value: Math.min(TELL_AGAIN_MS, againMs ?? Infinity) };
+    }
     if (againMs !== null) return { ok: true, value: againMs };
     // One that was ended meanwhile is looked at again.
     return { ok: true, value: (await ended.forget(admission)) ? null : 0 };
@@ -765,7 +773,6 @@ export function createInbox(
     const later = settled.value.later || from?.later === true;
     const unread = settled.value.unread || from?.unread === true;
     const { cursor } = settled.value;
-    if (cursor === undefined) away.finished();
     const rest = cursor === undefined ? {} : { stopped: { cursor, later, unread } };
     const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };

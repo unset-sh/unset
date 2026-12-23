@@ -1,23 +1,27 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
-import { briefly, inOwnTime } from "../../shared/change-time.ts";
+import { inOwnTime } from "../../shared/change-time.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
-import type { Ended, Closing, Seen } from "./contracts.ts";
+import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
   closedAudiences,
   DONE,
   type Finished,
   followEndedBy,
+  followsSince,
   friendEndedBy,
   madeElsewhere,
   madeSince,
   isEnded,
+  isSeen,
   seenOf,
   STANDS,
 } from "./ended.ts";
+import { askElsewhere } from "./own-part.ts";
 import {
   BLOCK,
+  UNREACHED,
   FOLLOW,
   FOLLOW_REQUEST,
   DELIVERY,
@@ -42,9 +46,9 @@ import {
 
 const FOLLOWERS = "sh.unset.space.followers";
 /** Noted with an unfollow whose follow was only found while finishing it: it is gone, and `other` still to be told. */
-const UNTOLD = "untold";
+const UNTOLD = TO_TELL.unfollow;
 /** How long a removal goes on telling someone whose server does not answer. Who is let in never rests on it. */
-const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
+export const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export function createFollows({
   ports,
@@ -59,8 +63,11 @@ export function createFollows({
   admit,
   admitFollower,
 }: Context) {
-  /** Takes back a follow whose listing failed; a failure to take it back is the one answered. */
-  async function undo(me: Did, other: Did, failure: Failure): Promise<Outcome<State>> {
+  /** Takes back the follow `made` whose listing failed, and no other; a failure to take it back is the one answered. */
+  async function undo(me: Did, other: Did, made: string, failure: Failure): Promise<Outcome<State>> {
+    const held = await own.get(me, FOLLOW, other);
+    if (!held.ok) return fail(held.failure);
+    if (field(held.value?.value, "createdAt") !== made) return fail(failure);
     const undone = await own.remove(me, FOLLOW, other);
     return fail(undone.ok ? failure : undone.failure);
   }
@@ -112,7 +119,7 @@ export function createFollows({
       if (!kept.ok) return fail(kept.failure);
     }
     const refused = (failure: Failure) =>
-      made === undefined ? fail(theirs(failure)) : undo(me, other, theirs(failure));
+      made === undefined ? fail(theirs(failure)) : undo(me, other, made, theirs(failure));
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
     const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
     let told: (() => Promise<unknown>) | undefined;
@@ -146,10 +153,13 @@ export function createFollows({
     if (left !== undefined && !blocked.value) await endings.clear(left);
     if (made === undefined) return current;
     const event = followEvent(me, other, made);
-    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here is sent
-    // by the visit that `told` takes back.
+    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here, or that
+    // cannot be sent now, is sent by the visit that `told` takes back.
     // ast-grep-ignore: no-silent-catch
-    void inOwnTime(() => tell(other, "new_follower", me, event).then(told)).catch(() => undefined);
+    void inOwnTime(async () => {
+      const said = await tell(other, "new_follower", me, event, { kept: told !== undefined });
+      if (said !== "not_now") await told?.();
+    }).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 
@@ -161,7 +171,10 @@ export function createFollows({
   const keepDelivery = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
     own.put(from, DELIVERY, key, { $type: DELIVERY, subject: to, kind, createdAt });
   const leave = (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) =>
-    briefly(() => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }));
+    askElsewhere(
+      () => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt }),
+      UNREACHED,
+    );
   /** `key` names the notice, so sending it again changes nothing. */
   const notify = async (from: Did, to: Did, kind: NoticeKind, createdAt: string, key: string) => {
     const kept = await keepDelivery(from, to, kind, createdAt, key);
@@ -271,24 +284,32 @@ export function createFollows({
     if (!kept.ok) return fail(kept.failure);
     if (held.value !== null) {
       // Not noted, a try cut off after the delete would find nothing to end, and the next one would tell nobody.
-      if (ended.record === null) await endings.update(ended, { state: "pending", attempt: UNTOLD });
-      // A space's delete takes no condition on PDS 0.6.0, so one made between the read and the delete goes with it.
-      const removed = await own.remove(me, FOLLOW, other);
-      if (!removed.ok) return fail(removed.failure);
+      if (ended.record === null) await endings.tellLater(ended);
+      // Read again, since another app may have written a newer one meanwhile. A space's delete takes no condition on
+      // PDS 0.6.0, so one made between this read and the delete goes with it.
+      const still = await own.get(me, FOLLOW, other);
+      if (!still.ok) return fail(still.failure);
+      // Gone by itself, it needs no delete, which could only take away a newer one.
+      if (still.value !== null) {
+        if (!isSeen(still.value.value, seenOf(held.value.value))) return conflict();
+        const removed = await own.remove(me, FOLLOW, other);
+        if (!removed.ok) return fail(removed.failure);
+      }
     }
-    const withdrawn = await briefly(() => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"));
+    const withdrawn = await askElsewhere(
+      () => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"),
+      UNREACHED,
+    );
     if (!withdrawn.ok && !undeliverable(withdrawn.failure, askedAt)) return fail(withdrawn.failure);
     if (nothing) return DONE;
-    const dropped = await briefly(() => members.remove(other, FOLLOWERS, [me]));
+    const dropped = await askElsewhere(() => members.remove(other, FOLLOWERS, [me]), UNREACHED);
     // Where it cannot be delivered, the list is left to say whether it is over.
     const told = await leave(me, other, "follow-ended", askedAt, version);
     if (!told.ok && !undeliverable(told.failure, askedAt)) return fail(told.failure);
-    if (held.value !== null) {
-      // `other` was just told it is over, so one that another app made meanwhile waits for the member's word.
-      const made = await own.get(me, FOLLOW, other);
-      if (!made.ok) return fail(made.failure);
-      if (made.value !== null) return conflict();
-    }
+    // `other` was just told it is over, so one that another app made meanwhile waits for the member's word.
+    const made = await own.get(me, FOLLOW, other);
+    if (!made.ok) return fail(made.failure);
+    if (made.value !== null) return conflict();
     // An account that does not use unset has no list here, and no visit.
     if (dropped.ok || !(await ports.isMember(other))) return DONE;
     return (await endings.update(ended, { state: "settling", attempt: null })) ? STANDS : fail("failed");
@@ -308,7 +329,7 @@ export function createFollows({
     const [follow, blocked] = await Promise.all([own.get(other, FOLLOW, me), hasBlocked(me, other)]);
     if (!follow.ok) return fail(theirs(follow.failure));
     if (!blocked.ok) return fail(blocked.failure);
-    if (blocked.value || !madeSince(field(follow.value?.value, "createdAt"), askedAt)) return OK;
+    if (blocked.value || !followsSince(follow.value?.value, askedAt)) return OK;
     return admit(me, other, FOLLOWERS, watching);
   }
 

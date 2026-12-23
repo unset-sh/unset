@@ -241,6 +241,13 @@ const unfinished = async () =>
   Number(await sql("SELECT count(*) FROM app.access_ended WHERE action NOT LIKE 'admit%'"));
 /** Lists somebody was being put on, which nobody has checked since. */
 const unchecked = async () => Number(await sql("SELECT count(*) FROM app.access_ended WHERE action LIKE 'admit%'"));
+/** Until the owner was told of a follow, which the answer to it does not wait for: its row goes then. */
+const announced = async () => {
+  for (let tries = 0; (await unchecked()) > 0; tries += 1) {
+    if (tries === 400) throw new Error("nobody was told of the follow");
+    await Bun.sleep(5);
+  }
+};
 const listed = (audience: Audience) => servers.world.list(OWNER, listOf(audience)).has(READER);
 
 describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
@@ -442,6 +449,7 @@ describe("follows", () => {
   test("an unfollow is over at once while the other's server is away, whose own visit then drops the follower", async () => {
     const api = copy();
     await follow(api);
+    await announced();
     servers.away.add(OWNER);
     expect((await unfollow(api)).body).toEqual({ state: "none" });
     // Their list still names the member, so it is not forgotten yet.
@@ -452,9 +460,26 @@ describe("follows", () => {
     expect({ listed: listed("followers"), unfinished: await unfinished() }).toEqual({ listed: false, unfinished: 0 });
   });
 
+  test("an unfollow before the other was told of the follow leaves nothing behind after their visit", async () => {
+    const api = copy();
+    const held = Promise.withResolvers<void>();
+    const slow = createGraph({ ...servers.ports, tell: () => held.promise });
+    expect(await slow.ask(READER, OWNER, "follow")).toMatchObject({ ok: true });
+    expect((await unfollow(api)).body).toEqual({ state: "none" });
+    held.resolve();
+    expect(await api.shown()).toEqual([]);
+    await visits(api);
+    await Bun.sleep(50);
+    expect({ listed: listed("followers"), left: await sql("SELECT action, state FROM app.access_ended") }).toEqual({
+      listed: false,
+      left: "",
+    });
+  });
+
   test("a follow another app makes before an unfollow is finished stays, and lets nobody in until the member says so", async () => {
     const api = copy();
     await follow(api);
+    await announced();
     servers.away.add(READER);
     await unfollow(api);
     servers.away.clear();
@@ -735,6 +760,7 @@ describe("what was asked last holds, however long the other took", () => {
     ["earlier, by a clock that is behind", -60_000],
   ])("a follow another app makes while an unfollow waits is not taken away, dated %s", async (_when, by) => {
     await follow(copy());
+    await announced();
     const createdAt = new Date(Date.now() + by).toISOString();
     const made = { $type: "sh.unset.graph.follow", subject: OWNER, state: "accepted", createdAt };
     await waitingFor(() => servers.world.own.set(record, made)).end(READER, OWNER, "follow");
@@ -942,6 +968,7 @@ describe("an ask whose process stopped once it was recorded", () => {
   test("ends the follow it was about, and none that took its place, whatever its date", async () => {
     const api = copy();
     await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await announced();
     const dying = createGraph({ ...servers.ports, serialize: () => Promise.reject(new Error("died")) });
     await dying.end(READER, OWNER, "follow");
     const made = { subject: OWNER, state: "accepted", createdAt: "2026-01-01T00:00:00.000Z" };
@@ -957,6 +984,7 @@ describe("an ask whose process stopped once it was recorded", () => {
   test("an unfollow asked for twice still waits for the other's list", async () => {
     const api = copy();
     await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    await announced();
     servers.world.gone.add(OWNER);
     for (const _ of [1, 2]) await api.send(READER, "DELETE", `/users/${OWNER}/follow`);
     expect(await sql("SELECT state FROM app.access_ended")).toBe("settling");
@@ -1015,6 +1043,7 @@ describe("a notice that is refused for good", () => {
 
   test("leaves an unfollow standing while the other's list still names the member, until their own visit", async () => {
     await follow(copy());
+    await announced();
     refuse();
     servers.world.gone.add(OWNER);
     const api = copy();
@@ -1044,6 +1073,7 @@ describe("a notice that is refused for good", () => {
 
   test("is given up after a week without giving up the unfollow it is about", async () => {
     await follow(copy());
+    await announced();
     refuse("pds_unreachable");
     servers.world.gone.add(OWNER);
     const api = copy();

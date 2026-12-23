@@ -1,10 +1,11 @@
 // Blocks and mutes: the records in the member's private space and what a block ends.
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
-import type { Ended } from "./contracts.ts";
+import { type Ended, TO_TELL } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
 import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
+import { askElsewhere } from "./own-part.ts";
 import {
   ANSWER,
   BLOCK,
@@ -22,7 +23,7 @@ import {
 } from "./types.ts";
 
 /** Noted with a block that is not finished: `other` followed the member, and is still to be told that this is over. */
-const FOLLOWED = "followed";
+const FOLLOWED = TO_TELL.block;
 
 /** How long lifting a block waits to read when the other person last asked to be friends. */
 const ASKED_PATIENCE_MS = 2_000;
@@ -82,11 +83,11 @@ export function createBlocks(
     // noted before they are off the list, or a try cut off in between would leave nobody to tell.
     const followers = await members.list(me, "sh.unset.space.followers");
     const followed = attempt === FOLLOWED || (followers.ok && followers.value.includes(other));
-    // Not noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
-    // ast-grep-ignore: no-silent-catch
-    if (followed) await ended.update(each, { state: "pending", attempt: FOLLOWED }).catch(() => false);
+    // The same block asked for again meanwhile takes over, and finds them off the list, so the note is for that one. Not
+    // noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
+    if (followed) await ended.tellLater(each).catch(() => false);
     const off = await takeOff(me, other);
-    const untold = await untellBoth(me, other);
+    const untold = await askElsewhere(() => untellBoth(me, other), false);
     if (!off.ok) return off;
     if (followed) await notify(me, other, "follower-removed", askedAt, version);
     return untold ? DONE : fail("failed");

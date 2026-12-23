@@ -123,14 +123,21 @@ export function createGraph(ports: GraphPorts) {
     <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
     (me: Did, ...args: Args): Promise<Outcome<T>> =>
       read(me, ...args).catch(() => fail("failed"));
-  const unchoose = removals.remove(["remove_chosen"], lockedToEnd);
   /** Ends a relationship, and brings the public copies in line. */
   const ending = (work: (me: Did) => Promise<Outcome>) =>
     lockedToEnd(async (me: Did) => {
       const done = await work(me);
       return done.ok ? publish(me) : done;
     });
-  const removing = (...actions: readonly EndedAction[]) => removals.remove(actions, ending);
+  /** `elsewhere`, where `other`'s server is not ours: a slow one leaves the blocks of others a place. */
+  const turnsWith = (own: typeof lockedToEnd) => (other: Did) => ({
+    own,
+    apart: () => ports.isElsewhere?.(other).catch(() => true) ?? Promise.resolve(false),
+    elsewhere: (work: (me: Did) => Promise<Outcome>) => locked(work, { removal: true, other }),
+  });
+  const endingWith = turnsWith(ending);
+  const removing = (...actions: readonly EndedAction[]) => removals.remove(actions, endingWith);
+  const unchoose = removals.remove(["remove_chosen"], turnsWith(lockedToEnd));
   const ends = { follow: removing("unfollow"), friend: removing("end_friendship") } as const;
   /**
    * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished. What was asked for last
@@ -240,7 +247,7 @@ export function createGraph(ports: GraphPorts) {
       if (!left.value) return lift(me, other, watching);
       const begun = await removals.begin(SHUT_OUT, me, other, watching.since);
       if (begun === null) return fail("failed");
-      const over = await removals.complete(begun, me, ending, false);
+      const over = await removals.complete(begun, me, endingWith(other), false);
       if (!over.ok) return over;
       if (over.value.waiting) return fail("pds_unreachable");
       return lift(me, other, ctx.watchFrom(me, other, begun.since));
@@ -293,6 +300,8 @@ export function createGraph(ports: GraphPorts) {
         const over = await removals.settleAll(me, away);
         const lists = await inbox.settleAdmissions(me, away);
         const failed = [visited, over, lists].find(({ ok }) => !ok);
+        // Only now has everyone who may ask a follower's server had their turn; one that failed may not have come to it.
+        if (failed === undefined && next === undefined) away.finished();
         if (lists.ok) againMs = lists.value;
         const settled = failed !== undefined && !failed.ok ? failed : visited;
         const published = await publish(me, true);

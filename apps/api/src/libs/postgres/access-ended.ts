@@ -13,6 +13,7 @@ import {
   type EndedAction,
   GIVES_UP,
   type Seen,
+  TO_TELL,
 } from "../../modules/graph/contracts.ts";
 import { ENDED, REOPENED } from "../../shared/documents/narrowing.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -113,7 +114,9 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
             VALUES (${actor}, ${other}, ${action}, ${askedAt}::timestamptz, ${recordText(records[action])}::text)
             ON CONFLICT (actor, other, action) DO UPDATE
             SET version = pg_catalog.gen_random_uuid(), asked_at = EXCLUDED.asked_at, state = 'pending',
-              attempt = NULL,
+              -- The same ask again, with nothing new to end: who was to be told still is.
+              attempt = CASE WHEN held.attempt = ${TO_TELL[action]} AND coalesce(EXCLUDED.record, 'null') = 'null'
+                THEN held.attempt END,
               -- Nothing there any more: what was meant before may still be on the other person's list.
               record = CASE WHEN EXCLUDED.record = 'null' THEN held.record ELSE EXCLUDED.record END
             RETURNING actor, other, action, version, asked_at AS "askedAt", state, attempt, record`);
@@ -216,6 +219,14 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
          WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND version = ${version}::uuid
         RETURNING 1`);
       return moved.length > 0;
+    },
+    async tellLater({ actor, other, action }) {
+      // One statement for whichever version there is: an ask that comes right after it keeps the note (`begin`).
+      const noted = await db.execute(sql`
+        UPDATE app.access_ended SET attempt = ${TO_TELL[action]}
+         WHERE actor = ${actor} AND other = ${other} AND action = ${action} AND state = 'pending'
+        RETURNING 1`);
+      return noted.length > 0;
     },
     async clear({ actor, other, action, version }) {
       const gone = await db.execute(sql`

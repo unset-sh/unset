@@ -11,12 +11,15 @@ const COMPOSE = new URL("../../../../deploy/services/ozone/compose.yaml", import
 export const OZONE_DID = "did:web:ozone.unset.test";
 
 const OUR_HOST = `
+const { get } = require("node:http");
 const { createServer } = require("node:https");
 const of = (name) => Buffer.from(process.env[name], "base64");
-createServer({ key: of("HOST_KEY"), cert: of("HOST_CERT") }, async (req, res) => {
-  const answer = await fetch(process.env.HOST_ANSWERS + req.url).catch(() => undefined);
-  res.writeHead(answer?.status ?? 502, { "content-type": "application/json" });
-  res.end(await answer?.text());
+createServer({ key: of("HOST_KEY"), cert: of("HOST_CERT") }, (req, res) => {
+  const asked = get(process.env.HOST_ANSWERS + req.url, (answer) => {
+    res.writeHead(answer.statusCode, { "content-type": "application/json" });
+    answer.pipe(res);
+  });
+  asked.on("error", () => res.writeHead(502).end());
 }).listen(443, "127.0.0.1");`;
 const START = `
 printf '%s' "$HOST_CERT" | base64 -d > /tmp/host.pem
