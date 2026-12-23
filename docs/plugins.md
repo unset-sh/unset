@@ -122,7 +122,8 @@ Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:
 time with `invalid`, not at compile time). To send at most once every N hours, keep a last-sent
 time in storage, read it on each run and write it back after notifying. The sample that ships in the repo is
 `packages/plugins/hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
-storage, and sends a notice or bookmarks its page on request.
+storage, and sends a notice or bookmarks its page on request. Its one option has it send a notice when the member's
+profile has changed.
 
 A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
 
