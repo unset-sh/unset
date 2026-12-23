@@ -17,7 +17,7 @@ import {
 } from "../../shared/http/document-schema.ts";
 import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
 import { within } from "../../utils/within.ts";
-import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { authz, type AuthzDeps, isActiveMember } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
@@ -634,7 +634,8 @@ export function plugin({
           description:
             "Whether the caller is a member of the community `actor` names, is waiting on their request to join, or " +
             "neither; how it lets people in; how many are in it (members only); and whether the caller may admit people, " +
-            "with the newest hundred requests waiting when they may. `moreRequests` says older ones may wait behind them.",
+            "with the newest hundred requests waiting when they may. `moreRequests` says older ones may wait behind them. " +
+            "A caller whose account is inactive may admit nobody and is shown no requests.",
           tags: ["communities"],
         },
       },
@@ -646,7 +647,10 @@ export function plugin({
             : refuseMember(status, group.failure);
         const read = await group.membership.standing(session.did, group.did);
         if (!read.ok) return refuseMember(status, read.failure);
-        return standingBody(group.did, read.value);
+        // Open so that anyone can leave; managing is for an active member, and no decision is no.
+        const manages = read.value.admits && (await isActiveMember(authorizer, session)) === "allow";
+        const { requests, moreRequests, ...standing } = read.value;
+        return standingBody(group.did, manages ? read.value : { ...standing, admits: false });
       },
     )
     .put(
