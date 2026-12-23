@@ -1,6 +1,7 @@
 #!/usr/bin/env bun
 // Runs a plugin's backend once in the real isolate, for its author: `unset-plugin-dev <folder> [input]`.
-// Core is the SDK's fake (@unset-sh/plugin-sdk/testing), so nothing reaches a member. Prints each call Core answered,
+// Core is the SDK's fake (@unset-sh/plugin-sdk/testing), with everything the manifest asks for granted, so nothing
+// reaches a member. Prints each call Core answered,
 // the plugin's console output and error, the outcome, and what it stored or sent.
 import { join } from "node:path";
 import { parseManifest } from "@unset-sh/plugin-contract";
@@ -26,7 +27,7 @@ if ("refused" in manifest) {
   process.exit(1);
 }
 const input: unknown = JSON.parse(inputArg);
-const fake = fakeCore({ manifest });
+const fake = fakeCore({ manifest, granted: manifest.operations });
 const runner = await createWorkerdRunner({ debug: true, report: (line) => say(`  ${line}`) });
 const outcome = await runner.run({
   plugin: manifest.name,

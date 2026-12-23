@@ -292,6 +292,13 @@ profile; the rest need only a session or are public by design.
   `src/libs/auth/confirmations.ts` does the rest through Better Auth. Codes go only to one plain address
   (`MAIL_ADDRESS`, `modules/security/confirmation/contracts.ts`; the mailer checks it again), and one inbox gets five a day for
   each feature, however the address is spelled and whichever account asks (`codeMailKey`, `libs/auth/better-auth.ts`).
+  A code counts ten minutes and five tries, in the browser that asked, while the address it went to is still the
+  member's. One the mail server refused is not counted; one it never answered for is, since it may have arrived, and
+  its code works. The five a day are counted per feature, so proving a new address (`setup`, shared by every account that
+  tries that address) and confirming with a proven one (`confirm`) each have their own: using up one leaves the other.
+  Judging a code and changing a member's methods take turns, across processes: once an address is removed or replaced,
+  a code sent to it confirms nothing, and an older code never returns after a newer one was sent. No mail is sent while
+  either lock is held.
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed

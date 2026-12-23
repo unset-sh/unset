@@ -15,10 +15,14 @@ import { changeGate } from "./confirmations.ts";
 
 const MAIL_DEADLINE_MS = 10_000;
 
+type Warning = "requested" | "deleted";
+
 export type DeletionRequestOptions = {
   /** Tells the member's sessions, all but `sessionId`, that a deletion was asked for (shared/notifications.ts). */
   readonly announce: (userId: string, sessionId: string) => Promise<void>;
   readonly sendMail: SendMail | undefined;
+  /** Hears that a warning was refused or never answered, by which one it was. */
+  readonly mailFailed: (warning: Warning, result: "failed" | "unanswered") => void;
   /** Runs `work` while no other deletion or cancel for `userId` runs (a per-member advisory lock). */
   readonly alone: <T>(userId: string, work: () => Promise<T>) => Promise<T>;
   readonly now?: () => Date;
@@ -39,7 +43,7 @@ const when = (at: Date) => `${at.toISOString().slice(0, 16).replace("T", " ")} U
 
 export function createDeletionRequests(
   auth: Auth,
-  { announce, sendMail, alone, now = () => new Date() }: DeletionRequestOptions,
+  { announce, sendMail, mailFailed, alone, now = () => new Date() }: DeletionRequestOptions,
 ): DeletionRequestsPort {
   const sessionOf = (headers: Headers) => readSession(auth, headers);
   type Found = NonNullable<Awaited<ReturnType<typeof sessionOf>>>;
@@ -57,9 +61,11 @@ export function createDeletionRequests(
     return row !== null && new Date(row.expiresAt).getTime() > now().getTime() ? row : null;
   }
 
-  async function mail(to: string, subject: string, text: string): Promise<void> {
+  /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
+  async function mail(warning: Warning, to: string, subject: string, text: string): Promise<void> {
     if (sendMail === undefined) return;
-    await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+    const result = await sendMail({ to, subject, text }, AbortSignal.timeout(MAIL_DEADLINE_MS));
+    if (result !== "sent") mailFailed(warning, result);
   }
 
   return {
@@ -109,6 +115,7 @@ export function createDeletionRequests(
       const email = emailOf(found);
       if (email !== null) {
         await mail(
+          "requested",
           email,
           "Someone asked to delete your unset account",
           `Someone signed in to your unset account asked to delete it without confirming it's you.\n\n` +
@@ -145,6 +152,7 @@ export function createDeletionRequests(
 
     async tellDeleted(email) {
       await mail(
+        "deleted",
         email,
         "Your unset account was deleted",
         "Your unset account was deleted, as asked from a browser signed in to it. Your account with your account provider is not " +
