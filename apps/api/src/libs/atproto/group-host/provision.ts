@@ -18,12 +18,12 @@ import { type Fetch, isUnreachable } from "../../egress/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { publicClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { createGroupFounders } from "./founders.ts";
 import { clientAuth, hostAgent } from "./host-agent.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 
 const REDEEM = "org.atgrp.internal.redeemAdmission";
 const PROVISION = "org.atgrp.internal.provisionGroup";
-const REMOVE_FOUNDER = "org.atgrp.internal.removeFounder";
 /** The admission's lifetime; group-host takes service auth of up to ten minutes. */
 const ADMISSION_TTL_S = 600;
 const CALL_TIMEOUT_MS = 10_000;
@@ -89,6 +89,8 @@ export type GroupFoundingOptions = {
   /** The scope unset asks for on a community it founds; its client metadata declares each entry. */
   readonly scope: string;
   readonly saveGrant: (member: Did, group: Did, session: Session) => Promise<void>;
+  /** Ends a grant that could not be saved, now or later. Never throws. */
+  readonly endGrant: (session: Session) => Promise<void>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
   readonly log: Logger;
@@ -160,21 +162,17 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     return response.status >= 500 ? "host_unreachable" : "not_allowed";
   };
 
-  /** Two tries; a host that still keeps the member as a founder is logged, and their next founding tries again. */
+  const founders = createGroupFounders(options);
+
+  /** Two tries; a host that still keeps the member as a founder is logged, and asked again later (wiring/founder-ends.ts). */
   const endFounder = async (member: Did): Promise<void> => {
     let kept: Record<string, string | number> = {};
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
-        const token = await identity.signServiceJwt({ aud: options.did, lxm: REMOVE_FOUNDER, ttlS: 60 });
-        const response = await hostFetch(new URL(`/xrpc/${REMOVE_FOUNDER}`, options.url), {
-          method: "POST",
-          headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
-          body: JSON.stringify({ did: member }),
-          signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
-        });
-        if (response.ok) return;
-        kept = { status: response.status };
-        if (response.status < 500) break;
+        const status = await founders.end(member);
+        if (status >= 200 && status < 300) return;
+        kept = { status };
+        if (status < 500) break;
       } catch (error) {
         kept = { kind: error instanceof Error ? error.name : "unknown" };
       }
@@ -182,13 +180,18 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     log.warn("community.founder_kept", kept);
   };
 
-  const provision = async (bearer: string, input: Record<string, unknown>) => {
-    const agent = await hostAgent(GroupProvisioning, client, options.url, hostFetch);
+  const provision = async (agent: GroupProvisioning, bearer: string, input: Record<string, unknown>) => {
     const answer = await agent.provision(bearer, input);
     return answer instanceof Response ? answer : { dpopKey: agent.dpopKey, authMethod, tokenSet: answer };
   };
 
+  const provisionFailed = (error: unknown): FoundOutcome => {
+    log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
+    return { ok: false, failure: isUnreachable(error) ? "host_unreachable" : "failed" };
+  };
+
   const provisionFor = async (
+    agent: GroupProvisioning,
     member: Did,
     community: NewCommunity,
     handle: string,
@@ -196,7 +199,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
   ): Promise<FoundOutcome> => {
     let made: Awaited<ReturnType<typeof provision>>;
     try {
-      made = await provision(bearer, {
+      made = await provision(agent, bearer, {
         handle,
         displayName: community.displayName,
         ...(community.description === undefined ? {} : { description: community.description }),
@@ -204,8 +207,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
         joinPolicy: community.joinPolicy,
       });
     } catch (error) {
-      log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
-      return { ok: false, failure: isUnreachable(error) ? "host_unreachable" : "failed" };
+      return provisionFailed(error);
     }
     if (made instanceof Response) {
       const name = await errorName(made);
@@ -225,6 +227,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       await options.saveGrant(member, group, made);
     } catch (error) {
       log.error("community.found_failed", { phase: "grant", kind: error instanceof Error ? error.name : "unknown" });
+      await options.endGrant(made);
       return { ok: false, failure: "incomplete" };
     }
     return { ok: true, did: group, handle };
@@ -241,10 +244,19 @@ export function createGroupFounding(options: GroupFoundingOptions) {
     if (redeemAuth.kind !== "ok") return { ok: false, failure: pdsFailure(redeemAuth) };
     const provisionAuth = await serviceAuth(member, PROVISION);
     if (provisionAuth.kind !== "ok") return { ok: false, failure: pdsFailure(provisionAuth) };
-    const refused = await redeem(redeemAuth.value, member).catch((): FoundFailure => "host_unreachable");
-    if (refused !== undefined) return { ok: false, failure: refused };
+    // All that founding needs is at hand before the admission, so the member is a founder for as short a time as can be.
+    let agent: GroupProvisioning;
     try {
-      return await provisionFor(member, community, handle, provisionAuth.value);
+      agent = await hostAgent(GroupProvisioning, client, options.url, hostFetch);
+    } catch (error) {
+      return provisionFailed(error);
+    }
+    const refused = await redeem(redeemAuth.value, member).catch((): FoundFailure => "host_unreachable");
+    if (refused === "not_allowed") return { ok: false, failure: refused };
+    // An admission whose answer was lost may have been carried out, so it is ended as one that was.
+    try {
+      if (refused !== undefined) return { ok: false, failure: refused };
+      return await provisionFor(agent, member, community, handle, provisionAuth.value);
     } finally {
       await endFounder(member);
     }

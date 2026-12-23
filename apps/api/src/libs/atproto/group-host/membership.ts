@@ -14,6 +14,7 @@ import type {
   Joined,
   JoinPolicy,
   JoinRequest,
+  MemberCommunities,
   MemberCommunity,
   MemberFailure,
   MemberResult,
@@ -30,10 +31,13 @@ import { refusalOf } from "../pds/pds-errors.ts";
 import { memberClient } from "../pds/repo-client.ts";
 import { applyWrites, putRecord } from "../pds/space-client.ts";
 import { uploadAsGroup } from "./group-upload.ts";
+import { confirmEach, type HostedGroups } from "./hosted.ts";
 import { answerDeadline, LIST_RECORDS, readIndex } from "./space-index.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const PAGE = 100;
+/** How long a list waits for its groups' own documents and handles together: one of them may have a slow server. */
+const NAMES_WITHIN_MS = 3_000;
 
 export const MEMBER_METHODS = {
   groups: "org.atgrp.internal.getActorGroups",
@@ -63,6 +67,8 @@ export type GroupMembershipOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly pdsCall: PdsCall;
+  /** Whether a DID is a group of this host, by its own document. */
+  readonly hosted: HostedGroups;
   /** as-group.ts's ActAsGroup, which itself signs with memberServiceAuth here. */
   readonly asGroup: (
     member: Did,
@@ -274,7 +280,18 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       const deadline = answerDeadline();
       const auth = await memberServiceAuth(options.pdsCall, options.did, member, MEMBER_METHODS.groups, deadline);
       if (!auth.ok) return auth;
-      const communities: MemberCommunity[] = [];
+      const listed: MemberCommunity[] = [];
+      /** Those that are this host's, by their verified handles; more follow when `more`, or when a lookup got no answer. */
+      const answered = async (more: boolean): Promise<MemberResult<MemberCommunities>> => {
+        const { confirmed, unheard } = await confirmEach(
+          listed,
+          options.hosted,
+          AbortSignal.any([deadline, AbortSignal.timeout(NAMES_WITHIN_MS)]),
+        );
+        if (confirmed.length === 0 && unheard > 0) return failed("host_unreachable");
+        const communities = confirmed.map(({ group, handle }) => ({ ...group, handle }));
+        return { ok: true, value: { communities, more: more || unheard > 0 } };
+      };
       let cursor: string | undefined;
       for (let read = 0; read < MOST_COMMUNITIES; read += PAGE) {
         const query = { actor: member, limit: String(PAGE), ...(cursor === undefined ? {} : { cursor }) };
@@ -287,12 +304,12 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
           const handle = text(view.handle);
           if (!isDid(view.did) || handle === undefined) return failed("failed");
           const displayName = text(shownName(text(view.displayName) ?? ""));
-          communities.push({ did: view.did, handle, ...(displayName === undefined ? {} : { displayName }) });
+          listed.push({ did: view.did, handle, ...(displayName === undefined ? {} : { displayName }) });
         }
         cursor = page.cursor;
-        if (cursor === undefined) return { ok: true, value: { communities, more: false } };
+        if (cursor === undefined) return answered(false);
       }
-      return { ok: true, value: { communities, more: true } };
+      return answered(true);
     },
 
     async standing(member, group) {

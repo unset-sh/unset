@@ -352,14 +352,6 @@ test("no such community is a 404, and a host that can't answer a 503", async () 
   expect(isRedirect(down)).toBe(false);
 });
 
-const posted = (fields: Record<string, string>) =>
-  ({
-    params: { actor: "riders.c.unset.test" },
-    url: new URL("https://unset.test/communities/riders.c.unset.test?edit"),
-    locals: { deadline: AbortSignal.timeout(5000), member: MEMBER },
-    cookies: { delete: () => undefined, set: () => undefined },
-    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams(fields) }),
-  }) as never;
 const SAVED = { saved: [], deleted: [], conflicts: [], refused: [], unsaved: [] };
 
 test("a member editing a tab reads its cards with their keys", async () => {
@@ -419,18 +411,39 @@ test("an admin saves the editor's cards to the tab the address names, as the API
   expect(accounts.saveCommunityTab.mock.calls[2]?.[2]).toBe("admins");
 });
 
+/** An admin's answer to someone who asked to join, from the page of the community `opened`. */
+const answering = (did: string, opened: string | null = GROUP.did) =>
+  ({
+    params: { actor: "riders.c.unset.test" },
+    url: new URL(`https://unset.test/communities/riders.c.unset.test${opened === null ? "" : `?community=${opened}`}`),
+    locals: { deadline: AbortSignal.timeout(5000), member: MEMBER },
+    cookies: { delete: () => undefined, set: () => undefined },
+    request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ did }) }),
+  }) as never;
+
+test("an answer to someone who asked to join goes to the community its page was opened for, or to none", async () => {
+  const asker = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+  accounts.answerJoinRequest.mockResolvedValue({ ok: true });
+  for (const action of [actions.admit, actions.decline])
+    for (const opened of ["did:plc:dddddddddddddddddddddddd", null])
+      expect(await action(answering(asker, opened))).toMatchObject({ status: 409 });
+  accounts.community.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await actions.admit(answering(asker))).toMatchObject({ status: 503 });
+  expect(accounts.answerJoinRequest).not.toHaveBeenCalled();
+});
+
 test("an admin lets someone in or turns them down; a refusal from the API is shown", async () => {
   const { admit, decline } = actions;
   accounts.answerJoinRequest.mockResolvedValue({ ok: true });
-  expect(await admit(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "admitted" });
-  expect(await decline(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toEqual({ answered: "declined" });
+  expect(await admit(answering("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"))).toEqual({ answered: "admitted" });
+  expect(await decline(answering("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"))).toEqual({ answered: "declined" });
   expect(accounts.answerJoinRequest.mock.calls.map((call): unknown[] => call.slice(0, 4))).toEqual([
-    ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", true],
-    ["t", "riders.c.unset.test", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", false],
+    ["t", GROUP.did, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", true],
+    ["t", GROUP.did, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", false],
   ]);
   accounts.answerJoinRequest.mockResolvedValue({ ok: false, code: "community.request_gone" });
-  expect(await admit(posted({ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }))).toMatchObject({ status: 403 });
-  expect(await admit(posted({ did: "nobody" }))).toMatchObject({ status: 400 });
+  expect(await admit(answering("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"))).toMatchObject({ status: 403 });
+  expect(await admit(answering("nobody"))).toMatchObject({ status: 400 });
   expect(accounts.answerJoinRequest).toHaveBeenCalledTimes(3);
 });
 

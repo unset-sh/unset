@@ -1,0 +1,79 @@
+// Ending the founders a founding left, with the group host standing in; community-rights.check.ts asks a real one.
+import { describe, expect, test } from "bun:test";
+import { createGroupFounders } from "../libs/atproto/group-host/founders.ts";
+import type { ServiceIdentity } from "../libs/atproto/service-identity.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { createFounderEndPass } from "./founder-ends.ts";
+
+const UNSET = "did:web:unset.test";
+const NOW = new Date("2026-12-23T12:00:00.000Z");
+const person = (letter: string) => `did:plc:${letter.repeat(24)}`;
+type Entry = { readonly did: string; readonly admittedBy?: string; readonly admittedAt: string };
+const founder = (letter: string, minutes: number, admittedBy: string | undefined = UNSET): Entry => ({
+  did: person(letter),
+  admittedAt: new Date(NOW.getTime() - minutes * 60_000).toISOString(),
+  ...(admittedBy === undefined ? {} : { admittedBy }),
+});
+
+/** A host with these founders, a page of two at a time. */
+function host(founders: Entry[], refuses: string[] = []) {
+  const [logged, ended]: [unknown[], string[]] = [[], []];
+  const log = {
+    info: (event: string, fields: unknown) => void logged.push([event, fields]),
+    warn: (event: string, fields: unknown) => void logged.push([event, fields]),
+  } as unknown as Logger;
+  const identity = { did: UNSET, signServiceJwt: async ({ lxm }: { lxm: string }) => `unset-${lxm}` };
+  const pass = createFounderEndPass({
+    log,
+    now: () => NOW,
+    founders: createGroupFounders({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      identity: identity as unknown as ServiceIdentity,
+      fetch: async (input, init) => {
+        const url = new URL(input as URL);
+        expect(new Headers(init?.headers).get("authorization")).toBe(`Bearer unset-${url.pathname.slice(6)}`);
+        if (url.pathname.endsWith("removeFounder")) {
+          const { did } = JSON.parse(init?.body as string) as { did: string };
+          if (refuses.includes(did)) return new Response(null, { status: 502 });
+          ended.push(did);
+          return Response.json({});
+        }
+        const from = Number(url.searchParams.get("cursor") ?? 0);
+        const more = from + 2 < founders.length;
+        return Response.json({
+          founders: founders.slice(from, from + 2),
+          ...(more ? { cursor: String(from + 2) } : {}),
+        });
+      },
+    }),
+  });
+  return { run: () => pass(AbortSignal.timeout(5_000)), ended, logged };
+}
+
+describe("founders a founding left on the group host", () => {
+  test("those unset admitted are ended once their founding must be over, on every page", async () => {
+    const { run, ended, logged } = host([founder("a", 1), founder("b", 3), founder("c", 60), founder("d", 9_000)]);
+    await run();
+    expect(ended).toEqual([person("b"), person("c"), person("d")]);
+    expect(logged).toEqual([["community.founder_ended", { count: 3 }]]);
+  });
+
+  test("one the host's operator or an invite code admitted stays", async () => {
+    const byCode = { did: person("a"), admittedAt: founder("a", 60).admittedAt };
+    const { run, ended, logged } = host([byCode, founder("b", 60, "did:web:operator.test")]);
+    await run();
+    expect(ended).toEqual([]);
+    expect(logged).toEqual([]);
+  });
+
+  test("one the host keeps is logged, without who, and the others still end", async () => {
+    const { run, ended, logged } = host([founder("a", 60), founder("b", 60)], [person("a")]);
+    await run();
+    expect(ended).toEqual([person("b")]);
+    expect(logged).toEqual([
+      ["community.founder_kept", { status: 502 }],
+      ["community.founder_ended", { count: 1 }],
+    ]);
+  });
+});

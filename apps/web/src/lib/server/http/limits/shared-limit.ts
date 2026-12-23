@@ -8,8 +8,8 @@ import { bucketKey, pseudonymOf, type RateLimiter, type RateSubject, type RateVe
 /** One shared bucket: `capacity` at once, refilled at `refillPerSec`, under a key that names no one. */
 export type SharedBucket = Readonly<{ key: string; capacity: number; refillPerSec: number }>;
 
-/** The store every copy of web shares. `take` takes one token, or answers how long until there is one; it rejects when it cannot answer. */
-export type SharedBuckets = { take(bucket: SharedBucket): Promise<RateVerdict> };
+/** The store every copy of web shares. `take` takes `cost` tokens, or answers how long until there are as many; it rejects when it cannot answer. */
+export type SharedBuckets = { take(bucket: SharedBucket, cost: number): Promise<RateVerdict> };
 
 export type LimiterOptions = {
   /** The whole table in process memory: the limit while the store is down, and every limit when there is none. */
@@ -76,24 +76,24 @@ export function createLimiter(table: PolicyTable, options: LimiterOptions) {
     return undefined;
   }
 
-  const ceilings = (policy: PolicyName, subject: RateSubject): RateVerdict =>
-    Object.hasOwn(withCeilings, policy) ? options.ceilings.consume(policy, subject) : { ok: true };
+  const ceilings = (policy: PolicyName, subject: RateSubject, cost: number): RateVerdict =>
+    Object.hasOwn(withCeilings, policy) ? options.ceilings.consume(policy, subject, cost) : { ok: true };
 
   return {
-    /** One request by `subject` under `policy`. An unknown policy name is a bug and throws. */
-    async consume(policy: PolicyName, subject: RateSubject): Promise<RateVerdict> {
+    /** One request by `subject` under `policy`, worth `cost` tokens. An unknown policy name is a bug and throws. */
+    async consume(policy: PolicyName, subject: RateSubject, cost = 1): Promise<RateVerdict> {
       if (!Object.hasOwn(policies, policy)) throw new Error(`unknown rate-limit policy: ${policy}`);
       const { shared } = options;
-      if (shared === undefined) return options.local.consume(policy, subject);
+      if (shared === undefined) return options.local.consume(policy, subject, cost);
       const bucket = sharedBucket(policy, subject, shared.key);
       let verdict: RateVerdict;
       try {
-        verdict = bucket === undefined ? { ok: true } : await shared.buckets.take(bucket);
+        verdict = bucket === undefined ? { ok: true } : await shared.buckets.take(bucket, cost);
       } catch {
         options.onSharedDown();
-        return options.local.consume(policy, subject);
+        return options.local.consume(policy, subject, cost);
       }
-      return verdict.ok ? ceilings(policy, subject) : verdict;
+      return verdict.ok ? ceilings(policy, subject, cost) : verdict;
     },
     /** Sweeps the process's own buckets; the store expires its own. */
     sweep(): void {

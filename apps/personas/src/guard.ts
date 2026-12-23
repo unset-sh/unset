@@ -31,3 +31,13 @@ export async function fence(context: BrowserContext, allowed: readonly string[],
     return route.abort("blockedbyclient");
   });
 }
+
+/**
+ * The Chromium argument that finds no address for any host but the allowed ones. It holds for the whole browser: also for
+ * WebSockets and for what a worker asks for, which `fence` does not see. `fence` still says when a page asks for one.
+ * https://www.chromium.org/developers/design-documents/network-stack/socks-proxy/ describes the rule.
+ */
+export function onlyHosts(allowed: readonly string[]): string {
+  const except = allowed.map((entry) => `EXCLUDE ${entry.startsWith(".") ? `*${entry}` : entry}`);
+  return `--host-resolver-rules=${["MAP * ~NOTFOUND", ...except].join(" , ")}`;
+}

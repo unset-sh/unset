@@ -10,6 +10,7 @@
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import * as NativeSelect from "@unset-sh/ui/components/ui/native-select/index.js";
   import {
+    MAX_SEARCH_SOURCES,
     NEUTRAL_SEARCH_FILTERS,
     SEARCH_FRESHNESS,
     SEARCH_SAFE_SEARCH,
@@ -49,6 +50,7 @@
   );
   let selectedSources = $state<string[]>(untrack(() => filters.engines ?? defaultEngines));
   const selectedEngines = $derived(engines.filter((engine) => selectedSources.includes(engine.name)));
+  const enoughSources = $derived(selectedEngines.length >= MAX_SEARCH_SOURCES);
   const noSources = $derived(engines.length > 0 && selectedEngines.length === 0);
   const supportsFreshness = $derived(selectedEngines.some((engine) => engine.freshness));
   const noLanguage = $derived(selectedEngines.filter((engine) => !engine.language).map((engine) => engine.name));
@@ -207,8 +209,8 @@
             <Field.Set class="border-t p-3" aria-describedby="search-sources-help">
               <Field.Legend class="sr-only">Search sources</Field.Legend>
               <Field.Description id="search-sources-help"
-                >Choose sources for this category. Your saved source choices are selected by default. Typed !engine and
-                :language shortcuts can override these choices.</Field.Description
+                >Choose up to {MAX_SEARCH_SOURCES} sources for this category. Your saved source choices are selected by default.
+                Typed !engine and :language shortcuts can override these choices.</Field.Description
               >
               <input type="hidden" name="engines" value="" />
               <Field.Group class="gap-1">
@@ -220,6 +222,7 @@
                       name="engines"
                       value={engine.name}
                       bind:group={selectedSources}
+                      disabled={enoughSources && !selectedSources.includes(engine.name)}
                     />
                     <Field.Label
                       class="min-w-0 flex-1 break-all"
@@ -229,14 +232,14 @@
                   </Field.Field>
                 {/each}
               </Field.Group>
-              <Button
-                type="button"
-                variant="ghost"
-                size="sm"
-                onclick={() => {
-                  selectedSources = engines.map((engine) => engine.name);
-                }}>Select all sources</Button
-              >
+              {#if engines.length <= MAX_SEARCH_SOURCES}<Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onclick={() => {
+                    selectedSources = engines.map((engine) => engine.name);
+                  }}>Select all sources</Button
+                >{/if}
             </Field.Set>
           </details>
         {/if}

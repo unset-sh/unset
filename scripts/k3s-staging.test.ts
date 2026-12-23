@@ -46,6 +46,9 @@ const workloads = (await Promise.all(files.map(read)))
   .filter(({ kind }) => ["Deployment", "StatefulSet", "DaemonSet", "Job"].includes(kind));
 const policies = await read("deploy/environments/k3s-staging/app/network.yaml");
 
+/** A group range that holds nobody: no ping socket, since K3s lets pings past every network rule. */
+const noPing = [{ name: "net.ipv4.ping_group_range", value: "1 0" }];
+
 const locked = {
   allowPrivilegeEscalation: false,
   readOnlyRootFilesystem: true,
@@ -67,6 +70,7 @@ test("every workload is hardened and limited, and outside images are pinned by d
       securityContext: {
         runAsNonRoot: true,
         seccompProfile: { type: "RuntimeDefault" },
+        sysctls: noPing,
       },
     });
     // Below that an id can belong to an account of the node.
@@ -78,6 +82,16 @@ test("every workload is hardened and limited, and outside images are pinned by d
       expect(image, metadata.name).toMatch(/^unset\/[a-z-]+:release$|@sha256:[0-9a-f]{64}$/);
     }
   }
+});
+
+test("the databases' pods can send no ping, and keep what the operator would set without that", async () => {
+  const clusters = [
+    ...(await read("deploy/services/postgres/kubernetes.yaml")),
+    ...(await read("deploy/services/atproto/kubernetes.yaml")),
+  ].filter(({ kind }) => kind === "Cluster");
+  expect(clusters).toHaveLength(2);
+  for (const { spec } of clusters)
+    expect(spec).toMatchObject({ podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: noPing } });
 });
 
 test("the image builder is root only in its own user namespace, and not privileged", async () => {
@@ -241,6 +255,24 @@ test("a plugin runner that is finishing its runs gets no new ones and is not res
     readinessProbe: { httpGet: { path: "/health" } },
     livenessProbe: { httpGet: { path: "/health/live" } },
   });
+});
+
+test("the edges of all nodes together allow no more password tries than staging's one", async () => {
+  type Limit = { average: number; period: string; burst: number };
+  const limit = async (path: string) => {
+    const { http } = YAML.parse(await Bun.file(root + path).text()) as {
+      http: { middlewares: Record<string, { rateLimit?: Limit }> };
+    };
+    const found = http.middlewares["password-per-address"]?.rateLimit;
+    if (found === undefined) throw new Error(`no limit on password tries in ${path}`);
+    return found;
+  };
+  const here = await limit("deploy/environments/k3s-staging/edge/routes.yaml");
+  const staging = await limit("deploy/environments/staging/traefik/pds.yaml");
+  // One edge on each of the three nodes, and each counts alone.
+  expect(here.period).toBe(staging.period);
+  expect(here.average * 3).toBeLessThanOrEqual(staging.average);
+  expect(here.burst * 3).toBeLessThanOrEqual(staging.burst);
 });
 
 test("every node keeps the image of each of our services, so a pod can move while the registry is away", () => {

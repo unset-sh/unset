@@ -6,6 +6,7 @@ import {
   MAX_PEOPLE,
   MAX_QUERY,
   MAX_RESULTS,
+  MAX_ENGINES_ASKED,
   MAX_SEARCH_ENGINES,
   MAX_SEARCH_ENGINE_NAME,
   SEARCH_CATEGORIES,
@@ -50,7 +51,7 @@ export const SearchMediaQuery = t.Object({ path: t.String({ minLength: 1, maxLen
 export const SearchMedia = t.ArrayBuffer();
 
 export const WebSearchQuery = t.Object({
-  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_SEARCH_ENGINES * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
+  engines: t.Optional(t.String({ minLength: 1, maxLength: MAX_ENGINES_ASKED * (MAX_SEARCH_ENGINE_NAME + 1) - 1 })),
   category: t.Optional(SearchCategory),
   language: t.Optional(SearchLanguage),
   freshness: t.Optional(SearchFreshness),

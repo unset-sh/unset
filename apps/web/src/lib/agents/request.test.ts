@@ -8,16 +8,44 @@ describe("the consent page's wording", () => {
     expect(hostOf("not an address")).toBeNull();
   });
 
-  test("the browser returns to the agent's own address, its app's scheme included, but never to script", () => {
-    expect(returnAddress("http://127.0.0.1:3334/callback?code=x")).toBe("http://127.0.0.1:3334/callback?code=x");
-    expect(returnAddress("cursor://anysphere.cursor-mcp/oauth/callback")).not.toBeNull();
-    expect(returnAddress("javascript:alert(1)")).toBeNull();
-    expect(returnAddress("intent://x#Intent;scheme=y;end")).toBeNull();
-    expect(returnAddress("http://agent.example/callback")).toBeNull();
-    expect(returnAddress("https://claude.ai/api/mcp/auth_callback")).not.toBeNull();
-    expect(returnAddress("data:text/html,x")).toBeNull();
-    expect(returnAddress("https://user:pass@agent.example/cb")).toBeNull();
-    expect(returnPlace("cursor://anysphere.cursor-mcp/oauth/callback")).toBe("cursor");
+  test.each([
+    // What Claude, ChatGPT, VS Code, Cursor, Zed and Goose publish as their redirect URIs.
+    "https://claude.ai/api/mcp/auth_callback",
+    "https://chatgpt.com/connector_platform_oauth_redirect",
+    "https://vscode.dev/redirect",
+    "http://localhost:8787/callback",
+    "http://127.0.0.1:3334/callback?code=x",
+    "http://[::1]:4000/oauth_callback",
+    // An app's own scheme, its domain reversed.
+    "com.example.app:/callback",
+    "com.example.ms-app://callback",
+    "xn--p1ai.example.app:/callback",
+  ])("the browser may return to %s", (address) => {
+    expect(returnAddress(address)).toBe(address);
+  });
+
+  test.each([
+    "http://agent.example/callback",
+    "http://127.0.0.1.agent.example/callback",
+    "https://user:pass@agent.example/cb",
+    "agent://callback",
+    "cursor://anysphere.cursor-mcp/oauth/callback",
+    "javascript:alert(1)",
+    "data:text/html,x",
+    "intent://x#Intent;scheme=y;end",
+    "search-ms:query=x",
+    "ms-settings:",
+    "smb://x/y",
+    "x-apple.systempreferences:com.example",
+    "com.:/callback",
+    "not an address",
+  ])("the browser never returns to %s", (address) => {
+    expect(returnAddress(address)).toBeNull();
+    expect(returnPlace(address)).toBeNull();
+  });
+
+  test("the page names the host the browser returns to, or the app's scheme", () => {
     expect(returnPlace("http://127.0.0.1:3334/callback")).toBe("127.0.0.1:3334");
+    expect(returnPlace("com.example.app:/callback")).toBe("com.example.app");
   });
 });

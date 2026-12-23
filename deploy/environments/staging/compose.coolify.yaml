@@ -1703,6 +1703,12 @@ services:
         source: ./deploy/services/searxng/extension/unset_json_images.py
         target: /usr/local/searxng/searx/plugins/unset_json_images.py
         type: bind
+      - bind:
+          create_host_path: false
+        read_only: true
+        source: ./deploy/services/searxng/extension/unset_engine_limit.py
+        target: /usr/local/searxng/searx/plugins/unset_engine_limit.py
+        type: bind
   smokescreen:
     cap_drop:
       - ALL

@@ -12,6 +12,8 @@ spec:
   # 18.7
   imageName: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
   enableSuperuserAccess: false
+  # The operator adds only the user, the group and the seccomp profile to what stands here, so the rest is named.
+  podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }] }
   certificates:
     serverCASecret: postgres-server-ca
     serverTLSSecret: postgres-server-tls

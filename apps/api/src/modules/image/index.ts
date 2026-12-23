@@ -14,7 +14,14 @@ import { unreachable } from "../../utils/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../utils/device-label.ts";
 import type { UploadContext } from "./safety.ts";
-import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
+import type {
+  CommunityAvatarsPort,
+  CommunityImagesPort,
+  LibraryImagesPort,
+  PagePictureScreen,
+  PictureAt,
+  PrivateImagesPort,
+} from "./contracts.ts";
 import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
@@ -34,6 +41,7 @@ export type ImageDeps = {
   readonly images: ImageUploads;
   readonly libraryImages: LibraryImagesPort;
   readonly privateImages: PrivateImagesPort;
+  readonly screenPicture: PagePictureScreen;
   /** Undefined when unset has no group host. */
   readonly communityImages?: CommunityImagesPort | undefined;
   /** Undefined when unset has no group host. */
@@ -68,6 +76,7 @@ export function plugin({
   images,
   libraryImages,
   privateImages,
+  screenPicture,
   communityImages,
   communityAvatars,
   authorizer,
@@ -112,6 +121,15 @@ export function plugin({
     const inRepo = seen.cards.filter((card) => page.cards.includes(card));
     return { page, store: showsImage(inRepo, owner, rkey, cid) ? "public" : "private" };
   };
+  /** A file that was read, once the known-abuse screen cleared it. */
+  const screened = async (
+    file: Awaited<ReturnType<LibraryImagesPort["read"]>>,
+    at: PictureAt,
+  ): ReturnType<LibraryImagesPort["read"]> => {
+    if (!file.ok) return file;
+    const shown = await screenPicture(file.bytes, at);
+    return shown.ok ? { ...file, bytes: shown.bytes } : shown;
+  };
   /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
   const memberPicture = async (
     viewer: Did | null,
@@ -127,14 +145,16 @@ export function plugin({
     if (shown === "own") {
       // Their library, where a picture may be on no card: the repo, then their personal space.
       const open = await libraryImages.read(owner, rkey, cid);
-      return open.ok || open.reason !== "not_found" ? open : privateImages.read(owner, rkey, cid, owner);
+      if (open.ok) return screened(open, { store: "repo", owner, rkey, cid });
+      if (open.reason !== "not_found") return open;
+      return screened(await privateImages.read(owner, rkey, cid, owner), { store: "space", owner, rkey, cid });
     }
     // Never the other store: what a card for fewer people names is not looked up in the repo everyone reads.
     if (shown.store === "private" && viewer === null) return { ok: false, reason: "not_found" };
     const file =
       shown.store === "private" && viewer !== null
-        ? await privateImages.read(owner, rkey, cid, viewer)
-        : await libraryImages.read(owner, rkey, cid);
+        ? await screened(await privateImages.read(owner, rkey, cid, viewer), { store: "space", owner, rkey, cid })
+        : await screened(await libraryImages.read(owner, rkey, cid), { store: "repo", owner, rkey, cid });
     // Also when the file did not come: an outage is said only to someone who may still have the picture.
     const narrowed = await visibleCards.narrowedSince(owner, shown.page);
     if (narrowed === "no") return file;
@@ -198,9 +218,9 @@ export function plugin({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check or the known-abuse screen refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
-            "be read, who may see the owner's cards could not be told, or no picture check is mounted or answered (modules/image/served.ts).",
+            "be read, who may see the owner's cards could not be told, no picture check is mounted or answered (modules/image/served.ts), or the picture was not screened yet and will be soon (modules/image/page-pictures.ts).",
           tags: ["images"],
         },
       },
@@ -217,7 +237,9 @@ export function plugin({
           const member = session === null ? "deny" : await isActiveMember(authorizer, session);
           if (member === "unavailable") return status(503, problem(503, "pds_unreachable"));
           const viewer = member === "allow" ? session?.did : undefined;
-          result = await communityImages(group, params.rkey, params.cid, viewer);
+          const { rkey, cid } = params;
+          const file = await communityImages(group, rkey, cid, viewer);
+          result = await screened(file, { store: "tab", owner: group, rkey, cid, viewer });
         } else {
           const viewer = (await sessions.current(request.headers))?.did ?? null;
           result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
@@ -259,7 +281,7 @@ export function plugin({
             "The file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar, " +
             "as WebP (`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read " +
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
-            "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
+            "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker, and any file passes the known-abuse screen." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
             "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +

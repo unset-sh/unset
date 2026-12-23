@@ -7,6 +7,7 @@ import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
 import { KNOWS_DELETED_RECORDS } from "./libs/postgres/deleted-records.ts";
+import { uploadsAllowed } from "./modules/image/upload.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -207,13 +208,19 @@ const textSafetyFields = {
   TEXT_CLASSIFIER_CHILD_LABELS: list(LABEL, { default: [] }),
 };
 
-/** The known-abuse screen's hash list and the key its evidence packages are sealed to: both or neither. */
+/**
+ * The known-abuse screen's hash list and the key its evidence packages are sealed to: both or neither, and neither only
+ * where every account is a test account.
+ */
 const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
-  (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined);
+  (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined) &&
+  (config.PICTURE_HASH_LIST !== undefined ||
+    uploadsAllowed(config.WEB_ORIGIN as string, config.PICTURE_CHECK === "skip"));
 const screenFields = {
   /**
    * The PDQ hash list every new picture is matched against (modules/image/safety.ts): one hash per line, optionally
-   * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
+   * followed by the list's name. Read at start; a damaged file stops the API. Unset, or without a hash in it, the API starts
+   * only where every account is a test account.
    */
   PICTURE_HASH_LIST: withRule(optionalStr({ pattern: /\/[A-Za-z0-9._/-]+/ }), screenHolds),
   /**
