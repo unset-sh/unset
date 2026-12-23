@@ -10,7 +10,7 @@ import type { Did } from "../shared/identity/index.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
-import { context, xrpc } from "../libs/atproto/pds/space-client.ts";
+import { context, deleteRecord } from "../libs/atproto/pds/space-client.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -332,13 +332,11 @@ test("a space deletes a record whatever condition the request names, which is th
   const held = await two.ports.own.get(two.reader, collection, two.owner);
   expect(held.ok && held.value !== null).toBe(true);
   const space = `at:space/${two.reader}/sh.unset.space.private/self`;
-  const body = { space, repo: two.reader, collection, rkey: two.owner, swapRecord: PICTURE.cid };
-  const deleted = await two.pdsCall(
-    context(),
-    two.reader,
-    (agent) => xrpc(agent, "com.atproto.space.deleteRecord", { body }),
-    { idempotent: false },
-  );
+  // Sent as it stands: the client passes on what a method's lexicon does not name.
+  const named = { collection, rkey: two.owner, swapRecord: PICTURE.cid };
+  const deleted = await two.pdsCall(context(), two.reader, (_agent, client) => deleteRecord(client, space, named), {
+    idempotent: false,
+  });
   expect(deleted.kind).toBe("ok");
   expect(await two.ports.own.get(two.reader, collection, two.owner)).toEqual({ ok: true, value: null });
 }, 60_000);
