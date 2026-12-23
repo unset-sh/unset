@@ -501,11 +501,23 @@ as child safety (CSAM), marked automated, with no picture or hash in the report;
 identity nothing is filed. A log line says only whether the package was kept and the report filed.
 
 Packages live in schema `evidence`, apart from member data and outside account erasure. `backend` may only insert
-one and run the retention sweep; no grant or function lets it read a package. The hourly sweep destroys a package 21 days after the notification
-unless a hold runs longer.
+one and run the retention sweep; no grant or function lets it read a package. The hourly sweep destroys a package 21 days (504 hours) after the notification
+unless a hold runs longer. One that someone reads or changes at that moment waits for the next sweep.
 
-Whoever answers a police request gets a database login of their own, with `CONNECT` on the database and membership of
-the `evidence_reader` group, both granted by hand. They read a package in two steps:
+Whoever answers a police request gets a database login of their own, made by hand as the superuser. The limits end a
+transaction left open, which would keep the sweep from the package it read:
+
+```sql
+CREATE ROLE <name> LOGIN;
+ALTER ROLE <name> SET idle_in_transaction_session_timeout = '1min';
+ALTER ROLE <name> SET transaction_timeout = '5min';
+ALTER ROLE <name> SET idle_session_timeout = '15min';
+GRANT CONNECT ON DATABASE unset TO <name>;
+GRANT evidence_reader TO <name>;
+\password <name>
+```
+
+They read a package in two steps:
 
 1. `SELECT evidence.ask('<package id>', '<reason>');` writes a line in `evidence.access` and answers its number.
 2. `SELECT * FROM evidence.read(<number>);` gives the package, only once that line is committed, only to the login that
@@ -517,7 +529,8 @@ Three more functions change a package. Each answers whether it did, and writes i
 - `evidence.mark_notified('<package id>', '<reason>')`: the police were told today. Once only.
 - `evidence.hold('<package id>', '<until>', '<reason>')`: a court order's date. It must be still to come and later than
   the one that stands, so a hold is only made longer: check the date, as none of these functions ends a hold early. A
-  package past its time is not held again.
+  package past its time is not held again. A date more than 5 years away is refused until
+  `beyond_five_years => true` follows the reason.
 - `evidence.dismiss('<package id>', '<reason>')`: destroys a package never notified, unless a hold stands.
 
 A line that ends in `_attempt` (`hold_attempt`) changed nothing. Lines from before 2026-12-23 do not make that difference.

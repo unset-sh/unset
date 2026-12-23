@@ -357,6 +357,92 @@ describe("evidence store", () => {
     ).toBe(false);
   });
 
+  test("a_read_that_waited_until_its_10_minutes_were_over_gives_nothing", async () => {
+    const id = await keep();
+    const line = await ask(id);
+    await postgres.sql(
+      database,
+      `UPDATE evidence.access SET at = clock_timestamp() - interval '10 minutes' + interval '1 second' WHERE id = ${line}`,
+    );
+    const { later } = await other.begin(async (tx) => {
+      await tx`SELECT evidence.hold(${id}::uuid, now() + interval '1 day', 'takes the row')`;
+      let failed = false;
+      const later = read(line).then(
+        () => "read",
+        (error: Error) => ((failed = true), error.message),
+      );
+      const waiting = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND wait_event_type = 'Lock'`;
+      while (!failed && (await postgres.sql(database, waiting)) === "0");
+      expect(failed).toBe(false);
+      const over = `SELECT at <= clock_timestamp() - interval '10 minutes' FROM evidence.access WHERE id = ${line}`;
+      while ((await postgres.sql(database, over)) !== "t");
+      return { later };
+    });
+    expect(await later).toContain("no line of yours from the last 10 minutes");
+  });
+
+  test("21_days_are_504_hours_in_every_time_zone", async () => {
+    const id = await keep();
+    // A zone whose clocks went forward ten days ago: 21 days of its calendar are 503 hours.
+    const day = (offset: number) => {
+      const date = new Date(Date.now() + offset * 86_400_000);
+      return (
+        Math.floor((Date.UTC(2025, date.getUTCMonth(), date.getUTCDate()) - Date.UTC(2025, 0, 1)) / 86_400_000) + 1
+      );
+    };
+    const zones = ["UTC", `AAA0BBB-1,J${day(-10)}/0,J${day(100)}/0`];
+    for (const zone of zones)
+      for (const [hours, over] of [
+        [503.5, "false"],
+        [504.5, "true"],
+      ] as const) {
+        await dated(id, `now() - make_interval(secs => ${hours * 3600})`, "NULL");
+        const answer = await postgres.sql(
+          database,
+          `SET TimeZone = '${zone}'; SELECT evidence.is_over(p) FROM evidence.package p WHERE id = '${id}'`,
+        );
+        expect([zone, hours, answer.trim()]).toEqual([zone, hours, over]);
+      }
+    // Nothing is left for the sweeps of the tests beside this one.
+    expect(await createEvidenceStore(backend).expire()).toBe(1);
+  });
+
+  test("the_sweep_passes_over_a_package_in_use_and_takes_it_the_next_time", async () => {
+    const [used, free] = [await keep(), await keep()];
+    const line = await ask(used);
+    const soon = "clock_timestamp() - interval '504 hours' + interval '1 second'";
+    await dated(used, soon, "NULL");
+    await dated(free, "now() - interval '22 days'", "NULL");
+    await reader.begin(async (tx) => {
+      expect(await tx`SELECT sealed FROM evidence.read(${line}::bigint)`).toHaveLength(1);
+      const over = `SELECT notified_at <= clock_timestamp() - interval '504 hours' FROM evidence.package WHERE id = '${used}'`;
+      while ((await postgres.sql(database, over)) !== "t");
+      expect(await createEvidenceStore(backend).expire()).toBe(1);
+      expect([await isKept(used), await isKept(free)]).toEqual([true, false]);
+    });
+    expect(await createEvidenceStore(backend).expire()).toBe(1);
+    expect(await isKept(used)).toBe(false);
+  });
+
+  test("the_sweep_destroys_more_than_one_batch", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO evidence.package (id, sealed, manifest, notified_at)
+       SELECT gen_random_uuid(), '${SEALED}', '{}', now() - interval '22 days' FROM generate_series(1, 120)`,
+    );
+    expect(await createEvidenceStore(backend).expire()).toBe(120);
+  });
+
+  test("a_date_more_than_5_years_away_is_held_only_when_that_is_said", async () => {
+    const id = await keep();
+    expect(await change(`hold('${id}', now() + interval '6 years', 'court order')`)).toBe(false);
+    expect(await linesOf(id)).toBe(`${READER}|court order|hold_attempt`);
+    expect(await change(`hold('${id}', now() + interval '4 years', 'court order')`)).toBe(true);
+    expect(await change(`hold('${id}', now() + interval '6 years', 'court order', beyond_five_years => true)`)).toBe(
+      true,
+    );
+  });
+
   test("the_log_names_what_changed_nothing_as_an_attempt", async () => {
     const id = await keep();
     const nowhere = randomUUID();

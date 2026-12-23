@@ -1005,7 +1005,7 @@ export const appviewPageChange = appview.table("page_change", {
  * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
  * `evidence_reader` group asks for one with `evidence.ask`, which logs it, and reads it with `evidence.read` once that line
- * is committed. Packages are destroyed 21 days after the police were notified unless a court order holds them longer.
+ * is committed. Packages are destroyed 21 days (504 hours) after the police were notified unless a court order holds them longer.
  */
 const evidence = pgSchema("evidence");
 
