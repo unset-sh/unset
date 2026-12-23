@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "7827cc6f-faa6-4678-9174-0a9105e5b57c",
+  "id": "e12bb320-8ff0-4382-976d-0852b194d7a5",
   "prevIds": [
     "57d46177-7f61-4644-ba9d-b7796019f4b1",
     "e4ba76a2-9f1b-4c60-9491-14a5507000ae"
@@ -26,7 +26,7 @@
         "e|col|app.notification.reason",
         "e|col|app.notification.plugin"
       ],
-      "sqlHash": "84e3859f797d3ca4"
+      "sqlHash": "dfb56f59a8fce8f3"
     }
   ],
   "deltas": [
@@ -34,7 +34,7 @@
       "op": "alter",
       "key": "checks\u0000[\"app\",\"notification\",\"notification_reason\"]",
       "set": {
-        "value": "\"reason\" IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested', 'space_open', 'space_closed')"
+        "value": "\"reason\" IN ('sign_in', 'follow_request', 'friend_request', 'follow_accepted', 'friend_accepted', 'follow_ended', 'friend_ended', 'follower_removed', 'chat_key_reset', 'chat_history_deleted', 'new_follower', 'plugin', 'community_join_request', 'community_accepted', 'account_deletion_requested', 'security_changed')"
       }
     }
   ]

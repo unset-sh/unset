@@ -19,6 +19,8 @@ describe("notification reasons", () => {
       "account_deletion_requested",
       "space_open",
       "space_closed",
+      "space_limited",
+      "security_changed",
     ]);
     expect(REASON_SCREENS.sign_in.href).toBe("/(app)/settings/security");
     expect(REASON_SCREENS.follow_request.href).toBe("/(app)/notifications");

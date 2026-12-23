@@ -36,10 +36,16 @@ const SHARED = {
   503: Problem(503, ["authorization_unavailable"]),
 } as const;
 export const ReadRefused = { ...SHARED, 403: Problem(403, ["untrusted_origin", "forbidden"]) } as const;
-/** Adding or removing a method: a fresh confirmation, or for the first one a sign-in within ten minutes. */
+/** Adding or removing a method: a fresh confirmation, by more than a mailed code if they have more, or for the first a recent sign-in. */
 export const ChangeRefused = {
   ...SHARED,
-  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  403: Problem(403, [
+    "untrusted_origin",
+    "forbidden",
+    "sign_in_again",
+    "passkey_required",
+    "strong_confirmation_required",
+  ]),
 } as const;
 export const CodeRefused = Problem(400, ["invalid_request", "code_refused", "code_expired"]);
 export const Locked = Problem(429, ["locked"]);

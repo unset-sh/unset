@@ -13,9 +13,10 @@
   import { enhance } from "$app/forms";
   import { onMount } from "svelte";
   import type { SubmitFunction } from "$app/forms";
-  import type { ConfirmMethods } from "#lib/passkey/confirm.ts";
+  import { type Accepts, acceptsOf, type ConfirmMethods } from "#lib/passkey/confirm.ts";
 
-  let { methods, ask }: { methods: ConfirmMethods | null; ask: () => Promise<string | null> } = $props();
+  let { methods, ask }: { methods: ConfirmMethods | null; ask: (accepts: Accepts) => Promise<string | null> } =
+    $props();
 
   let problem = $state<string | null>(null);
   let status = $state("");
@@ -40,7 +41,7 @@
         busy = false;
         if (result.type === "failure" && result.data?.["stepUp"] === true && !stepping) {
           stepping = true;
-          const asked = await ask();
+          const asked = await ask(acceptsOf(result.data));
           if (asked === null) return formElement.requestSubmit();
           problem = asked;
           stepping = false;
@@ -64,7 +65,8 @@
     <Card.Title><h2 id="methods-title">Other ways to confirm</h2></Card.Title>
     <Card.Description>
       unset asks you to confirm it's you before sensitive actions, like opening Messages on a new browser or deleting
-      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address.
+      your account. Besides a passkey, you can use an authenticator app or a code sent to an email address. Once you
+      have a passkey or an authenticator app, changing these takes one of them or a backup code.
     </Card.Description>
   </Card.Header>
   <Card.Content class="grid gap-6">

@@ -190,6 +190,31 @@ describe("the index", () => {
     expect(await row()).toEqual({ active: false, status: "takendown", handle: "b.example", asked: false });
   });
 
+  test("a status change that names no handle is stored and acked, and leaves the handle that is known", async () => {
+    const NAMED = "did:plc:nnnnnnnnnnnnnnnnnnnnnnnn";
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
+    const refused: string[] = [];
+    const send = (message: object) => handle(JSON.stringify(message), store, (event) => refused.push(event));
+    // As Tap sends it for a repo whose handle it has not looked up yet (indigo cmd/tap/firehose.go).
+    const say = (id: number, active: boolean, status: string, handle = "") =>
+      send({ id, type: "identity", identity: { did: NAMED, handle, is_active: active, status } });
+    const row = async () =>
+      ((await db.backend`SELECT handle, active, status FROM appview.account WHERE did = ${NAMED}`) as object[])[0];
+    expect(await say(1, true, "active")).toBe('{"type":"ack","id":1}');
+    expect(await row()).toEqual({ handle: null, active: true, status: "active" });
+    await say(2, true, "active", "n.example");
+    expect(await say(3, false, "deactivated")).toBe('{"type":"ack","id":3}');
+    expect(await row()).toEqual({ handle: "n.example", active: false, status: "deactivated" });
+    // This one says that the handle no longer holds, and people search must not find them by it.
+    await say(4, false, "deactivated", "handle.invalid");
+    expect(((await row()) as { handle: string | null }).handle).not.toBe("n.example");
+    const event = { id: 5, type: "identity", did: NAMED, handle: "n.example", active: false, status: "" } as const;
+    await store.apply(event);
+    await store.apply({ ...event, handle: null });
+    expect(await row()).toMatchObject({ handle: null });
+    expect(refused).toEqual([]);
+  });
+
   test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
     const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
     const store = await createIndexWriter(db.indexer).takeTurn(async () => true);

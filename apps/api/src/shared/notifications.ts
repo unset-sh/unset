@@ -29,6 +29,10 @@ export const REASONS = [
   // is what is in it.
   "space_open",
   "space_closed",
+  // Another app keeps out of such a space people it is for.
+  "space_limited",
+  // A way to confirm was added, removed or replaced (libs/auth/factor-notices.ts): which one is the topic.
+  "security_changed",
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
@@ -50,6 +54,8 @@ export const SECURITY_REASONS: readonly string[] = [
   "account_deletion_requested",
   "space_open",
   "space_closed",
+  "space_limited",
+  "security_changed",
 ] satisfies readonly Reason[];
 
 /** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */

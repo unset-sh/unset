@@ -112,6 +112,7 @@ describe("notification settings record", () => {
     expect(sourceOf({ reason: "chat_key_reset" })).toBe("security");
     expect(sourceOf({ reason: "chat_history_deleted" })).toBe("security");
     expect(sourceOf({ reason: "account_deletion_requested" })).toBe("security");
+    expect(sourceOf({ reason: "security_changed" })).toBe("security");
     expect(sourceOf({ reason: "new_follower" })).toBe("people");
     expect(sourceOf({ reason: "plugin", plugin: "hello" })).toBe("plugin:hello");
     expect(sourceOf({ reason: "community_join_request", community: GROUP })).toBe(`community:${GROUP}`);
