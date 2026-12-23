@@ -6,6 +6,12 @@ import { isRequestId } from "@unset-sh/server-kit";
 import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
+/** A run's time when its message names none: what the API gives each run (plugin-contract LIMITS.runMs). */
+const RUN_MS = 10_000;
+/** How long a runner told to stop lets the runs under way go on; whatever still runs then is cancelled. */
+export const FINISH_MS = RUN_MS + 1_000;
+/** How long the whole stop may take. Its container gets longer before it is killed (deploy/services/unset). */
+export const STOP_WITHIN_MS = FINISH_MS + 4_000;
 /** How long the runner waits for Core's answer to one call: Core's own deadline plus room for the network. */
 const ANSWER_TIMEOUT_MS = 6_000;
 /** The largest message Core may answer a call with; past it the plugin is answered `unavailable`. */
@@ -56,7 +62,7 @@ function parseRun(message: Readonly<Record<string, unknown>>): RunMessage | null
     plugin,
     module,
     input: message.input,
-    timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : 10_000,
+    timeoutMs: typeof timeoutMs === "number" ? Math.min(timeoutMs, MAX_TIMEOUT_MS) : RUN_MS,
     ...(isRequestId(reqId) ? { reqId } : {}),
   };
 }

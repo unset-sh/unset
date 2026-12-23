@@ -229,6 +229,7 @@ spec:
     metadata:
       labels: { app: plugin-runner }
     spec:
+      terminationGracePeriodSeconds: 45
       # Its users are other users on the node, so code that broke out of workerd and the container is nobody there.
       # Plugins that Unset did not write also need gVisor (apps/plugin-runner/docs/isolation.md), which no node has.
       hostUsers: false
@@ -269,6 +270,8 @@ spec:
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /health, port: 8080 } }
           livenessProbe: { httpGet: { path: /health, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          # Requests still arrive for a moment after the pod is marked for removal.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes:
@@ -342,6 +345,7 @@ spec:
     metadata:
       labels: { app: image-worker }
     spec:
+      terminationGracePeriodSeconds: 45
       # It reads what strangers upload: whoever broke out of it is nobody on the node.
       hostUsers: false
       # It opens no connection, so it gets no DNS.
@@ -410,6 +414,8 @@ spec:
             timeoutSeconds: 5
             periodSeconds: 60
             failureThreshold: 5
+          # Requests still arrive for a moment after the pod is marked for removal.
+          lifecycle: { preStop: { sleep: { seconds: 5 } } }
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 1Gi } }
           volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: tmp, mountPath: /tmp }]
       volumes:

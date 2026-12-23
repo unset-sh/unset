@@ -42,6 +42,9 @@ runner kills the process, waits for it to exit, and removes the folder, before i
 `MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more is not queued: it answers `unavailable`, which
 the plugin's own page receives and has to show the member.
 
+On SIGTERM the runner takes no more runs, which answer `unavailable`, and lets those under way finish: 11 seconds, one
+more than a run may take. Then it ends what is left. The whole stop takes 15 seconds at most.
+
 ## Threats
 
 A plugin's code is taken to be hostile, or to have a bug that looks the same.

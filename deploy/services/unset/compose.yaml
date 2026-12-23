@@ -37,6 +37,8 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Longer than its longest job (apps/image-worker src/worker.ts STOP_WITHIN_MS).
+    stop_grace_period: 30s
     # The converter's limits are measured with this much memory and no swap (apps/image-worker/docs/design.md). Docker
     # refuses a swap limit without a memory limit, so both stand here.
     mem_limit: 1g
@@ -62,6 +64,8 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
+    # Longer than the runs under way may still take (apps/plugin-runner src/server.ts STOP_WITHIN_MS).
+    stop_grace_period: 30s
     mem_limit: 512m
     # No swap: a plugin that fills the memory is killed at once instead of slowing the other runs down.
     memswap_limit: 512m

@@ -2,7 +2,8 @@
 // slots, so it cannot starve another plugin, and a slot frees when its run ends.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import { MAX_PER_PLUGIN, MAX_RUNS, runnerServer } from "./server.ts";
+import { LIMITS } from "@unset-sh/plugin-contract";
+import { FINISH_MS, MAX_PER_PLUGIN, MAX_RUNS, runnerServer } from "./server.ts";
 import type { WorkerdRunner, WorkerdRunRequest } from "./workerd.ts";
 
 const A = "a".repeat(64);
@@ -17,6 +18,7 @@ const stand: WorkerdRunner = {
       : request.backend === "reject"
         ? Promise.reject(new Error("runner broke"))
         : Promise.resolve({ ok: true, value: "done" }),
+  finish: () => Promise.resolve(),
   close: () => Promise.resolve(),
 };
 
@@ -90,4 +92,8 @@ test("a run that rejects is reported as failed, closes its socket and frees its 
   } finally {
     await own.stop(true);
   }
+});
+
+test("a runner that stops waits for longer than a run may take", () => {
+  expect(FINISH_MS).toBeGreaterThan(LIMITS.runMs);
 });

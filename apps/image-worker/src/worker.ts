@@ -16,6 +16,11 @@ export const JOB_MS = 20_000;
 /** How long its hash may take; with JOB_MS it stays under the API's 30 s IMAGE_WORKER_TIMEOUT_MS. */
 export const HASH_MS = 5_000;
 /**
+ * How long the process may take to stop: the longest job, whose member would otherwise have to send the picture again.
+ * Its container gets longer before it is killed (deploy/services/unset).
+ */
+export const STOP_WITHIN_MS = JOB_MS + HASH_MS + 1_000;
+/**
  * Jobs taken at once: the one converting and one waiting. Only one converts: the largest takes most of the container's
  * memory, and two together were killed for it (docs/design.md#memory).
  */

@@ -9,7 +9,7 @@ import {
 } from "@unset-sh/server-kit";
 import { configSchema, listenOf } from "./listen.ts";
 import { sealMemory } from "./seal.ts";
-import { createWorker } from "./worker.ts";
+import { createWorker, STOP_WITHIN_MS } from "./worker.ts";
 
 sealMemory();
 const config = bootOrExit(configSchema);
@@ -33,7 +33,11 @@ const probe = Bun.serve({
   fetch: probeAnswer(() => Promise.resolve(true), tls?.cert),
 });
 const unwatch = tls && watchCertificate(tls.cert, (count) => log.warn("tls.cert_expiring", { count }));
-onProcessEvents(log, () => {
-  if (unwatch) unwatch();
-  return Promise.all([server.stop(), probe.stop()]);
-});
+onProcessEvents(
+  log,
+  () => {
+    if (unwatch) unwatch();
+    return Promise.all([server.stop(), probe.stop()]);
+  },
+  { graceMs: STOP_WITHIN_MS },
+);
