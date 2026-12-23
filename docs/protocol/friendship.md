@@ -86,10 +86,19 @@ writes in that member's own repository. The private `graph.friend` record is wha
 
 Each visit leaves up to three of the member's acceptances again, others each time, in case one was lost.
 
+A refusal may be written by another app, and then unset's own records still say `accepted`. It is noticed when the inbox it lies
+in is read, with that person's sign-in: it is recorded as ended by its writer in `app.access_ended`, holds for both at once, and
+is finished on the writer's own visit. Before anyone is let in or put back on a friends list, both people's responses are read
+again; a refusal ends the friendship, and one that cannot be read lets nobody in. The one exception is the asker reading an
+acceptance in their own inbox: it counts although their own withdrawal, in the other person's inbox, cannot be read. How long
+access can last is in [0034](../decisions/0034-friendships-other-apps-can-read.md#how-long-an-ended-friendship-can-still-give-access).
+
 ### Next to the earlier records
 
-These records need permissions of their own. A member who has not agreed to them yet goes on writing
-`graph.friendRequest` and `graph.notice`, and everyone reads both forms.
+These records need permissions of their own. A member who has not agreed to them yet is answered `scope_missing` when they ask
+or accept, and has to sign in again. What they asked for waits: it is sent, and lets someone in, on the first visit after that,
+within an hour. Ending works without it, for both people in unset. `graph.friendRequest` and `graph.notice` are still read, and
+a request in the earlier form is answered in it.
 
 A friendship that only the earlier records hold is carried over when both have agreed: on a visit, the one who asked
 creates the request, for up to ten friends at a time, and the other accepts it on their next visit. The friendship holds

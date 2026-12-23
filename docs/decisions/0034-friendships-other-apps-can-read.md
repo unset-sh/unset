@@ -53,9 +53,12 @@ The rules:
   A refusal counts by the address alone, because it only ever takes access away.
 - **Missing is not ended.** Only a declined response ends a friendship. A record that is not there says nothing, because
   a repository can lose records when it moves.
-- **The records before them stay readable.** A member who has not agreed to the new permissions goes on writing the old
-  ones, and both forms are read. A friendship of before is carried over on the two people's own visits, and holds
-  throughout.
+- **An acceptance is looked at again before it gives access.** What unset noted earlier is not enough, because another app
+  may have written a refusal since. While it cannot be read, nobody is let in, with one exception named below.
+- **The records before them stay readable, and are not written in place of the new ones.** A request from before is still
+  answered in the old form. A member who has not agreed to the new permissions is asked to sign in again before they ask
+  or accept; until then nothing is sent and nobody is let in. A friendship of before is carried over on the two people's
+  own visits, and holds throughout.
 - **It is off until this record is accepted.** `PORTABLE_FRIENDSHIPS` in `apps/api/src/wiring/graph.ts` is `false`: the
   new records are neither written nor read, and today's are written as before.
 
@@ -64,10 +67,37 @@ The rules:
 - The two names, their fields, where the records lie, and that a response's key is its request's.
 - Two people are friends while a request and an accepted response to exactly that request exist, and neither of them
   has declined it.
+- An app that ends a friendship leaves the declined response **and** takes the person off the member list. The response alone
+  can be seen late (below), and the list alone does not last where the response still accepts.
 - An unknown `status` lets nobody in and ends nothing. New fields may be added; readers ignore what they do not know.
 
-They may not rely on `sh.unset.graph.friend`, `answer` and `delivery`: those are unset's own private notes. An app that
-ends a friendship leaves a declined response; taking someone off a member list alone does not last.
+They may not rely on `sh.unset.graph.friend`, `answer` and `delivery`: those are unset's own private notes.
+
+### How long an ended friendship can still give access
+
+One that is ended in unset gives none from that moment, in unset. This is about a refusal that **another app** writes. It lies
+in the other person's inbox, and only that person's sign-in may read it there. unset looks again:
+
+| When                                                                                   | What it finds                                                                 |
+| -------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Their data server tells unset that their inbox changed                                 | The refusal, normally within seconds                                          |
+| The other person opens their inbox, or the profile of whoever refused                  | The refusal, at once                                                          |
+| The daily look at every member (every 10 minutes where data servers cannot tell unset) | The refusal, where no message came                                            |
+| Before someone is let in, or is put back on a friends list                             | The refusal, of either person; while one cannot be read, nobody is put in (1) |
+
+(1) Except when an asker reads the acceptance in their own inbox. It lets the other person in even where the asker's own
+withdrawal, written with another app, cannot be read, because one person's permission has to be enough for their part.
+
+What is found counts for both people in unset at once. The friends list of whoever refused follows on a visit to them, which is
+asked for in the same moment and takes a minute or so. Until then the list still lets the other person read through other apps.
+
+**So the longest is about 25 hours**: 24 until the daily look, and up to one more where an earlier visit failed and is waited
+out. That holds while the person whose inbox it is has a working sign-in to unset, both data servers answer, and whoever refused
+is signed in as well, because the list is changed with their sign-in.
+
+**Without that sign-in there is no limit.** When the other person has signed out of unset, or never used it, unset cannot see the
+refusal, and they stay on the friends list of whoever refused until they sign in again. The app that ends the friendship can
+prevent it: it takes the person off the friends list in the same step. unset puts nobody back whose response it cannot read.
 
 ### How long the records are kept, and who deletes them
 
@@ -110,13 +140,20 @@ To be decided with this record, before the lexicons are published. Each has our 
    records have to be there to let someone in, and only a refusal takes them out again. In between, the member list says
    who has access, and only its owner changes it.
 
+4. **An ended friendship whose other person is not signed in.** See "How long an ended friendship can still give access": about
+   25 hours at most with their sign-in, and no limit without. Three ways: accept it, and ask other apps to change the list too;
+   ask each member for permission to read what they themselves left in other people's inboxes (`read_self`), so that their own
+   daily look finds it and the limit holds for everyone; or take a friend off the list after some days in which the response could
+   not be read, which also hits friends who only signed out. _Recommendation:_ the second, together with the two permissions
+   members have to agree to anyway. Until then the first.
+
 ## Exceptions
 
 None expected. A third kind of answer needs its own record, because other apps would have to understand it.
 
 ## Consequences
 
-- Every member has to agree to two more permissions before their records are written. The sign-in work asks for them.
+- Every member has to agree to two more permissions before they can ask or accept once this is on. The sign-in work asks for them.
 - Reading one writer's inbox takes two more calls, made beside the two there are.
 - Two forms are read until the old one is retired, which is a later decision.
 - Publishing the two lexicons is a step by hand, with a DNS record of its own (`_lexicon.friendship.unset.sh`). They are not

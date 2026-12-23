@@ -158,6 +158,8 @@ type Sent = {
   readonly waiting: readonly { readonly other: Did; readonly request: string }[];
   readonly delivered: boolean;
   readonly pending: boolean;
+  /** Something waits for a new sign-in, or for someone else's: it is looked at again within the hour. */
+  readonly waits: boolean;
 };
 
 export function createInbox(
@@ -558,11 +560,18 @@ export function createInbox(
     if (!deliveries.ok) return fail(deliveries.failure);
     const unfinished = deliveries.value.filter(({ value }) => isUnfinished(value));
     let pending = false;
+    // What waits for a new sign-in, or for someone else's, holds up nothing else and is not tried every few seconds.
+    let held = 0;
+    let unasked = false;
     for (const record of endingsFirst(unfinished)) {
-      const held = await own.get(me, DELIVERY, record.rkey);
-      if (!held.ok) return fail(held.failure);
-      if (held.value === null) continue;
-      const sent = await deliver(me, record.rkey, held.value.value);
+      const kept = await own.get(me, DELIVERY, record.rkey);
+      if (!kept.ok) return fail(kept.failure);
+      if (kept.value === null) continue;
+      const sent = await deliver(me, record.rkey, kept.value.value);
+      if (sent.waits === true) {
+        held += 1;
+        continue;
+      }
       if (!sent.delivered) pending = true;
       if (!sent.local.ok) return sent.local;
     }
@@ -576,13 +585,18 @@ export function createInbox(
       if (id !== undefined && typeof at === "string") {
         waiting.push({ other: record.rkey as Did, request: id });
         const sent = await sendRequest(me, record.rkey as Did, id, at);
+        if (!sent.ok && sent.failure === "scope_missing" && handshake.portable) {
+          unasked = true;
+          continue;
+        }
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
       }
     }
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    return { ok: true, value: { space: space.value, waiting, delivered: unfinished.length > 0, pending } };
+    const delivered = unfinished.length > held;
+    return { ok: true, value: { space: space.value, waiting, delivered, pending, waits: held > 0 || unasked } };
   }
 
   /**
@@ -653,7 +667,7 @@ export function createInbox(
     if (sent.pending || later) return fail("pds_unreachable");
     if (sent.delivered || repaired.value || accepted.value || mended.value || carried.value)
       return { ok: true, value: null };
-    if (unread) return { ok: true, value: UNREAD };
+    if (unread || sent.waits) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
     );

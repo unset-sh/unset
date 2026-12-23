@@ -7,6 +7,18 @@ import { CHOSEN_LIMIT, createGraph, type Graph, type GraphPorts, UNREAD } from "
 import friendshipFixtures from "./fixtures/friendship-v1.json";
 import { A, B, C, inboxOf, inPages, world } from "./test-world.ts";
 
+/** The friend request `from` left `to`, in the form this run of the cases writes, with its id: the old record or its key. */
+function requestLeft(spaces: ReadonlyMap<string, unknown>, from: Did, to: Did) {
+  const at = `${inboxOf(to)} ${from} `;
+  const found = [...spaces].filter(([key]) =>
+    ["sh.unset.graph.friendRequest", "sh.unset.friendship.request"].some((type) => key.startsWith(`${at}${type} `)),
+  );
+  expect(found).toHaveLength(1);
+  const [[key, value]] = found as [[string, unknown]];
+  const { createdAt, requestId = key.split(" ")[3] } = object(value);
+  return { key, createdAt, requestId };
+}
+
 function object(value: unknown): Record<string, unknown> {
   if (value === null || typeof value !== "object") throw new Error("Expected a fixture record");
   return value as Record<string, unknown>;
@@ -754,10 +766,9 @@ describe("blocks and mutes", () => {
   });
 
   test("inbox records that break their lexicon are read as absent, and never copied into the member's side", async () => {
-    const { graph, own, spaces, earlier } = world();
-    earlier.add(A);
+    const { graph, own, spaces } = world();
     await graph.ask(A, B, "friend");
-    const asked = `${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`;
+    const { key: asked } = requestLeft(spaces, A, B);
     spaces.set(asked, { ...object(spaces.get(asked)), createdAt: "not a date" });
     const inbox = await graph.inbox(B);
     expect(inbox.ok && inbox.value.requests).toEqual([]);
@@ -773,7 +784,7 @@ describe("blocks and mutes", () => {
   });
 
   test("the friendRequests preference refuses senders up front and hides their requests in the inbox", async () => {
-    const { graph, own, spaces, gone, earlier } = world();
+    const { graph, own, spaces, gone } = world();
     const prefer = (friendRequests: string) =>
       own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests } });
     prefer("nobody");
@@ -784,10 +795,9 @@ describe("blocks and mutes", () => {
     expect(await graph.ask(B, A, "friend")).toEqual({ ok: true, value: "pending" });
     // A request written while A's grant was unreadable, or by another app, is hidden by A's own inbox.
     gone.add(A);
-    earlier.add(C);
     expect(await graph.ask(C, A, "friend")).toEqual({ ok: true, value: "pending" });
     gone.delete(A);
-    expect(spaces.has(`${inboxOf(A)} ${C} sh.unset.graph.friendRequest self`)).toBe(true);
+    requestLeft(spaces, C, A);
     const inbox = await graph.inbox(A);
     expect(inbox.ok && inbox.value.requests.map((r) => r.did)).toEqual([B]);
     prefer("anyone");
@@ -1204,11 +1214,10 @@ describe("telling the other member", () => {
 
 describe("portable friendship lifecycle", () => {
   test("a compatible account outside Unset can receive a request", async () => {
-    const { graph, localMembers, spaces, earlier } = world();
+    const { graph, localMembers, spaces } = world();
     localMembers.delete(B);
-    earlier.add(A);
     expect(await graph.ask(A, B, "friend")).toEqual({ ok: true, value: "pending" });
-    expect(spaces.has(`${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`)).toBe(true);
+    requestLeft(spaces, A, B);
   });
 
   test("unsupported inboxes and unavailable discovery do not create a request", async () => {
@@ -1223,14 +1232,13 @@ describe("portable friendship lifecycle", () => {
   });
 
   test("repeating a pending request preserves its identity and original creation time", async () => {
-    const { graph, own, spaces, earlier } = world();
-    earlier.add(A);
+    const { graph, own, spaces } = world();
     await graph.ask(A, B, "friend");
     const first = friendOf(own, A, B);
     expect(typeof first.requestId).toBe("string");
     await graph.ask(A, B, "friend");
     expect(friendOf(own, A, B)).toEqual(first);
-    expect(object(spaces.get(`${inboxOf(B)} ${A} sh.unset.graph.friendRequest self`))).toMatchObject({
+    expect(requestLeft(spaces, A, B)).toMatchObject({
       requestId: first.requestId,
       createdAt: first.createdAt,
     });
