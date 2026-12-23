@@ -104,7 +104,7 @@ serve(
   // A request that finishes meanwhile can still ask for a job, so the queue is left last.
   async () => {
     await plugins.pluginEventsRaised();
-    await Promise.all([jobs?.stop(), stores.finishComparison()]);
+    await jobs?.stop();
   },
   STOP_WITHIN_MS,
   async () => {

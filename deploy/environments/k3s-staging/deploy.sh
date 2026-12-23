@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 . ./release.sh
 # The one release with OpenFGA that this cluster may go back to: the full hash of the last commit before OpenFGA left
 # (README, Take OpenFGA away). Set here and nowhere else.
-openfga_release=95611da8477d7c862eb31b76370a991b526c6673
+openfga_release=80b6cd7474a7736689294ec94c43225246389993
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database.
