@@ -6,7 +6,7 @@ import type { ComparisonDue } from "../libs/postgres/comparison-due.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { AT_ONCE, confirmWaiting, DUE, LOOK, LOOKS, RUN_MS, serverTurns } from "./index-reads.ts";
+import { AT_ONCE, confirmWaiting, DUE, LOOK, type Looks, RUN_MS, serverTurns } from "./index-reads.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 type ConfirmationDeps = {
@@ -17,6 +17,7 @@ type ConfirmationDeps = {
   readonly ownHosts: readonly string[];
   /** Has a member's page looked at. */
   readonly doubt: (did: Did) => Promise<void>;
+  readonly looks: Looks;
 };
 
 export function wireIndexConfirmation(deps: ConfirmationDeps, jobs: JobsWiring): void {
@@ -34,7 +35,7 @@ export function wireIndexConfirmation(deps: ConfirmationDeps, jobs: JobsWiring):
     name: "index-confirm",
     timeoutMs: RUN_MS,
     concurrency: AT_ONCE,
-    sweeps: [LOOKS],
+    sweeps: [{ id: DUE, ...deps.looks }],
     run: async (id, signal) => {
       signal.throwIfAborted();
       if (id !== DUE) {

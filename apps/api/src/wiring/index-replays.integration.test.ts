@@ -13,6 +13,7 @@ import { createJobs, type Jobs } from "../libs/valkey/jobs.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createIndexReader } from "./index-reader.ts";
+import { LOOK, LOOKS } from "./index-reads.ts";
 import { wirePublicIndex } from "./public-index.ts";
 
 const { VALKEY_URL: url, VALKEY_PASSWORD: password } = process.env;
@@ -31,6 +32,9 @@ const didOf = (at: number) => `did:plc:${"a".repeat(23)}${"bcdefghijklmnopqrstuv
 /** An account the index has before anything is read. */
 const BEFORE = `did:plc:${"z".repeat(24)}`;
 
+/** Looks for accounts due every second, so that no case waits for the ten of production but the one that is about them. */
+const SOON = { cron: "* * * * * *", apartMs: 500 };
+
 type Send = (did: string) => void;
 let postgres: TestPostgres;
 let database: string;
@@ -44,6 +48,8 @@ let has: Readonly<Record<string, string>>;
 /** Whether it answers from before all that: the first writes, with the main page public or not there yet. */
 let behind: false | "public" | "missing" = false;
 let asked: Map<string, string[]>;
+/** When each member's repo was first asked for. */
+let askedAt: Map<string, number>;
 const ends: (() => Promise<unknown>)[] = [];
 
 beforeAll(async () => {
@@ -57,6 +63,7 @@ beforeAll(async () => {
     fetch: (request) => {
       const { pathname, searchParams } = new URL(request.url);
       const did = searchParams.get("did") ?? searchParams.get("repo") ?? "";
+      if (!askedAt.has(did)) askedAt.set(did, performance.now());
       asked.set(did, [...(asked.get(did) ?? []), pathname.slice(pathname.lastIndexOf(".") + 1)]);
       if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: behind ? FIRST : LAST });
       const there: typeof has = behind
@@ -87,6 +94,7 @@ beforeEach(async () => {
   );
   tap = fakeTap();
   asked = new Map();
+  askedAt = new Map();
   behind = false;
 });
 afterEach(async () => {
@@ -97,7 +105,7 @@ afterEach(async () => {
 
 const READERS = [{ reader: "the indexer" }, { reader: "the API" }] as const;
 /** Starts what reads the channel, and the API, which asks PDSes for what is in doubt. */
-async function start(reader: (typeof READERS)[number]["reader"]): Promise<void> {
+async function start(reader: (typeof READERS)[number]["reader"], looks = SOON): Promise<void> {
   const guard = createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) });
   jobs = createJobs({
     valkey: { url: url ?? "", password: password ?? "", timeoutMs: 1_000 },
@@ -127,7 +135,7 @@ async function start(reader: (typeof READERS)[number]["reader"]): Promise<void> 
   // Our own PDS, so every account may be read at once.
   const config = { INTERNAL_HOSTS: ["127.0.0.1"], ...(reader === "the API" ? reads : {}) };
   const identity = { pdsOf: () => Promise.resolve(pds.url) };
-  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, jobs);
+  const index = wirePublicIndex({ config, log: silent, guard, pool: backend, identity } as never, jobs, looks);
   ends.push(async () => index?.stop());
   if (reader === "the indexer") {
     const lockPool = await postgres.connectAs(database, "indexer", 1);
@@ -236,7 +244,10 @@ describe.each(READERS)("with $reader reading", ({ reader }) => {
 
   test("of a member who came back, all up to where Tap has read their repo waits, in every order", async () => {
     has = { [EDITED]: OTHER, [NEW]: CID };
-    await start(reader);
+    // More members than one look takes. With the API reading, the looks are as far apart as in production; for the
+    // indexer's, index-confirmation.integration.test.ts has them so.
+    const real = reader === "the API";
+    await start(reader, real ? LOOKS : SOON);
     const sent = orders([write(EDITED, FIRST), write(GONE, FIRST), write(NEW, DELETED), write(EDITED, DELETED, OTHER)]);
     const left = createLeftRepos(indexer);
     for (const at of sent.keys()) {
@@ -258,6 +269,11 @@ describe.each(READERS)("with $reader reading", ({ reader }) => {
       });
     await looked();
     for (const at of sent.keys()) expect(await held(didOf(at))).toEqual({ [EDITED]: "second", [NEW]: "first" });
+    if (!real) return;
+    const began = [...sent.keys()].map((at) => askedAt.get(didOf(at)) ?? Number.NaN);
+    for (const from of began)
+      expect(began.filter((at) => at >= from && at < from + 8_000).length).toBeLessThanOrEqual(LOOK);
+    expect(Math.max(...began) - Math.min(...began)).toBeGreaterThan(8_000);
   }, 90_000);
 
   test.each(["public", "missing"] as const)(
