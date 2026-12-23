@@ -158,7 +158,7 @@ export function createRelationships(client: BackendClient) {
         ({ waiting }) => (waiting ? { waiting } : {}),
       ),
 
-    /** Approves or denies one friend request. */
+    /** Approves or denies one friend request; `waiting` as in `setChosen`. */
     answer: (token: string, did: string, approved: boolean, deadline: AbortSignal) =>
       answer(
         () =>
@@ -167,6 +167,7 @@ export function createRelationships(client: BackendClient) {
             as(token, deadline),
           ),
         GRAPH,
+        ({ waiting }) => (waiting ? { waiting } : {}),
       ),
   };
 }

@@ -46,6 +46,10 @@ someone is being put on a list which has not been checked since.
   conflict and keeps the person out, and only letting them in again ends it. A choice that is older than the ending, is
   refused or fails leaves it as it was, and so does a no to a request of theirs. When it could not be read in time, a
   record made after the ask counts as another.
+- **A no after an unfinished yes is an ending too.** A request stays listed while an approval of it could not be finished.
+  Declining it then, or while the member's server is away, is recorded like the end of a friendship, marked as a no, and
+  finished the same way. It takes back what the approval wrote, wins over the graph job, and leaves what an earlier ending
+  waits for, and the member's own request, as they were.
 - **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
   telling them. The list is right by then, and the row still ends on what the records say.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded

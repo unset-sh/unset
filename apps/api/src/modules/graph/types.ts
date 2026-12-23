@@ -231,6 +231,9 @@ export const field = (value: unknown, key: string): unknown =>
 /** Whether a delivery still has something to do here. Any other only names whose inbox holds its notice (./follows.ts `notify`). */
 export const isUnfinished = (delivery: unknown): boolean =>
   ["friend-accepted", "friend-ended", DECLINED].includes(String(field(delivery, "kind")));
+/** Whether `delivery` is a yes to `other` that is still under way. */
+export const isYesTo = (delivery: unknown, other: string): boolean =>
+  field(delivery, "subject") === other && field(delivery, "kind") === "friend-accepted";
 export const stateOf = (value: unknown): State =>
   field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
 export const fail = (failure: Failure) => ({ ok: false as const, failure });
