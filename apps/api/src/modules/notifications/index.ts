@@ -97,9 +97,9 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
         detail: {
           summary: "Mark the inbox seen up to one entry",
           description:
-            "Moves this browser's seen mark, and the account mark for ordinary entries, forward to `upTo`. A " +
-            "sign-in alert this browser may see is marked on its own row, so every browser counts it seen. An id " +
-            "this browser may not see marks nothing. Sending it twice leaves the mark where it is.",
+            "Moves this browser's seen mark and the account's forward to `upTo`. A notice about the account's " +
+            "security counts as seen only in the browser that marked it. An id this browser may not see marks " +
+            "nothing. Sending it twice leaves the mark where it is.",
           tags: ["notifications"],
         },
       },

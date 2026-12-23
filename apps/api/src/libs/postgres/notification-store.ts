@@ -332,8 +332,9 @@ export function createNotificationStore(pool: Pool) {
         WITH visible AS (
           SELECT n.*,
                  coalesce(n.created_at <= ss.seen_at, false)
-                   OR (NOT n.older_sessions_only AND coalesce(n.created_at <= ac.seen_at, false))
-                   OR (n.older_sessions_only AND n.seen_at IS NOT NULL) AS seen
+                   -- A security notice one session saw is still new to the member's others, as with dismissing it.
+                   OR (n.reason <> ALL(${sql.param(SECURITY_REASONS)}::text[])
+                       AND coalesce(n.created_at <= ac.seen_at, false)) AS seen
             FROM (${entriesFor(viewer)}) n
             LEFT JOIN app.notification_session_seen ss ON ss.session_id = ${viewer.sessionId}::uuid
             LEFT JOIN app.notification_account_seen ac ON ac.user_id = n.user_id
@@ -383,10 +384,9 @@ export function createNotificationStore(pool: Pool) {
      * Moves the seen marks forward to `upTo`, an entry this browser may see, and never back. An id this browser
      * may not see matches no row, so no mark moves. One statement, so two browsers marking at once take row locks
      * in the statement's order. An entry before it that waits unlisted (`entriesFor`) was not shown, so it holds the
-     * marks back; an alert's own mark still moves.
+     * marks back.
      */
     async markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void> {
-      const at = viewer.sessionCreatedAt.toISOString();
       await db.execute(sql`
         WITH shown AS (
           SELECT n.created_at FROM (${entriesFor(viewer)}) n
@@ -401,12 +401,6 @@ export function createNotificationStore(pool: Pool) {
           SELECT ${viewer.sessionId}::uuid, covered.created_at FROM covered
           ON CONFLICT (session_id) DO UPDATE
             SET seen_at = greatest(app.notification_session_seen.seen_at, excluded.seen_at)
-        ), alerts AS (
-          UPDATE app.notification n SET seen_at = now()
-            FROM shown
-           WHERE n.user_id = ${viewer.userId}::uuid AND n.older_sessions_only AND n.seen_at IS NULL
-             AND n.created_at <= shown.created_at
-             AND n.created_at > ${at}::timestamptz
         )
         INSERT INTO app.notification_account_seen (user_id, seen_at)
         SELECT ${viewer.userId}::uuid, covered.created_at FROM covered

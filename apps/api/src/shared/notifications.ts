@@ -36,8 +36,8 @@ export const COMMUNITY_REASONS: readonly string[] = [
 export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.includes(reason);
 
 /**
- * The account's own security: always listed and counted, whatever the member hides. Each session dismisses one for
- * itself, so none clears it for the member's others.
+ * The account's own security: always listed and counted, whatever the member hides. Each session sees and
+ * dismisses one for itself, so none clears it for the member's others.
  */
 export const SECURITY_REASONS: readonly string[] = [
   "sign_in",
