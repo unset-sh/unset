@@ -371,6 +371,12 @@ test("copies made in a turn whose own save has landed end no second fence", asyn
     const ended = await fence();
     expect(await copies.publish(did)).toBe(true);
     expect(await fence()).toEqual(ended);
+    // One the PDS refused settles nothing.
+    pds.refuse("com.atproto.space.applyWrites", "InvalidRequest");
+    expect(await save("refused")).toMatchObject({ ok: false });
+    pds.allow("com.atproto.space.applyWrites");
+    expect(await copies.publish(did)).toBe(true);
+    expect(await fence()).not.toEqual(ended);
     // A later save of the same turn that is still on its way is refused all the same.
     const held = pds.holdNext("before", PRIVATE_SPACE);
     const saving = save("late");

@@ -5509,6 +5509,9 @@ describe("when the member's page is not there", () => {
   const save = (w: World, documents: readonly object[], more: object = {}) =>
     w.ask("/me/page/documents", "PATCH", { documents, ...more });
   const inRepo = (w: World) => JSON.stringify([...w.open.records]);
+  /** Without the fence, which copying the page to its readers ends whether or not a save went through. */
+  const inSpace = (w: World) =>
+    JSON.stringify([...w.closed.records].filter(([path]) => !path.startsWith("sh.unset.fence/")));
   /** Another app deletes the page's own record; the member's space keeps what it had. */
   const deletePage = (w: World) => w.open.records.delete(PAGE);
   /** Someone who has saved a profile and nothing else. */
@@ -5526,11 +5529,11 @@ describe("when the member's page is not there", () => {
     ]);
     const own = (await w.own()).cards.find((card) => card.rkey === OTHER);
     deletePage(w);
-    const before = [inRepo(w), JSON.stringify([...w.closed.records])];
+    const before = [inRepo(w), inSpace(w)];
     const { status, body } = await save(w, [NEW, { rkey: OTHER, cid: own?.cid, audience: "public", text: "changed" }]);
     expect(status).toBe(200);
     expect(body).toMatchObject({ saved: [], refused: [], unsaved: [], conflicts: [{ index: 0 }, { index: 1 }] });
-    expect([inRepo(w), JSON.stringify([...w.closed.records])]).toEqual(before);
+    expect([inRepo(w), inSpace(w)]).toEqual(before);
   });
 
   test("the member can still delete a private card", async () => {
@@ -5788,12 +5791,12 @@ describe("when the member's page is not there", () => {
     const w = await world([{ rkey: OTHER, text: OTHER, level: "only-me" }]);
     const cid = await w.closed.cid(`${CARD_COLLECTION}/${OTHER}`);
     deletePage(w);
-    const before = JSON.stringify([...w.closed.records]);
+    const before = inSpace(w);
     expect((await save(w, [{ rkey: OTHER, cid, ...what }])).body).toMatchObject({
       saved: [],
       conflicts: [{ rkey: OTHER, index: 0 }],
     });
-    expect(JSON.stringify([...w.closed.records])).toBe(before);
+    expect(inSpace(w)).toBe(before);
   });
 
   test.each([
