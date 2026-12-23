@@ -403,7 +403,7 @@ test("an admin saves the editor's cards to the tab the address names, as the API
     "t",
     GROUP.did,
     "members",
-    [{ rkey: "", cid: "", text: "Hello" }],
+    [{ rkey: "", cid: "", key: "3jzfcijpj2z2k", text: "Hello" }],
     expect.anything(),
   );
   await save(saving("?tab=public&edit"));

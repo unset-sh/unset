@@ -34,8 +34,9 @@ function form(...entries: Entry[]): FormData {
   return data;
 }
 
+const KEY = "3jzfcijpj2z2k";
+
 describe("the key of a new card", () => {
-  const KEY = "3jzfcijpj2z2k";
   test("goes with its text or content", () => {
     expect(
       draftsOfForm(
@@ -53,11 +54,15 @@ describe("the key of a new card", () => {
   test("may be missing from a form of a page opened before cards had one", () => {
     const old = form({ rkey: "", cid: "", text: "New" });
     old.delete("key");
-    expect(draftsOfForm(old)).toEqual([{ rkey: "", cid: "", text: "New" }]);
+    const [draft, ...rest] = draftsOfForm(old) ?? [];
+    expect(draft).toMatchObject({ rkey: "", cid: "", text: "New" });
+    expect(draft !== undefined && "key" in draft ? draft.key : "").toMatch(/^[2-7a-j][2-7a-z]{12}$/);
+    expect(rest).toEqual([]);
   });
 
   test("is a TID, and only a new card has one", () => {
     expect(draftsOfForm(form({ rkey: "", cid: "", key: "self", text: "New" }))).toBeNull();
+    expect(draftsOfForm(form({ rkey: "", cid: "", key: "", text: "New" }))).toBeNull();
     expect(draftsOfForm(form({ rkey: "3a", cid: "c1", key: KEY, text: "Edit" }))).toBeNull();
     const uneven = form({ rkey: "", cid: "", text: "One" }, { rkey: "", cid: "", text: "Two" });
     uneven.delete("key");
@@ -90,11 +95,11 @@ describe("whom the editor showed as reading a card", () => {
   test("goes with the text or content it writes, and is a level this version knows", () => {
     const [text, content] = [
       { rkey: "3a", cid: "c1", text: "New", audience: "friends" },
-      { op: "content", rkey: "", cid: "", content: linksJson, audience: "only-me" },
+      { op: "content", rkey: "", cid: "", key: KEY, content: linksJson, audience: "only-me" },
     ];
     expect(draftsOfForm(form(text, content))).toEqual([
       { rkey: "3a", cid: "c1", audience: "friends", text: "New" },
-      { rkey: "", cid: "", audience: "only-me", content: links },
+      { rkey: "", cid: "", key: KEY, audience: "only-me", content: links },
     ]);
     expect(draftsOfForm(form({ ...text, audience: "everyone" }))).toBeNull();
     expect(draftsOfForm(form({ op: "delete", rkey: "3a", cid: "c1", audience: "friends" }))).toBeNull();
@@ -113,7 +118,7 @@ describe("draftsOfForm", () => {
       draftsOfForm(
         form(
           { rkey: "3a", cid: "c1", text: "One\r\ntwo", layout: "1,0,3,1", surface: "outlined" },
-          { rkey: "", cid: "", text: "New" },
+          { rkey: "", cid: "", key: KEY, text: "New" },
           { op: "place", rkey: "3c", cid: "c3", layout: "0,1,5,1" },
           { op: "place", rkey: "3d", cid: "c4" },
           { op: "restyle", rkey: "3e", cid: "c5", surface: "plain" },
@@ -126,7 +131,7 @@ describe("draftsOfForm", () => {
       ),
     ).toEqual([
       { rkey: "3a", cid: "c1", text: "One\ntwo", layout: { x: 1, y: 0, w: 3, h: 1 }, surface: "outlined" },
-      { rkey: "", cid: "", text: "New" },
+      { rkey: "", cid: "", key: KEY, text: "New" },
       { rkey: "3c", cid: "c3", place: true, layout: { x: 0, y: 1, w: 5, h: 1 } },
       { rkey: "3d", cid: "c4", place: true },
       { rkey: "3e", cid: "c5", restyle: true, surface: "plain" },
@@ -160,7 +165,7 @@ describe("draftsOfForm", () => {
       { rkey: "3a", cid: "c1", text: "words", content: linksJson },
       { op: "content", rkey: "", cid: "c1", content: linksJson },
       { op: "content", rkey: "3a", cid: "", content: linksJson },
-      { op: "content", rkey: "", cid: "", content: JSON.stringify({ kind: "article", uri: "", title: "" }) },
+      { op: "content", rkey: "", cid: "", key: KEY, content: JSON.stringify({ kind: "article", uri: "", title: "" }) },
       { op: "content", rkey: "3a", cid: "c1" },
       { op: "content", rkey: "3a", cid: "c1", content: "{" },
       { op: "content", rkey: "3a", cid: "c1", content: JSON.stringify({ ...links, show: "grid" }) },
@@ -197,6 +202,7 @@ describe("draftsOfForm", () => {
       op: "content",
       rkey: "",
       cid: "",
+      key: KEY,
       content: JSON.stringify(content),
       layout: `0,${at},2,1`,
       surface: "outlined",
@@ -205,6 +211,7 @@ describe("draftsOfForm", () => {
       contents.map((content, at) => ({
         rkey: "",
         cid: "",
+        key: KEY,
         content,
         layout: { x: 0, y: at, w: 2, h: 1 },
         surface: "outlined",
