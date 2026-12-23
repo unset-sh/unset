@@ -84,7 +84,6 @@ export function createBlocks(
     const followers = await members.list(me, "sh.unset.space.followers");
     const followed = attempt === FOLLOWED || (followers.ok && followers.value.includes(other));
     // Not noted, they are told all the same unless this try is cut off; that must not keep them on the lists.
-    // ast-grep-ignore: no-silent-catch
     if (followed) await ended.update(each, { state: "pending", attempt: FOLLOWED }).catch(() => false);
     const off = await takeOff(me, other);
     const untold = await askElsewhere(() => untellBoth(me, other), false);
