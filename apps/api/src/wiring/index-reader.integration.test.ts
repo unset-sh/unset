@@ -266,8 +266,9 @@ test("an event that cannot be stored is counted until it is, holds nobody else u
 
 test("how much Tap still holds is counted, and left out when Tap does not say", async () => {
   const { reader } = await start({ waitingWithinMs: 200 });
+  // It reads before the second one starts, which would otherwise take the turn now and then.
+  await until(() => reader.reading() && tap.open() === 1);
   const second = await start();
-  await until(() => tap.open() === 1);
   expect(await reader.waiting()).toBe(0);
   await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
   try {
