@@ -17,19 +17,22 @@ export function reportOnce(
   return async (did, subject, reason, comment) => {
     const about = subject.kind === "account" ? subject.did : subject.uri;
     const key = `report:${createHmac("sha256", hmacKey).update(`${did}\0${about}`).digest("hex")}`;
+    // This attempt's own value, so what it releases is never another attempt's claim: its answer may have been lost, or
+    // its claim may have expired while the report was under way.
+    const mine = crypto.randomUUID();
+    // Best effort: a claim left behind expires with its window.
+    const release = () => client.send("DELIFEQ", [key, mine]).catch(() => undefined);
     // A cache outage must not stop a report: without the claim it is forwarded, possibly twice.
     const claimed: unknown = await client
-      .send("SET", [key, "1", "NX", "PX", String(windowMs)])
+      .send("SET", [key, mine, "NX", "PX", String(windowMs)])
       .catch(() => "unclaimed");
     if (claimed === null) return { ok: true };
     try {
       const sent = await report(did, subject, reason, comment);
-      if (!sent.ok) await client.send("DEL", [key]);
+      if (!sent.ok) await release();
       return sent;
     } catch (error) {
-      // The report's own error is passed on; a claim left behind expires with its window.
-      // ast-grep-ignore: no-silent-catch
-      await client.send("DEL", [key]).catch(() => undefined);
+      await release();
       throw error;
     }
   };

@@ -3,6 +3,7 @@ import { expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { clientOf } from "./client.ts";
 import { reportOnce } from "./report-once.ts";
+import { Relay } from "./test-relay.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -35,6 +36,43 @@ test("a second report of the same account by the same member is not forwarded, a
   expect(await report(bob, account(carol), "spam", undefined)).toEqual({ ok: true });
   expect(await report(alice, account(dave), "spam", undefined)).toEqual({ ok: true });
   expect(forwarded).toEqual([carol, carol, carol, dave]);
+});
+
+test("a failed report that never learnt whether it holds the claim leaves another's in place", async () => {
+  const relay = new Relay(url);
+  await relay.up();
+  try {
+    let sent = 0;
+    const [alice, carol] = [did(), did()];
+    const direct = reportOnce(
+      clientOf({ url, password, timeoutMs: 2_000 }),
+      async () => (sent++, { ok: true }),
+      60_000,
+      SECRET,
+    );
+    expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
+    const failing = clientOf({ url: relay.url, password, timeoutMs: 300 });
+    let then = () => Promise.resolve();
+    const unsure = reportOnce(
+      failing,
+      async () => (await then(), { ok: false, failure: "pds_unreachable" }),
+      60_000,
+      SECRET,
+    );
+    const failed = { ok: false, failure: "pds_unreachable" } as const;
+    // The answer to its claim is lost, and Valkey is back by the time its report fails.
+    await failing.ping();
+    relay.mode = "deaf";
+    then = async () => void (relay.mode = "open");
+    expect(await unsure(alice, account(carol), "spam", undefined)).toEqual(failed);
+    // Valkey gone altogether changes nothing about what the member is told.
+    then = () => relay.down();
+    expect(await unsure(alice, account(did()), "spam", undefined)).toEqual(failed);
+    expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
+    expect(sent).toBe(1);
+  } finally {
+    await relay.down();
+  }
 });
 
 test("what is kept of a report names neither who sent it nor whom it is about", async () => {
