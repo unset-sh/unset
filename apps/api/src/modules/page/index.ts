@@ -26,6 +26,7 @@ import {
 } from "../../shared/documents/own-documents.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
@@ -773,6 +774,7 @@ export function plugin({
       {
         authz: { resource: "profile", action: "update" },
         params: PictureParams,
+        body: NoBody,
         response: {
           204: t.Void(),
           401: PageRefused[401],
