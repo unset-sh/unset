@@ -105,7 +105,7 @@ describe("/me/notification-settings", () => {
   });
 
   test("a plugin that lost the grant leaves the list, though its entry is kept", async () => {
-    const { api } = app({ sources: [{ source: "plugin:hello", show: false }] }, { plugins: [] });
+    const { api } = app({ notifications: { sources: [{ source: "plugin:hello", show: false }] } }, { plugins: [] });
     const body = (await (await api.handle(new Request("http://backend/me/notification-settings"))).json()) as {
       data: { source: string }[];
     };
@@ -116,13 +116,18 @@ describe("/me/notification-settings", () => {
     const { api, stored } = app(null);
     const response = await api.handle(patch([{ source: "plugin:hello", show: false }]));
     expect(response.status).toBe(200);
-    expect(stored()).toMatchObject({ sources: [{ source: "plugin:hello", show: false, badge: true }] });
+    expect(stored()).toMatchObject({
+      notifications: { sources: [{ source: "plugin:hello", show: false, badge: true }] },
+    });
     const body = (await response.json()) as { data: { source: string; show: boolean }[] };
     expect(body.data.find((s) => s.source === "plugin:hello")?.show).toBe(false);
   });
 
   test("each community the caller is in has its own row, which follows the communities one until changed", async () => {
-    const { api, stored } = app({ sources: [{ source: "communities", badge: false }] }, { communities: [RIDERS] });
+    const { api, stored } = app(
+      { notifications: { sources: [{ source: "communities", badge: false }] } },
+      { communities: [RIDERS] },
+    );
     const listed = (await (await api.handle(new Request("http://backend/me/notification-settings"))).json()) as {
       data: { source: string; locked: boolean; show: boolean; badge: boolean; community?: unknown }[];
     };
@@ -135,10 +140,12 @@ describe("/me/notification-settings", () => {
     });
     expect((await api.handle(patch([{ source: `community:${GROUP}`, badge: true, show: false }]))).status).toBe(200);
     expect(stored()).toMatchObject({
-      sources: [
-        { source: "communities", badge: false },
-        { source: `community:${GROUP}`, show: false, badge: true },
-      ],
+      notifications: {
+        sources: [
+          { source: "communities", badge: false },
+          { source: `community:${GROUP}`, show: false, badge: true },
+        ],
+      },
     });
   });
 
@@ -178,13 +185,13 @@ describe("/me/notification-settings", () => {
   });
 
   test("a reset says what the caller was shown, and is refused when that is no longer so", async () => {
-    const { api, stored } = app({ sources: [{ source: "people", show: false }] });
+    const { api, stored } = app({ notifications: { sources: [{ source: "people", show: false }] } });
     const reset = { source: "people", reset: true };
     expect((await api.handle(patch([reset]))).status).toBe(422);
     expect((await api.handle(patch([{ ...reset, was: { show: true, badge: true } }]))).status).toBe(409);
-    expect(stored()).toEqual({ sources: [{ source: "people", show: false }] });
+    expect(stored()).toEqual({ notifications: { sources: [{ source: "people", show: false }] } });
     expect((await api.handle(patch([{ ...reset, was: { show: false, badge: true } }]))).status).toBe(200);
-    expect(stored()).toMatchObject({ sources: [] });
+    expect(stored()).toMatchObject({ notifications: { sources: [] } });
   });
 
   test("a plugin not listed is refused", async () => {
@@ -193,7 +200,9 @@ describe("/me/notification-settings", () => {
   });
 
   test("one sender more than the list holds answers that it is full, and changes nothing", async () => {
-    const full = { sources: Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false })) };
+    const full = {
+      notifications: { sources: Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false })) },
+    };
     const { api, stored } = app(full);
     const response = await api.handle(patch([{ source: "people", show: false }]));
     expect([response.status, await response.json()]).toEqual([422, expect.objectContaining({ code: "settings_full" })]);

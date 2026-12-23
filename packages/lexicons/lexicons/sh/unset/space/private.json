@@ -10,7 +10,7 @@
         "sh.unset.card",
         "sh.unset.actor.page",
         "sh.unset.embed.image",
-        "sh.unset.actor.preferences",
+        "sh.unset.preferences",
         "sh.unset.graph.follow",
         "sh.unset.graph.friend",
         "sh.unset.graph.block",
@@ -19,10 +19,9 @@
         "sh.unset.chat.keyBackup",
         "sh.unset.graph.delivery",
         "sh.unset.bookmark",
-        "sh.unset.notification.settings",
         "sh.unset.fence"
       ],
-      "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
+      "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences with the notification choices, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
     }
   }
 }

@@ -217,6 +217,7 @@ test("the server gate accepts a full source preference payload with escaped Unic
         return { ok: true };
       },
     },
+    (_did, work) => work(),
     () => "2026-12-05T00:00:00Z",
   );
   const app = createServer(
@@ -233,7 +234,8 @@ test("the server gate accepts a full source preference payload with escaped Unic
   // Escapes are valid JSON too; the byte gate must not mistake a valid full catalogue for an oversized body.
   const body = JSON.stringify(patch).replaceAll("界", "\\u754c");
   expect(new TextEncoder().encode(body).length).toBeGreaterThan(MAX_REQUEST_BODY_BYTES);
-  expect(new TextEncoder().encode(body).length).toBeLessThan(MAX_PREFERENCES_BODY_BYTES);
+  // Twice, since the edit may say what the page showed for both lists too.
+  expect(2 * new TextEncoder().encode(body).length).toBeLessThan(MAX_PREFERENCES_BODY_BYTES);
   const response = await app.handle(
     new Request("http://backend/me/preferences", {
       method: "PATCH",
@@ -243,7 +245,8 @@ test("the server gate accepts a full source preference payload with escaped Unic
   );
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject(patch);
-  expect(saved).toMatchObject(patch);
+  const { searchEnabledEngines: enabledEngines, searchDisabledEngines: disabledEngines } = patch;
+  expect(saved).toMatchObject({ search: { enabledEngines, disabledEngines } });
 });
 
 test("preferences byte exception is bounded and applies only to PATCH", async () => {

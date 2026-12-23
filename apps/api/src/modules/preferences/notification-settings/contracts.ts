@@ -1,5 +1,5 @@
-// What the notification settings routes call: the caller's sh.unset.notification.settings record in their private
-// space (modules/preferences/notification-settings/settings.ts), and the senders that may notify them. No Elysia here.
+// What the notification settings routes call: the notifications section of the caller's sh.unset.preferences record in their
+// private space (modules/preferences/notification-settings/settings.ts), and the senders that may notify them. No Elysia here.
 import type { Did } from "../../../shared/identity/index.ts";
 
 /** A sender: the account's own security, people (follows and friendships), or one plugin by its manifest name. */

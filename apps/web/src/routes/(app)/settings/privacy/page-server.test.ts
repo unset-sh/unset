@@ -29,7 +29,7 @@ describe("a tab opened before another save", () => {
     expect(await actions.connections?.(event({ ...stale, followerCount: "public" }))).toEqual({
       connectionsSaved: true,
     });
-    expect(edits()).toEqual([{ followerCount: "friends" }]);
+    expect(edits()).toEqual([{ followerCount: "friends", was: { followerCount: "public" } }]);
   });
 
   test("a changed friend-request choice is still sent, and an invalid one never is", async () => {
@@ -38,7 +38,7 @@ describe("a tab opened before another save", () => {
     expect(await actions.connections?.(event({ ...shown, friendRequests: "everyone" }))).toMatchObject({
       status: 400,
     });
-    expect(edits()).toEqual([{ friendRequests: "nobody" }]);
+    expect(edits()).toEqual([{ friendRequests: "nobody", was: { friendRequests: "anyone" } }]);
   });
 
   test("ticking one public list leaves the other as the other tab set it", async () => {
@@ -47,7 +47,10 @@ describe("a tab opened before another save", () => {
     await actions.visibility?.(event(stale));
     await actions.visibility?.(event({ visibility: "public", publicFollowsWas: "true", publicFriendsWas: "false" }));
     await actions.visibility?.(event({ visibility: "public", publicFollows: "on" }));
-    expect(edits()).toEqual([{ publicFriends: true }, { publicFollows: false }]);
+    expect(edits()).toEqual([
+      { publicFriends: true, was: { publicFriends: false } },
+      { publicFollows: false, was: { publicFollows: true } },
+    ]);
   });
 
   test("a choice saved with its audience copies late is saved, and says so", async () => {
@@ -59,7 +62,7 @@ describe("a tab opened before another save", () => {
     await actions.external?.(event({ externalContent: "always", externalContentWas: "click" }));
     await actions.external?.(event({ externalContent: "never", externalContentWas: "never" }));
     expect(await actions.external?.(event({ externalContent: "sometimes" }))).toMatchObject({ status: 400 });
-    expect(edits()).toEqual([{ externalContent: "always" }]);
+    expect(edits()).toEqual([{ externalContent: "always", was: { externalContent: "click" } }]);
   });
 
   test("sensitive pictures send only the labels this tab changed, and never an unknown choice", async () => {
@@ -70,6 +73,11 @@ describe("a tab opened before another save", () => {
     });
     expect(await actions.pictures?.(event({ ...was, ...shown }))).toEqual({ picturesSaved: true });
     expect(await actions.pictures?.(event({ ...was, ...shown, sexual: "peek" }))).toMatchObject({ status: 400 });
-    expect(edits()).toEqual([{ sensitivePictures: { nudity: "show", porn: "hide" } }]);
+    expect(edits()).toEqual([
+      {
+        sensitivePictures: { nudity: "show", porn: "hide" },
+        was: { sensitivePictures: { nudity: "blur", porn: "blur" } },
+      },
+    ]);
   });
 });

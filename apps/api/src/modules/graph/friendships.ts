@@ -61,7 +61,7 @@ export function createFriendships({
   watch,
   admit,
 }: Context) {
-  /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
+  /** Whether `me`'s friendRequests preference (sh.unset.preferences) lets `from` ask, read with `me`'s grant. */
   async function admits(me: Did, from: Did): Promise<Outcome<boolean>> {
     const stored = await own.get(me, PREFERENCES_COLLECTION, PREFERENCES_KEY);
     if (!stored.ok) return fail(stored.failure);
