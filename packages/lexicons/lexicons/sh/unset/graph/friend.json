@@ -35,6 +35,15 @@
             "type": "string",
             "maxLength": 128,
             "description": "The peer's original pending request identity. Correlates a notice with that exact request when requestId is the canonical identity selected from crossing requests; it must not match an unrelated or newer attempt."
+          },
+          "requests": {
+            "type": "array",
+            "maxLength": 2,
+            "items": {
+              "type": "ref",
+              "ref": "com.atproto.repo.strongRef"
+            },
+            "description": "The sh.unset.friendship.request records this friendship rests on, two where both asked. Kept here because their writer cannot read them again in the other person's inbox. Absent while only sh.unset.graph records say it."
           }
         }
       }

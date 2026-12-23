@@ -3,7 +3,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
 import type { Ended } from "./contracts.ts";
 import { within } from "../../utils/within.ts";
-import { blockEnded, DONE, madeSince, type Finished } from "./ended.ts";
+import { blockEnded, DONE, madeSince, nameOf, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
 import {
   ANSWER,
@@ -11,14 +11,11 @@ import {
   DELIVERY,
   FOLLOW,
   FRIEND,
-  FRIEND_REQUEST,
   INBOX,
   MUTE,
   OK,
   fail,
   field,
-  idOf,
-  spaceOf,
   version,
   type Hidden,
   type Outcome,
@@ -28,7 +25,7 @@ import {
 const ASKED_PATIENCE_MS = 2_000;
 
 export function createBlocks(
-  { ports, own, members, reader, ended, now, untellBoth, blocked: hasBlocked }: Context,
+  { ports, own, members, reader, ended, now, untellBoth, blocked: hasBlocked, handshake }: Context,
   follows: Follows,
 ) {
   const { notify } = follows;
@@ -159,17 +156,17 @@ export function createBlocks(
   async function answerToAll(me: Did, other: Did): Promise<Record<string, unknown>> {
     const [waiting, left] = await Promise.all([
       within(own.get(other, FRIEND, me), ASKED_PATIENCE_MS, { ok: false, failure: "pds_unreachable" }),
-      within(reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self"), ASKED_PATIENCE_MS, {
+      within(handshake.readRequest(reader, me, other), ASKED_PATIENCE_MS, {
         ok: false,
         reason: "unavailable",
       }),
     ]);
     const mine = waiting.ok ? waiting.value?.value : undefined;
     const requests = [field(mine, "state") === "pending" ? mine : undefined, left.ok ? left.value : undefined];
-    const requestId = requests.map(idOf).find((id) => id !== undefined);
+    const requestId = requests.map(nameOf).find((id) => id !== undefined);
     const createdAt = now();
     const dates = requests
-      .filter((request) => idOf(request) === undefined || idOf(request) !== requestId)
+      .filter((request) => nameOf(request) === undefined || nameOf(request) !== requestId)
       .map((request) => field(request, "createdAt"))
       .filter((at): at is string => typeof at === "string" && madeSince(at, createdAt));
     return {

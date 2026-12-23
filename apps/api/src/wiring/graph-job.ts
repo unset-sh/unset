@@ -75,7 +75,7 @@ function visitPorts(
       return lease.run(did, work, async () => !signal.aborted && (await stays(me)));
     },
     own: asking(ports.own, "put", "remove"),
-    foreign: asking(ports.foreign, "put", "remove"),
+    foreign: asking(ports.foreign, "create", "put", "remove"),
     members: asking(ports.members, "ensure", "add", "remove", "bar"),
     ...(published === undefined ? {} : { published: asking(published, "put", "remove") }),
     tell: async (to, ...what) => {

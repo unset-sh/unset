@@ -56,6 +56,7 @@ import {
   type ListedSpaceType,
   publicRecords,
   putMembers,
+  createRecord,
   putRecord,
   readFile,
   readRecord,
@@ -558,6 +559,15 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
  */
 export function createForeignSpaceWrites(pdsCall: PdsCall) {
   return {
+    /** Never over what is there, which counts as written. For a record that is not changed, whose grant has no update. */
+    create: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
+      pdsCall(context(), did, (_agent, client) => createRecord(client, space, { collection, rkey }, record), {
+        idempotent: true,
+      }).then((result) =>
+        result.kind === "ok"
+          ? { ok: true as const, value: undefined }
+          : { ok: false as const, failure: failureOf(result) },
+      ),
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => putRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
@@ -782,6 +792,8 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.chat.keyBackup.$type,
   sh.unset.community.joinForm.$type,
   sh.unset.embed.image.$type,
+  sh.unset.friendship.request.$type,
+  sh.unset.friendship.response.$type,
   sh.unset.gallery.$type,
   sh.unset.graph.answer.$type,
   sh.unset.graph.block.$type,
@@ -796,6 +808,17 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.plugin.value.$type,
   sh.unset.preferences.$type,
 ];
+
+/**
+ * What a member only ever writes in another person's inbox, which `clearInboxes` empties whole, also of what is from a
+ * time these records were on (docs/decisions/0034). Their own spaces are not asked for it: nothing of ours is there,
+ * and a sign-in without the permission to delete it would leave the erasure refused over what another app put there.
+ */
+const ONLY_IN_INBOXES: ReadonlySet<string> = new Set([
+  sh.unset.friendship.request.$type,
+  sh.unset.friendship.response.$type,
+]);
+const IN_OWN_SPACES = UNSET_RECORD_COLLECTIONS.filter((collection) => !ONLY_IN_INBOXES.has(collection));
 
 /**
  * The spaces an erasure empties: the member's own of every type sign-in asks for. A grant that does not reach a type
@@ -1001,7 +1024,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
         }
         for (const type of types) {
           for (const space of await allSpaces(client, did, type)) {
-            for (const collection of UNSET_RECORD_COLLECTIONS) {
+            for (const collection of IN_OWN_SPACES) {
               await emptied(
                 () => spacePages(forKeys(client, did), space, collection),
                 (page) => deleteFromSpace(client, space, collection, page),
