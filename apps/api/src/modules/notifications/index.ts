@@ -71,12 +71,11 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
       async ({ request, query, status }) => {
         const result = await notifications.list(request.headers, query.limit ?? PAGE_LIMIT, query.cursor);
         if (!result.ok) return status(401, problem(401, "no_session"));
-        const { entries, count, more, waiting } = result.list;
-        const last = entries.at(-1);
+        const { entries, count, next, waiting } = result.list;
         return {
           data: entries.map(bodyOf),
           count,
-          ...(more && last !== undefined ? { cursor: last.id } : {}),
+          ...(next === null ? {} : { cursor: next }),
           ...(waiting ? { waiting: true as const } : {}),
         };
       },

@@ -4,7 +4,7 @@
 // (#lib/server/seo.ts `isSearchVisible`, hooks.server.ts).
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
-import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { ERROR_CODES, isUnanswered, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { extrasDeadline } from "#lib/server/extras.ts";
 import { only } from "#lib/server/only.ts";
@@ -177,7 +177,7 @@ async function answering<T>(kind: string, run: () => Promise<T>) {
   try {
     return await run();
   } catch (cause) {
-    if (!(cause instanceof AppError) || cause.code !== "service.unavailable") throw cause;
+    if (!isUnanswered(cause)) throw cause;
     return fail(cause.status, { error: messageOf(cause.code), kind });
   }
 }

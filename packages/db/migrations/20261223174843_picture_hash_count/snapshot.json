@@ -1,0 +1,38 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "bba3fc13-17b8-4a44-9fdd-ce4ae70dac77",
+  "prevIds": [
+    "e367a226-7d36-4116-893e-b93d8717de26"
+  ],
+  "footprints": [
+    {
+      "statementType": "alter_check",
+      "statementTarget": [
+        "table",
+        "app",
+        "picture_hash"
+      ],
+      "writes": [
+        "s|ck|app.picture_hash.picture_hash_pdqs"
+      ],
+      "reads": [
+        "n|tbl|app.picture_hash",
+        "n|sch|app",
+        "n|col|app.picture_hash.pdqs",
+        "e|col|app.picture_hash.pdqs"
+      ],
+      "sqlHash": "bc1382f5c8dfc6cd"
+    }
+  ],
+  "deltas": [
+    {
+      "op": "alter",
+      "key": "checks\u0000[\"app\",\"picture_hash\",\"picture_hash_pdqs\"]",
+      "set": {
+        "value": "CASE WHEN jsonb_typeof(\"pdqs\") = 'array' THEN jsonb_array_length(\"pdqs\") BETWEEN 1 AND 3 ELSE false END"
+      }
+    }
+  ]
+}

@@ -63,7 +63,7 @@ test("the same file run before the migration that grants the locks leaves the da
   const older = mkdtempSync(join(tmpdir(), "unset-older-release-"));
   try {
     cpSync(migrationsDir, older, { recursive: true });
-    for (const name of readdirSync(older).filter((folder) => folder >= "20261223173505")) {
+    for (const name of readdirSync(older).filter((folder) => folder >= "20261223175001")) {
       if (/^\d{14}_/.test(name)) rmSync(join(older, name), { recursive: true });
     }
     const database = await postgres.migratedDatabase(older);

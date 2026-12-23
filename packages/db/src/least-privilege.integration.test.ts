@@ -139,7 +139,7 @@ describe("the hashes of pictures", () => {
   const FILE = "decode(repeat('00', 32), 'hex')";
   const USES = [
     ["reads", "SELECT file, pdqs, seen_on FROM app.picture_hash"],
-    ["adds", `INSERT INTO app.picture_hash (file, pdqs) VALUES (${FILE}, '[]')`],
+    ["adds", `INSERT INTO app.picture_hash (file, pdqs) VALUES (${FILE}, '[{}]')`],
     ["dates", "UPDATE app.picture_hash SET seen_on = CURRENT_DATE"],
     ["clears", "DELETE FROM app.picture_hash"],
   ] as const;

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
+import { TOKEN, deadline, over, problem, respondWith, unreachable } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const DRAFT = "0193b2a8-0000-7000-8000-000000000001";
@@ -57,7 +57,7 @@ describe("backend profile characterization", () => {
       ),
     ).toEqual({ ok: false, code: "privacy.unavailable" });
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.preferences(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(failed.setPreferences(TOKEN, { publicFollows: true }, deadline())).rejects.toThrow(
@@ -103,7 +103,7 @@ describe("backend profile characterization", () => {
       expect(refused).toMatchObject({ ok: false, code: expected });
     }
     const failed = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     }).accounts;
     await expect(failed.style(TOKEN, deadline())).rejects.toThrow("service.unavailable");
   });
@@ -209,7 +209,7 @@ describe("backend profile characterization", () => {
 
   test("profile reads, mutations and public listings throw on failed fetches", async () => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(accounts.profile(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.editProfile(TOKEN, { avatar: null, cid: "" }, deadline())).rejects.toThrow(

@@ -13,6 +13,8 @@ import {
   type Entry,
   isCommunityReason,
   KEEP_DAYS,
+  type ListedEntry,
+  type ListPosition,
   type Notification,
   type NotificationId,
   REQUESTER_HIDDEN_HOURS,
@@ -64,6 +66,12 @@ const entryOf = (row: Row): Entry | null => {
   };
 };
 
+/** The rows of a list, each with its `at`. */
+const listedOf = (rows: readonly (Row & { at: string })[]): ListedEntry[] =>
+  rows.flatMap((row) => {
+    const entry = entryOf(row);
+    return entry === null ? [] : [{ ...entry, position: { at: row.at, id: entry.id } }];
+  });
 const rowsOf = (rows: readonly Row[]): Entry[] =>
   rows.flatMap((row) => {
     const entry = entryOf(row);
@@ -345,8 +353,8 @@ export function createNotificationStore(pool: Pool) {
       });
     },
 
-    async list(viewer: NotificationViewer, limit: number, after?: NotificationId) {
-      const rows = await db.execute<Row & { unseen: number }>(sql`
+    async list(viewer: NotificationViewer, limit: number, after?: ListPosition) {
+      const rows = await db.execute<Row & { unseen: number; at: string }>(sql`
         WITH visible AS (
           SELECT n.*,
                  coalesce(n.shown_at <= ss.seen_at, false)
@@ -360,20 +368,21 @@ export function createNotificationStore(pool: Pool) {
         ),
         -- Counted over everything the browser may see, before paging: an entry kept off the badge can be newer.
         tallied AS (
-          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen FROM visible v
+          SELECT v.*, (count(*) FILTER (WHERE NOT v.seen AND v.on_badge) OVER ())::int AS unseen,
+                 (extract(epoch FROM v.shown_at) * 1000000)::bigint AS at
+            FROM visible v
         )
         SELECT n.id, n.reason, n.topic, n.about, n.text, n.plugin, n.plugin_place, n.created_at, n.own, n.seen,
-               n.unseen
+               n.unseen, n.at::text AS at
           FROM tallied n
-         -- Keyset paging on the sort order below; a cursor that names none of this member's entries matches nothing.
-         WHERE (${after ?? null}::uuid IS NULL OR EXISTS (
-                 SELECT 1 FROM (SELECT o.id, o.user_id, ${shownAt(viewer, sql`o`)} AS shown_at FROM app.notification o) c
-                  WHERE c.id = ${after ?? null}::uuid AND c.user_id = n.user_id
-                    AND (n.shown_at < c.shown_at OR (n.shown_at = c.shown_at AND n.id > c.id))))
+         -- Keyset paging on the sort order below, by the moment this browser could first see an entry. The position holds
+         -- that moment itself, as its entry may be gone.
+         WHERE (${after?.at ?? null}::bigint IS NULL OR n.at < ${after?.at ?? null}::bigint
+                OR (n.at = ${after?.at ?? null}::bigint AND n.id > ${after?.id ?? null}::uuid))
          ORDER BY n.shown_at DESC, n.id
          LIMIT ${limit}::int
       `);
-      return { entries: rowsOf(rows), unseen: rows[0]?.unseen ?? 0 };
+      return { entries: listedOf(rows), unseen: rows[0]?.unseen ?? 0 };
     },
 
     async hasWaiting(viewer) {

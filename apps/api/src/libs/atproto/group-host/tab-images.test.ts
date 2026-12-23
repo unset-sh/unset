@@ -8,6 +8,9 @@ import { LIST_RECORDS } from "./space-index.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 import { internalApi } from "../../../app.ts";
 import { testDeps } from "../../../app-tests/test-deps/index.ts";
+import type { PagePictureScreen, ReadPicture } from "../../../modules/image/contracts.ts";
+import type { PictureCheck } from "../../../modules/image/upload.ts";
+import { checkedOnTab } from "../../../modules/image/served.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -110,7 +113,7 @@ function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true,
     expect(lxm).toBe(GET_SPACE_BLOB);
     return host.file?.(tab) ?? new Response(WEBP);
   };
-  const read = createTabImages({
+  const tabImages = createTabImages({
     url: new URL("https://groups.unset.test"),
     did: HOST,
     identity,
@@ -132,6 +135,14 @@ function images(host: Host = {}, hosted: HostedGroups = async () => ({ ok: true,
     fetch,
     fileFetch: fetch,
   });
+  // Most of these are about who may have the picture, which passes any screen.
+  const read = (
+    group: Did,
+    rkey: string,
+    cid: string,
+    viewer: Did | undefined,
+    screen: ReadPicture = async (file) => file,
+  ) => tabImages(group, rkey, cid, viewer, screen);
   return { read, asked };
 }
 
@@ -247,13 +258,19 @@ describe("a community tab's picture", () => {
 });
 
 describe("a community picture opened by its address", () => {
-  const open = async (host: Host, viewer?: Did) => {
+  const open = async (
+    host: Host,
+    viewer?: Did,
+    { check, screenPicture }: { check?: PictureCheck; screenPicture?: PagePictureScreen } = {},
+  ) => {
+    const { read } = images(host);
     const api = internalApi(
       testDeps({
         members: { has: async () => false, standing: async () => "unknown" },
         sessions: { current: async () => (viewer === undefined ? null : { did: viewer, expiresAt: new Date() }) },
         authorizer: { may: async () => "allow" },
-        communityImages: images(host).read,
+        communityImages: checkedOnTab(read, check ?? (async () => "clear"), undefined, () => "at://picture"),
+        ...(screenPicture === undefined ? {} : { screenPicture }),
       }),
     );
     return (await api.handle(new Request(`http://backend/users/${GROUP}/images/${RKEY}/${VERSION}`))).status;
@@ -371,6 +388,35 @@ describe("a community picture opened by its address", () => {
 
     test("a host that no longer answers for the card leaves it unavailable", async () => {
       expect(await during((host) => (host.unread = ["members"]))).toBe(503);
+    });
+  });
+
+  describe.each(["check", "screenPicture"] as const)("while it waits for the %s", (wait) => {
+    const during = (change: (host: Host) => void, answer: "clear" | "unavailable" = "clear") => {
+      const host: Host = {
+        records: (tab) => (tab === "members" ? Response.json({ records: [record(tab)] }) : notHere()),
+      };
+      return open(host, ME, {
+        [wait]: async (bytes: Did | Uint8Array) => {
+          change(host);
+          if (wait === "check") return answer;
+          return answer === "clear" ? { ok: true, bytes } : { ok: false, reason: answer };
+        },
+      });
+    };
+
+    test("nothing changes: it is given, or unavailable without an answer", async () => {
+      expect(await during(() => undefined)).toBe(200);
+      expect(await during(() => undefined, "unavailable")).toBe(503);
+    });
+
+    test.each<[string, (host: Host) => void]>([
+      ["the reader is taken off the community", (host) => (host.unadmitted = ["members", "admins"])],
+      ["its card is taken off the page", (host) => (host.page = () => ({ $type: "sh.unset.actor.page", cards: [] }))],
+      ["the picture is deleted", (host) => (host.records = notHere)],
+    ])("%s: it is not found, whatever the answer", async (_what, change) => {
+      expect(await during(change)).toBe(404);
+      expect(await during(change, "unavailable")).toBe(404);
     });
   });
 

@@ -41,3 +41,13 @@ test("tells the member that their profile has changed only when they set it to",
   expect(await backend(changed, on.core)).toEqual({ told: true });
   expect(on.notices).toEqual([{ text: "Your profile has changed." }]);
 });
+
+test("gets the member's last name when several saves arrive as one event", async () => {
+  const profile = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", displayName: "Ada" };
+  const fake = fakeCore({ manifest, granted: manifest.operations, settings: { tell: true }, profile });
+  for (const name of ["Grace", "Edith"]) profile.displayName = name;
+  const changed = { $type: "sh.unset.plugin.event.profileChanged", at: "2026-12-08T01:02:03.000Z" };
+  expect(await backend(changed, fake.core)).toEqual({ told: true });
+  expect(fake.notices).toHaveLength(1);
+  expect(await backend({}, fake.core)).toMatchObject({ greeting: "Hello, Edith!" });
+});

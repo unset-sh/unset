@@ -20,7 +20,7 @@ function world(
     confirmed?: boolean;
     announceFails?: boolean;
     beforeAnnounced?: () => Promise<void>;
-    mail?: "failed" | "unanswered";
+    mail?: "sent" | "failed" | "unanswered";
   } = {},
 ) {
   let clock = START.getTime();
@@ -55,6 +55,7 @@ function world(
         },
       },
       internalAdapter: {
+        findUserById: (id: string) => (id === user.id ? { ...user } : null),
         findVerificationValue: (key: string) => kept.get(key) ?? null,
         reserveVerificationValue: (row: { identifier: string; value: string; expiresAt: Date }) => {
           if (kept.has(row.identifier)) return false;
@@ -76,6 +77,8 @@ function world(
   let announceFails = options.announceFails ?? false;
   const sent: Mail[] = [];
   const unsent: string[] = [];
+  const owed: string[] = [];
+  let mail = options.mail ?? "sent";
   let held = Promise.resolve();
   let lockDown = false;
   const alone = <T>(_userId: string, work: (lost: AbortSignal) => Promise<T>): Promise<T> => {
@@ -95,11 +98,12 @@ function world(
       if (announceFails) throw new Error("notice store down");
       announced.push({ userId, sessionId });
     },
-    sendMail: async (mail) => {
-      sent.push(mail);
-      return options.mail ?? "sent";
+    sendMail: async (each) => {
+      sent.push(each);
+      return mail;
     },
     mailFailed: (warning, result) => void unsent.push(`${warning} ${result}`),
+    warningOwed: (userId) => void owed.push(userId),
     now,
   });
   return {
@@ -108,6 +112,8 @@ function world(
     announced,
     sent,
     unsent,
+    owed,
+    mailWorks: () => void (mail = "sent"),
     after: (seconds: number) => void (clock += seconds * 1000),
     signIn: (id: string) => void (session = { id, signedInAt: now() }),
     use: (other: Session) => void (session = other),
@@ -197,6 +203,40 @@ describe("asking to delete without a confirmation", () => {
     expect(await requests.current(h)).toBeNull();
     expect(await requests.cancel(h, id)).toBe("not_found");
     expect(kept.has(deletionRequestKey("u1"))).toBe(true);
+  });
+
+  test("a warning that was not sent is owed, and the same one is sent again while the request waits", async () => {
+    const { requests, sent, owed, mailWorks } = world({ email: "me@example.com", mail: "failed" });
+    await requests.request(h);
+    expect(owed).toEqual(["u1"]);
+    expect(await requests.warnAgain("u1", new AbortController().signal)).toBe("failed");
+    mailWorks();
+    expect(await requests.warnAgain("u1", new AbortController().signal)).toBe("done");
+    expect(sent).toHaveLength(3);
+    expect(sent[2]).toEqual(sent[0]);
+    expect(owed).toEqual(["u1"]);
+  });
+
+  test("a warning is not repeated for a request that is over, or once more when it may have arrived", async () => {
+    const { requests, sent, after } = world({ email: "me@example.com", mail: "unanswered" });
+    const again = () => requests.warnAgain("u1", new AbortController().signal);
+    await requests.request(h);
+    expect(await again()).toBe("done");
+    expect(sent).toHaveLength(2);
+    expect(await requests.warnAgain("u2", new AbortController().signal)).toBe("done");
+    await cancelNow(requests);
+    expect(await again()).toBe("done");
+    await requests.request(h);
+    sent.length = 0;
+    after(DELETE_WAIT_S + DELETE_WINDOW_S + 1);
+    expect(await again()).toBe("done");
+    expect(sent).toEqual([]);
+  });
+
+  test("a warning that was sent is not owed", async () => {
+    const { requests, owed } = world({ email: "me@example.com" });
+    await requests.request(h);
+    expect(owed).toEqual([]);
   });
 
   test("the security email is told when and until when, and again once deleted", async () => {
