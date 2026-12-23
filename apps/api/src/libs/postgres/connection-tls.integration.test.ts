@@ -2,19 +2,18 @@
 // the chain and the host name are both checked by Bun's own client, which `connectionOf` only asks to.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { type AddressInfo, connect, createServer, type Server } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { TLSSocket } from "node:tls";
 import { SQL } from "bun";
 import { defineConfig, loadConfig } from "@unset-sh/server-kit";
 import { testPki } from "@unset-sh/server-kit/test-pki";
+import { postgresTlsFront } from "../egress/test-postgres-tls.ts";
 import { connectionOf, postgresFields } from "./config.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const pki = testPki("unset-pg-tls-");
 const dir = mkdtempSync(join(tmpdir(), "unset-pg-tls-files-"));
-const fronts: Server[] = [];
+const fronts: { close: () => void }[] = [];
 let postgres: TestPostgres;
 let database: string;
 
@@ -34,26 +33,11 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-/** Answers the client's SSLRequest with yes, ends TLS with the certificate `leaf`, and passes the rest to Postgres. */
+/** The port of a front to Postgres that shows the certificate `leaf`. */
 async function behind(leaf: string): Promise<number> {
-  const front = createServer((client) => {
-    client.on("error", () => client.destroy());
-    client.once("data", () => {
-      client.write("S");
-      const secure = new TLSSocket(client, {
-        isServer: true,
-        cert: pki.pem(`${leaf}.crt`),
-        key: pki.pem(`${leaf}.key`),
-      });
-      const server = connect(postgres.port, postgres.host);
-      secure.on("error", () => server.destroy());
-      server.on("error", () => secure.destroy());
-      secure.pipe(server).pipe(secure);
-    });
-  });
+  const front = await postgresTlsFront(postgres, { cert: pki.pem(`${leaf}.crt`), key: pki.pem(`${leaf}.key`) });
   fronts.push(front);
-  await new Promise<void>((done) => front.listen(0, "127.0.0.1", done));
-  return (front.address() as AddressInfo).port;
+  return front.port;
 }
 
 /** Asks one question over the connection the settings give; the error's code when it is refused. */
