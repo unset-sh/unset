@@ -320,7 +320,9 @@ make the Secrets again from `material`, start OpenFGA on its old database and br
 [The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
 question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 
-**When you will not go back,** drop the database and the role, then delete what only OpenFGA used:
+**When you will not go back,** drop the database and the role, then delete what only OpenFGA used. Set the date for that at
+the switch: until then the database keeps the DIDs of members who delete their account
+([step 6 of the staging page](../staging/README.md#take-openfga-away)).
 
 ```sh
 ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -c "DROP DATABASE openfga" -c "DROP ROLE openfga"

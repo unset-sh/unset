@@ -682,12 +682,15 @@ anything.
 
 5. Deploy the release without OpenFGA, with web, indexer and API still stopped since the comparison. That ends the
    window. Then stop OpenFGA if its container is still there.
-6. Keep the `openfga` database and its secrets until you will not go back. Then:
+6. Keep the `openfga` database and its secrets until you will not go back. Set the date for that now and write it down with
+   the results: no deletion of an account reaches that database any more, so until it is dropped it keeps the DID of
+   everybody who had an account at the switch, also of those who delete it afterwards. On that date, by hand:
    - remove `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` in Coolify and `staging.env`; and `openfga-db-password`,
      `openfga-config.yaml`, `openfga-key`, `openfga.crt`, `openfga.key` and `openfga-ca.crt` in `STAGING_SECRETS_DIR`;
    - take a [backup](backup/README.md) and restore it into an empty Postgres, to know that it is whole without the
      `openfga` database. Backups made before still hold that database, until they are pruned after about 5 weeks;
-   - drop the `openfga` database, then the role of the same name.
+   - drop the `openfga` database, then the role of the same name. There is no going back after this. Deletions made since
+     the switch are complete once the last backup that holds the database is pruned.
 
 **Going back to the release with OpenFGA** means the one noted in step 2, no other. Its Compose file starts OpenFGA again
 on the old database, with the settings and secrets that step 6 keeps.
