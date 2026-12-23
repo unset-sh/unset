@@ -72,6 +72,8 @@ export async function finishPage(
     if (typeof tried === "object" && tried.again) left += 1;
   }
   const cards = moving.filter((each) => each.card !== WHOLE_PAGE && !pictures.includes(each));
+  // Asked again right before a card is public: copying its pictures can take long.
+  const opening: CardMoves = { ...withdrawn, mayOpen: () => active(did) };
   const tried = new Set<string>();
   for (const card of cards) {
     // `rehomeCards` closes it when its page is for fewer people, and opens nothing.
@@ -81,7 +83,7 @@ export async function finishPage(
       if (!(await finishDelete(withdrawn, did, card))) left += 1;
       continue;
     }
-    const result = await setCardVisibility(withdrawn, did, card.card, null, card.ownLevel, "retry");
+    const result = await setCardVisibility(opening, did, card.card, null, card.ownLevel, "retry");
     if (result.ok) done.push(result.narrowing ?? card);
     // The member deleted it meanwhile.
     else if (result.reason === "not_found") done.push(card);

@@ -974,6 +974,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     return (body.cards as Shown[]).map(textOf).toSorted();
   };
   /** One pass of the page job. */
+  let active = true;
   const finish = () => {
     locks = workerLockPool;
     const pass = levelTurns.run(owner, () =>
@@ -981,7 +982,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         {
           moves: {
             stores: cardStores,
-            files: pictureFiles({ public: open.image, private: closed.image }),
+            files: pictureFiles({ public: open.image, private: meanwhile.at("the picture's file", closed.image) }),
             narrowings,
             withdraw,
             expect: copies.expect,
@@ -990,7 +991,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           },
           pages,
           ...copies,
-          active: () => Promise.resolve(true),
+          active: async () => active,
           dropAvatar: dropAvatarIn(avatarStore),
         },
         owner,
@@ -1058,6 +1059,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     owes: async () => (await unpublished.owed(owner)) !== null,
     recorded: async () => (await stored.of(owner)).map((each) => [each.card, each.level, each.state]),
     finish,
+    /** Whether the member's account is active, as the page job is told. */
+    setActive: (now: boolean) => {
+      active = now;
+    },
     levelTimes,
     /** Takes every connection leases are asked for on, until the function it gives is called. */
     noLeases: async () => {
@@ -2830,6 +2835,27 @@ describe("a page opened while one of its cards is still being changed", () => {
     },
     60_000,
   );
+});
+
+test("the page job opens no card whose member's account stops being active while its pictures are copied", async () => {
+  const w = await world([
+    { rkey: SECRET, text: SECRET, picture: true },
+    { rkey: OTHER, text: OTHER },
+  ]);
+  await setPage(w, "followers");
+  await settle(w);
+  w.open.setDown(true);
+  await setCard(w, null);
+  w.open.setDown(false);
+  const path = `${PAGE_COLLECTION}/self`;
+  w.open.put(path, { ...w.open.records.get(path), visibility: "public" });
+  w.during("the picture's file", async () => w.setActive(false));
+  await w.finish();
+  expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(false);
+  expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+  w.setActive(true);
+  await settle(w);
+  expect(w.open.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
 });
 
 describe("a change to more people whose copies for an audience are late", () => {
