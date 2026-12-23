@@ -486,6 +486,10 @@ every request that writes. The end and the move are looked at after Postgres ans
 Without the lock a read stores, renews and deletes nothing. A session that cannot be restored is tried once in a view,
 and every read of that view over it fails alike; the next view tries again.
 
+Once a call's time is over, `pdsCall` begins no restore: it looks at the time again after Postgres said whose account it
+is, before it goes on with the session of a newer sign-in, and before a view's read is left to the library. A renewal
+that has already begun goes on without its caller, and what it brings is stored.
+
 Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
 

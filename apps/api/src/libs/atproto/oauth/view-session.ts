@@ -3,6 +3,7 @@
 // brought, while they are still the ones stored, so a view takes one turn. Without a turn nothing is renewed, stored or
 // deleted: whatever is not plainly the same is left to the library, under the lock.
 import type { OAuthSession, TokenSet } from "@atproto/oauth-client";
+import { changeTime, timeIsOver } from "../../../shared/change-time.ts";
 import type { UsedSet } from "./sign-in-lock.ts";
 
 /**
@@ -37,6 +38,9 @@ export function viewSession<V extends { readonly tokenSet: TokenSet }>(
     if (refresh === "auto" && last !== undefined && (await stillStored(last.version))) {
       if (lasts(last.value.tokenSet) && !moved(last.value)) return last.value.tokenSet;
     }
+    // The library may renew them, which nobody waits for any more.
+    const time = changeTime();
+    if (time !== undefined && timeIsOver(time)) throw new Error("the time is over");
     const tokenSet = await own.getTokenSet(refresh);
     held = used() ?? held;
     return tokenSet;

@@ -6,7 +6,7 @@
 // `DPoP-Nonce`) and an `invalid_token` once each (@atproto/oauth-client 0.11.1 fetch-dpop.js, oauth-session.js). An
 // operation gets two clients over the one session (PdsOperation in repo-record.ts); both take what OAuthSession is, a
 // fetchHandler.
-import { changeTime } from "../../../shared/change-time.ts";
+import { changeTime, timeIsOver } from "../../../shared/change-time.ts";
 import { Agent } from "@atproto/api";
 import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -151,9 +151,14 @@ function inTime(given: PdsContext | null): PdsContext | null {
   };
 }
 
-/** The request's deadline has fired. A function, so TypeScript keeps no narrowing of `aborted` across an await. */
-function spent(ctx: PdsContext | null): boolean {
-  return ctx?.deadline.aborted === true;
+/** The request's time is over. */
+const spent = (ctx: PdsContext | null): boolean => ctx !== null && timeIsOver(ctx);
+
+/** Throws once the time of the request `init` belongs to is over. */
+function throwIfSpent(init: RequestInit): void {
+  init.signal?.throwIfAborted();
+  const time = changeTime();
+  if (time !== undefined && timeIsOver(time)) throw new Error("the time is over");
 }
 
 /** `restored`, or that nothing was sent once `deadline` fires; a renewal it waits for goes on. */
@@ -230,7 +235,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       } catch (error: unknown) {
         if (!(error instanceof StoreError) || error.code !== "store.superseded") throw error;
         if (!(await sameAccount(did))) throw new Error("another account's sign-in", { cause: error });
+        throwIfSpent(init);
         send = requestsOn(await deps.attempt(() => restored(did, inView)));
+        throwIfSpent(init);
         return send(url, init);
       }
     };
@@ -296,6 +303,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       const same = await sameAccount(did).catch(warnOf(deps.log, "pds.account_unread"));
       if (same === undefined) return notSent;
       if (!same) return dead;
+      // Postgres may have answered late, and restoring can renew the grant. A renewal already asked for goes on, and what
+      // it brings is stored: its refresh token is spent.
+      if (spent(ctx)) return notSent;
       const restored = restore(did, inView);
       const session = await (ctx === null ? restored : beforeDeadline(restored, ctx.deadline));
       if ("kind" in session) return session;
