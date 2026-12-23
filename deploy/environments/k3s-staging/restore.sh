@@ -153,8 +153,11 @@ last_list() {
     echo "The last list of deleted accounts is saved"
   elif [[ ${RESTORE_WITHOUT_LAST_LIST:-} == yes ]]; then
     keep without-last-list yes
-    # The database in use does not answer, so it cannot say either who closed their page since (level-restore-cli.ts).
-    keep levels-from none
+    # Without that database nobody knows either who closed their page since (level-restore-cli.ts).
+    if ! pg postgres -d "$(kept was-database)" -c "SELECT count(*) FROM app.member" >/dev/null; then
+      keep levels-from none
+      echo "WITHOUT what the database in use knew: who closed their page since the backup has it open again. Tell all members" >&2
+    fi
     echo "WITHOUT a last list of deleted accounts, as RESTORE_WITHOUT_LAST_LIST says" >&2
   else
     stop "The last list of deleted accounts could not be saved, so members who left would come back. RESTORE_WITHOUT_LAST_LIST=yes goes on all the same"

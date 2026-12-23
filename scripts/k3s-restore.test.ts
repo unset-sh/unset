@@ -209,7 +209,18 @@ describe("a restore", () => {
     const asked = await restore(["start", "r2"], { failing: ["last-list"] }, { RESTORE_WITHOUT_LAST_LIST: "yes" });
     expect(asked.code).toBe(0);
     expect(asked.err).toContain("WITHOUT a last list");
-    expect(state().restore).toMatchObject({ "without-last-list": "yes", "levels-from": "none" });
+    // The list may have failed at the backup store alone: what the database in use knows of members' pages still counts.
+    expect(state().restore).toMatchObject({ "without-last-list": "yes", "levels-from": "unset_7" });
+  });
+
+  test("goes by the restored levels alone only when the database in use cannot be read", async () => {
+    const lost = { failing: ["last-list"], unreadable: "FROM app.member" };
+    const { code, err } = await restore(["start", "r1"], lost, { RESTORE_WITHOUT_LAST_LIST: "yes" });
+    expect({ code, err }).toMatchObject({
+      code: 0,
+      err: expect.stringContaining("who closed their page since") as string,
+    });
+    expect(state().restore).toMatchObject({ "levels-from": "none" });
   });
 
   test.each([
