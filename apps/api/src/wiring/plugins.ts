@@ -35,8 +35,8 @@ export function wirePlugins(
     log,
     guard,
     pool,
-    pluginDataLockPool,
-    pluginInstallLockPool,
+    ownStoreLockPool,
+    outerLockPool,
     queueValkey,
     authorizer,
     publicPages,
@@ -72,7 +72,7 @@ export function wirePlugins(
   const catalog = pluginStore && createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log);
   // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
   const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
-    withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work);
+    withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined ||
     catalog === undefined ||
@@ -98,7 +98,7 @@ export function wirePlugins(
           data: pluginData,
           serialize,
           serializeInstall: (key, work) =>
-            withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
+            withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, {
               keepAlive: true,
             }),
           // With Valkey, a member's places are counted across every API process.

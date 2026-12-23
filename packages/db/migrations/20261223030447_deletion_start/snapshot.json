@@ -4,8 +4,7 @@
   "dialect": "postgres",
   "id": "c3c30bce-7357-4619-8639-05da2f394cd4",
   "prevIds": [
-    "e471665d-108e-4d44-ba94-d8864e32e7ae",
-    "6663d482-004b-4ba7-a07c-ce40ed368eda"
+    "e471665d-108e-4d44-ba94-d8864e32e7ae"
   ],
   "footprints": [],
   "deltas": []

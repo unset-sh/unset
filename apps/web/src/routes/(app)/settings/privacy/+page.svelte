@@ -120,7 +120,8 @@
                 It is in effect now. Moving your cards takes a little longer. If a card needs a choice from you, the
                 editor asks you.
               {:else if form.unmoved}
-                {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
+                {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs a choice
+                from you, the editor asks you.
               {:else if form.late}
                 Cards for followers, friends or close friends may take a little longer to reach them. You don't have to
                 do anything.

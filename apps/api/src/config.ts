@@ -254,7 +254,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
   /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
-  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
+  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 3 }),
   ...sealFields,
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and

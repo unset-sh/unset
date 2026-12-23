@@ -101,6 +101,15 @@ describe("member rows", () => {
     expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
   });
 
+  test("nothing goes while a community grant was stored since the erasure took the others, so that one is revoked too", async () => {
+    const gone = await seed("j");
+    const erasure = await admin(
+      `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${gone.did}', now()) RETURNING since::text`,
+    );
+    await expect(createMemberRows(backend).forget({ ...gone, erasure })).rejects.toThrow("community grant");
+    expect(await countsOf(gone)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
+  });
+
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
     const [gone, other] = [await seed("d"), await seed("e")];
     const kept = (await seed("f")).did;

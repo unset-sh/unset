@@ -181,6 +181,9 @@ sequenceDiagram
     W->>P: Mark it finished, with the repo's revision
 ```
 
+For the whole page the record comes before the lease when another change has it (`level-turns.ts`), so closing a page
+never waits for an opening under way, and that opening stops.
+
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
 
@@ -215,7 +218,12 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - The copy left behind is deleted only while moving it again would make exactly the private copy
   (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
-  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`).
+  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`). A request works on a page for
+  at most five minutes. The cards it has not moved by then are left to the job in the same way, counted in `unmoved`.
+- The cards of a page closed to fewer people leave the repo in one commit, so other apps stop finding them at the same
+  moment. The space holds every private copy before that commit, so whatever stops it, each card is in one of the two
+  (`card-visibility.ts` `closeTogether`). A card with the member's own pictures, one with two versions and one with a
+  change of its own go one by one, and so does every card of a page opened to more people.
 - Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
   close friends could not be published. They are [owed](#copies-the-audiences-are-owed) by then, so the page job
   publishes them and nobody has to save again.
@@ -278,6 +286,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
+it was. Only the whole page's level holds before its turn (`level-turns.ts`).
 
 A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
 `pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
@@ -666,7 +676,8 @@ a sign-in holds the same turn from its callback to its session, so the two never
 process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
 one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
 turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
-only while that erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
+only while that erasure is on record, which a sign-in ends, and only once no community grant is left: one stored after
+the grants were revoked stops the try, and the next one revokes it (`member-rows.ts`). The erasure stops without the turn
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and the erasure is off record; no user at all means the erasure finished and the DID stays in

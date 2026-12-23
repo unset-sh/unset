@@ -58,7 +58,7 @@ if (import.meta.main) {
       log,
       pool,
       lockPool,
-      pageLockPool: lockPool,
+      memberServerLockPool: lockPool,
       sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),

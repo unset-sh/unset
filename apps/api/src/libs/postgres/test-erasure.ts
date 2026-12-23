@@ -7,6 +7,8 @@ export async function eraseRows(pool: Pool, member: Pick<ErasedMember, "did"> & 
   const [begun] = (await pool`
     INSERT INTO app.erasure_pending (did, next_at) VALUES (${member.did}, now() + interval '15 minutes')
     ON CONFLICT (did) DO UPDATE SET next_at = excluded.next_at RETURNING since::text AS id`) as { id: string }[];
+  // What revoking them does (group-host/revoke.ts).
+  await pool`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
   await createMemberRows(pool).forget({
     userId: crypto.randomUUID(),
     sessionIds: [],

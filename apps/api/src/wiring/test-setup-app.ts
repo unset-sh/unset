@@ -104,8 +104,17 @@ export async function startSetupApp(
     }),
   );
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
-  const { pages, copies, pageLease, finishPage } = wirePageCards(
-    { log, pool, lockPool, pageLockPool: lockPool, sessionStore, pdsCall, facts, publicProfiles },
+  const { pages, copies, pageLease, levelTurns, finishPage } = wirePageCards(
+    {
+      log,
+      pool,
+      lockPool,
+      memberServerLockPool: lockPool,
+      sessionStore,
+      pdsCall,
+      facts,
+      publicProfiles,
+    },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
   );
   /** The page job on a queue that runs what it is asked to at once. */
@@ -116,7 +125,7 @@ export async function startSetupApp(
       log,
       pool,
       lockPool,
-      pageLockPool: lockPool,
+      memberServerLockPool: lockPool,
       sessionStore,
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "0".repeat(40) }),
@@ -150,7 +159,7 @@ export async function startSetupApp(
     memberLists: { ensure: (...args) => following(ensure(...args)) },
     accountChecks: createAccountChecks(pool),
     page: {
-      runPageMutation: (...args) => following(pageLease.run(...args)),
+      runPageMutation: (...args) => following(levelTurns.run(...args)),
       settlePage: async (did) => void (await finishPage(did)),
       publishAudiences: copies.publish,
     },
@@ -181,7 +190,7 @@ export async function startSetupApp(
         pictures: { draft: () => Promise.resolve(undefined), upload: () => Promise.reject(new Error("no picture")) },
       }),
       pages,
-      audiences: { publish: copies.publish, withdraw: copies.withdraw, expect: copies.expect, run: pageLease.run },
+      audiences: { ...copies, run: pageLease.run, held: pageLease.held, choose: levelTurns.choose },
       trust: { ...testDeps().trust, newcomer: () => Promise.resolve(false) },
     }),
   );

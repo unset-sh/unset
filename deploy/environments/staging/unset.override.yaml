@@ -89,7 +89,7 @@ services:
       PG_USER: backend
       PG_PASSWORD_FILE: /run/secrets/pg_backend_password
       PG_AUTH_PASSWORD_FILE: /run/secrets/pg_backend_auth_password
-      PG_POOL_MAX: "10"
+      PG_POOL_MAX: "7"
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       SEAL_KEYRING_FILE: /run/secrets/seal_keyring
       WEB_ORIGIN: https://staging.unset.sh

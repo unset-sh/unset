@@ -100,7 +100,7 @@ export function wirePageJob(
   const { log, pool } = stores;
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
   const { publicRepos, hostStatus } = wirePublicRepos(guard, identity);
-  const { pageLease, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
+  const { pageLease, levelTurns, pageChanges, narrowings, unpublished, finishPage, confirmPage } = wirePageCards(
     {
       ...stores,
       publicRepos,
@@ -112,7 +112,7 @@ export function wirePageJob(
     log,
     pool,
     pageChanges,
-    pageLease,
+    pageLease: { held: pageLease.held, run: (did, ...work) => levelTurns.run(did as Did, ...work) },
     finishPage,
     confirmPage,
     unpublished,

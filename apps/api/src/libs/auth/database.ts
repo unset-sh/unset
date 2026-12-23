@@ -3,7 +3,7 @@
 // in as `backend_auth`, whose search_path is empty (migration 0002), so it sets `auth` for its own sessions; the schema
 // (@unset-sh/db/auth-schema) qualifies the tables with `auth` as well.
 import type { Connection } from "../postgres/config.ts";
-import { createDb, createPool, type Db, ping } from "../postgres/pool.ts";
+import { createDb, createPool, type Db, opensInFull, ping } from "../postgres/pool.ts";
 
 export type AuthDatabase = {
   readonly db: Db;
@@ -27,10 +27,13 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     // UTC as well as the role's own setting (migration 20261130032811); a session left in another zone shifts decoded times.
     settings: { search_path: "auth", TimeZone: "UTC" },
   });
+  const inFull = opensInFull([pool]);
   return {
     db: createDb(pool),
+    // As the main database's (libs/postgres/create.ts).
     ready: async () => {
       try {
+        await inFull();
         await ping(pool);
         return true;
       } catch {
