@@ -280,8 +280,11 @@ member removes the plugin or their account ends. With it on:
 
 ## Approving a plugin, and switching it off for everyone
 
-Two commands, run with the database login `plugin_operator`, which can add these rows and nothing else. Where that login
-has no password (`pg_plugin_operator_password` is not given to the migration), `PG_USER=migrator` does it too:
+The database login `plugin_operator` can add these rows and nothing else. Its password is in the file
+`pg_plugin_operator_password`, given to the migration. To take the login away again, remove that file and run the
+migration: the login then has no password. A session already open stays open.
+
+Two commands, run with that login, or with `PG_USER=migrator` where it has no password:
 
 - `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
   that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not

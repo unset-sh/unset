@@ -212,13 +212,19 @@ describe("role passwords against Postgres", () => {
     }
   });
 
-  test("a_role_whose_password_a_deployment_may_leave_out_is_skipped_without_its_file", async () => {
-    newPasswords(secrets, roster);
+  test("a_role_whose_password_a_deployment_leaves_out_has_none_and_nobody_logs_in_with_it", async () => {
+    const passwords = newPasswords(secrets, roster);
+    const operator = named("plugin_operator");
+    const sync = () => syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster });
+    expect((await sync()).ok).toBe(true);
+    expect(await holds(operator, passwords[operator] as string)).toBe(true);
     rmSync(join(secrets, "pg_plugin_operator_password"));
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toEqual({
-      ok: true,
-      roles: ["backend", "backend_auth", "door", "indexer"].map(named),
-    });
+    expect(await sync()).toEqual({ ok: true, roles: ["backend", "backend_auth", "door", "indexer"].map(named) });
+    const stored = await pg.sql("postgres", `SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = '${operator}'`);
+    expect(stored).toBe("t");
+    // Not made yet, it has none to take away.
+    const later = roster.map((role) => (role.name === operator ? { ...role, name: "nobody_here" } : role));
+    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster: later })).ok).toBe(true);
     rmSync(join(secrets, "pg_indexer_password"));
     expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toMatchObject({
       ok: false,

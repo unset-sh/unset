@@ -24,7 +24,7 @@ const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[
 export type RosterEntry = {
   readonly name: string;
   readonly passwordFrom: string;
-  /** A deployment may leave its password out: nobody logs in with the role there. */
+  /** A deployment may leave its password out: the role then has none, and nobody logs in with it. */
   readonly optional?: true;
 };
 
@@ -104,8 +104,8 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
 }
 
 /**
- * Sets every roster password, all or none: the roster is checked, every file read and every role found before the
- * first ALTER ROLE, and the statements run in one transaction. A second run at the same moment waits for this one.
+ * Sets every roster password, and takes it from an optional role whose file is not there, all or none: the roster is
+ * checked, every file read and every role found before the first ALTER ROLE, and the statements run in one transaction. A second run at the same moment waits for this one.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
   const roster = options.roster ?? ROSTER;
@@ -114,7 +114,7 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
   const roles = roster.filter((r) => r.optional !== true || existsSync(join(options.secretsDir, r.passwordFrom)));
   const passwords = readPasswords(roles, options.secretsDir);
   if (!(passwords instanceof Map)) return passwords;
-  if (roles.length === 0) return { ok: true, roles: [] };
+  const without = roster.filter((r) => !roles.includes(r)).map((r) => r.name);
 
   const client = new SQL({
     adapter: "postgres",
@@ -127,12 +127,15 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
     return await client.begin(async (tx): Promise<PasswordSyncResult> => {
       const names = roles.map((role) => role.name);
       const found = await tx<{ rolname: string }[]>`
-        SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ${tx(names)}`;
+        SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ${tx([...names, ...without])}`;
       const present = new Set(found.map((row) => row.rolname));
       const absent = names.find((name) => !present.has(name));
       if (absent) return { ok: false, reason: "role_absent", role: absent };
       // In one order everywhere, so two runs with other rosters never wait for each other in a circle.
-      for (const name of names.toSorted()) await tx.unsafe(lockRoleSql(name));
+      const emptied = without.filter((name) => present.has(name));
+      for (const name of [...names, ...emptied].toSorted()) await tx.unsafe(lockRoleSql(name));
+      // A file that is gone takes its password with it. Sessions already open stay.
+      for (const name of emptied) await tx.unsafe(`ALTER ROLE "${name}" PASSWORD NULL`);
       for (const name of names) {
         await tx.unsafe(alterRolePasswordSql(name, scramVerifier((passwords.get(name) as Secret).reveal())));
       }
