@@ -4,7 +4,7 @@ import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLOSE_RIGHTS, CLOSE_SPARE_DATABASES, LARGE_OBJECT_FUNCTIONS, LOCK_FUNCTIONS } from "./public-rights.ts";
-import { MIGRATIONS, migrate } from "./migrate.ts";
+import { MIGRATIONS } from "./migrate.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 import { migrationsDir } from "./migrations-dir.ts";
 import { schemaState } from "./schema-state.ts";
@@ -78,7 +78,12 @@ test("the same file run before the migration that grants the locks leaves the da
       write: () => undefined,
     });
     expect(
-      await migrate({ connection: { ...connection, password: postgres.migratorPassword }, ...MIGRATIONS, log }),
+      // In the helper's turn: the migrations change roles that every test file on this server shares.
+      await postgres.migrate({
+        connection: { ...connection, password: postgres.migratorPassword },
+        ...MIGRATIONS,
+        log,
+      }),
     ).toMatchObject({ ok: true });
     const state = await schemaState({
       connection: await postgres.connectionAs(database, "backend"),

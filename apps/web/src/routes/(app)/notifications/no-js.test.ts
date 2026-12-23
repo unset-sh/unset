@@ -86,4 +86,9 @@ test("without script, the reloaded page says how the answer went though the requ
     props: { data: { ...data, requests: [], request: null }, form } as unknown as Props,
   });
   expect(body).toContain("Request accepted.");
+  const kept = { answered: { did: DID, approved: false, waiting: true } };
+  const declined = render(Page, {
+    props: { data: { ...data, requests: [], request: null }, form: kept } as unknown as Props,
+  });
+  expect(declined.body).toContain("Request declined. They aren't told. We're still telling your data server.");
 });

@@ -31,7 +31,7 @@
         return update();
       }
       stepping = true;
-      const problem = (await confirmDialog?.ask(true)) ?? null;
+      const problem = (await confirmDialog?.ask("passkey")) ?? null;
       if (problem !== null) {
         prompt = problem;
         stepping = false;

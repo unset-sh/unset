@@ -2,16 +2,21 @@
 // credentials while the member signs in again on the other. The failed replica is stopped right before a delete it is
 // about to send, the new sign-in finishes, and the delete goes on. Only the authorization server, the PDS and the PLC
 // directory are stand-ins; the OAuth library, the stores, the locks and the browser sessions are real.
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
+import type { Identity } from "../libs/atproto/identity.ts";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
-import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { did, identity, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
+import { context } from "../libs/atproto/pds/space-client.ts";
+import { readAs } from "../libs/atproto/pds/view-reads.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
+import { inReadTime } from "../shared/change-time.ts";
+import { asOneView, viewMemo } from "../shared/one-view.ts";
 import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 import { until } from "./test-process.ts";
 
@@ -74,6 +79,8 @@ type Broken = {
   lock?: Error;
   /** While set, each write of credentials fails: before it reaches Postgres, or after, with its answer lost. */
   writes?: "before" | "after" | undefined;
+  /** How often the replica asked for a turn of a lock. */
+  turns?: number;
 };
 
 function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
@@ -85,6 +92,7 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
   const tagged = (strings: TemplateStringsArray, ...values: unknown[]) => unlessBroken(() => pool(strings, ...values));
   return Object.assign(tagged, {
     unsafe: (text: string, params: unknown[]) => {
+      if (part === "lock" && /insert into app\.work_lease/i.test(text)) broken.turns = (broken.turns ?? 0) + 1;
       if (part === "lock" || broken.writes === undefined || !/^\s*(insert|update)/i.test(text))
         return unlessBroken(() => pool.unsafe(text, params));
       const lost = () => Promise.reject(new Error("connection closed"));
@@ -95,7 +103,11 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
   }) as unknown as Pool;
 }
 
-async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
+async function replica(
+  pause?: ReturnType<typeof pauseAt>,
+  broken: Broken = {},
+  around: Pick<Identity, "oauth" | "knownPds"> = identity,
+) {
   const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
@@ -107,6 +119,7 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
       lockPool: breakable(lockPool, broken, "lock"),
     },
     server,
+    around,
   );
   return {
     ...grants,
@@ -304,6 +317,184 @@ for (const where of ["the same process", "another process"] as const) {
     });
   });
 }
+
+// The reads of one view go on with the credentials the first of them took a turn of the lock for, as long as those are
+// the ones stored.
+describe("a view of a page", () => {
+  /** One read of the member's server. */
+  const read = (on: Replica) =>
+    readAs(on.pdsCall, did, async (xrpc) => (await xrpc.com.atproto.server.getSession()).data.did);
+  /** Two reads side by side, `between`, and two more. */
+  const viewAround = (on: Replica, between: () => Promise<unknown>) =>
+    asOneView(async () => {
+      const before = await Promise.all([read(on), read(on)]);
+      await between();
+      return { before, after: await Promise.all([read(on), read(on)]) };
+    });
+  const fine = { kind: "ok", value: did } as const;
+  /** The access token of each such read that reached the member's server from now on. */
+  const sentFrom = () => {
+    const [sent, { answer }] = [[] as string[], server];
+    server.answer = (request) => {
+      if (request.url.endsWith("/xrpc/com.atproto.server.getSession"))
+        sent.push(request.headers.get("authorization")?.replace("DPoP ", "") ?? "none");
+      return answer(request);
+    };
+    return sent;
+  };
+
+  test("takes one turn of the lock for all its reads", async () => {
+    const counted: Broken = {};
+    const on = await replica(undefined, counted);
+    await on.signIn("first");
+    counted.turns = 0;
+    expect(await viewAround(on, async () => {})).toEqual({ before: [fine, fine], after: [fine, fine] });
+    expect(counted.turns).toBe(1);
+    // The next view keeps nothing of it.
+    await viewAround(on, async () => {});
+    expect(counted.turns).toBe(2);
+  });
+
+  test("without a pause between them, holds up no change of the member's on another replica", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("first");
+    let [views, over] = [0, false];
+    const viewing = Array.from({ length: 3 }, async () => {
+      while (!over) {
+        await viewAround(a, async () => {});
+        views += 1;
+      }
+    });
+    try {
+      for (let nth = 0; nth < 5; nth += 1) {
+        const [began, before] = [performance.now(), views];
+        await until(async () => views > before);
+        // As a removal works: a turn for the call, and one for each of its requests.
+        expect((await callAround(b, async () => {})).kind).toBe("ok");
+        expect(performance.now() - began).toBeLessThan(5_000);
+      }
+    } finally {
+      over = true;
+      await Promise.all(viewing);
+    }
+  }, 30_000);
+
+  test("takes a turn for each request that writes", async () => {
+    const counted: Broken = {};
+    const on = await replica(undefined, counted);
+    await on.signIn("first");
+    counted.turns = 0;
+    await asOneView(async () => {
+      await read(on);
+      const ctx = { ...context(), memo: viewMemo() ?? new Map() };
+      await on.pdsCall(ctx, did, (xrpc) => xrpc.com.atproto.server.requestEmailUpdate(), {
+        idempotent: true,
+      });
+    });
+    expect(counted.turns).toBe(2);
+  });
+
+  test.each(["the same process", "another process"])(
+    "sends nothing more once the member signed out everywhere, in %s",
+    async (where) => {
+      const a = await replica();
+      const b = where === "the same process" ? a : await replica();
+      await a.signIn("first");
+      const sent = sentFrom();
+      const out = () => grantOf(b).endIfLast(did, signedOut, AbortSignal.timeout(5_000));
+      const { before, after } = await viewAround(a, out);
+      expect(before).toEqual([fine, fine]);
+      expect(after.map(({ kind }) => kind)).not.toContain("ok");
+      expect(sent).toEqual(["at-1-0", "at-1-0"]);
+    },
+  );
+
+  test("goes on with the credentials of a sign-in on a second browser", async () => {
+    const [a, b] = [await replica(), await replica()];
+    await a.signIn("first");
+    const sent = sentFrom();
+    expect((await viewAround(a, () => b.signIn("second"))).after).toEqual([fine, fine]);
+    expect(sent).toEqual(["at-1-0", "at-1-0", "at-2-0", "at-2-0"]);
+    expect(await browsers()).toEqual(["first", "second"]);
+  });
+
+  test("goes on with what another process renewed", async () => {
+    const counted: Broken = {};
+    const [a, b] = [await replica(undefined, counted), await replica()];
+    await a.signIn("first");
+    const sent = sentFrom();
+    counted.turns = 0;
+    const renewed = async () => {
+      await expire(b);
+      await b.callPds();
+      sent.length = 0;
+    };
+    expect((await viewAround(a, renewed)).after).toEqual([fine, fine]);
+    expect(sent).toEqual(["at-1-1", "at-1-1"]);
+  });
+
+  test("renews credentials that are about to end", async () => {
+    const a = await replica();
+    await a.signIn("first");
+    const sent = sentFrom();
+    // They last an hour; the library renews what has less than ten seconds left.
+    const almostOver = async () => void setSystemTime(Date.now() + 3_595_000);
+    try {
+      expect((await viewAround(a, almostOver)).after).toEqual([fine, fine]);
+    } finally {
+      setSystemTime();
+    }
+    expect(sent).toEqual(["at-1-0", "at-1-0", "at-1-1", "at-1-1"]);
+  });
+
+  test("keeps what a renewal brings that was under way when the reader's time ended", async () => {
+    const a = await replica();
+    await a.signIn("first");
+    await expire(a);
+    const [spent, late] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    server.refreshed = async () => {
+      spent.resolve();
+      await late.promise;
+    };
+    const reading = inReadTime(
+      () => asOneView(() => read(a)),
+      () => "late",
+      1_000,
+    );
+    await spent.promise;
+    expect(await reading).toBe("late");
+    late.resolve();
+    await until(async () => (await a.sessionStore.get(did))?.tokenSet.access_token === "at-1-1");
+    expect((await a.callPds()).kind).toBe("ok");
+    expect(await browsers()).toEqual(["first"]);
+  });
+
+  test("asks anew where the member's server is once they are known to have moved", async () => {
+    let known: URL | undefined;
+    const a = await replica(undefined, {}, { oauth: identity.oauth, knownPds: () => known });
+    await a.signIn("first");
+    const sent = sentFrom();
+    const moved = async () => void (known = new URL("https://elsewhere.dev"));
+    expect((await viewAround(a, moved)).after).toEqual([fine, fine]);
+    // A renewal is what asks (oauth-client.ts `followingMoves`).
+    expect(sent.slice(2)).not.toContain("at-1-0");
+  });
+
+  test("renews credentials the server refuses before they end", async () => {
+    const a = await replica();
+    await a.signIn("first");
+    const { answer } = server;
+    // As a server that ended access tokens early: at-1-0 is refused from now on, its grant is not.
+    const refuseOld = async () => {
+      server.answer = async (request) =>
+        request.headers.get("authorization") === "DPoP at-1-0"
+          ? new Response("{}", { status: 401, headers: { "www-authenticate": 'DPoP error="invalid_token"' } })
+          : answer(request);
+    };
+    expect((await viewAround(a, refuseOld)).after).toEqual([fine, fine]);
+    expect(await browsers()).toEqual(["first"]);
+  });
+});
 
 test("a call that finds a third sign-in when it goes on with the second one's credentials asks to try again", async () => {
   // The credentials are read for the restore, the first request, the second, a new restore, and the second once more.

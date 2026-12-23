@@ -220,6 +220,11 @@ const EVENTS = [
   // A deletion's email warning was not sent (libs/auth/deletion-requests.ts): `requested` or `deleted` as kind, and
   // whether the mail server refused it or never answered as reason. No address.
   "account.deletion_mail_failed",
+  // A way to confirm was added, removed or replaced, and the member could not be told of it in the inbox, or by email
+  // (libs/auth/factor-notices.ts): what changed as kind, and for the email whether the mail server refused it or never
+  // answered as reason. No address.
+  "account.security_notice_failed",
+  "account.security_mail_failed",
   "agents.token_sweep_done",
   "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The

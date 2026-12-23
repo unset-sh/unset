@@ -15,6 +15,7 @@ import type { PdsContext } from "./pds-call.ts";
 import { failureOf } from "./record-store.ts";
 import { applyRecordWrites, latestCommit, loadRecord, type PdsCall } from "./repo-record.ts";
 import { publicRecords } from "./space-client.ts";
+import { forReads } from "./view-reads.ts";
 
 function context(until?: ReadUntil): PdsContext {
   return {
@@ -25,14 +26,15 @@ function context(until?: ReadUntil): PdsContext {
 }
 
 export function createCardRepo(pdsCall: PdsCall): CardRepo {
+  const readCall = forReads(pdsCall);
   return {
     async latestCommit(did) {
-      const result = await latestCommit(pdsCall, context(), did);
+      const result = await latestCommit(readCall, context(), did);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, ...result.value };
     },
     async loadPage(did, until) {
-      const result = await loadRecord(pdsCall, context(until), did, {
+      const result = await loadRecord(readCall, context(until), did, {
         collection: PAGE_COLLECTION,
         rkey: MAIN_PAGE,
       });
@@ -40,13 +42,13 @@ export function createCardRepo(pdsCall: PdsCall): CardRepo {
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
     async loadCard(did, rkey): Promise<CardLoad> {
-      const result = await loadRecord(pdsCall, context(), did, { collection: CARD_COLLECTION, rkey });
+      const result = await loadRecord(readCall, context(), did, { collection: CARD_COLLECTION, rkey });
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
     async listRecords(did, collection, until, clearEnd) {
-      const result = await pdsCall(
+      const result = await readCall(
         context(until),
         did,
         async (_agent, client) => {

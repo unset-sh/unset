@@ -16,6 +16,7 @@ import {
   DUE,
   type InTurn,
   LOOK,
+  type Looks,
   LOOKS,
   readFrom,
   RUN_MS,
@@ -94,8 +95,11 @@ export function createIndexComparison(deps: ComparisonDeps) {
   };
 }
 
-/** `ownHosts`: the hosts of our own PDS (`serverTurns`). */
-export function wireIndexComparison(deps: ComparisonDeps & { readonly ownHosts: readonly string[] }, jobs: JobsWiring) {
+/** `ownHosts`: the hosts of our own PDS (`serverTurns`). `looks`: when it looks for accounts due, `LOOKS` unless given. */
+export function wireIndexComparison(
+  deps: ComparisonDeps & { readonly ownHosts: readonly string[]; readonly looks?: Looks },
+  jobs: JobsWiring,
+) {
   const compare = createIndexComparison(deps);
   const inTurn: InTurn = serverTurns(deps.publicRepos, deps.ownHosts, async (did) => started?.enqueue(did));
   /** Asks for the accounts after `after`, up to `upTo`. Each the queue took is noted, so the next run begins behind it. */
@@ -134,7 +138,10 @@ export function wireIndexComparison(deps: ComparisonDeps & { readonly ownHosts: 
     name: "index-compare",
     timeoutMs: RUN_MS,
     concurrency: AT_ONCE,
-    sweeps: [{ id: EVERYONE, cron: "0 5 * * *" }, LOOKS],
+    sweeps: [
+      { id: EVERYONE, cron: "0 5 * * *" },
+      { id: DUE, ...(deps.looks ?? LOOKS) },
+    ],
     run: async (id, signal) => {
       signal.throwIfAborted();
       if (id === DUE) return askForDue(signal);

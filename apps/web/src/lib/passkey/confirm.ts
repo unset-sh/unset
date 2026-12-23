@@ -62,6 +62,13 @@ export type ConfirmMethods = {
   readonly backupCodes: number;
   readonly email: string | null;
 };
+/**
+ * Which ways an action takes: any the member has; `strong`, any but a code by email; or a passkey alone.
+ */
+export type Accepts = "any" | "strong" | "passkey";
+/** What a refused form's answer asks for (lib/server/confirm-methods.ts `stepUpFor`). */
+export const acceptsOf = (data: Record<string, unknown> | undefined): Accepts =>
+  data?.["strong"] === true ? "strong" : "any";
 export type CodeMethod = "authenticator" | "email" | "backup";
 
 /** Emails a code to the member's proven address (`?/confirmCodeSend`). Null once sent; otherwise the text to show. */

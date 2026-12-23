@@ -62,7 +62,13 @@ it still says. It then writes the page record.
 sign-in of someone who has agreed to the terms reads the page again, as does agreeing. What Tap missed is found once a
 day, after Tap was away and once it read a repo afresh, by comparing the index with each PDS; a page that cannot be compared, or that the index does
 not have, is read from its PDS instead. Until then unset goes by what it last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
-30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
+30 seconds at most, and is refused with their next request. The API holds to that with one time for the whole read of a page, a picture
+or what only a community's members may see: 22 seconds from before the first credential is asked for to the last look (`apps/api/src/shared/change-time.ts`
+`inReadTime`). When it is over the calls still under way are stopped, whatever comes later is thrown away, and the reader is told to try again.
+
+**The moment that decides.** Right before anyone but the owner is given cards or a picture, one statement in Postgres
+reads the owner's changes to fewer people, how the owner's account stands and how the reader's does. A change committed
+before it is in the answer. One committed after it applies to the next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
 **What one view asks members' servers.** For a public or signed-in page, in this order: whether the owner blocked the
@@ -72,7 +78,7 @@ people while the copies were read is not shown, and one that shows comes with th
 how long the answer takes does not tell someone that there are cards kept from them: the followers' and friends' spaces
 when the viewer's own side says so, and the space of the people chosen every time, as only the owner's side knows who is
 in it. A viewer the owner blocked is answered as a visitor, after fewer calls. One who measures closely could tell; that
-is accepted, as what they get already differs from what a member gets. A view restores each member's session once and
+is accepted, as what they get already differs from what a member gets. A view restores each member's session once, asks before each read that its credentials are still the ones stored, and
 looks for their private space once (`apps/api/src/shared/one-view.ts`). It keeps no record, no decision and no credential
 of a space for the next view.
 
@@ -106,6 +112,10 @@ leaves behind is in `apps/api/src/wiring/authz.integration.test.ts`.
 scripts and images to the app's own origin. A hidden button is never permission: every action is checked again by the
 API. Browser sessions and PDS credentials are separate: losing the grant leaves the member signed in and refuses
 whatever needs their PDS until they reconnect, and erasure ends both, the sessions first.
+
+A session alone does not change how its member confirms it's them: that takes a passkey, an authenticator code or a backup
+code once the member has one, never a mailed code, and the member is told in their other sessions and by mail
+([Ways to confirm](../apps/api/docs/domains.md#ways-to-confirm)).
 
 **Web to API.** Mutual TLS from one internal CA (`apps/api/src/config.ts`), then the member's session token as a
 bearer credential. Every product route names its resource and action, and `may()` (`apps/api/src/shared/authz`) decides,
@@ -186,7 +196,7 @@ PDS answers anyone directly until the public copy is deleted.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS,
-the indexer and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
+what reads it (the indexer or the API) and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
 Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
@@ -194,9 +204,16 @@ API has a second one, `backend_auth`, for Better Auth's tables, and `backend` ha
 the queue Valkey gives each its own ACL user. `backend` cannot write the index of public records, with
 one exception: it may say what a member's PDS has at a record that waits to be confirmed, which shows or deletes that
 record. The database takes its word for it, so whoever holds that login could show a waiting record that was deleted.
+Where the API reads the public records itself, today only on the
+[K3s staging](../deploy/environments/k3s-staging/README.md#who-reads-the-public-records), its process holds the `indexer`
+login and Tap's admin password as well. Whoever took over that process could then write the whole index. Requests still
+use `backend`, so a mistake in one of their statements cannot.
 
 ## Known gaps
 
+- A member who lost their passkey and has only the security email left cannot change their ways to confirm until recovery
+  ([decision 0004](decisions/0004-recovery-proves-identity-inside-unset.md)) is built.
+- A mailed code still confirms deleting the account at once, also for a member who has a passkey.
 - The API cannot tell which caller a client certificate names (P15). A certificate alone opens nothing private, which
   `apps/api/src/app-tests/door-certificate.test.ts` checks on every route.
   [Decision 0027](decisions/0027-the-chat-door-gets-its-own-api-listener.md) proposes a listener for each caller.

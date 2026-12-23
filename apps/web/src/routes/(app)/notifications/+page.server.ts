@@ -73,7 +73,7 @@ export const actions = {
     }
     const answered = await services().accounts.answer(member.token, did, answer === "approve", locals.deadline);
     if (!answered.ok) return fail(ERROR_CODES[answered.code].status, { error: shown(answered, cookies), did });
-    return { answered: { did, approved: answer === "approve" } };
+    return { answered: { did, approved: answer === "approve", ...(answered.waiting && { waiting: true }) } };
   },
   /** The bell opened: mark what it showed seen, and stay on the page the member is on. */
   seen: async ({ request, locals, cookies }) => {

@@ -116,7 +116,9 @@ What the package leaves open, the API adds:
   its `visit` gives one to a run that reads many records. The package's own cache holds a credential for as long as it is
   valid, up to an hour, so the reader does not use it.
 - **One deadline for a credential.** The tokens from the viewer's PDS and the requests to the space's host share 15
-  seconds. A read that waits for a credential waits no longer than its own 15 seconds.
+  seconds. A read that waits for a credential waits no longer than its own 15 seconds. All of them end with the request's
+  read or change they are part of (`shared/change-time.ts`): a page's cards are read eight at a time, and each batch
+  would otherwise get 15 seconds more.
 - **Whole listings.** The package's iterators end without an error at a repeated cursor and have no limit, so each page
   goes through `listing.ts`.
 - **Answers that say enough.** A successful answer without a valid CID or revision is an error, never "not there": a save
@@ -495,6 +497,19 @@ renewals out too and uses no connection while a member's server answers. Inside 
 takes its turn once however often the library asks. An `exclusive` scope's lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the turn went ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+
+**The reads of one view of a page take one turn** (`atproto/oauth/view-session.ts`, `atproto/pds/view-reads.ts`): the one
+their session is restored under. Each read then uses the credentials that turn brought, once it has asked Postgres that
+their version is still the one stored. A sign-out, an erasure, a renewal or a sign-in elsewhere changes or
+removes it, and the read goes the library's way, under the lock: it takes the new ones or sends nothing. So does a read
+when they end within 40 seconds, when the server refuses them, or when the member is known to have moved, and so does
+every request that writes. The end and the move are looked at after Postgres answered, as either can come meanwhile.
+Without the lock a read stores, renews and deletes nothing. A call made as such a read sends nothing but GETs (`readsOnly`). A session that cannot be restored is tried once in a view,
+and every read of that view over it fails alike; the next view tries again.
+
+Once a call's time is over, `pdsCall` begins no restore: it looks at the time again after Postgres said whose account it
+is, before it goes on with the session of a newer sign-in, and before a view's read is left to the library. A renewal
+that has already begun goes on without its caller, and what it brings is stored.
 
 Right before a refresh token is sent, a renewal asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
 ends the whole grant.
@@ -1094,11 +1109,12 @@ Two more parts are off by default.
 - **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. It does what
   `index-confirm` does as well, and takes its place. Without it nothing makes good what Tap never reported, and such a
   record or deletion waits for the account's next write or for ever.
-- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
-  with `TAP_URL` now**, until that move is decided (`libs/tap/api-reads.ts`). Both take the same lock, so one of them waits if both run.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. Only the
+  [K3s staging](../../../deploy/environments/k3s-staging/README.md#who-reads-the-public-records) sets them, and real members
+  need a decision first. Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
-  Each copy of the API uses two of that role's ten connections, and a third to read.
+  Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
   answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
   index has.

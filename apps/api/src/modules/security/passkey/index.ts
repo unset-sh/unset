@@ -83,10 +83,11 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
           description:
             "Wraps the passkey plugin's `auth.api.generatePasskeyRegistrationOptions`. `options` go to the browser's " +
             "`navigator.credentials.create` as they are; `ceremony` binds its answer to this start, once, for five " +
-            "minutes. Every passkey must verify its user. A member who has a passkey asserts one first " +
-            "(`POST /me/passkey-assertions`, within five minutes), else `passkey_required`. The first passkey needs " +
-            "a session signed in within ten minutes, else `sign_in_again`, as does any after a day (Better Auth's " +
-            "`freshAge`).",
+            "minutes. Every passkey must verify its user. A member who has a passkey or an authenticator app confirms " +
+            "with one, or with a backup code, within five minutes, else `strong_confirmation_required`; one who has " +
+            "only an email for codes confirms with a mailed code, else `passkey_required`. With no way to confirm it " +
+            "needs a session signed in within ten minutes, else `sign_in_again`, as does any after a day (Better " +
+            "Auth's `freshAge`).",
           tags: ["passkey"],
         },
       },
@@ -103,6 +104,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
             return status(401, problem(401, reason));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, reason));
           default:
             return unreachable(reason);
@@ -130,7 +132,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
             "Wraps the passkey plugin's `auth.api.verifyPasskeyRegistration`, which checks the authenticator's answer " +
             "against the started registration, web's origin and its host, and that it verified its user. " +
             "`passkey_refused`: it did not, or its attestation carries certificates, which registration does not ask " +
-            "for. `sign_in_again` and `passkey_required` are checked again here, as on the start.",
+            "for. Whether the member may add one is checked again here, as on the start.",
           tags: ["passkey"],
         },
       },
@@ -143,6 +145,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
             return status(401, problem(401, reason));
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, reason));
           case "ceremony_expired":
             return status(400, problem(400, reason));
@@ -211,8 +214,8 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
           summary: "Remove one of the caller's passkeys",
           description:
             "Wraps the passkey plugin's `auth.api.deletePasskey`. `sign_in_again`: the session started more than a " +
-            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. `passkey_required`: no passkey " +
-            "assertion in the last five minutes (`POST /me/passkey-assertions`). Removing the last one is " +
+            "day ago (Better Auth's `freshAge`), the same window as adding a passkey. " +
+            "`strong_confirmation_required`: as on adding one. Removing the last one is " +
             "allowed: the member then confirms a sensitive action by signing in again. Another member's passkey is " +
             "`not_found`.",
           tags: ["passkey"],
@@ -225,6 +228,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
             return status(204, undefined);
           case "sign_in_again":
           case "passkey_required":
+          case "strong_confirmation_required":
             return status(403, problem(403, result));
           case "not_found":
             return status(404, problem(404, result));

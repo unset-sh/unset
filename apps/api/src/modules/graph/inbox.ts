@@ -49,6 +49,7 @@ import {
   type Request,
   type SpaceReading,
   stateOf,
+  isYesTo,
 } from "./types.ts";
 
 /** How many inbox writers are named, and read, at once. */
@@ -538,17 +539,36 @@ export function createInbox(
     let unread = false;
     let cursor = fetched.cursor;
     const until = Date.now() + READ_BUDGET_MS;
+    /**
+     * Whether the member's yes to `writer` failed part way and only they can say it again: what they ended before still
+     * waits for their word, which keeps the graph job from finishing it (./ended.ts).
+     */
+    const approvedInVain = async (writer: Did) => {
+      const waits = over.some(
+        (each) =>
+          each.action === "end_friendship" && each.actor === me && each.other === writer && each.state === "conflict",
+      );
+      if (!waits) return false;
+      const jobs = await own.list(me, DELIVERY);
+      if (!jobs.ok) return fail(jobs.failure);
+      return jobs.value.some(({ value }) => isYesTo(value, writer));
+    };
     // What the notices lead to is written one after another, since each write is a commit to the member's own repo.
     const settle = async ({ writer, request, notices: left }: Left): Promise<Outcome> => {
       if (blocked.has(writer)) return OK;
       let asked: { createdAt: string; requestId: string | undefined } | undefined;
+      let again = false;
       const sentAt = request.ok ? field(request.value, "createdAt") : undefined;
       if (request.ok && typeof sentAt === "string" && field(request.value, "subject") === me) {
         const answered = await own.get(me, ANSWER, `friend:${writer}`);
         if (!answered.ok) return fail(answered.failure);
         const requestId = idOf(request.value);
         const [answer, today] = [answered.value?.value, now()];
-        if (!isAnswered(answer, request.value, today)) asked = { createdAt: sentAt, requestId };
+        const answeredNow = isAnswered(answer, request.value, today);
+        const vain = answeredNow ? await approvedInVain(writer) : false;
+        if (typeof vain !== "boolean") return vain;
+        again = vain;
+        if (!answeredNow || again) asked = { createdAt: sentAt, requestId };
         else if (unnamed(answer, request.value, today)) {
           const named = await own.put(me, ANSWER, `friend:${writer}`, {
             ...(answer as object),
@@ -582,7 +602,7 @@ export function createInbox(
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
       }
-      if (request.ok && !withdrawn(left, me, idOf(request.value))) {
+      if (request.ok && !again && !withdrawn(left, me, idOf(request.value))) {
         const carried = await friendships.carryResponse(me, writer, request.value);
         if (!carried.ok) return carried;
         if (carried.value) return OK;
@@ -596,7 +616,16 @@ export function createInbox(
       const taken = over.some(
         (each) => each.action === "end_friendship" && each.actor === writer && ofAttempt({ requestId }, each.attempt),
       );
-      if (!taken && !muted.has(writer) && admitted(writer))
+      // One they said no to while their server was away is answered with the next visit.
+      const declined = over.some(
+        (each) =>
+          each.action === "end_friendship" &&
+          each.actor === me &&
+          each.other === writer &&
+          each.state === "pending" &&
+          each.record?.declined === true,
+      );
+      if (!taken && !declined && !muted.has(writer) && admitted(writer))
         requests.set(writer, { did: writer, kind: "friend", createdAt: asked.createdAt });
       return OK;
     };

@@ -103,6 +103,8 @@ test("a friend request is answered; one of any other kind, such as an old follow
   expect(await posted("follow")).toMatchObject({ status: 400 });
   expect(answer).not.toHaveBeenCalled();
   expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true } });
+  answer.mockResolvedValue({ ok: true, waiting: true });
+  expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true, waiting: true } });
 });
 
 test("a session that ended sends the member to sign in", async () => {

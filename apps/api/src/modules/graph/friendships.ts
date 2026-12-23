@@ -28,6 +28,8 @@ import {
   ofAttempt,
   seenOf,
   STANDS,
+  nameOf,
+  isSeen,
 } from "./ended.ts";
 import { askElsewhere, isOwnPart } from "./own-part.ts";
 import {
@@ -59,6 +61,7 @@ import {
   type Outcome,
   type Read,
   type State,
+  isYesTo,
 } from "./types.ts";
 
 const peerOf = (record: unknown) => {
@@ -772,13 +775,18 @@ export function createFriendships({
    */
   async function finishEnd(ended: Ended): Promise<Outcome<Finished>> {
     const { actor: me, other } = ended;
+    const declined = ended.record?.declined === true;
     // As in `finishUnfollow`: an acceptance on its way would otherwise land after this found none.
     const settled = await own.refuseLate(me);
     if (!settled.ok) return fail(settled.failure);
+    const said = declined ? await finishNo(ended) : OK;
+    if (!said.ok) return said;
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const record = held.value?.value;
     const state = field(record, "state");
+    // A no is to the request, not to what the member has with them besides, such as a request of their own.
+    if (declined && ended.record?.at === "" && state !== "ended" && !isSeen(record, ended.record)) return DONE;
     if (state !== "ended" && madeElsewhere(record, ended)) {
       // Its record stays for the member to say, and nobody stays on the list for it: the other person may have written
       // the date or the id in it.
@@ -798,6 +806,97 @@ export function createFriendships({
     const spent = await spend(me, other);
     if (!spent.ok) return spent;
     return (await endings.update(ended, { state: "settling", attempt })) ? STANDS : fail("failed");
+  }
+
+  /**
+   * The no of `ended` (./removals.ts `decline`): the request is answered with it, and a yes from before it is taken back
+   * wherever it got to, as ending that friendship does.
+   */
+  async function finishNo(ended: Ended): Promise<Outcome> {
+    const { actor: me, other, askedAt } = ended;
+    const listed = await own.list(me, DELIVERY);
+    if (!listed.ok) return fail(listed.failure);
+    const jobs = listed.value.filter(({ value }) => field(value, "subject") === other);
+    const approvals = jobs.filter(
+      ({ value }) => isYesTo(value, other) && !madeSince(field(value, "createdAt"), askedAt),
+    );
+    const ends = jobs.filter(({ value }) => field(value, "kind") === "friend-ended");
+    const noted = await own.get(me, ANSWER, `friend:${other}`);
+    if (!noted.ok) return fail(noted.failure);
+    const last = field(noted.value?.value, "createdAt");
+    // One noted since is of this no as well, or of what they asked later.
+    if (typeof last !== "string" || madeSince(askedAt, last)) {
+      const answered = await own.put(
+        me,
+        ANSWER,
+        `friend:${other}`,
+        await noToAll(me, other, askedAt, field(approvals[0]?.value, "responseTo")),
+      );
+      if (!answered.ok) return fail(answered.failure);
+    }
+    const held = await own.get(me, FRIEND, other);
+    if (!held.ok) return fail(held.failure);
+    const record = held.value?.value;
+    for (const approval of approvals) {
+      // Said to a request, it took over the record another app made, which is for the member to decide about.
+      const takesOver =
+        ended.record?.at !== "" &&
+        field(record, "state") !== "ended" &&
+        madeElsewhere(record, ended) &&
+        sameAttempt(record, idOf(approval.value)) &&
+        idOf(record) !== field(approval.value, "responseTo");
+      const over = takesOver
+        ? await turnInto(me, other, approval)
+        : await endFriend(me, other, undefined, [approval, ...ends]);
+      if (!over.ok) return over;
+    }
+    return OK;
+  }
+
+  /** Says no where `approval` said yes, and ends nothing else. */
+  async function turnInto(me: Did, other: Did, approval: Job): Promise<Outcome> {
+    const responseTo = field(approval.value, "responseTo");
+    const id = typeof responseTo === "string" ? responseTo : undefined;
+    const job = await queue(me, other, DECLINED, now(), id, id, id, requestsOf(approval.value));
+    if (!job.ok) return job;
+    const said = await settle(me, job.key, job.value);
+    if (!said.ok) return said;
+    const off = await members.remove(me, FRIENDS, [other]);
+    if (!off.ok) return fail(off.failure);
+    const over = await own.remove(me, DELIVERY, approval.rkey);
+    return over.ok ? OK : fail(over.failure);
+  }
+
+  /** A no to all `other` asked until `askedAt`, and by name to the one in `me`'s inbox: from before, or `accepted` in vain. */
+  async function noToAll(
+    me: Did,
+    other: Did,
+    askedAt: string,
+    accepted: unknown,
+  ): Promise<Readonly<Record<string, unknown>>> {
+    const left = await readRequest(reader, me, other);
+    const lies = left.ok && field(left.value, "subject") === me ? left.value : undefined;
+    const meant =
+      !madeSince(field(lies, "createdAt"), askedAt) || (accepted !== undefined && nameOf(lies) === accepted);
+    const request = meant ? lies : undefined;
+    if (request !== undefined) await untell(me, other, requestEvent(me, other, idOf(request)), askedAt);
+    return {
+      $type: ANSWER,
+      subject: other,
+      kind: "friend",
+      answer: "denied",
+      createdAt: askedAt,
+      until: askedAt,
+      ...version(nameOf(request)),
+    };
+  }
+
+  /** The yes of `me`'s to `other` that is under way, by the friendship it makes; null for none. */
+  async function approving(me: Did, other: Did): Promise<Outcome<{ readonly id: string | undefined } | null>> {
+    const jobs = await own.list(me, DELIVERY);
+    if (!jobs.ok) return fail(jobs.failure);
+    const yes = jobs.value.find(({ value }) => isYesTo(value, other));
+    return { ok: true, value: yes === undefined ? null : { id: idOf(yes.value) } };
   }
 
   /** Marks the request `other` left in `me`'s inbox as answered, with a no. */
@@ -886,6 +985,8 @@ export function createFriendships({
       if (outcome.ok) await untell(me, other, requestEvent(me, other, incomingId), answeredAt);
       return outcome;
     };
+    // A yes that is under way has to be taken back first (./removals.ts `decline`).
+    if (!approved && jobs.value.some(({ value }) => isYesTo(value, other))) return fail("failed");
     if (existing) return answeredWith(await settle(me, existing.rkey, existing.value, watching));
     if (already) return answeredWith(OK);
     // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
@@ -1099,6 +1200,7 @@ export function createFriendships({
     carryResponse,
     carryOver,
     sendRequest,
+    approving,
   };
 }
 

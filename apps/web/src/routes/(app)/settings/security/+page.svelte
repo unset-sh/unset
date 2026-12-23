@@ -16,6 +16,7 @@
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
   import ConfirmDialog from "#lib/components/confirm/confirm-dialog.svelte";
   import ConfirmMethods from "#lib/components/confirm/confirm-methods.svelte";
+  import { type Accepts, acceptsOf } from "#lib/passkey/confirm.ts";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import { removalTarget } from "#lib/passkey/removal.ts";
   import { scopeSentence } from "#lib/agents/request.ts";
@@ -28,7 +29,7 @@
 
   let { data, form }: PageProps = $props();
   let confirmDialog = $state<ReturnType<typeof ConfirmDialog>>();
-  const ask = async (passkeyOnly = false) => (await confirmDialog?.ask(passkeyOnly)) ?? null;
+  const ask = async (accepts: Accepts = "any") => (await confirmDialog?.ask(accepts)) ?? null;
 
   /** Whether this browser can add one: script runs, and it has WebAuthn's JSON methods. */
   let supported = $state(false);
@@ -76,7 +77,7 @@
     }
     stepping = true;
     confirming = true;
-    const problem = await ask(passkeyOnly);
+    const problem = await ask(passkeyOnly ? "passkey" : acceptsOf(result.data));
     confirming = false;
     busy = false;
     if (problem !== null) {

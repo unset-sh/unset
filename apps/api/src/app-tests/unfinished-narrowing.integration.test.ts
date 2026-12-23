@@ -17,7 +17,7 @@ import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
 import { loosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
-import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
+import { type LastLooks, LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import { namedImages } from "../shared/documents/card-pictures.ts";
@@ -30,7 +30,7 @@ import { createProfileVisibility, type ProfileStore } from "../modules/profile/o
 import { dropAvatarIn } from "../modules/profile/operations.ts";
 import { chosenAvatar } from "../shared/records/profile.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../libs/atproto/bounded-fetch.ts";
 import { online } from "../libs/atproto/identity.fake.ts";
@@ -43,6 +43,7 @@ import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockNamespace, queuesFor, takePlace } from "../libs/postgres/lock.ts";
 import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createStandings } from "../libs/postgres/authorizer.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings, recordLevel } from "../libs/postgres/page-narrowings.ts";
@@ -116,7 +117,7 @@ let lockPool: Pool;
 /** The page job has lock connections of its own. */
 let workerLockPool: Pool;
 let indexer: Pool;
-let sql: (text: string) => Promise<unknown>;
+let sql: (text: string) => Promise<string>;
 let members = 0;
 
 beforeAll(async () => {
@@ -646,29 +647,19 @@ function memoryLevels(): Levels {
   };
 }
 
-/**
- * The two questions of the last look, with a change made once the first has its answer. Asked at the same time, the one
- * about the account is answered first.
- */
-function lastLook(mayOpen: PublicPages["mayOpen"], changes: Narrowings["of"]) {
+/** The last look, which reads one moment, with a change made right after that moment. */
+function changedAfter(lastLook: LastLooks["lastLook"]) {
   let change: (() => Promise<unknown>) | undefined;
-  let opening: ReturnType<PublicPages["mayOpen"]> | undefined;
-  const thenChange = async <T>(answer: T): Promise<T> => {
-    const made = change;
-    change = undefined;
-    await made?.();
-    return answer;
-  };
   return {
     plan: (made: () => Promise<unknown>) => {
-      [change, opening] = [made, undefined];
+      change = made;
     },
-    mayOpen: (member: Did) => (opening = mayOpen(member).then(thenChange)),
-    of: async (member: Did) => {
-      // Whoever asks both at once has asked the other by the next turn.
-      await null;
-      await opening;
-      return thenChange(await changes(member));
+    lastLook: async (owner: Did, reader: Did | undefined) => {
+      const seen = await lastLook(owner, reader);
+      const made = change;
+      change = undefined;
+      await made?.();
+      return seen;
     },
   };
 }
@@ -874,14 +865,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   const authorizer = {
     may: meanwhile.at("a decision", (...asked: Parameters<Authorizer["may"]>) => levels.authorizer.may(...asked)),
   };
-  const look = lastLook(
-    (member) =>
-      createPublicPages({
-        authorizer,
-        standings: createStandings(pool),
-      }).mayOpen(member),
-    stored.of,
-  );
+  const real = createPublicPages({ authorizer, standings: createStandings(pool) });
+  const look = changedAfter(stored.lastLook);
   const api = internalApi(
     testDeps({
       sessions: {
@@ -891,7 +876,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
         },
       },
       authorizer,
-      publicPages: { mayOpen: look.mayOpen },
+      publicPages: { mayOpen: (member) => real.mayOpen(member), readsAs: (reader) => real.readsAs(reader) },
       publicProfiles: {
         read: meanwhile.at("the page", (...asked: Parameters<typeof profiles.read>) => profiles.read(...asked)),
       },
@@ -901,8 +886,9 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
           const change = lease.held() ? turnBegan : undefined;
           if (change !== undefined) turnBegan = undefined;
           await change?.();
-          return look.of(member);
+          return stored.of(member);
         },
+        lastLook: look.lastLook,
       },
       dropAvatar: dropAvatarIn(avatarStore),
       shownLevel: (...asked) => profiles.shownLevel(...asked),
@@ -1010,8 +996,8 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     ask: (path: string, method?: string, body?: unknown) => ask(owner, path, method, body),
     askAs: (viewer: Viewer, path: string) => ask(VIEWERS[viewer], path),
     seen,
-    /** Makes `change` between the two questions of the next last look. */
-    duringLook: look.plan,
+    /** Makes `change` right after the moment the next last look reads. */
+    afterLook: look.plan,
     /** Makes `change` in the middle of the next request that gets this far. */
     during: (after: Moment, change: () => Promise<unknown>) => meanwhile.plan(after, change),
     /** Makes `change` once the next turn on the page has begun, before that turn writes anything. */
@@ -3475,17 +3461,42 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     expect([status, body.cards]).toEqual([404, undefined]);
   });
 
-  test("gives nothing of a page closed before the last look, when the account is deleted in the middle of it", async () => {
+  test("gives nothing of a page closed before the last look, when the account is deleted right after it", async () => {
     const w = await world(PLAIN);
     const deleted: number[] = [];
     const close = async () => {
       const closed = await setPage(w, "only-me");
-      w.duringLook(async () => deleted.push((await forget(w)).status));
+      w.afterLook(async () => deleted.push((await forget(w)).status));
       return closed;
     };
     const { status, body } = await readDuring(w, "a decision", close, () => profileOf(w, "visitor"));
     expect(deleted).toEqual([200]);
     expect([status, body.cards]).toEqual([404, undefined]);
+  });
+
+  test("gives nothing for members to a reader whose account became inactive while it was read", async () => {
+    const w = await world(WITH_PRIVATE);
+    expect(await w.seen("stranger")).toEqual([OTHER, SECRET].toSorted());
+    await signUp(sql, VIEWERS.stranger);
+    const suspend = async () => {
+      await sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+        VALUES ('${VIEWERS.stranger}', 'stranger.test', false, 'suspended', now())`);
+      return { status: 200 };
+    };
+    try {
+      const { status, body } = await readDuring(w, "a decision", suspend, () => profileOf(w, "stranger"));
+      expect([status, textsOf(body)]).toEqual([200, [SECRET]]);
+    } finally {
+      await sql(`DELETE FROM appview.account WHERE did = '${VIEWERS.stranger}'`);
+    }
+  });
+
+  test("is given when the page closes right after the last look, and not to the next request", async () => {
+    const w = await world(PLAIN);
+    w.afterLook(() => setPage(w, "only-me"));
+    const { status, body } = await profileOf(w, "visitor");
+    expect([status, (body.cards as unknown[]).length]).toEqual([200, PLAIN.length]);
+    expect(await w.seen("visitor")).toEqual([]);
   });
 
   test.each(["page_narrowing", "account_leaving"])("gives nothing when app.%s cannot be asked again", async (table) => {

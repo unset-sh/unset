@@ -131,12 +131,18 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
    * Records that `me` ends each of `actions` with `other`. Null when that failed, or either ended something after
    * `since`, when given: what was asked for later holds then.
    */
-  async function begin(actions: readonly EndedAction[], me: Did, other: Did, since?: string): Promise<Begun | null> {
+  async function begin(
+    actions: readonly EndedAction[],
+    me: Did,
+    other: Did,
+    since?: string,
+    known: Readonly<Partial<Record<EndedAction, Seen>>> = {},
+  ): Promise<Begun | null> {
     const askedAt = now();
     // Unread, only what is older than the ask counts as meant.
     const see = async (action: EndedAction) =>
       // ast-grep-ignore: no-silent-catch
-      [action, await finishers[action].see?.(me, other).catch(() => undefined)] as const;
+      [action, known[action] ?? (await finishers[action].see?.(me, other).catch(() => undefined))] as const;
     const meant = await within(Promise.all(actions.map(see)), MEANT_PATIENCE_MS, []);
     const ask = { actor: me, other, actions, askedAt, records: Object.fromEntries(meant) };
     return ended.begin(since === undefined ? ask : { ...ask, since }).catch(() => null);
@@ -210,5 +216,29 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
       return begun === null ? fail("failed") : complete(begun, me, turns(other));
     };
 
-  return { finishAll, settleAll, finishFirst, settled, begin, complete, remove };
+  /**
+   * A no to `other`'s request that cannot simply be written: a yes of the member's is still under way, or their server is
+   * away. It is recorded and finished as the end of a friendship is, so it holds at once, also against the graph job. What
+   * an earlier end waits for is kept with it.
+   */
+  const decline =
+    (turns: (other: Did) => Turns) =>
+    async (me: Did, other: Did, yes: string | undefined): Promise<Outcome<Removed>> => {
+      const action = "end_friendship";
+      const before = await standing({ actor: me, other, action }).catch(() => null);
+      if (before === null) return fail("failed");
+      const meant =
+        before === undefined
+          ? { at: "", ...(yes === undefined ? {} : { id: yes }) }
+          : (before.record ?? { at: before.askedAt });
+      const begun = await begin([action], me, other, undefined, { [action]: { ...meant, declined: true } });
+      if (begun === null) return fail("failed");
+      const done = await complete(begun, me, turns(other));
+      // The no is through; what is left is what waited before it.
+      const waits =
+        done.ok && done.value.waiting && (await standing({ actor: me, other, action }))?.state !== "conflict";
+      return done.ok ? { ok: true, value: { waiting: waits } } : done;
+    };
+
+  return { finishAll, settleAll, finishFirst, settled, begin, complete, remove, decline };
 }

@@ -65,11 +65,19 @@ export const PasskeyRefused = {
 /**
  * Adding, renaming or removing a passkey needs a session signed in within the day (Better Auth's `freshAge`). Adding
  * one when the member has one, renaming or removing one also needs a confirmation from the last five minutes
- * (`passkey_required`); the first passkey needs a sign-in from the last ten minutes (`sign_in_again`).
+ * (`passkey_required`), which to add or remove one may not be a mailed code when the member has more
+ * (`strong_confirmation_required`); with no way to confirm it needs a sign-in from the last ten minutes
+ * (`sign_in_again`).
  */
 export const ChangeRefused = {
   ...PasskeyRefused,
-  403: Problem(403, ["untrusted_origin", "forbidden", "sign_in_again", "passkey_required"]),
+  403: Problem(403, [
+    "untrusted_origin",
+    "forbidden",
+    "sign_in_again",
+    "passkey_required",
+    "strong_confirmation_required",
+  ]),
 } as const;
 /** Asserting needs a passkey to assert with. */
 export const AssertRefused = {
