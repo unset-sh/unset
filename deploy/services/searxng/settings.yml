@@ -65,3 +65,5 @@ plugins:
     active: true
   searx.plugins.unset_engine_limit.SXNGPlugin:
     active: true
+  searx.plugins.unset_private_log.SXNGPlugin:
+    active: true

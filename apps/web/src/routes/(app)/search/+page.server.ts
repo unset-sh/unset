@@ -19,8 +19,10 @@ import {
 import type { PageServerLoad } from "./$types";
 import type { Preferences } from "#lib/server/accounts/index.ts";
 
-// These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs.
-const mediaPath = (path: string) => `${resolve("/(app)/search/media")}?${new URLSearchParams({ path })}`;
+// These are SearXNG-signed /image paths validated by API, not arbitrary fetch URLs. While a page renders, resolve()
+// answers relative to the request ("./search/media"), and a picture is shown from an absolute path only (media-path.ts).
+const mediaPath = (path: string, page: URL) =>
+  `${new URL(resolve("/(app)/search/media"), page).pathname}?${new URLSearchParams({ path })}`;
 
 export const load = (async ({ url, locals, cookies }) => {
   const query = queryOf(url) ?? "";
@@ -118,7 +120,7 @@ export const load = (async ({ url, locals, cookies }) => {
   // the member.
   const results = found.results.map(({ thumbnailProxy, previewProxy, ...result }, index) => {
     const relayed = (path: string | undefined) =>
-      capabilities.media && path !== undefined ? mediaPath(path) : undefined;
+      capabilities.media && path !== undefined ? mediaPath(path, url) : undefined;
     const thumbnail = relayed(thumbnailProxy);
     const preview = relayed(previewProxy);
     return {

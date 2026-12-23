@@ -29,7 +29,7 @@ const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES|components" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|plugin-source|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
   *"get deployment/"*"spec.replicas"*) printf 2 ;;
   *"get deployment/api --ignore-not-found"*plugin-source*) [[ \${FAKE_PLUGINS:-} != unread ]] || exit 1; printf %s "\${FAKE_PLUGINS:-}" ;;
   *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
@@ -63,6 +63,8 @@ case "$*" in
   *"logs "*"job-name=authz-compare"*) echo "$FAKE_COMPARED" ;;
   *"get job "*) printf 1 ;;
   *"logs job/"*) echo "PDS_LEXICON_AUTHORITY_DID=did:plc:x"; printf '%064d\\n' 1 ;;
+  *"get secret mail-relay "*) [[ \${FAKE_MAIL:-} != unread ]] || exit 1; printf %s "\${FAKE_MAIL:-}" ;;
+  *"get secret mail "*) printf %s "\${FAKE_OUTSIDE:-}" ;;
   *"get secret material -o json"*) echo "\${FAKE_MATERIAL:-}" ;;
 esac
 `;
@@ -146,6 +148,7 @@ const SCRIPTS = [
   "compare-openfga.sh",
   "secrets.sh",
   "network-test.sh",
+  "public-egress-test.sh",
   "exposure-test.sh",
   "postgres-log-test.sh",
 ];
@@ -479,6 +482,77 @@ test("deploy.sh changes nothing for a commit that still runs a plugin worker, wh
   expect(code).not.toBe(0);
   expect(err).toContain("runs plugin-worker");
   expect(changes()).toEqual([]);
+});
+
+describe("search", () => {
+  const PARTS = "deployment/searxng deployment/smokescreen";
+
+  test("is waited for in a release that has it", async () => {
+    alsoRuns("searxng");
+    expect((await deployBeside(LOCKS)).code).toBe(0);
+    for (const each of PARTS.split(" ")) expect(at(`rollout status ${each} `), each).toBeGreaterThan(at("phase=app "));
+    expect(at("delete deployment/searxng")).toBe(-1);
+  });
+
+  test("and its way to the internet are gone before a release without it starts", async () => {
+    expect((await deployBeside(LOCKS)).code).toBe(0);
+    for (const gone of [`delete ${PARTS} `, "networkpolicy/searxng networkpolicy/smokescreen "]) {
+      expect(at(gone), gone).toBeGreaterThan(-1);
+      expect(at(gone), gone).toBeLessThan(at("phase=config "));
+    }
+    expect(at("rollout status deployment/searxng")).toBe(-1);
+  });
+});
+
+describe("mail to the outside", () => {
+  const RULE = "delete networkpolicy/mailpit-outside";
+  const ON = "components: [../../mail]";
+
+  test("is off, and its network rule gone, while nobody gave a provider", async () => {
+    expect((await deployBeside(LOCKS)).code).toBe(0);
+    expect(at(ON)).toBe(-1);
+    expect(at(RULE)).toBeGreaterThan(-1);
+    expect(at(RULE)).toBeLessThan(at("phase=config "));
+  });
+
+  test("is part of what is applied once its Secret is there", async () => {
+    alsoRuns("mailpit-outside");
+    expect((await deployBeside(LOCKS, undefined, undefined, { FAKE_MAIL: "secret/mail-relay" })).code).toBe(0);
+    expect(at(ON)).toBeGreaterThan(-1);
+    expect(at(RULE)).toBe(-1);
+  });
+
+  test("stops a deployment that cannot tell whether it is on", async () => {
+    const { code, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_MAIL: "unread" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("Could not read whether mail goes out");
+    expect(changes()).toEqual([]);
+  });
+
+  const outside = (values: Record<string, string>) =>
+    JSON.stringify({ data: Object.fromEntries(Object.entries(values).map(([name, value]) => [name, btoa(value)])) });
+  const values = { url: "smtps://u:p@smtp.example.org", from: "s@example.org", recipients: "one@example.org\n" };
+  const material = { FAKE_MATERIAL: '{"data":{}}', FAKE_APPLY: "0" };
+
+  test("secrets.sh gives Mailpit what it needs from the operator's three values", async () => {
+    const { code, out, err } = await run(script("secrets.sh"), { ...material, FAKE_OUTSIDE: outside(values) });
+    expect({ code, err }).toEqual({ code: 0, err: "" });
+    expect(at("create secret generic mail-relay -n unset --from-file=relay.json=")).toBeGreaterThan(-1);
+    expect(at("delete secret mail-relay")).toBe(-1);
+    expect(out).not.toContain("example.org");
+  });
+
+  test("secrets.sh stops at a list it cannot take, and takes Mailpit's settings away when the values are gone", async () => {
+    const wrong = await run(script("secrets.sh"), {
+      ...material,
+      FAKE_OUTSIDE: outside({ ...values, recipients: "" }),
+    });
+    expect(wrong.code).not.toBe(0);
+    expect(wrong.err).toContain("recipients: ");
+    expect(at("create secret generic mail-relay")).toBe(-1);
+    expect((await run(script("secrets.sh"), material)).code).toBe(0);
+    expect(at("delete secret mail-relay --ignore-not-found")).toBeGreaterThan(-1);
+  });
 });
 
 describe("going back to a release with OpenFGA", () => {
