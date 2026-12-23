@@ -32,6 +32,7 @@ export function wirePublicIndex(
   );
   const reader = createIndexReader({
     log,
+    guard,
     pool,
     lockPool,
     url: new URL(TAP_URL),
