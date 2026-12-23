@@ -16,13 +16,13 @@ import { createProfileLevels } from "./authorizer.ts";
 import { createDiscoverabilityStore } from "./discoverability-store.ts";
 import { createGraphDue } from "./graph-due.ts";
 import { createGroupGrantStores } from "./group-grants.ts";
-import { createMemberRows } from "./member-rows.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPageUnpublished } from "./page-unpublished.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUp } from "./test-account.ts";
+import { eraseRows } from "./test-erasure.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { createTrustStore } from "./trust-store.ts";
 
@@ -243,7 +243,7 @@ describe.each(WRITES)("$name", (each) => {
     let erased: Promise<unknown> | undefined;
     await poolOf(each).begin(async (tx) => {
       await each.write(within(tx), userId);
-      erased = createMemberRows(backend).forget(memberOf(userId));
+      erased = eraseRows(backend, memberOf(userId));
       await settledOrWaiting(erased);
     });
     await erased;
@@ -255,7 +255,7 @@ describe.each(WRITES)("$name", (each) => {
     await each.before?.(userId);
     let written: Promise<unknown> | undefined;
     await backend.begin(async (tx) => {
-      await createMemberRows(within(tx)).forget(memberOf(userId));
+      await eraseRows(within(tx), memberOf(userId));
       written = refusable(each.write(poolOf(each), userId));
       await settledOrWaiting(written);
     });

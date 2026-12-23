@@ -38,6 +38,7 @@ const PICTURES = {
   scope_missing: "profile.sign_in_again",
   forbidden: "profile.forbidden",
   authorization_unavailable: "service.unavailable",
+  busy: "page.busy",
   pds_unreachable: "pictures.unavailable",
   failed: "pictures.unavailable",
   not_found: "pictures.not_found",

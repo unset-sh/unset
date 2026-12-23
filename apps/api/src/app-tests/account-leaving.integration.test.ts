@@ -3,6 +3,7 @@
 // communities' hosts, the plugins' store and the authorization engine stand in (test-account-api.ts).
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import type { ErasureStep } from "../modules/account/erasure.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { outside, startAccountApi } from "../wiring/test-account-api.ts";
@@ -67,6 +68,13 @@ async function namedIn(did: Did): Promise<string[]> {
   return found.toSorted();
 }
 
+/** `api` is killed, and what it held is free again, as it is once its leases run out. */
+async function dead(api: Api): Promise<void> {
+  await api.kill();
+  running.splice(running.indexOf(api), 1);
+  await admin(END_LEASES);
+}
+
 /** A deletion that stopped dead after `step`, with the two browsers its member had, and the copy that took over. */
 async function killedAfter(step: ErasureStep) {
   const first = await start(step);
@@ -75,8 +83,7 @@ async function killedAfter(step: ErasureStep) {
   // Never answered: the process that would is gone.
   void first.deleteAccount(asking).catch(() => undefined);
   await first.stopped;
-  await first.kill();
-  running.splice(running.indexOf(first), 1);
+  await dead(first);
   return { api: await start(), asking, other };
 }
 
@@ -110,8 +117,7 @@ describe.each(STEPS)("a deletion killed after the step %s", (step) => {
     const again = await start(step);
     void again.finishDeletions().catch(() => undefined);
     await again.stopped;
-    await again.kill();
-    running.splice(running.indexOf(again), 1);
+    await dead(again);
     expect(await (await start()).finishDeletions()).toBe(1);
     expect(await namedIn(MEMBER)).toEqual([]);
   });

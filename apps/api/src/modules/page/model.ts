@@ -54,7 +54,7 @@ export const CardMissing = Problem(404, ["not_found"]);
 export const PageRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
@@ -98,5 +98,5 @@ export const NewPictureRefused = {
   404: Problem(404, ["image_draft_missing"]),
   409: Problem(409, ["conflict"]),
   502: Problem(502, ["record_invalid", "failed"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "unavailable"]),
 } as const;

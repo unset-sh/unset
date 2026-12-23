@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "./shared/identity/index.ts";
+import { LockError } from "./libs/postgres/lock.ts";
+import { LeaseError } from "./libs/postgres/work-lease.ts";
 import { createLogger } from "./shared/log/index.ts";
 import { routeAuthz } from "./shared/http/route-guards.ts";
 import { internalApi } from "./app.ts";
@@ -27,6 +29,44 @@ describe("every refusal is an RFC 9457 problem document", () => {
       status: 404,
       code: "not_found",
     });
+  });
+
+  test("a page another change keeps busy is 503 busy with a time to try again, and is no error of ours", async () => {
+    const lines: string[] = [];
+    const write = (line: string) => void lines.push(line);
+    const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write });
+    const yes = async () => true;
+    const failing = (error: Error) =>
+      internalApi(
+        testDeps({
+          sessions: {
+            current: async () => ({ did: parseDid(`did:plc:${"a".repeat(24)}`) as Did, expiresAt: new Date() }),
+          },
+          authorizer: { may: async () => "allow" },
+          audiences: { publish: yes, withdraw: yes, expect: yes, run: () => Promise.reject(error) },
+        }),
+        log,
+      ).handle(
+        new Request("http://backend/me/page", {
+          method: "PATCH",
+          headers: { authorization: "Bearer token", "content-type": "application/json" },
+          body: JSON.stringify({ visibility: "public" }),
+        }),
+      );
+    for (const late of [new LeaseError("lease.busy"), new LockError("lock.timeout")]) {
+      const busy = await failing(late);
+      expect([busy.status, busy.headers.get("retry-after")]).toEqual([503, "2"]);
+      expect(await problemOf(busy)).toEqual({
+        type: "about:blank",
+        title: "Service Unavailable",
+        status: 503,
+        code: "busy",
+      });
+    }
+    expect(lines).toEqual([]);
+    const down = await failing(new LeaseError("lease.unavailable"));
+    expect([down.status, down.headers.get("retry-after")]).toEqual([500, null]);
+    expect(lines).toHaveLength(1);
   });
 
   test("a body that is not JSON is 400 invalid_request on a route that parses one", async () => {

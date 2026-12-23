@@ -16,7 +16,10 @@ server.refreshed = async () => {
   process.stdout.write("spent\n");
   await Bun.sleep(Number(process.env.GRANTS_SLOW_MS));
 };
-const grants = await memberGrants({ pool: pool("grants"), lockPool: pool("grants-lock") }, server);
+const grants = await memberGrants(
+  { pool: pool("grants"), lockPool: pool("grants-lock"), signInLockPool: pool("grants-sign-in") },
+  server,
+);
 serve(
   createServer(testDeps(), silent),
   () => Promise.resolve(true),

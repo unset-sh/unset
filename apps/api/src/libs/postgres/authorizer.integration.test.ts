@@ -10,7 +10,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { countProfileLevels, createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import { createMemberRows } from "./member-rows.ts";
+import { eraseRows } from "./test-erasure.ts";
 import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
@@ -36,7 +36,7 @@ const VISITOR = principalOf(null);
 let made = 0;
 const newDid = () => parseDid(`did:plc:${"abcdefghijklmnopqrstuvwxyz"[made++] ?? ""}${"a".repeat(23)}`) as Did;
 const record = async (did: Did, level: ProfileVisibility, on = levels) => on.record(did, level, await on.readingNow());
-const forget = (did: Did) => createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+const forget = (did: Did) => eraseRows(pool, { did });
 /** A member who signed in and whose page is recorded at `level`. */
 async function member(level?: "public" | "signed-in" | "owner-only"): Promise<Did> {
   const did = newDid();

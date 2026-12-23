@@ -4,6 +4,7 @@ import { isDevOrTest } from "@unset-sh/server-kit";
 import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { createMemberRecordsCleanup, createSpaceFinder } from "../libs/atproto/pds/space-repo.ts";
 import {
   createAccounts,
@@ -53,9 +54,9 @@ export function wireAuth(
     config,
     log,
     pool,
-    lockPool,
     erasureLockPool,
     deletionLockPool,
+    confirmationLockPool,
     authDatabase,
     pdsCall,
     facts,
@@ -83,6 +84,7 @@ export function wireAuth(
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: createGroupGrantRevocation({
           grants: groupGrants,
@@ -122,7 +124,7 @@ export function wireAuth(
     log,
   });
   const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
+    withAdvisoryLock({ pool: confirmationLockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
@@ -181,7 +183,7 @@ export function wireAuth(
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
       accounts: createAccounts(auth, log, signInLock.exclusive),
-      clearRecords: createMemberRecordsCleanup(pdsCall),
+      clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {
           const sent = await notify(

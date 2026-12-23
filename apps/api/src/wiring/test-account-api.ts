@@ -10,11 +10,11 @@ import { createAccounts, createAuth, createAuthDatabase, createSessions } from "
 import { createErasureRetry, createUserErasure } from "../libs/auth/user-erasure.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createRequestLock } from "../libs/postgres/lock.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
+import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
-import { type ErasedMember, type ErasureStep, eraseMember } from "../modules/account/erasure.ts";
+import { type ErasureStep, eraseMember, type MemberRows } from "../modules/account/erasure.ts";
 import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 
@@ -35,6 +35,7 @@ export const outside = {
 export async function startAccountApi(postgres: TestPostgres, database: string, stopAfter?: ErasureStep) {
   const backend = await postgres.connectAs(database, "backend");
   const locks = await postgres.connectAs(database, "backend");
+  const turns = await postgres.connectAs(database, "backend");
   const authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
@@ -43,17 +44,18 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   const stopped = Promise.withResolvers<void>();
   /** `work` as a step of a deletion; the copy goes no further than the one it stops after. */
   const step =
-    <A extends unknown[]>(name: ErasureStep, work: (...args: A) => unknown) =>
-    async (...args: A): Promise<void> => {
-      await work(...args);
-      if (name !== stopAfter) return;
+    <A extends unknown[], T>(name: ErasureStep, work: (...args: A) => T | Promise<T>) =>
+    async (...args: A): Promise<T> => {
+      const answer = await work(...args);
+      if (name !== stopAfter) return answer;
       stopped.resolve();
-      await new Promise(() => undefined);
+      return new Promise<never>(() => undefined);
     };
 
   const signInLock = createSignInLock({
     store: { ...createOAuthSessionStore<SavedSession>({ pool: backend, sealer, log }), keyOf: keyOfSet },
     lock: createRequestLock({ pool: locks, log }),
+    turn: createSignInTurn({ pool: turns, log }, { pool: locks, log }),
   });
   const real = createGrant({
     client: {
@@ -76,15 +78,15 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
       await signInLock.tokenSets.del(did);
       await signInLock.tokenSets.set(did, {
         authMethod: { method: "none" },
-        tokenSet: { sub: did } as SavedSession["tokenSet"],
-      });
+        tokenSet: { sub: did },
+      } as unknown as SavedSession);
       return { ok: true, did } as const;
     },
   };
   const facts = {
     recordProfileOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
     recordAccountOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
-    forgetMember: step("facts", (did: Did) => outside.engine.delete(did)),
+    forgetMember: step("facts", (did: Did) => void outside.engine.delete(did)),
   };
   const erased = createErasedMembers(backend, { pool: locks, log }, signInLock.exclusive);
   const rows = createMemberRows(backend);
@@ -97,10 +99,11 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
           await step("chat", () => outside.matrix.delete(did))();
           return true;
         },
-        endGroupGrants: step("groups", (did) => outside.communities.delete(did)),
-        forgetPlugins: step("plugins", (did) => outside.plugins.delete(did)),
-        rows: { forget: step("rows", (member: ErasedMember) => rows.forget(member)) },
+        endGroupGrants: step("groups", (did: Did) => void outside.communities.delete(did)),
+        forgetPlugins: step("plugins", (did: Did) => void outside.plugins.delete(did)),
+        rows: { forget: step("rows", (member: Parameters<MemberRows["forget"]>[0]) => rows.forget(member)) },
         erased: { begin: step("start", (did: Did) => erased.begin(did)) },
+        stillAlone: signInLock.stillHeld,
         endGrant: step("grant", (did: Did, deadline: AbortSignal) => grant.end(did, deadline)),
         facts,
       },
@@ -152,7 +155,12 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     stopped: stopped.promise,
     /** Its connections close at once, whatever they were doing. */
     async kill() {
-      await Promise.all([backend.close({ timeout: 0 }), locks.close({ timeout: 0 }), authDatabase.close()]);
+      await Promise.all([
+        backend.close({ timeout: 0 }),
+        locks.close({ timeout: 0 }),
+        turns.close({ timeout: 0 }),
+        authDatabase.close(),
+      ]);
     },
   };
 }

@@ -18,6 +18,8 @@ const DUE = "due";
 const MEMBERS = "members";
 /** Members asked for in one look; the rest are still the longest waiting at the next. */
 const LOOK = 500;
+/** One visit, its turns on the member's graph included. */
+const VISIT_MS = 5 * 60_000;
 
 /** What a visit works on: a member's spaces, public repo and notices, with no lock of its own. */
 export type GraphJobPorts = Omit<GraphPorts, "serialize" | "chat">;
@@ -36,7 +38,7 @@ type GraphJobDeps = {
 };
 
 /**
- * `ports` for one visit to `me`: before each write and notice the member's lock is still held, the visit was not told to
+ * `ports` for one visit to `me`: before each write and notice the member's lease is still held, the visit was not told to
  * stop, and neither `me` nor whoever is written for is being erased. It is asked again just before each request that
  * writes, as a port may first look for a space or try twice. A write that may not be made fails as one to a host that is
  * away does, so the visit ends as unfinished and the next one starts from the records as they are then.
@@ -133,7 +135,7 @@ export function wireGraphJob(
   };
   const started = jobs?.start({
     name: "graph",
-    timeoutMs: 5 * 60_000,
+    timeoutMs: VISIT_MS,
     // One host that does not answer holds one of them up.
     concurrency: 2,
     sweeps: [

@@ -15,10 +15,11 @@ import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
+import { createPageLease } from "../shared/documents/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
 import { createPreferences, lockedPreferences } from "../modules/preferences/preferences.ts";
@@ -106,10 +107,14 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
+  // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
+  const lease = createPageLease(lockOn({ pool: graphLockPool, log }, LockNamespace.graph));
+  const leasedCall = underLease(pdsCall, lease);
   const graph = createGraph({
     ...ports,
-    serialize: (did, fn) =>
-      withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
+    ...memberSpaces(leasedCall, log),
+    serialize: lease.run,
     chat: (me, other, on) => chatBlocks.keep(me, other, on),
   });
   const job = wireGraphJob(
@@ -119,15 +124,14 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphDue,
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
-      hold: (did, work, onLost) =>
-        withAdvisoryLock({ pool: graphJobLockPool, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
+      hold: lockOn({ pool: graphJobLockPool, log }, LockNamespace.graph),
       pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,
   );
   ({ prompt } = job);
   const memberPreferences = createPreferences(
-    createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
+    createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
   );
   // Only `graph` puts anyone on a list: it records that first, and checks the list after.
@@ -145,12 +149,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: lockedPreferences(
-        memberPreferences,
-        (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
-        graph.publish,
-        ahead,
-      ),
+      preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
     },
   };
 }
