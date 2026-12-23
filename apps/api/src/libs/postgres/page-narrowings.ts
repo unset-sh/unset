@@ -1,9 +1,10 @@
 // Changes to fewer people that have not finished (shared/documents/narrowing.ts), in app.page_narrowing as `backend`. Every
-// change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
+// change to a row names the version and the state it read, so an answer that comes late never touches a newer ask, nor
+// what a later turn made of the same one. A row still to
 // finish has its own due time: `wake` queues its page for the page job, waiting longer after each try and never
 // giving up.
 // Raw SQL where a write depends on the row it replaces or on the clock, or takes rows with SKIP LOCKED.
-import { createDb } from "@unset-sh/db";
+import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import {
   levelOf,
@@ -11,7 +12,11 @@ import {
   type Narrowings,
   type NarrowingState,
   REOPENED,
+  WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
+import type { Visibility } from "../../shared/documents/visibility.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { holdingAccounts, isErased } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = {
@@ -24,6 +29,13 @@ type Row = {
   source_cid: string | null;
   rev: string | null;
 };
+
+/** Another change was recorded meanwhile, so this one was not. */
+class NarrowingReplaced extends Error {
+  constructor() {
+    super("page narrowing replaced");
+  }
+}
 
 /** The first wait before the job looks at a row, and each later one: doubled up to about an hour. */
 const FIRST_WAIT = "30 seconds";
@@ -49,6 +61,32 @@ const narrowingOf = (row: Row): Narrowing => ({
   rev: row.rev,
 });
 
+/**
+ * The member's choice of who sees their page, recorded outside the page's turn, over version `over` only; null when
+ * another took its place, or it is not `inTime` any more. Never for an account that is erased or being erased, whose rows go in one transaction.
+ */
+export async function recordLevel(
+  pool: Pool,
+  did: Did,
+  level: Visibility,
+  over: string | null,
+  inTime: () => boolean = () => true,
+): Promise<Narrowing | null> {
+  const ask = { card: WHOLE_PAGE, level, ownLevel: null, withPage: false, sourceCid: null };
+  try {
+    return await pool.begin(async (tx) => {
+      const db = createDb(tx);
+      await compile(tx, db.execute(holdingAccounts([did])));
+      if (await isErased(db, [did])) throw new Error("page narrowing: account erased");
+      if (!inTime()) throw new NarrowingReplaced();
+      return createPageNarrowings(tx).begin(did, ask, over);
+    });
+  } catch (error) {
+    if (error instanceof NarrowingReplaced) return null;
+    throw error;
+  }
+}
+
 export function createPageNarrowings(pool: Pool): Narrowings & {
   /** Queues the page of each unfinished change whose time has come. */
   wake(limit?: number): Promise<void>;
@@ -61,7 +99,19 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           FROM app.page_narrowing WHERE did = ${did}`);
       return rows.map(narrowingOf);
     },
-    async begin(did, ask) {
+    async begin(did, ask, over) {
+      if (typeof over === "string") {
+        // Only the row that is there with this version: an insert would bring back what somebody has cleared since.
+        const [row] = await db.execute<Row>(sql`
+          UPDATE app.page_narrowing
+          SET level = ${ask.level}, own_level = ${ownLevelOf(ask)}, with_page = ${ask.withPage},
+            source_cid = ${ask.sourceCid}, version = pg_catalog.gen_random_uuid(), state = 'moving',
+            due_at = now() + ${FIRST_WAIT}::interval, attempts = 0
+          WHERE did = ${did} AND card = ${ask.card} AND version = ${over}::uuid
+          RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
+        if (row === undefined) throw new NarrowingReplaced();
+        return narrowingOf(row);
+      }
       const [row] = await db.execute<Row>(sql`
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
         VALUES (${did}, ${ask.card}, ${ask.level}, ${ownLevelOf(ask)}, ${ask.withPage}, ${ask.sourceCid},
@@ -70,8 +120,9 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
+          WHERE ${over === undefined}
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
-      if (row === undefined) throw new Error("page narrowing not recorded");
+      if (row === undefined) throw new NarrowingReplaced();
       return narrowingOf(row);
     },
     async update(did, held, to) {
@@ -83,7 +134,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           version = CASE WHEN level = ${next.level} THEN version ELSE pg_catalog.gen_random_uuid() END,
           attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
           due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END
-        WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+        WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid AND state = ${held.state}
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       return row === undefined ? null : narrowingOf(row);
     },
@@ -91,7 +142,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       await db.execute(sql`
         WITH gone AS (
           DELETE FROM app.page_narrowing
-           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid AND state = ${held.state}
           RETURNING did)
         INSERT INTO app.page_narrowing (did, card, level, state, due_at)
         SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone

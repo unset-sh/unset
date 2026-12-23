@@ -68,7 +68,7 @@ export const PublicProfileBody = closed({
     title: t.Optional(t.String({ minLength: 1, maxLength: 280 })),
     description: t.Optional(t.String({ minLength: 1, maxLength: 800 })),
   }),
-  /** The member's look (sh.unset.actor.style), public whatever the page's visibility; the default when unread. */
+  /** The member's look (docs/protocol/style.md), public whatever the page's visibility; the default when unread. */
   style: Style,
 });
 /**
@@ -91,7 +91,7 @@ export const ProfileEditBody = closed(
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */

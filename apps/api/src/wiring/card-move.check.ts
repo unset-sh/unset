@@ -9,10 +9,12 @@ import type { CardRepo } from "../shared/documents/card-repo.ts";
 import type { Narrowings } from "../shared/documents/narrowing.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { createStyles, STYLE_COLLECTION, STYLE_KEY } from "../shared/documents/style.ts";
 import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { agentOf, callsThrough, newAccount } from "../libs/atproto/accounts.check.ts";
+import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { findSpace, putRecord, readRecord } from "../libs/atproto/pds/space-client.ts";
@@ -77,6 +79,7 @@ async function member(start: Place) {
     files: { read: () => Promise.resolve(WEBP) },
     narrowings,
     withdraw: () => Promise.resolve(true),
+    held: () => true,
     now: () => NOW,
   };
 
@@ -147,6 +150,35 @@ async function member(start: Place) {
       meets = {};
       dead = false;
     },
+    /** The member's look as the settings page reads and saves it, and the record of the page that carries it. */
+    styles: createStyles(
+      stores.public,
+      createRecordStore(pdsCall, { collection: STYLE_COLLECTION, rkey: STYLE_KEY }),
+      () => NOW,
+    ),
+    page: async () => {
+      const read = await stores.public.loadPage(did);
+      if (!read.ok) throw new Error("not read back");
+      return read.value as Record<string, unknown>;
+    },
+    /** Puts `look` in the record a look had of its own before; with none given, what is there. */
+    earlierLook: async (look?: object) => {
+      const at = { repo: did, collection: STYLE_COLLECTION, rkey: STYLE_KEY };
+      if (look !== undefined) {
+        const record = { $type: STYLE_COLLECTION, createdAt: NOW, ...look };
+        await direct.com.atproto.repo.putRecord({ ...at, record, validate: false });
+      }
+      const { data } = await direct.com.atproto.repo.listRecords({ repo: did, collection: STYLE_COLLECTION });
+      return data.records[0]?.value;
+    },
+    /** Another app writes a record that has nothing to do with the page. */
+    writeAside: () =>
+      direct.com.atproto.repo.createRecord({
+        repo: did,
+        collection: "com.example.note",
+        record: { $type: "com.example.note", text: "aside" },
+        validate: false,
+      }),
     /** Another app puts other words in the copy in `place`, by the PDS's own call; false when there is none. */
     changeElsewhere: async (place: Place): Promise<boolean> => {
       const space = place === "private" ? await findSpace(client, did) : undefined;
@@ -295,4 +327,43 @@ describe.each(MOVES)("a card on its way $name", (move) => {
       if (changed) await end(m, move, NEWER);
     }
   }, 300_000);
+});
+
+describe("a look saved on a page", () => {
+  test("goes from its earlier record into the page, and stays there while the page's card moves away and back", async () => {
+    const m = await member("public");
+    const before = await m.page();
+    await m.earlierLook({ accent: "rose", typography: "mono" });
+    const read = await m.styles.get(m.did);
+    if (!read.ok) throw new Error(read.reason);
+    expect(read.style).toMatchObject({ accent: "rose", typography: "mono" });
+    const saved = await m.styles.edit(m.did, { accent: "blue" }, read.style.cid);
+    if (!saved.ok) throw new Error(saved.reason);
+    expect(await m.page()).toEqual({ ...before, style: { accent: "blue", typography: "mono" } });
+    expect(await m.earlierLook()).toBeUndefined();
+    // The version computed here is the one the look has once the PDS gives it back.
+    expect(await m.styles.get(m.did)).toEqual(saved);
+    for (const level of ["only-me", null] as const) {
+      expect(await m.move(level)).toMatchObject({ ok: true });
+      expect(await m.page()).toMatchObject({ style: { accent: "blue" } });
+      expect(await m.styles.get(m.did)).toEqual(saved);
+    }
+    expect(await m.now()).toMatchObject({ public: FIRST, private: undefined });
+    expect(await m.styles.edit(m.did, { accent: "rose" }, read.style.cid)).toEqual({ ok: false, reason: "conflict" });
+  });
+
+  test("is not refused for a record another app writes meanwhile, and puts back nothing that app changed", async () => {
+    const m = await member("public");
+    let aside = 0;
+    m.meet({
+      before: async (method) => {
+        if (isBatch(method) && (aside += 1) === 1) await m.writeAside();
+      },
+    });
+    expect(await m.styles.edit(m.did, { typography: "mono" }, "")).toMatchObject({ ok: true });
+    m.restart();
+    expect(aside).toBe(2);
+    expect(await m.page()).toMatchObject({ style: { typography: "mono" } });
+    expect(await m.now()).toMatchObject({ public: FIRST, listed: [1, 0] });
+  });
 });

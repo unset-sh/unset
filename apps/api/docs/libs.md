@@ -308,8 +308,9 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. One deletes expired sign-in state
-(`wiring/housekeeping.ts`), another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and a third runs plugins for
+retries and shutdown; what a job does stays with its feature. Two delete old rows at start and hourly
+(`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
+run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
 their member's events ([below](#plugin-events)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
@@ -368,16 +369,22 @@ Every unset.sh session rides on its DID's token set and is deleted with it (migr
 - a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
   just stored.
 
-So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
-library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
-for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
-library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
+So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's turn from first use until the
+scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
+whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
+keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
+takes its turn once however often the library asks. A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+once; its lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the lock went.
 
-Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+A renewal holds the lease alone, so it uses no connection while the member's server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+Right before a refresh token is sent, it asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
+ends the whole grant.
+
+Holding it is not enough on its own. A lease ends when its process sleeps, a lock when its connection goes, and the work
+under either may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
@@ -433,22 +440,22 @@ answer a read with the result of another that is under way, and so hand an older
 
 A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
-`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
+`store.unavailable` or `lease.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
 
 ### How long a renewal may take
 
 A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
 library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
-failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lease:
 
 | When                     | What                                             | Limit                                                    |
 | ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
 | before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
 | the token is sent        | wait for the server's answer                     | 10 s                                                     |
-| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lease, but at least 4 s       |
 | storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
-| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| meanwhile                | another replica waits for the lease              | 10 s, then its caller hears "try again"                  |
 | at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
 
 With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
@@ -525,7 +532,7 @@ flowchart TD
   L[Look: every 5 s and at start] -- unfinished narrowings, owed publications --> P
   P -- pages that are due --> L
   L --> Q
-  Q --> T[A try: count it and set the next one, take the page's lock, do the work]
+  Q --> T[A try: count it and set the next one, take the page's lease, do the work]
   T -- all done, and nobody asked since --> X[Delete the row]
   T -- anything left, or the process died --> P
 ```
@@ -543,10 +550,10 @@ flowchart TD
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
   without the page, until something asks for it, it is tried again or the member signs in.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
-  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
-- **The page's lock is held throughout** (`shared/documents/page-lease.ts`), with two connections of its own per API copy,
-  so page jobs never take a request's. A process that lost the lock is refused by the
+- **The page's lease is held throughout** (`shared/documents/page-lease.ts`), for five minutes at most. A try waits 20 seconds
+  for it, longer than a killed process's lease lasts. A process that lost the lease is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
 - **What one try does** (`modules/page/page-job.ts` `syncPage`): it finishes unfinished changes, records the level
   the page record holds, moves the cards
@@ -600,7 +607,8 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
+- **The member's lock** is the requests' own, held on a connection of the job's pool for as long as the visit takes
+  ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 
@@ -819,5 +827,5 @@ This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-
 
 The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
 the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
-without them. Expired OAuth state is a [background job](#background-jobs-libsvalkeyjobsts), and so is any new background
-work.
+without them. Expired OAuth state and old lease rows are [background jobs](#background-jobs-libsvalkeyjobsts), and so is any
+new background work.

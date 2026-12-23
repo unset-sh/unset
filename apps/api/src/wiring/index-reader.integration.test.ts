@@ -3,7 +3,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
@@ -346,8 +346,7 @@ test("a member who deleted their account and is back before anyone looked is fol
   );
   const backend = await postgres.connectAs(database, "backend", 1);
   try {
-    const member = { did: DID as Did, userId: crypto.randomUUID(), sessionIds: [] };
-    await createMemberRows(backend).forget(member);
+    await eraseRows(backend, { did: DID as Did });
     await comeBack(DID);
     await start({ leftEveryMs: 50 });
     await until(async () => tap.told.length > 0 && (await kept()) === "0");

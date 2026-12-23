@@ -66,6 +66,7 @@ import {
   PublicTabRefused,
   StandingBody,
   StandingRefused,
+  TabSaveBusy,
   ActivityBody,
   ActivityQuery,
   TabBody,
@@ -952,6 +953,7 @@ export function plugin({
           ...memberRefusals,
           200: SavedDocumentsBody,
           400: BadTabBody,
+          503: TabSaveBusy,
         },
         detail: {
           summary: "Save a community tab's cards",

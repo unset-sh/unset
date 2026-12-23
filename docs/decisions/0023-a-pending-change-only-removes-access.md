@@ -5,7 +5,7 @@ Status: proposed. Date: 2026-12-22.
 ## Context
 
 Making a card or a page less open takes several writes: the audiences' spaces, the member's personal space, their public
-repo, and the page level that Postgres and OpenFGA decide by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
+repo, and the page level that Postgres decides by. The index then has to catch up. No transaction spans them. A write can be refused, land with its
 answer lost, or be the last thing a process does.
 
 Before this decision a change that failed part way left the public copy in place, and nothing that read the repo or the
@@ -25,6 +25,14 @@ unfinished, the CID of the public version it started from. It never holds conten
   page job writes it once the PDS answers. A level for more people records nothing, leaves a row already here as it
   is, and is refused as not saved. When what others are shown cannot be told either, the level is recorded as a limit,
   and the member is still told that it was not saved: the page may already say something stricter, which then stands.
+- **Closing the page does not wait for its turn.** While another change to the page is under way, the new level is on
+  record before the lease is asked for, so it holds at once. The change under way names the version it began with, stops
+  at its next write and does not take effect afterwards. An opening records the level from before it as a row first and
+  takes it away with its last step, so a process that dies halfway leaves the page as it was. Where the order of two
+  choices cannot be told, the one for fewer people stays, and the member can open the page again.
+- **The answer is what holds.** The member is answered after about 22 seconds at the latest, before web gives up. The answer
+  names the change that is in effect and unfinished, or says that it was not made, or that this cannot be told yet when
+  Postgres does not say in time. It never says that a change failed which still goes on. This is for the page's own level. One card's change still waits for the page's turn.
 - **A failure keeps the stricter level.** Only the member asking again, through unset, lifts it.
 - **Nothing is deleted on a guess.** A retry removes the public copy only while it still matches the private one. If
   either changed meanwhile, both stay, nobody else sees them, and the member chooses. A member who deletes the private
@@ -55,8 +63,9 @@ unfinished, the CID of the public version it started from. It never holds conten
   before that or earlier stay without it, so another picture put under the same key later shows. For one
   put there before the deletion was over, the row keeps its CID, and a card that names that version shows it.
 - **A card as open as its page goes with the page.** When the member opens the page while such a card's own change is
-  unfinished, the card is opened with it, as the member asked for both. Any other card's own change holds. When a page names
-  fewer people for the card, which another app may have chosen since, it is not opened, and the member is asked.
+  unfinished, the card is opened with it, to whoever the page is for by then, as the member asked for both. Any other
+  card's own change holds. When a page names fewer people for the card, which another app may have chosen since, it is
+  not opened to everyone, and the member is asked.
 - **A write belongs to its change.** Every write asks the page's lock first. Every public write names the head read
   before its change was recorded, and every move changes that head.
 

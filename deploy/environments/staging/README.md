@@ -530,6 +530,32 @@ it the `backend` role runs out of connections during a rolling restart.
    before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
 3. Deploy. Migrations run first, then the new API starts. It looks at every signed-in member once, whatever the worker left.
 
+**Stop every old API copy before the new one starts when the two take turns at a member's data in different ways.** The
+API's name for its way is `unset.sh/member-locks` in [kubernetes.yaml](../../services/unset/kubernetes.yaml); compare it
+between the running commit and the next (`git diff <running> <next> -- deploy/services/unset/kubernetes.yaml`). It is
+new with migration `20261223000500_work_lease`, and an API from before that has none. Two copies that differ do not see
+each other's turns ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)), so both could change one page or
+spend one refresh token at once. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+answers with errors in between. Do it after step 1 above:
+
+1. Stop and remove the old API and check that none is left:
+
+   ```sh
+   docker stop $(docker ps -q --filter label=com.docker.compose.service=api)
+   docker rm $(docker ps -aq --filter label=com.docker.compose.service=api)
+   docker ps -a --filter label=com.docker.compose.service=api
+   ```
+
+2. Deploy. Migrations run first, then the new API starts alone.
+
+**`page-look` in that name** means the API saves a member's look in their page
+([0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). An older copy left running saves it in a record of
+its own, which nobody reads once the page has one, so that save is lost. Going back needs an image that reads both
+places: an older one shows the default look for every look saved since.
+
+Going back to an older image is the same, the other way round: stop the newer API first. Updates that keep the name need
+none of this.
+
 **Going back to an image that has a graph worker:** stop the newer API first, then deploy the older Compose file, which
 starts the worker again. It goes on from the same rows, places and counts of failures. Two things wait for the next
 release that has the job: copies a cut-off save still owes an audience (`app.page_unpublished`), and any page the older

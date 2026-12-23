@@ -6,7 +6,7 @@ import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -142,7 +142,7 @@ beforeEach(async () => {
       graph: createGraph({
         ...servers(),
         ended: createAccessEnded(pool),
-        serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work),
+        serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
         ...graphNotices({
           log,
@@ -221,10 +221,10 @@ describe("blocking someone who asked to be friends", () => {
     expect(await announced()).toEqual([]);
   });
 
-  test("announces the request once the block is lifted", async () => {
+  test("announces nothing once the block is lifted, until they ask anew", async () => {
     await requestFrom(ASKER);
     await block(ASKER);
     expect((await ask(ME, "DELETE", `/users/${ASKER}/block`)).status).toBe(200);
-    expect(await announced()).toEqual(["friend_request asker.test"]);
+    expect(await announced()).toEqual([]);
   });
 });

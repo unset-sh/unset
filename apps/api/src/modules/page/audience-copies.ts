@@ -35,24 +35,21 @@ async function heldCopies(target: CardRepo, did: Did): Promise<ReadonlySet<strin
  * (`publishAudience`).
  */
 export async function withdrawAudience(did: Did, stores: AudienceStores): Promise<boolean> {
-  let ok = true;
-  for (const audience of AUDIENCES) {
-    const target = stores[audience];
+  const found = async (target: CardRepo) => {
     const head = await target.latestCommit(did);
-    if (!head.ok) {
-      ok = false;
-      continue;
-    }
-    const held = await target.loadPage(did);
-    const copies = await heldCopies(target, did);
-    if (!held.ok || copies === undefined) {
-      ok = false;
-      continue;
-    }
+    if (!head.ok) return undefined;
+    const [held, copies] = await Promise.all([target.loadPage(did), heldCopies(target, did)]);
+    if (!held.ok || copies === undefined) return undefined;
     const writes: DocumentWrite[] = [...copies].map((rkey) => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
     if (held.value !== null) writes.push({ op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE });
-    if (writes.length === 0) continue;
-    if (!(await target.applyWrites(did, writes, head.cid)).ok) ok = false;
+    return { target, writes, head: head.cid };
+  };
+  const spaces = await Promise.all(AUDIENCES.map((audience) => found(stores[audience])));
+  let ok = true;
+  // One write at a time: when the member's account is being deleted, at most one is still on its way.
+  for (const space of spaces) {
+    if (space === undefined) ok = false;
+    else if (space.writes.length > 0 && !(await space.target.applyWrites(did, space.writes, space.head)).ok) ok = false;
   }
   return ok;
 }
@@ -77,8 +74,12 @@ export async function publishAudience(
 ): Promise<boolean> {
   const sourceHead = await stores.private.latestCommit(did);
   if (!sourceHead.ok) return false;
-  const source = await stores.private.loadPage(did);
-  if (!source.ok) return false;
+  const [source, listed] = await Promise.all([
+    stores.private.loadPage(did),
+    stores.private.listRecords(did, CARD_COLLECTION),
+  ]);
+  if (!source.ok || !listed.ok) return false;
+  const privateCards = new Map(listed.records.map((record) => [record.rkey, record.value]));
   const named = entriesOf(source.value);
   const sourceCards = new Map<string, Readonly<Record<string, unknown>>>();
   const unshown = new Set<string>();
@@ -87,9 +88,9 @@ export async function publishAudience(
     if (level === "public" || !AUDIENCES.some((audience) => audienceIncludes(audience, level))) continue;
     const ref = typeof entry.uri === "string" ? cardRef(did, entry.uri) : undefined;
     if (ref === undefined || sourceCards.has(ref.rkey)) continue;
-    const card = await stores.private.loadCard(did, ref.rkey);
-    if (!card.ok) return false;
-    const value = stores.shown === undefined ? card.value : stores.shown(card.value);
+    if (!privateCards.has(ref.rkey)) return false;
+    const card = privateCards.get(ref.rkey);
+    const value = stores.shown === undefined ? card : stores.shown(card);
     if (value === undefined) unshown.add(ref.rkey);
     else sourceCards.set(ref.rkey, value as Readonly<Record<string, unknown>>);
   }
@@ -102,8 +103,8 @@ export async function publishAudience(
       (stores.currentVisibility === undefined || (await stores.currentVisibility()) === visibility)
     );
   };
-  const plans = [];
-  for (const audience of AUDIENCES) {
+  /** What a space holds now, and what it has to lose. Each is read on its own, so all three together. */
+  const planned = async (audience: Audience) => {
     const target = stores.audiences[audience];
     const entries = all.filter((entry) => {
       const level = cardVisibility(visibility, entry.visibility);
@@ -112,12 +113,10 @@ export async function publishAudience(
     });
     const desired = keysOf(did, entries);
     const head = await target.latestCommit(did);
-    if (!head.ok) return false;
-    const held = await target.loadPage(did);
-    if (!held.ok) return false;
+    if (!head.ok) return undefined;
+    const [held, heldKeys] = await Promise.all([target.loadPage(did), heldCopies(target, did)]);
+    if (!held.ok || heldKeys === undefined) return undefined;
     const heldEntries = entriesOf(held.value);
-    const heldKeys = await heldCopies(target, did);
-    if (heldKeys === undefined) return false;
     const keepPage = entries.length > 0 || (isAudience(visibility) && audienceIncludes(audience, visibility));
     const removed = [...heldKeys].filter((rkey) => !desired.has(rkey));
     const writes: DocumentWrite[] = removed.map((rkey) => ({ op: "delete", collection: CARD_COLLECTION, rkey }));
@@ -139,13 +138,11 @@ export async function publishAudience(
           : { op: "delete", collection: PAGE_COLLECTION, rkey: MAIN_PAGE },
       );
     }
-    if (writes.length > 0) {
-      if (!(await current()) || !(await target.applyWrites(did, writes, head.cid)).ok) return false;
-    }
-    plans.push({ target, entries, desired, heldKeys, keepPage, hadPage: held.value !== null });
-  }
-  for (const { target, entries, desired, heldKeys, keepPage, hadPage } of plans) {
-    if (!keepPage) continue;
+    return { target, head: head.cid, writes, entries, desired, heldKeys, keepPage, hadPage: held.value !== null };
+  };
+  type Plan = NonNullable<Awaited<ReturnType<typeof planned>>>;
+  const filled = async ({ target, entries, desired, heldKeys, keepPage, hadPage }: Plan): Promise<boolean> => {
+    if (!keepPage) return true;
     const pageWith = (op: "create" | "update", kept: Entry): DocumentWrite => ({
       op,
       collection: PAGE_COLLECTION,
@@ -167,8 +164,14 @@ export async function publishAudience(
       writes.push({ op: heldKeys.has(rkey) ? "update" : "create", collection: CARD_COLLECTION, rkey, record });
     }
     writes.push(pageWith("update", { ...(source.value as Entry), visibility, cards: entries }));
-    if (!(await target.applyWrites(did, writes, head.cid)).ok) return false;
-  }
+    return (await target.applyWrites(did, writes, head.cid)).ok;
+  };
+  const plans = await Promise.all(AUDIENCES.map(planned));
+  const complete = plans.filter((plan) => plan !== undefined);
+  if (complete.length !== plans.length) return false;
+  for (const { target, writes, head } of complete)
+    if (writes.length > 0 && (!(await current()) || !(await target.applyWrites(did, writes, head)).ok)) return false;
+  for (const plan of complete) if (!(await filled(plan))) return false;
   return true;
 }
 
