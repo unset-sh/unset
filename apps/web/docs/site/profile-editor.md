@@ -329,8 +329,8 @@ a request to brand (see the web instructions in `apps/web/AGENTS.md`).
 The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
 `surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. When the page's load
 said that the member has no page yet (`noPage`), the form also holds `firstPage`, without which the API makes none. When
-it said that the page is missing though they had one (`pageGone`), each conflict says to choose who sees the page, which
-makes it again; the drafts stay, so the choice is made in another tab.
+it said that the page is missing though they had one or chose who sees it (`pageGone`), each conflict says that the page
+isn't there and to choose who sees it, which makes it; the drafts stay, so the choice is made in another tab.
 `toSend` chooses the entry for each card:
 
 | `op`      | When                                                         | Carries                                                    |
