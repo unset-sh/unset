@@ -3,7 +3,7 @@ import { Elysia, status as answer, t } from "elysia";
 import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import {
   type CardMoves,
   dropLeftCopy,
@@ -69,7 +69,7 @@ export type PageDeps = {
   readonly shownLevel: ShownLevel;
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
-  readonly privateCards: CardRepo;
+  readonly privateCards: SpaceCardRepo;
   /** The member's uploaded drafts (modules/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
@@ -185,7 +185,8 @@ export function plugin({
       },
       async ({ session, status }) => {
         const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
-        if (owned === undefined) return status(503, problem(503, "busy"));
+        if (owned === "busy") return status(503, problem(503, "busy"));
+        if (owned === "late") return status(503, problem(503, "pds_unreachable"));
         const { open: read, closed: spaceRead, changes: unfinished } = owned;
         // A grant without the space permission has no private cards to show: it could never have made one.
         const space = read.ok ? spaceRead : read;

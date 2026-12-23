@@ -11,7 +11,8 @@ import {
   sameLayout,
 } from "./page-commit.ts";
 import type { Did } from "../identity/index.ts";
-import type { CardLoad, CardRepo } from "./card-repo.ts";
+import type { CardLoad, CardRepo, ListedRecord, SpaceCardRepo } from "./card-repo.ts";
+import { readOwnedStores, type StoreRead } from "./owned-stores.ts";
 import { heldLevels, heldPage, type Hold, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
@@ -170,15 +171,19 @@ const stoppedOf = (failure: StoreFailure): Stopped | undefined =>
 export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<OwnedRead> {
   const page = await repo.loadPage(did);
   if (!page.ok) return { ok: false, reason: page.failure };
-  const refs = cardRefs(did, page.value);
-  if (refs.length === 0) return { ok: true, cards: [] };
+  if (cardRefs(did, page.value).length === 0) return { ok: true, cards: [] };
   // One listing instead of a read per card: each read restored the session on its own.
   const listed = await repo.listRecords(did, CARD_COLLECTION);
   if (!listed.ok) return { ok: false, reason: listed.failure };
-  const stored = new Map(listed.records.map((record) => [record.rkey, record]));
+  const records = new Map(listed.records.map((record) => [record.rkey, record]));
+  return { ok: true, cards: ownerCards(did, page.value, records) };
+}
+
+/** The cards `page` names as the owner's editor shows them, from the store's own `records`. */
+function ownerCards(did: Did, page: unknown, records: ReadonlyMap<string, ListedRecord>): readonly OwnerCard[] {
   const cards: OwnerCard[] = [];
-  for (const ref of refs) {
-    const card = stored.get(ref.rkey);
+  for (const ref of cardRefs(did, page)) {
+    const card = records.get(ref.rkey);
     if (card === undefined) continue;
     // A card that breaks the lexicon is left out; an empty, unknown or broken one is listed.
     const record = parsedCard(card.value);
@@ -192,43 +197,23 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
       ...(ref.visibility === undefined ? {} : { visibility: cardVisibility("public", ref.visibility) }),
     });
   }
-  return { ok: true, cards };
+  return cards;
 }
 
-/** How often both stores are read before the member is told to ask again. */
-const LIST_READS = 5;
-
-/**
- * The member's cards in both stores and the changes on record, with no card missing because it was between the two. A
- * move writes the card where it goes before it deletes it where it was, and one commit of each move is in the space. So
- * when the space is as it was, nothing moved; otherwise both are read again until a read has every card the one before
- * it had. A card that one read missed had moved, and the next finds it. Undefined when no read could tell.
- */
+/** The member's cards in both stores and the changes on record (owned-stores.ts). */
 export async function readOwnedPages(
-  stores: { readonly public: CardRepo; readonly private: CardRepo; readonly narrowings: Pick<Narrowings, "of"> },
+  stores: {
+    readonly public: CardRepo;
+    readonly private: SpaceCardRepo;
+    readonly narrowings: Pick<Narrowings, "of">;
+  },
   did: Did,
-): Promise<
-  | { readonly open: OwnedRead; readonly closed: OwnedRead; readonly changes: Awaited<ReturnType<Narrowings["of"]>> }
-  | undefined
-> {
-  let head = await stores.private.latestCommit(did);
-  let before: readonly string[] | undefined;
-  for (let reads = 0; reads < LIST_READS; reads += 1) {
-    const [open, closed, changes] = await Promise.all([
-      readOwnedDocuments(stores.public, did),
-      readOwnedDocuments(stores.private, did),
-      stores.narrowings.of(did),
-    ]);
-    // Without one of them the caller answers why, and gives no list; with no space at all nothing can be in it.
-    if (!open.ok || !closed.ok) return { open, closed, changes };
-    const now = await stores.private.latestCommit(did);
-    const listed = new Set([...open.cards, ...closed.cards].map((card) => card.rkey));
-    if (head.ok && now.ok && now.cid === head.cid) return { open, closed, changes };
-    if (before?.every((rkey) => listed.has(rkey)) === true) return { open, closed, changes };
-    before = [...listed];
-    head = now;
-  }
-  return undefined;
+) {
+  const read = await readOwnedStores(stores, did, () => stores.narrowings.of(did));
+  if (typeof read === "string") return read;
+  const shown = (store: StoreRead): OwnedRead =>
+    store.ok ? { ok: true, cards: ownerCards(did, store.page, store.records) } : store;
+  return { open: shown(read.public), closed: shown(read.private), changes: read.beside };
 }
 
 function textOf(value: unknown): string {

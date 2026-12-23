@@ -13,7 +13,7 @@ import {
   type ProfileVisibility,
   type ReadAt,
 } from "../shared/authz/index.ts";
-import type { CardRepo } from "../shared/documents/card-repo.ts";
+import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
@@ -430,13 +430,17 @@ function memoryStore(gate: Faults, name: string) {
   };
   // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
   const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
-  const inSpace: CardRepo = {
+  const inSpace: SpaceCardRepo = {
     ...repo,
+    revision: (did) => space.revision(did),
+    asOne: (reads) => space.asOne(reads),
     latestCommit: (did) => space.latestCommit(did),
     applyWrites: (...args) => space.applyWrites(...args),
   };
   return {
     repo: name === "closed" ? inSpace : repo,
+    /** The same, as the member's personal space is read. */
+    spaceRepo: inSpace,
     /** Calls to the PDS for this space, as its adapters make them. */
     call,
     records,
@@ -651,7 +655,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     );
   });
   /** `repo` as the page's own code reaches it: it may stop before a write, and only then asks whether it holds the lock. */
-  const guarded = (repo: CardRepo): CardRepo => {
+  const guarded = <R extends CardRepo>(repo: R): R => {
     const held = lease.guard(repo);
     return {
       ...held,
@@ -661,7 +665,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
     };
   };
-  const cardStores = { public: guarded(open.repo), private: guarded(closed.repo) };
+  const cardStores = { public: guarded(open.repo), private: guarded(closed.spaceRepo) };
   const audiences = {
     followers: guarded(spaces.followers.repo),
     friends: guarded(spaces.friends.repo),
@@ -4325,6 +4329,61 @@ describe("the member's own list while a card is between its two places", () => {
     expect(reads).toBeLessThan(moving.length);
     w.open.afterNextPage(() => undefined);
     expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [...moving, ...BOTH] });
+  });
+
+  test.each([
+    ["to the public repo", OTHER, "closed", "open"],
+    ["to the member's space", SECRET, "open", "closed"],
+  ] as const)(
+    "the member's view of their own page has a card that moves %s meanwhile",
+    async (_where, rkey, from, to) => {
+      const view = async (w: World) => {
+        const { status, body } = await w.ask(`/users/${w.owner}/profile`);
+        return { status, cards: (body.cards as Shown[]).map(textOf).toSorted(), leftOut: body.leftOut };
+      };
+      const w = await world(CARDS);
+      await w.index();
+      expect(await view(w)).toEqual({ status: 200, cards: BOTH, leftOut: undefined });
+      w[to].afterNextPage(() => move(rkey, w[from], w[to]));
+      // The index hears of the move only later, and is not asked.
+      for (const _again of [1, 2]) expect(await view(w)).toEqual({ status: 200, cards: BOTH, leftOut: undefined });
+      expect(w[to].records.has(`${CARD_COLLECTION}/${rkey}`)).toBe(true);
+    },
+  );
+
+  /** Every row of our own database, as one text for each table. */
+  const rows = async () => {
+    const tables = (await pool`SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
+      WHERE schemaname IN ('app', 'appview') AND has_table_privilege(format('%I.%I', schemaname, tablename), 'SELECT')
+      ORDER BY 1`) as { name: string }[];
+    const texts = await Promise.all(
+      tables.map(
+        async ({ name }) =>
+          [name, (await pool.unsafe(`SELECT t::text FROM ${name} t ORDER BY 1`)) as unknown[]] as const,
+      ),
+    );
+    return Object.fromEntries(texts) as Record<string, unknown[]>;
+  };
+
+  test("a view that misses the moving card is not kept: nothing is written, and the next one has it", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER, level: "signed-in" },
+    ]);
+    await w.index();
+    const before = await rows();
+    expect(before["appview.record"]?.length).toBeGreaterThan(0);
+    const path = `${CARD_COLLECTION}/${OTHER}`;
+    const record = w.closed.records.get(path);
+    if (record === undefined) throw new Error("no card to move");
+    // Gone from its place when this one view looks for it, and there again for the next.
+    w.closed.beforeNextRead(CARD_COLLECTION, async () => w.closed.records.delete(path));
+    expect(await w.seen("stranger")).toEqual([SECRET]);
+    expect(await rows()).toEqual(before);
+    w.closed.records.set(path, record);
+    expect(await w.seen("stranger")).toEqual(BOTH);
+    expect(await w.seen("visitor")).toEqual([SECRET]);
+    expect(await rows()).toEqual(before);
   });
 
   test("a save made from a list without the card neither removes nor changes it", async () => {

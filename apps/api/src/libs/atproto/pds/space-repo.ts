@@ -1,6 +1,7 @@
 // The member's private cards: the same CardRepo used for their public repo, over their personal space
 // (`sh.unset.space.private`, personal policy; created on the first write). Every call goes over the member's own OAuth
 // session (space-client.ts).
+import { AsyncLocalStorage } from "node:async_hooks";
 import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Client } from "@atproto/lex-client";
@@ -9,7 +10,7 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
-import { type CardLoad, type CardRepo, type ListedRecord } from "../../../shared/documents/card-repo.ts";
+import { type CardLoad, type ListedRecord, type SpaceCardRepo } from "../../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
 import {
   CARD_COLLECTION,
@@ -111,14 +112,16 @@ export function createSpaceCardRepo(
   type: SpaceType = PRIVATE_SPACE,
   unfenced: () => boolean = () => false,
   known: () => Map<string, string> | undefined = () => undefined,
-): CardRepo {
+): SpaceCardRepo {
+  const together = new AsyncLocalStorage<Map<string, string>>();
+  const remembered = () => known() ?? together.getStore();
   const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
     pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
   /** The member's space, found once in a turn: `find` is not asked again for one that is there. */
   const spaceFor = async <T extends string | undefined>(did: Did, find: () => Promise<T>): Promise<T | string> => {
     const key = `${type} ${did}`;
-    const found = known()?.get(key) ?? (await find());
-    if (found !== undefined) known()?.set(key, found);
+    const found = remembered()?.get(key) ?? (await find());
+    if (found !== undefined) remembered()?.set(key, found);
     return found;
   };
   const spaceOfMember = (client: Client, did: Did) => spaceFor(did, () => findSpace(client, did, type));
@@ -154,6 +157,18 @@ export function createSpaceCardRepo(
       );
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
+    async revision(did) {
+      const result = await call(
+        did,
+        async (client) => {
+          const space = await spaceOfMember(client, did);
+          return space === undefined ? "none" : revOf(client, space);
+        },
+        true,
+      );
+      return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
+    },
+    asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did) {
       const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };

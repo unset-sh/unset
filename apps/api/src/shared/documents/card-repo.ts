@@ -67,3 +67,13 @@ export type CardRepo = {
     | { readonly ok: false; readonly failure: StoreFailure | "conflict" | "unconfirmed" }
   >;
 };
+
+/** The same over one of the member's spaces. */
+export type SpaceCardRepo = CardRepo & {
+  /** The space's revision, which every commit to it changes, whoever made it; `none` for a space that is not there. */
+  revision(
+    did: Did,
+  ): Promise<{ readonly ok: true; readonly rev: string } | { readonly ok: false; readonly failure: StoreFailure }>;
+  /** Runs `reads`, looking up where the space is only once for all of them. */
+  asOne<T>(reads: () => Promise<T>): Promise<T>;
+};
