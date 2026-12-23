@@ -513,9 +513,6 @@ export function createInbox(
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
-        const accepted = await acceptedBy(me, record.rkey as Did, record.value);
-        if (!accepted.ok) return accepted;
-        if (accepted.value) continue;
         waiting.push(`${record.rkey}:${id}`);
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && grantGone(sent.failure)) return sent;
@@ -525,6 +522,23 @@ export function createInbox(
     const space = await ensureInbox(me);
     if (!space.ok) return space;
     return { ok: true, value: { space: space.value, waiting, delivered: deliveries.value.length > 0, pending } };
+  }
+
+  /**
+   * Looks whether those the member still waits on accepted, once every notice was applied: theirs may be lost. True when
+   * one had, so the member's side moved.
+   */
+  async function settleWaiting(me: Did): Promise<Outcome<boolean>> {
+    const friends = await own.list(me, FRIEND);
+    if (!friends.ok) return fail(friends.failure);
+    let moved = false;
+    for (const { rkey, value } of friends.value) {
+      if (field(value, "state") !== "pending") continue;
+      const accepted = await acceptedBy(me, rkey as Did, value);
+      if (!accepted.ok) return accepted;
+      moved ||= accepted.value;
+    }
+    return { ok: true, value: moved };
   }
 
   /** What the next writers left for `reconcile`, from `place`, where its last run stopped. */
@@ -548,8 +562,10 @@ export function createInbox(
     const repaired = await repairLists(me);
     if (!repaired.ok) return { ...repaired, ...rest };
     if (cursor !== undefined) return { ok: true, value: null, ...rest };
+    const accepted = sent.waiting.length === 0 ? { ok: true as const, value: false } : await settleWaiting(me);
+    if (!accepted.ok) return accepted;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value) return { ok: true, value: null };
+    if (sent.delivered || repaired.value || accepted.value) return { ok: true, value: null };
     if (unread) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
