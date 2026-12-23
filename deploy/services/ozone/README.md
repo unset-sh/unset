@@ -35,7 +35,11 @@ A signed-out visitor's report (`POST /visitor-reports`) and unset's automatic ch
 the API signs atproto service auth with its did:web key (`SERVICE_SIGNING_KEY`, `aud` the moderation DID) and calls
 `com.atproto.moderation.createReport` at `OZONE_URL` directly (apps/api libs/ozone/service-report.ts). Ozone
 checks the token against the `#atproto` key in `https://<web host>/.well-known/did.json`, so it must reach the web
-origin. Automatic reports carry `modTool.meta.isAutomated`, which Ozone keeps on the report.
+origin. It takes a report only from an issuer whose document also names a handle and a PDS, and answers 500 otherwise. The
+handle is the web host itself, which `/.well-known/atproto-did` there leads back to the DID; the PDS is `SIGN_UP_SERVER`,
+or the web origin without one. Ozone keeps a document for an hour, at most a day (`OZONE_DID_CACHE_STALE_TTL`,
+`OZONE_DID_CACHE_MAX_TTL`), so restart it once after the document changed, or the next reports wait. `bun run
+check:reports` runs this Ozone and files with it. Automatic reports carry `modTool.meta.isAutomated`, which Ozone keeps on the report.
 
 ## Child-safety reports go first
 

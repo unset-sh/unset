@@ -269,8 +269,8 @@ before web starts, then web before Traefik. `dc logs api` should show `graph.syn
 
 Create the Pangolin HTTPS resource only with the verified upstream transport described in the TLS guide.
 Its target is `traefik:8443`, with Host and certificate name `staging.unset.sh`. Allow anonymous access to
-the exact `/oauth-client-metadata.json` and `/.well-known/did.json` paths so authorization servers and the
-group host can fetch HTTP 200 JSON without a redirect. It contains public keys only. Other paths may retain Pangolin authentication. The callback is
+the exact `/oauth-client-metadata.json`, `/.well-known/did.json` and `/.well-known/atproto-did` paths so authorization
+servers, the group host and Ozone can fetch them with HTTP 200 and no redirect. They hold public keys, names and addresses only. Other paths may retain Pangolin authentication. The callback is
 the browser route `/auth/callback`; test expiry/re-authentication preserving the callback query and nonce
 before relying on that gate. Do not require public client certificates on the metadata hostname.
 
@@ -497,6 +497,10 @@ Before the first deployment with Ozone, create `ozone-signing-key` (`openssl ran
 and `ozone-db-password` in `STAGING_SECRETS_DIR`, readable by UID 1000: Compose refuses to start without them.
 Set `OZONE_ADMIN_DIDS` in Coolify to the DIDs of the staging accounts that moderate (comma-separated). They sign in
 at `https://ozone.staging.unset.ac` with their staging account.
+
+Ozone keeps a DID document for an hour, at most a day. After the first deployment of a commit that changes unset's own
+(`apps/api/src/libs/atproto/service-identity.ts`), restart Ozone once, or reports in unset's own name wait that long:
+`dc restart ozone`.
 
 After deploying, check `https://ozone.staging.unset.ac/.well-known/did.json` names the labeler endpoint, report an
 account from staging, and find the report in the queue.

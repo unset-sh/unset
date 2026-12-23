@@ -44,12 +44,20 @@ describe("OAuth client discovery", () => {
     const document = {
       "@context": ["https://www.w3.org/ns/did/v1", "https://w3id.org/security/multikey/v1"],
       id: "did:web:unset.test",
+      alsoKnownAs: ["at://unset.test"],
       verificationMethod: [
         {
           id: "did:web:unset.test#atproto",
           type: "Multikey" as const,
           controller: "did:web:unset.test",
           publicKeyMultibase: "zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme",
+        },
+      ],
+      service: [
+        {
+          id: "#atproto_pds" as const,
+          type: "AtprotoPersonalDataServer" as const,
+          serviceEndpoint: "https://pds.unset.test",
         },
       ],
     };

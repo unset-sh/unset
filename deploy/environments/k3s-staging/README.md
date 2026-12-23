@@ -368,6 +368,9 @@ moderates, by DID, which survives every later deployment:
 ./cluster.sh kubectl -n unset rollout restart deployment/ozone
 ```
 
+Restart it the same way once after the first deployment of a commit that changes unset's own DID document
+([why](../../services/ozone/README.md#reports-in-unsets-own-name)).
+
 They sign in at `https://ozone.k3s.unset.ac` with their account here. Then set the priority of child-safety reports once
 ([how](../../services/ozone/README.md#child-safety-reports-go-first)).
 

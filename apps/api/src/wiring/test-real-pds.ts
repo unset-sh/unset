@@ -2,6 +2,8 @@
 // the PLC directory and a gate in front of each PDS that holds a call and counts them. Run as a program, it is one
 // process that lets a member in through those same servers, for the check to kill.
 import { randomBytes } from "node:crypto";
+import { once } from "node:events";
+import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { AccessEnded } from "../modules/graph/contracts.ts";
@@ -24,13 +26,13 @@ import { createLogger } from "../shared/log/index.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
 const COMPOSE = new URL("../../../../deploy/services/atproto/compose.yaml", import.meta.url);
-/** The image, by digest, that every environment runs `service` from. */
-export async function imageOf(service: string): Promise<string> {
-  const { services } = Bun.YAML.parse(await Bun.file(COMPOSE).text()) as {
+/** The image, by digest, that every environment runs `service` of `compose` from. */
+export async function imageOf(service: string, compose = COMPOSE): Promise<string> {
+  const { services } = Bun.YAML.parse(await Bun.file(compose).text()) as {
     services: Record<string, { image?: string }>;
   };
   const image = services[service]?.image;
-  if (image === undefined) throw new Error(`${COMPOSE.pathname} names no image for ${service}`);
+  if (image === undefined) throw new Error(`${compose.pathname} names no image for ${service}`);
   return image;
 }
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
@@ -38,8 +40,10 @@ const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "tes
 /** A member and the gate in front of their PDS. */
 export type Placed = { readonly did: Did; readonly bearer: string; readonly gate: string };
 
-export async function docker(args: readonly string[], stdin = ""): Promise<string> {
+/** `env` is for values a container gets by name (`--env NAME`), which the command line then does not show. */
+export async function docker(args: readonly string[], stdin = "", env: Record<string, string> = {}): Promise<string> {
   const child = Bun.spawn(["docker", ...args], {
+    env: { ...process.env, ...env },
     stdin: new Blob([stdin]),
     stdout: "pipe",
     stderr: "pipe",
@@ -86,16 +90,54 @@ type Operation = {
  * host-gateway-ip), where nothing on the loopback answers, so there it listens on both, at one port.
  */
 export async function serveContainers(fetch: (request: Request) => Response | Promise<Response>) {
-  // A call held back by a check outlives the default idle time.
-  const listen = (hostname: string, port: number) => Bun.serve({ hostname, port, idleTimeout: 0, fetch });
-  const here = listen("127.0.0.1", 0);
-  const port = Number(here.port);
+  return listenForContainers(async (hostname, port) => {
+    // A call held back by a check outlives the default idle time.
+    const server = Bun.serve({ hostname, port, idleTimeout: 0, fetch });
+    return { port: Number(server.port), stop: () => server.stop(true) };
+  });
+}
+
+/** The same for a TCP service that this machine alone reaches, as the Postgres of compose.yaml. */
+export async function relayContainers(to: { readonly host: string; readonly port: number }) {
+  return listenForContainers(async (hostname, port) => {
+    const open = new Set<Socket>();
+    const server = createServer((from) => {
+      const there = connect(to.port, to.host);
+      // One end that is gone takes the other with it.
+      for (const [one, other] of [
+        [from, there],
+        [there, from],
+      ] as const) {
+        open.add(one);
+        one.on("error", () => other.destroy());
+        one.on("close", () => {
+          open.delete(one);
+          other.destroy();
+        });
+        one.pipe(other);
+      }
+    });
+    await once(server.listen(port, hostname), "listening");
+    return {
+      port: (server.address() as AddressInfo).port,
+      stop: async () => {
+        server.close();
+        for (const socket of open) socket.destroy();
+      },
+    };
+  });
+}
+
+async function listenForContainers(
+  listen: (hostname: string, port: number) => Promise<{ readonly port: number; readonly stop: () => Promise<void> }>,
+) {
+  const here = await listen("127.0.0.1", 0);
   const servers = [here];
   if (process.platform === "linux") {
     const bridge = await docker(["network", "inspect", "bridge", "--format", "{{(index .IPAM.Config 0).Gateway}}"]);
-    servers.push(listen(bridge, port));
+    servers.push(await listen(bridge, here.port));
   }
-  return { port, stop: () => Promise.all(servers.map((server) => server.stop(true))) };
+  return { port: here.port, stop: () => Promise.all(servers.map((server) => server.stop())) };
 }
 
 /** Keeps the last operation of each account, unchecked, and names the gate of its PDS as the containers reach it. */

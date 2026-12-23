@@ -331,6 +331,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // Anyone may read it. Like every page in the shell it runs the shell's script (group `app`) and reads the session, so
   // the shell shows the right controls.
   "/(app)/signed-out": { group: "app", limit: "default", session: "optional" },
+  "/.well-known/atproto-did": { group: "static", limit: "default" },
   "/.well-known/did.json": { group: "static", limit: "default" },
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
