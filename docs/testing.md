@@ -99,6 +99,9 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
 - `iphone` (WebKit) and `pixel` (Chromium) (`e2e/phone/`): sign-in and setup, a text card, the card editor, a community
   and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
 
+`bun run e2e:built-web` (`e2e/built-web/`, a Playwright configuration of its own) needs no stack: it runs the built web
+server with a stand-in API, and signs in as two accounts from two tabs of one browser.
+
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
 (`apps/web/e2e/real-phones/`, run with `bun`, not `bun run e2e`); screenshots are its artifacts.

@@ -30,6 +30,7 @@
     "test:bun": "bun run prerequisites && bun run test:bun:prepared",
     "test:bun:prepared": "bun test --randomize .bun.test.ts",
     "e2e": "playwright test",
+    "e2e:built-web": "playwright test --config playwright.built-web.config.ts",
     "boundaries": "bun --bun depcruise --config .dependency-cruiser.cjs src scripts",
     "check": "bun run prerequisites && bun run check:prepared",
     "check:prepared": "bun run typecheck:prepared && bun run boundaries && bun run build"
