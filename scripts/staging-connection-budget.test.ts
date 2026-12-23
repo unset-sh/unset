@@ -82,8 +82,11 @@ test("on K3s the pools of three APIs, one still stopping, fit what their logins 
     metadata: { name: string };
     spec: {
       replicas?: number;
+      minReadySeconds?: number;
       strategy?: { rollingUpdate?: { maxSurge?: number; maxUnavailable?: number } };
-      template?: { spec: { containers: { env?: { name: string; value?: string }[] }[] } };
+      template?: {
+        spec: { terminationGracePeriodSeconds?: number; containers: { env?: { name: string; value?: string }[] }[] };
+      };
     };
   };
   const workloads: Workload[] = [];
@@ -108,11 +111,13 @@ test("on K3s the pools of three APIs, one still stopping, fit what their logins 
     declarations(schema).find((declaration) => declaration.key === key)?.default;
   const ofApi = (key: string) => set("api", key, shared, defaultOf(backendConfig, key));
 
-  const { replicas = 1, strategy } = named("api");
+  const { replicas = 1, strategy, minReadySeconds = 0, template } = named("api");
   const { maxSurge, maxUnavailable } = strategy?.rollingUpdate ?? {};
   if (maxSurge === undefined || maxUnavailable === undefined) throw new Error("the API's rollout is not set");
-  // A copy that is stopping no longer counts for Kubernetes, and may live for terminationGracePeriodSeconds more.
-  const copies = replicas + maxSurge + maxUnavailable;
+  // A copy that is stopping no longer counts for Kubernetes, and may live for its grace period more. Unless a new copy
+  // has to be ready for longer than that, the ones stopped before are still there when the next are stopped.
+  const waits = minReadySeconds > (template?.spec.terminationGracePeriodSeconds ?? 30);
+  const copies = replicas + maxSurge + (waits ? maxUnavailable : replicas);
   expect(copies).toBe(3);
   const asBackend = copies * (ofApi("PG_POOL_MAX") + ofApi("LOCK_POOL_MAX") + FIXED);
   const asAuth = copies * ofApi("PG_AUTH_POOL_MAX");

@@ -202,7 +202,8 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
   its own memory. The API's copies can open 81 of the 84 connections the `backend` role may hold, one
-  that is still stopping included.
+  that is still stopping included. So a rollout stops the second copy 50 seconds after the first new one is ready, and
+  takes about 100 seconds longer than the copies need to start; so does going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 

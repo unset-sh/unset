@@ -3,7 +3,7 @@ import { ping } from "@unset-sh/db";
 import type { BackendConfig } from "../../config.ts";
 import { connectionOf } from "./config.ts";
 import type { PostgresConfig } from "@unset-sh/server-kit";
-import { createPool, type Pool } from "./pool.ts";
+import { createPool, opensInFull, type Pool } from "./pool.ts";
 
 type PoolConfig = PostgresConfig & Pick<BackendConfig, "PG_POOL_MAX" | "LOCK_POOL_MAX" | "PG_CONNECT_TIMEOUT_S">;
 
@@ -38,12 +38,18 @@ export function createDatabase(config: PoolConfig) {
     // Held across calls to the chat server.
     chatLockPool: pool("chat-lock", 1),
   } satisfies Record<string, Pool>;
-  /** Whether the main pool can run a query now; never throws. */
+  const inFull = opensInFull(Object.values(pools));
+  /**
+   * Whether the main pool can run a query now; never throws. Not before every pool could be opened in full once: beside
+   * copies that still hold their connections, a new one waits until they are gone.
+   */
   const ready = () =>
-    ping(main).then(
-      () => true,
-      () => false,
-    );
+    inFull()
+      .then(() => ping(main))
+      .then(
+        () => true,
+        () => false,
+      );
   return { ...pools, ready };
 }
 
