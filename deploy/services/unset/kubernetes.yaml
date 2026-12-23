@@ -269,7 +269,8 @@ spec:
             - { name: LISTEN_PORT, value: "8080" }
           ports: [{ containerPort: 8080 }]
           readinessProbe: { httpGet: { path: /health, port: 8080 } }
-          livenessProbe: { httpGet: { path: /health, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
+          # Whether it runs, and nothing else: while it finishes its last runs it is not ready, but needs no restart.
+          livenessProbe: { httpGet: { path: /health/live, port: 8080 }, periodSeconds: 20, failureThreshold: 6 }
           # Requests still arrive for a moment after the pod is marked for removal.
           lifecycle: { preStop: { sleep: { seconds: 5 } } }
           resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 512Mi } }

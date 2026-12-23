@@ -150,12 +150,19 @@ test("what this cluster runs beside our images is what Compose runs", async () =
 });
 
 test("a process that waits for a dependency is not restarted for it", () => {
-  // The runner has no dependency, and web and the API are asked for an open port only.
+  // The runner's checks have a test of their own, and web and the API are asked for an open port only.
   for (const name of ["indexer", "image-worker"]) {
     const { template } = named(workloads, name);
     const asked = template?.spec.containers[0]?.livenessProbe?.exec?.command.join(" ");
     expect(asked, name).toContain("/health/live'");
   }
+});
+
+test("a plugin runner that is finishing its runs gets no new ones and is not restarted for it", () => {
+  expect(named(workloads, "plugin-runner").template?.spec.containers[0]).toMatchObject({
+    readinessProbe: { httpGet: { path: "/health" } },
+    livenessProbe: { httpGet: { path: "/health/live" } },
+  });
 });
 
 test("one indexer reads Tap", () => {

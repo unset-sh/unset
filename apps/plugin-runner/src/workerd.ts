@@ -273,7 +273,10 @@ export async function createWorkerdRunner(settings: WorkerdSettings = {}) {
     await rm(dir, { recursive: true, force: true });
   };
 
-  return { run, finish, close };
+  /** Whether it takes runs: until a stop begins. */
+  const takesRuns = () => !closed;
+
+  return { run, takesRuns, finish, close };
 }
 
 export type WorkerdRunner = Awaited<ReturnType<typeof createWorkerdRunner>>;

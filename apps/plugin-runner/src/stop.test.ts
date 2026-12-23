@@ -1,5 +1,5 @@
 // The runner as its own process, told to stop during a run: the run's plugin finishes and its caller hears how it ended.
-import { expect, test } from "bun:test";
+import { expect, onTestFinished, test } from "bun:test";
 import { deployedGraceMs } from "@unset-sh/server-kit/test-grace";
 import { STOP_WITHIN_MS } from "./server.ts";
 
@@ -26,6 +26,12 @@ async function open(port: number, module: string) {
   return { said, started: started.promise, closed: closed.promise };
 }
 
+/** What the runner answers its two health checks. */
+async function health(port: number) {
+  const status = async (path: string) => (await fetch(`http://127.0.0.1:${port}${path}`)).status;
+  return { ready: await status("/health"), alive: await status("/health/live") };
+}
+
 test("a stop lets the run under way finish, takes no other, and ends the process", async () => {
   const port = freePort();
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/main.ts`], {
@@ -40,6 +46,7 @@ test("a stop lets the run under way finish, takes no other, and ends the process
     stderr: "inherit",
     timeout: 40_000,
   });
+  onTestFinished(() => child.kill());
   while (
     !(await fetch(`http://127.0.0.1:${port}/health`).then(
       ({ ok }) => ok,
@@ -56,8 +63,10 @@ test("a stop lets the run under way finish, takes no other, and ends the process
     }`,
   );
   await run.started;
+  expect(await health(port)).toEqual({ ready: 200, alive: 200 });
   child.kill("SIGTERM");
   await Bun.sleep(200);
+  expect(await health(port)).toEqual({ ready: 503, alive: 200 });
   const late = await open(port, 'export default () => "ran";');
   await Promise.all([run.closed, late.closed]);
   expect(run.said.at(-1)).toEqual({ type: "outcome", outcome: { ok: true, value: "finished" } });

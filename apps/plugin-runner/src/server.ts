@@ -2,7 +2,7 @@
 // sends each Core call the plugin makes and reads its answer, and the outcome ends it. The socket is what says whose run
 // a call is, so no message names one. It checks no caller: the API is its only one.
 import type { RunOutcome } from "@unset-sh/plugin-sdk";
-import { isRequestId } from "@unset-sh/server-kit";
+import { isRequestId, probeAnswer } from "@unset-sh/server-kit";
 import type { Call, WorkerdRunner } from "./workerd.ts";
 
 const MAX_TIMEOUT_MS = 30_000;
@@ -86,6 +86,8 @@ function askCore(ws: Socket, { id, operation, input }: Call): Promise<unknown> {
 export function runnerServer(isolates: WorkerdRunner, report: Report = () => undefined) {
   let running = 0;
   const perPlugin = new Map<string, number>();
+  // Not ready while a stop lets the last runs finish, though still alive.
+  const health = probeAnswer(() => Promise.resolve(isolates.takesRuns()));
 
   /** Takes one of the slots for `plugin`, or answers null when none is free; the slot frees when called. */
   const takeSlot = (plugin: string): (() => void) | null => {
@@ -143,7 +145,7 @@ export function runnerServer(isolates: WorkerdRunner, report: Report = () => und
   return {
     fetch(request: Request, server: Bun.Server<Connection>) {
       const url = new URL(request.url);
-      if (url.pathname === "/health") return new Response("ok");
+      if (url.pathname === "/health" || url.pathname === "/health/live") return health(request);
       const data = { abort: new AbortController(), waiting: new Map(), asked: false };
       if (url.pathname === "/run" && server.upgrade(request, { data })) return undefined;
       return new Response(null, { status: 404 });

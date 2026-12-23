@@ -18,6 +18,7 @@ const stand: WorkerdRunner = {
       : request.backend === "reject"
         ? Promise.reject(new Error("runner broke"))
         : Promise.resolve({ ok: true, value: "done" }),
+  takesRuns: () => true,
   finish: () => Promise.resolve(),
   close: () => Promise.resolve(),
 };
