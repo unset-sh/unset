@@ -741,3 +741,6 @@ test("12. Settings › Security: Remove closes its dialog and removes only the p
   await expect(chat.getByRole("status")).toHaveText("Messages passkey removed.");
   await expect(removeButtons).toHaveCount(1);
 });
+
+// The rehearsal of the staging move starts from these tests (staging-move/move.ts).
+export { a, addWebPasskey, b, box, c, follow, openBox, openBrowser, openChatWith, readyBox, seeInHistory, signIn, WEB };

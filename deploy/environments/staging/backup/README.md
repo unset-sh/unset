@@ -29,6 +29,10 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 | `rustfs-data`      | files | the app's objects (chat media, plugin packages, caches)      |
 | `personas-*-state` | files | each tester's sign-in, passkeys, browser profiles and memory |
 
+The list is for the release in this commit. While a release with OpenFGA still runs on staging, keep the `targets`
+already in `/opt/unset-backup/`: this one leaves out the `openfga` database, and going back to that release needs it.
+Copy this one after the first deploy without OpenFGA.
+
 A run makes one snapshot tagged `nightly`, with host `unset-staging`. Dumps sit under `/data/dumps` and each `files`
 volume under `/data/<name>`. Then the run keeps 7 daily and 4 weekly snapshots (about 5 weeks) and prunes the rest.
 On Sundays it also reads back 5% of the stored data (`restic check --read-data-subset=5%`). When the run succeeds it
@@ -88,7 +92,7 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 
 ## The restore drill
 
-`restore-drill.sh` uses the same settings. It restores the latest snapshot into a scratch directory beside
+`restore-drill.sh` uses the same settings. It restores the latest snapshot, or the one it is given the id of, into a scratch directory beside
 `BACKUP_DIR`. Then it:
 
 - starts a scratch Postgres (staging's pinned image) with `--network none`;
@@ -97,7 +101,8 @@ First run and drill on VM646: 2026-12-14, snapshot `c82da23c` (35 MiB), `drill p
 - runs `PRAGMA integrity_check` on every restored `.sqlite` file with staging's pinned Bun image, also with no network;
 - checks that each `files` target restored as many files as `restic ls` lists for it.
 
-At the end it removes the scratch container and directory and prints `drill passed`. It changes nothing in the
+At the end it removes the scratch container and directory, adds the snapshot's full id, the time and what it read back to
+`drills` beside `BACKUP_DIR`, and prints `drill passed`. The [staging reset](../reset/README.md) asks for that line. It changes nothing in the
 running stack. Run it after the first backup and after any change to the targets or the store.
 
 ## Restore
