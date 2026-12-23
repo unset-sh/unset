@@ -60,6 +60,7 @@ export const COMPLETE_FAILURES = [
   "account_mismatch",
   "deleting",
   "other_account",
+  "replaced",
   "pds_unreachable",
   "failed",
   "scope_missing",
@@ -90,7 +91,16 @@ export type SessionSummary = {
 export const SESSION_USE = "session-use";
 
 export type SessionsPort = {
-  start(handle: string, nonce: string): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
+  /**
+   * `nonce`: the browser's own, the same at each of its starts. A start ends the sign-in this browser had open, whose
+   * callback is then refused as `replaced`. `held`: the session token the browser has, which stays until the new one is
+   * in; one that a sign-in of this browser made and that it does not have ends.
+   */
+  start(
+    handle: string,
+    nonce: string,
+    held?: string,
+  ): Promise<{ ok: true; url: string } | { ok: false; reason: StartFailure }>;
   /**
    * A new AT Protocol grant for the signed-in caller, whose own ended, from their authorization server. It finishes at
    * the same callback, in this browser only, and the session stays the same one.

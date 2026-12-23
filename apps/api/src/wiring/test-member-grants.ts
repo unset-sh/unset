@@ -1,11 +1,14 @@
 // An API process's grants for one member, for member-grants.integration.test.ts and the process it starts.
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
+import { Secret } from "@unset-sh/server-kit";
 import type { Identity } from "../libs/atproto/identity.ts";
 import {
   identity as homeIdentity,
   signingKeyset,
   type standInServer,
 } from "../libs/atproto/oauth/test-oauth-server.ts";
+import type { AuthDatabase } from "../libs/auth/database.ts";
+import { createAuth, createSessions } from "../libs/auth/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { type Did, IdentityError } from "../shared/identity/index.ts";
@@ -52,6 +55,31 @@ export const grantOver = (grants: Pick<Awaited<ReturnType<typeof createMemberGra
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log: silent,
   });
+
+/** The sessions the API ships over these grants, with nobody's account being deleted. */
+export function sessionsOver(
+  grants: Parameters<typeof grantOver>[0],
+  database: AuthDatabase,
+  deleting: (did: Did) => Promise<boolean> = () => Promise.resolve(false),
+) {
+  const auth = createAuth({
+    database,
+    secret: new Secret("s".repeat(48)),
+    webOrigin: "https://unset.example",
+    grant: grantOver(grants),
+    erase: () => Promise.reject(new Error("no account is deleted here")),
+    returned: () => Promise.resolve(),
+    deleting,
+    clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
+    log: silent,
+  });
+  return createSessions(auth, {
+    serializeErasure: (_did, work) => work(),
+    askEmail: () => Promise.resolve("unknown_scope"),
+    disconnectAgents: () => Promise.resolve(),
+    log: silent,
+  });
+}
 
 /** A whole sign-in of `did`, by one browser: `agree` is what the member does at their server. */
 export async function signInOver(

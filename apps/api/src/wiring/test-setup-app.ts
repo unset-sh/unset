@@ -68,8 +68,10 @@ export async function startSetupApp(
         `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())
            ON CONFLICT (did) DO NOTHING`,
       );
-      const entry = await enter(did, undefined);
-      return entry.ok ? { ok: true, result: (await entry.admit()).result } : entry;
+      const entry = await enter(did, {});
+      if (!entry.ok) return entry;
+      const admitted = await entry.admit();
+      return "reason" in admitted ? admitted : { ok: true, result: admitted.result };
     },
   };
   const auth = createAuth({

@@ -35,6 +35,8 @@ export const ERROR_CODES = {
   "login.deleting": { status: 403, public: true },
   /** The browser is signed in as someone else, who signs out first (routes/login shows how). */
   "login.other_account": { status: 403, public: true },
+  /** The browser started another sign-in after this one, which only that one can finish. */
+  "login.replaced": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   /** Signed in here, but the member's own server ended unset's access (routes/login/reconnect). */
   "login.reconnect": { status: 401, public: true },

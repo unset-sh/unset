@@ -45,7 +45,7 @@ describe("POST /login/again", () => {
   test("starts a sign-in for the member's own DID, keeps this session and comes back to the page", async () => {
     const { run, set, deleted } = event(MEMBER);
     expect(await thrown(run)).toMatchObject({ status: 303, location: "/login/continue" });
-    expect(startSignIn).toHaveBeenCalledWith(MEMBER.did, expect.any(String), expect.anything());
+    expect(startSignIn).toHaveBeenCalledWith(MEMBER.did, expect.any(String), expect.anything(), MEMBER.token);
     expect(signOut).not.toHaveBeenCalled();
     expect(deleted).toEqual([]);
     expect(set.get("__Host-login_next")).toBe("/settings/notifications");

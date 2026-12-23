@@ -31,6 +31,7 @@ const COMPLETE = {
   account_mismatch: "login.account_mismatch",
   deleting: "login.deleting",
   other_account: "login.other_account",
+  replaced: "login.replaced",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",
@@ -105,10 +106,14 @@ export function createSession(client: BackendClient) {
         return result.error ? null : result.data.server;
       }),
 
-    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
-    startSignIn: (handle: string, nonce: string, deadline: AbortSignal) =>
+    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. `held`: the session it has. */
+    startSignIn: (handle: string, nonce: string, deadline: AbortSignal, held?: string) =>
       answer(
-        () => api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } }),
+        () =>
+          api.auth["sign-in"].atproto.post(
+            { handle, nonce },
+            held === undefined ? { fetch: { signal: deadline } } : as(held, deadline),
+          ),
         START,
         (data) => ({ url: data.url }),
       ),

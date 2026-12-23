@@ -379,11 +379,22 @@ the stored set is touched:
    cannot be read now, or not with the keys at hand, may be what other browsers use. So with a key missing or wrong, a
    member who has a grant cannot sign in until the key is back.
 7. Refuse while the browser is signed in to another account (`other_account`): one browser, one account, and whoever is
-   in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Then
-   make the browser's session (`admit`). Two callbacks that arrive before either has set its cookie both succeed; the
-   browser keeps the one that lands last, and the other session can be ended under signed-in browsers or runs out.
+   in it signs out first. A session that ended counts for nothing, and one that cannot be read fails the sign-in. Refuse
+   too when this browser has started another sign-in since (`replaced`, below). Then make the browser's session
+   (`admit`). A sign-in that was
+   the open one a moment ago can have been overtaken since, so that is asked again as the session is made.
 8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
 9. Let go of the turn, end the old set at its server and delete its row there.
+
+**A browser has one sign-in open** (`auth/sign-in-attempts.ts`), so two answers under way cannot give it two accounts,
+whichever lands last. Web keeps one nonce for the browser (ten minutes after its last visit to the form), and
+every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
+that one has just made a session the browser does not send along, its answer is still on the way, and the session ends
+there. A callback makes a session only while its sign-in is the open one, which is asked and written under one lock.
+Limits: two first visits at once, before either has its nonce, are two browsers here, and signing out drops the nonce.
+When the ended one's answer still reaches the browser after the newer one's, it carries a session that is over: the
+browser is then signed out, not signed in as someone else, and its next start ends the session it lost.
+A sign-in that began on a release without this has no name; it is taken while the browser has started none here.
 
 **A reconnect's state has a version of its own** (2; a sign-in's is 1). A release from before reconnecting refuses it,
 where it would otherwise finish as a new sign-in for a session that may be over.

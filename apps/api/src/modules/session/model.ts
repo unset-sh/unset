@@ -125,6 +125,7 @@ export const COMPLETE_STATUS = {
   account_mismatch: 400,
   deleting: 400,
   other_account: 400,
+  replaced: 400,
   scope_missing: 400,
   spaces_unsupported: 400,
   pds_unreachable: 503,

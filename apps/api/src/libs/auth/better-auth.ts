@@ -25,6 +25,7 @@ import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { atproto } from "./atproto-plugin.ts";
 import type { AuthDatabase } from "./database.ts";
+import { createSignInAttempts } from "./sign-in-attempts.ts";
 import * as schema from "@unset-sh/db/auth-schema";
 import type { AuthSecrets } from "./secrets.ts";
 
@@ -248,7 +249,7 @@ export function createAuth(options: AuthOptions) {
         allowDynamicClientRegistration: false,
       }),
       cimd({ fetchClientMetadataResource: options.clientMetadataFetch, metadataProfile: "mcp-2026-07-28" }),
-      atproto(options.grant, options.returned, options.deleting, options.log),
+      atproto(options.grant, options.returned, options.deleting, createSignInAttempts(options.database), options.log),
       // Passkeys and security keys (WebAuthn) with web's host as relying party. Every use asks for user verification,
       // so a passkey alone is two factors; a key that cannot verify its user is refused. Discoverable.
       // An authenticator app (TOTP) and backup codes as further ways to confirm, reached only through `auth.api`

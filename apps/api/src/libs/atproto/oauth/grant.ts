@@ -29,10 +29,13 @@ export const BROWSER_NONCE = /^[A-Za-z0-9_-]{43}$/;
 /**
  * What a sign-in seals in the library's appState: the browser's nonce and the DID the typed handle named, so the
  * callback accepts only that browser and only that account. A new account has no DID yet: null takes the account the
- * server made, still only for that browser. `session`: a signed-in member reconnects, and it is the id of the session
- * that asked, the only one the callback may go on with.
+ * server made, still only for that browser. `attempt` names this sign-in among the browser's (auth/sign-in-attempts.ts);
+ * one an earlier release began has none. `session`: a signed-in member reconnects, and it is the id of the session that
+ * asked, the only one the callback may go on with.
  */
-type SignInState = { readonly nonce: string; readonly did: Did | null; readonly session?: string };
+type SignInState = Asked & { readonly nonce: string; readonly did: Did | null };
+/** What the callback's `enter` is told of the sign-in it completes. */
+export type Asked = { readonly attempt?: string; readonly session?: string };
 
 /** A sign-in's version, and a reconnect's own, which a release that knows no reconnect refuses instead of signing in. */
 const [SIGN_IN, RECONNECT] = [1, 2];
@@ -48,13 +51,15 @@ function openState(text: string | null): SignInState | null {
     return null;
   }
   if (typeof value !== "object" || value === null) return null;
-  const { v, nonce, did, session } = value as Record<string, unknown>;
+  const { v, nonce, did, attempt, session } = value as Record<string, unknown>;
   if (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) return null;
-  if (did === null) return v === SIGN_IN && session === undefined ? { nonce, did } : null;
+  if (attempt !== undefined && typeof attempt !== "string") return null;
+  const state = { nonce, ...(attempt === undefined ? {} : { attempt }) };
+  if (did === null) return v === SIGN_IN && session === undefined ? { ...state, did } : null;
   const parsed = typeof did === "string" ? parseDid(did) : null;
   if (parsed === null) return null;
-  if (v === SIGN_IN && session === undefined) return { nonce, did: parsed };
-  return v === RECONNECT && typeof session === "string" && session !== "" ? { nonce, did: parsed, session } : null;
+  if (v === SIGN_IN && session === undefined) return { ...state, did: parsed };
+  return v === RECONNECT && typeof session === "string" && session !== "" ? { ...state, did: parsed, session } : null;
 }
 
 /** Equal nonces, compared in constant time. */
@@ -75,30 +80,36 @@ export type FinishFailure =
   | "state_mismatch"
   | "account_mismatch"
   | "deleting"
-  | "other_account";
+  | "other_account"
+  | "replaced";
 /** What a sign-in gave its browser, and how to take that back when the sign-in fails after all. */
 export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<void> };
 /** Whether an account lets its member in: `admit` makes the browser's session. */
-export type Entry<T> =
-  | { readonly ok: true; readonly admit: () => Promise<Admitted<T>> }
-  | { readonly ok: false; readonly reason: EntryRefusal };
-/** `expired`: the session that asked to reconnect is over, or is not this browser's. */
-type EntryRefusal = "failed" | "deleting" | "other_account" | "expired";
-/** Prepares the account of `did`, or refuses it. `session`: the one that reconnects, which stays the browser's. */
-export type Enter<T> = (did: Did, session: string | undefined) => Promise<Entry<T>>;
+export type Entry<T> = { readonly ok: true; readonly admit: () => Promise<Admitted<T> | EntryRefused> } | EntryRefused;
+/**
+ * `expired`: the session that asked to reconnect is over, or is not this browser's. `replaced`: the browser has started
+ * another sign-in since.
+ */
+export type EntryRefusal = "failed" | "deleting" | "other_account" | "expired" | "replaced";
+export type EntryRefused = { readonly ok: false; readonly reason: EntryRefusal };
+/**
+ * Prepares the account of `did`, or refuses it. `admit` runs right before the grant is stored and can still refuse, with
+ * nothing made. A session that reconnects stays the browser's.
+ */
+export type Enter<T> = (did: Did, asked: Asked) => Promise<Entry<T>>;
 export type FinishResult<T> =
   { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
-  start(handle: string, nonce: string, deadline: AbortSignal): Promise<StartResult>;
+  start(handle: string, nonce: string, deadline: AbortSignal, attempt?: string): Promise<StartResult>;
   /**
    * The same for a member who is signed in and whose grant ended: `session` is the id of the session that asks, and the
    * callback hands it to `enter`.
    */
-  reconnect(did: Did, nonce: string, session: string, deadline: AbortSignal): Promise<StartResult>;
+  reconnect(did: Did, nonce: string, session: string, deadline: AbortSignal, attempt?: string): Promise<StartResult>;
   /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
-  create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
+  create(nonce: string, deadline: AbortSignal, attempt?: string): Promise<StartResult>;
   /**
    * Completes a sign-in: checks the answer, asks `enter` to prepare the account of the DID the server vouched for or to
    * refuse it, lets the `admit` it gives make the browser's session, and stores the new grant. Everything that can refuse or fail comes before the account's stored grant is replaced, and
@@ -233,6 +244,10 @@ export function createGrant(options: GrantOptions): Grant {
         return entry;
       }
       const admitted = await entry.admit();
+      if ("reason" in admitted) {
+        await endNewGrant(grant, log);
+        return admitted;
+      }
       undoing.push(admitted.undo);
       const saved = grant.saved();
       known = false;
@@ -271,7 +286,7 @@ export function createGrant(options: GrantOptions): Grant {
       await endNewGrant(grant, log);
       return refuse(refusal);
     }
-    const kept = await keep(did, grant, () => enter(did, state.session));
+    const kept = await keep(did, grant, () => enter(did, state));
     return kept.ok ? ({ ...kept, did } as const) : kept;
   }
 
@@ -282,7 +297,7 @@ export function createGrant(options: GrantOptions): Grant {
   }
 
   return {
-    async start(handle, nonce, deadline) {
+    async start(handle, nonce, deadline, attempt) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
       // Resolved here as well as in the library, from the same answers: the callback refuses any other account the
       // server sends back than the one the handle named.
@@ -300,16 +315,16 @@ export function createGrant(options: GrantOptions): Grant {
           return { ok: false, reason: identityReason(known) };
         }
       }
-      return begin(handle, { nonce, did }, deadline);
+      return begin(handle, { nonce, did, ...(attempt === undefined ? {} : { attempt }) }, deadline);
     },
-    async reconnect(did, nonce, session, deadline) {
+    async reconnect(did, nonce, session, deadline, attempt) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.reconnect: the nonce is not 32 bytes of base64url");
-      return begin(did, { nonce, did, session }, deadline);
+      return begin(did, { nonce, did, session, ...(attempt === undefined ? {} : { attempt }) }, deadline);
     },
-    async create(nonce, deadline) {
+    async create(nonce, deadline, attempt) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.create: the nonce is not 32 bytes of base64url");
       if (options.signUpServer === undefined) return { ok: false, reason: "sign_up_closed" };
-      const appState = sealState({ nonce, did: null });
+      const appState = sealState({ nonce, did: null, ...(attempt === undefined ? {} : { attempt }) });
       const result = await authorize(client, options.signUpServer, { appState, prompt: "create", deadline, log });
       return result.ok ? { ok: true, url: result.url.href } : result;
     },

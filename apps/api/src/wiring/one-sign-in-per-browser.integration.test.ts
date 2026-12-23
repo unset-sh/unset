@@ -1,0 +1,213 @@
+// One browser, one account, however its sign-ins overlap: which of them counts is decided in Postgres, not by whose
+// answer reaches the browser last. Real Better Auth, Postgres, stores, locks and OAuth library, on two API replicas; the
+// authorization server and the PDS are stand-ins.
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { did as ann, otherDid as bob, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import type { CompleteResult } from "../libs/auth/atproto-plugin.ts";
+import { createAuthDatabase } from "../libs/auth/index.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { memberGrants, sessionsOver } from "./test-member-grants.ts";
+
+/** Two browsers' nonces. */
+const [BROWSER, OTHER_BROWSER] = [`${"A".repeat(42)}Q`, `${"B".repeat(42)}Q`];
+
+let postgres: TestPostgres;
+let database: string;
+let server: ReturnType<typeof standInServer>;
+const closing: (() => Promise<unknown>)[] = [];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+});
+afterAll(() => postgres.stop());
+beforeEach(async () => {
+  await postgres.empty(database);
+  await signUp(sql, ann, bob);
+  server = standInServer();
+});
+afterEach(async () => {
+  for (const close of closing.splice(0)) await close();
+});
+
+const sql = (text: string) => postgres.sql(database, text);
+/** The accounts with a live session, one for each. */
+const signedIn = async () => (await sql(`SELECT did FROM auth."session" ORDER BY did`)).split("\n").filter(Boolean);
+const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}` });
+
+/** One API process. `deleting` runs as a sign-in asks whether the account is being deleted. */
+async function replica(deleting: () => Promise<void> = () => Promise.resolve()) {
+  const pools: Pool[] = [];
+  for (let each = 0; each < 3; each += 1) pools.push(await postgres.connectAs(database, "backend"));
+  const [pool, lockPool, signInLockPool] = pools as [Pool, Pool, Pool];
+  const auth = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 4,
+    connectTimeoutS: 5,
+  });
+  closing.push(() => Promise.all([auth.close(), ...pools.map((each) => each.close())]));
+  const grants = await memberGrants({ pool, lockPool, signInLockPool }, server);
+  const sessions = sessionsOver(grants, auth, async () => {
+    await deleting();
+    return false;
+  });
+  /** What the member's server sends the browser back with. */
+  const answerTo = (started: Awaited<ReturnType<typeof sessions.start>> | "no_session") => {
+    if (started === "no_session" || !started.ok) throw new Error("not started");
+    return String(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
+  };
+  return {
+    /** The browser asks to sign in as `account`, holding the session `held`. */
+    start: async (account: Did, held?: string, browser = BROWSER) =>
+      answerTo(await sessions.start(account, browser, held)),
+    reconnect: async (held: string) => answerTo(await sessions.reconnect(bearer(held), BROWSER)),
+    /** The callback, for which the member picked `account`. */
+    async finish(answer: string, account: Did, held?: string, browser = BROWSER) {
+      server.account = account;
+      return outcome(await sessions.complete(answer, browser, undefined, undefined, held));
+    },
+    whoIs: async (token: string) => (await sessions.current(bearer(token)))?.did ?? null,
+    endAs: async (token: string) => sessions.signOut(bearer(token)),
+    /** How a call for `account` to its server ends. */
+    works: async (account: Did) =>
+      (await grants.pdsCall(null, account, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true })).kind,
+  };
+}
+const outcome = (result: CompleteResult) => (result.ok ? result.sessionToken : { refused: result.reason });
+const token = (answer: ReturnType<typeof outcome>): string => {
+  if (typeof answer !== "string") throw new Error(answer.refused);
+  return answer;
+};
+
+/** Holds the next sign-in at the moment its server has given it tokens. */
+function heldAtServer() {
+  const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  server.granted = () => {
+    server.granted = async () => {};
+    reached.resolve();
+    return go.promise;
+  };
+  return { reached: reached.promise, release: () => go.resolve() };
+}
+
+describe("two sign-ins in one browser, neither answer there yet", () => {
+  test("a second one that starts while the first is finishing ends it: only the second signs in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const forAnn = await one.start(ann);
+    const held = heldAtServer();
+    const late = one.finish(forAnn, ann);
+    await held.reached;
+    const forBob = await two.start(bob);
+    const bobs = token(await two.finish(forBob, bob));
+    held.release();
+    expect(await late).toEqual({ refused: "replaced" });
+    expect(await signedIn()).toEqual([bob]);
+    expect(await two.whoIs(bobs)).toBe(bob);
+    expect(await one.works(ann)).toBe("auth_dead");
+    expect(server.revoked.length).toBe(1);
+  });
+
+  test("the first finishing first is refused all the same, and the second still signs in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const forAnn = await one.start(ann);
+    const forBob = await two.start(bob);
+    expect(await one.finish(forAnn, ann)).toEqual({ refused: "replaced" });
+    expect(await signedIn()).toEqual([]);
+    expect(await two.whoIs(token(await two.finish(forBob, bob)))).toBe(bob);
+    expect(await signedIn()).toEqual([bob]);
+  });
+
+  test("a session made before the second one started, whose answer had not arrived, ends with that start", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = token(await one.finish(await one.start(ann), ann));
+    // The browser starts again without that session: its answer is still on the way.
+    const forBob = await two.start(bob);
+    expect(await one.whoIs(anns)).toBeNull();
+    // The answer lands, and the second callback brings a session that is over.
+    expect(await two.whoIs(token(await two.finish(forBob, bob, anns)))).toBe(bob);
+    expect(await signedIn()).toEqual([bob]);
+  });
+
+  test("started and finished at once on two replicas, over and over: never more than one account", async () => {
+    const [one, two] = [await replica(), await replica()];
+    for (let round = 0; round < 15; round += 1) {
+      const forAnn = await one.start(ann);
+      const late = one.finish(forAnn, ann);
+      await Bun.sleep(round);
+      const forBob = await two.start(bob);
+      const [anns, bobs] = await Promise.all([late, two.finish(forBob, bob)]);
+      expect(await two.whoIs(token(bobs))).toBe(bob);
+      if (typeof anns === "string") expect(await one.whoIs(anns)).toBeNull();
+      else expect(anns).toEqual({ refused: "replaced" });
+      expect(await signedIn()).toEqual([bob]);
+      await sql(`DELETE FROM auth."session"`);
+    }
+  }, 60_000);
+
+  test("an account that is new to unset is not made for a sign-in that was ended", async () => {
+    await sql(`DELETE FROM auth."user" WHERE id IN (SELECT "userId" FROM auth.account WHERE "accountId" = '${ann}')`);
+    const api = await replica();
+    const forAnn = await api.start(ann);
+    await api.start(bob);
+    expect(await api.finish(forAnn, ann)).toEqual({ refused: "replaced" });
+    expect(await sql(`SELECT count(*) FROM auth.account WHERE "accountId" = '${ann}'`)).toBe("0");
+  });
+});
+
+describe("what a start leaves alone", () => {
+  test("the session the browser holds, until the member's new one is in", async () => {
+    const api = await replica();
+    const before = token(await api.finish(await api.start(ann), ann));
+    const again = await api.start(ann, before);
+    expect(await api.whoIs(before)).toBe(ann);
+    expect(await api.whoIs(token(await api.finish(again, ann, before)))).toBe(ann);
+  });
+
+  test("an account the browser is signed in to: another one is refused", async () => {
+    const api = await replica();
+    const anns = token(await api.finish(await api.start(ann), ann));
+    const forBob = await api.start(bob, anns);
+    expect(await api.finish(forBob, bob, anns)).toEqual({ refused: "other_account" });
+    expect(await signedIn()).toEqual([ann]);
+  });
+
+  test("another browser's sign-in, and the session it made", async () => {
+    const api = await replica();
+    const forAnn = await api.start(ann, undefined, OTHER_BROWSER);
+    const bobs = token(await api.finish(await api.start(bob), bob));
+    const anns = token(await api.finish(forAnn, ann, undefined, OTHER_BROWSER));
+    expect([await api.whoIs(bobs), await api.whoIs(anns)]).toEqual([bob, ann]);
+  });
+});
+
+describe("reconnecting", () => {
+  /** A browser signed in as Ann, whose grant is gone, and another one that stays. */
+  async function disconnected(api: Awaited<ReturnType<typeof replica>>) {
+    const laptop = token(await api.finish(await api.start(ann), ann));
+    const phone = token(
+      await api.finish(await api.start(ann, undefined, OTHER_BROWSER), ann, undefined, OTHER_BROWSER),
+    );
+    await sql("DELETE FROM app.oauth_session");
+    return { laptop, phone };
+  }
+
+  test("is ended by a sign-in started after it, like any other", async () => {
+    const api = await replica();
+    const { laptop } = await disconnected(api);
+    const answer = await api.reconnect(laptop);
+    await api.start(ann, laptop);
+    expect(await api.finish(answer, ann, laptop)).toEqual({ refused: "replaced" });
+    expect(await api.whoIs(laptop)).toBe(ann);
+  });
+
+  test("keeps the session, and the member's server works again", async () => {
+    const api = await replica();
+    const { laptop } = await disconnected(api);
+    expect(await api.works(ann)).toBe("auth_dead");
+    expect(await api.finish(await api.reconnect(laptop), ann, laptop)).toBe(laptop);
+    expect(await api.works(ann)).toBe("ok");
+  });
+});

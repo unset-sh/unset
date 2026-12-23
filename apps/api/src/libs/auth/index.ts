@@ -46,7 +46,7 @@ export type LegalVersions = { readonly terms: string; readonly privacy: string }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type Sessions = {
-  start(handle: string, nonce: string): Promise<StartResult>;
+  start(handle: string, nonce: string, held?: string): Promise<StartResult>;
   create(nonce: string): Promise<StartResult>;
   /** A new grant for the signed-in caller, whose session stays (atproto-plugin.ts `atprotoReconnect`). */
   reconnect(headers: Headers, nonce: string): Promise<StartResult | "no_session">;
@@ -175,7 +175,8 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   return {
     legal,
     acceptLegal,
-    start: (handle, nonce) => auth.api.atprotoSignIn({ body: { handle, nonce } }),
+    start: (handle, nonce, held) =>
+      auth.api.atprotoSignIn({ body: { handle, nonce, ...(held === undefined ? {} : { held }) } }),
     create: (nonce) => auth.api.atprotoSignUp({ body: { nonce } }),
     async reconnect(headers, nonce) {
       try {

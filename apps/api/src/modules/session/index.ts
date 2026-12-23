@@ -54,6 +54,10 @@ export type SessionDeps = {
   readonly signInServer: (did: Did) => Promise<string | null>;
 };
 
+/** The session token a browser that may have none sends along. */
+const bearerOf = (request: Request): string | undefined =>
+  /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
+
 const body = (s: SessionSummary) => ({
   ...s,
   createdAt: s.createdAt.toISOString(),
@@ -120,12 +124,14 @@ export function plugin({
           summary: "Start a sign-in: the authorization server's URL for a handle",
           description:
             "Wraps Better Auth's `auth.api.atprotoSignIn` (backend's server-only atproto plugin), so web codes " +
-            "against this contract and this error shape, not Better Auth's routes, which are not mounted.",
+            "against this contract and this error shape, not Better Auth's routes, which are not mounted. `nonce` is " +
+            "the browser's own, the same at each start: a new start ends the sign-in it had open. A browser that has a " +
+            "session sends it as `Authorization: Bearer`, and it stays until the new one is in.",
           tags: ["auth"],
         },
       },
-      async ({ body, status }) => {
-        const result = await sessions.start(body.handle, body.nonce);
+      async ({ request, body, status }) => {
+        const result = await sessions.start(body.handle, body.nonce, bearerOf(request));
         if (result.ok) return { url: result.url };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status
         // left is `never`, so a new one fails the type check until it has a status.
@@ -227,7 +233,8 @@ export function plugin({
             "sends the member's browser's `User-Agent` as this request's own; the session keeps only its browser and " +
             "system name, and `address`, the IP address web saw the sign-in come from, for about a month. A browser " +
             "that already has a session sends it as `Authorization: Bearer`: `other_account` while that is a live session " +
-            "of another account, which then stays, and nothing is made for the new one.",
+            "of another account, which then stays, and nothing is made for the new one. `replaced` when this browser " +
+            "has started another sign-in since: only the last one it started can finish.",
           tags: ["auth"],
         },
       },
@@ -237,7 +244,7 @@ export function plugin({
           body.nonce,
           request.headers.get("user-agent") ?? undefined,
           body.address,
-          /^Bearer (.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1],
+          bearerOf(request),
         );
         if (result.ok) return { sessionToken: result.sessionToken, expiresAt: result.expiresAt.toISOString() };
         // One branch per status, so each answer is checked against that status's schema; a reason with no status

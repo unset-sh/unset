@@ -36,6 +36,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
   "login.other_account":
     "This browser was signed in to another account. Sign out there first, then sign in here again.",
+  "login.replaced":
+    "You started another sign-in in this browser after that one, so that one was stopped. Finish the newer one, or start again here.",
   "login.deleting":
     "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",

@@ -9,7 +9,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   const member = locals.member;
   if (member === undefined) redirect(303, "/login");
   const next = single(await request.formData(), "next");
-  return startSignInAgain(member, next, cookies, locals.deadline).catch((cause: unknown) => {
+  return startSignInAgain(request, member, next, cookies, locals.deadline).catch((cause: unknown) => {
     if (cause instanceof AppError) back(cause.code);
     throw cause;
   });

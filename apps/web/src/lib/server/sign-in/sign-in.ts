@@ -1,6 +1,6 @@
-// Signing in. POST /login keeps a nonce in this browser's cookie and asks backend to start the authorization; the URL
-// waits for /login/continue in a Strict cookie. The callback sends the nonce back and backend refuses another
-// browser's. No grant is held here.
+// Signing in. GET /login gives this browser a nonce, which each start sends to backend with what it asks for; the
+// authorization URL waits for /login/continue in a Strict cookie. The callback sends the nonce back, and backend refuses
+// another browser's, and any but the last sign-in this one started. No grant is held here.
 import { type Cookies, error, redirect } from "@sveltejs/kit";
 import { isDev } from "@unset-sh/server-kit";
 import { AppError, type ErrorCode, withErrorParam } from "../../errors/index.ts";
@@ -37,6 +37,19 @@ export function single(form: FormData, name: string): string | null {
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null;
 }
 
+/**
+ * This browser's nonce, or a new one: every tab starts with the same, so backend knows which sign-ins are one browser's
+ * and lets only the last one started finish. Each start and each visit to the form keeps it for longer.
+ */
+const browserNonce = (request: Request): string => {
+  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
+  return nonce !== null && NONCE.test(nonce) ? nonce : newNonce();
+};
+
+/** GET /login: the nonce is there before a form is sent, so two tabs that start at once start as one browser. */
+export const keepNonce = (request: Request, cookies: Cookies): void =>
+  putCookie(cookies, "nonce", browserNonce(request));
+
 /** The authorization URL as a link this site may send a browser to; plain http only on a dev stack. */
 const allowed = (text: string): string | null => safeTarget(text, isDev(config));
 
@@ -45,13 +58,13 @@ export async function startSignIn(request: Request, cookies: Cookies, deadline: 
   const form = await request.formData();
   const handle = typedHandle(single(form, "handle") ?? "");
   if (handle === null) back("login.handle_invalid");
-  const nonce = newNonce();
+  const nonce = browserNonce(request);
   return go(await services().accounts.startSignIn(handle, nonce, deadline), nonce, cookies);
 }
 
 /** POST /login/create: as startSignIn, at the sign-up server's account creation page. Always throws a 303. */
-export async function startSignUp(cookies: Cookies, deadline: AbortSignal): Promise<never> {
-  const nonce = newNonce();
+export async function startSignUp(request: Request, cookies: Cookies, deadline: AbortSignal): Promise<never> {
+  const nonce = browserNonce(request);
   return go(await services().accounts.startSignUp(nonce, deadline), nonce, cookies);
 }
 
@@ -61,13 +74,14 @@ export async function startSignUp(cookies: Cookies, deadline: AbortSignal): Prom
  * refused or given up leaves the member signed in; `next` brings them back to the page they were on. Always throws a 303.
  */
 export async function startSignInAgain(
+  request: Request,
   member: Member,
   next: string | null,
   cookies: Cookies,
   deadline: AbortSignal,
 ): Promise<never> {
-  const nonce = newNonce();
-  const started = await services().accounts.startSignIn(member.did, nonce, deadline);
+  const nonce = browserNonce(request);
+  const started = await services().accounts.startSignIn(member.did, nonce, deadline, member.token);
   if (!started.ok) back(started.code);
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
   return go(started, nonce, cookies);
@@ -79,12 +93,13 @@ export async function startSignInAgain(
  * and answers the refusal when it did not.
  */
 export async function startReconnect(
+  request: Request,
   member: Member,
   next: string | null,
   cookies: Cookies,
   deadline: AbortSignal,
 ): Promise<Refusal> {
-  const nonce = newNonce();
+  const nonce = browserNonce(request);
   const started = await services().accounts.startReconnect(member.token, nonce, deadline);
   if (!started.ok) return started;
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
@@ -112,7 +127,8 @@ export function storedTarget(request: Request): string | null {
 /**
  * GET /auth/callback: the query and this browser's nonce go to backend for a session token or a refusal. Without a
  * nonce backend is not asked. `address` is the one a sign-in keeps, null when the edge names none. A refusal returns to
- * the form with its code and touches no session. A browser signed in as someone else is one: one browser, one account.
+ * the form with its code and touches no session. A browser signed in as someone else is one, and so is a sign-in that
+ * another one was started after: one browser, one account, whichever answer lands last.
  * No answer clears the nonce or the target: by the time it lands, both can be those of a sign-in started since. They
  * expire by themselves, and backend takes each sign-in once.
  * Always throws a 303.

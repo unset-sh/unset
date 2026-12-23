@@ -1172,6 +1172,22 @@ describe("signing in", () => {
     expect(cookieLine(denied, "__Host-oauth_nonce")).toBeUndefined();
   });
 
+  test("the_form_gives_the_browser_its_nonce_uncached_and_each_start_keeps_it", async () => {
+    const browser = new Browser();
+    const form = await browser.call("/login");
+    expect(form.headers["cache-control"]).toBe("private, no-store");
+    const nonce = browser.jar.get("__Host-oauth_nonce") ?? "";
+    expect(nonce).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    await browser.call("/login");
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call("/login/create", { form: {} });
+    expect(state.started.slice(-2).map((each) => each.nonce)).toEqual([nonce, nonce]);
+    expect(browser.jar.get("__Host-oauth_nonce")).toBe(nonce);
+    const other = new Browser();
+    await other.call("/login");
+    expect(other.jar.get("__Host-oauth_nonce")).not.toBe(nonce);
+  });
+
   test("another_account_in_a_signed_in_browser_is_told_who_is_signed_in_and_how_to_sign_out", async () => {
     const browser = await signedIn();
     const held = browser.jar.get("__Host-sid");
@@ -1195,6 +1211,7 @@ describe("signing in", () => {
   test.each([
     ["account_mismatch", "You signed in as a different account than the one you typed."],
     ["state_mismatch", "That sign-in was started in another browser or tab."],
+    ["replaced", "You started another sign-in in this browser after that one"],
     ["consent_denied", "Sign-in was cancelled at the account's server."],
   ])("after_%s_a_signed_in_browser_reads_why_and_can_sign_out_first", async (code, why) => {
     const browser = await signedIn();

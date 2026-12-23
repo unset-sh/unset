@@ -2,7 +2,7 @@
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
-import { createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
+import { BROWSER_NONCE, createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
 import { unknownState } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { keyOfSet, type NewGrant, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
@@ -175,7 +175,9 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
         await lock.tokenSets.del(did);
       },
     },
-    pending: async () => reconnecting ?? JSON.stringify({ v: 1, nonce: NONCE, did: null }),
+    // Without a start it is a browser of its own, whose nonce the state names; NONCE's otherwise.
+    pending: async (state) =>
+      reconnecting ?? JSON.stringify({ v: 1, nonce: BROWSER_NONCE.test(state) ? state : NONCE, did: null }),
     exchange: async (query) => {
       reconnecting = undefined;
       const did = query.get("sub");
@@ -436,8 +438,9 @@ const signed = (stored: string) => `${stored}.${createHmac("sha256", AUTH_SECRET
 
 /** A complete sign-in for `did`: the session token web would keep. `userAgent`: the browser's, as web passes it on. */
 async function signIn(did: Did, userAgent?: string, address?: string): Promise<string> {
+  const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const response = await call("POST", "/auth/sign-in/atproto/callback", {
-    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE, ...(address === undefined ? {} : { address }) },
+    body: { query: `code=c&state=${nonce}&sub=${did}`, nonce, ...(address === undefined ? {} : { address }) },
     ...(userAgent === undefined ? {} : { headers: { "user-agent": userAgent } }),
   });
   expect(response.status).toBe(200);

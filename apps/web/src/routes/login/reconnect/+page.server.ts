@@ -17,10 +17,12 @@ export const load: PageServerLoad = ({ url, setHeaders }) => {
 export const actions = {
   default: async ({ request, cookies, locals }) => {
     const next = single(await request.formData(), "next");
-    const refused = await startReconnect(memberOf(locals), next, cookies, locals.deadline).catch((cause: unknown) => {
-      if (cause instanceof AppError) return { ok: false as const, code: cause.code };
-      throw cause;
-    });
+    const refused = await startReconnect(request, memberOf(locals), next, cookies, locals.deadline).catch(
+      (cause: unknown) => {
+        if (cause instanceof AppError) return { ok: false as const, code: cause.code };
+        throw cause;
+      },
+    );
     const code = refusalCode(refused, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code), next });
   },
