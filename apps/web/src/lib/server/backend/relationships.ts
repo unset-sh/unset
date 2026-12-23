@@ -1,7 +1,7 @@
+import type { ReportReason } from "../../profile/report.ts";
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 type GraphCodes = CodesOf<
   | Api["users"][":actor"]["relationship"]["get"]
@@ -63,65 +63,6 @@ const VISITOR_REPORT = {
 
 export function createRelationships(client: BackendClient) {
   const { api, as } = client;
-
-  const writes: Pick<AccountWrites, "relate" | "setSafety" | "report" | "visitorReport" | "setChosen" | "answer"> = {
-    relate: (token, did, kind, ask, deadline) =>
-      call(async () => {
-        const at = api.users({ actor: did })({ kind });
-        const result = ask
-          ? await at.put(undefined, as(token, deadline))
-          : await at.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, state: result.data.state };
-      }),
-
-    setSafety: (token, did, which, on, deadline) =>
-      call(async () => {
-        const at = api.users({ actor: did })[which];
-        const result = on
-          ? await at.put(undefined, as(token, deadline))
-          : await at.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, on: result.data.on };
-      }),
-
-    report: (token, subject, reason, details, deadline) =>
-      call(async () => {
-        const result = await api.reports.post(
-          { subject, reason, ...(details === undefined ? {} : { details }) },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, REPORT);
-        return { ok: true };
-      }),
-
-    visitorReport: (report, deadline) =>
-      call(async () => {
-        const result = await api["visitor-reports"].post(report, { fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, VISITOR_REPORT);
-        return { ok: true };
-      }),
-
-    setChosen: (token, did, on, deadline) =>
-      call(async () => {
-        const at = api.me.chosen({ did });
-        const result = on
-          ? await at.put(undefined, as(token, deadline))
-          : await at.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true };
-      }),
-
-    answer: (token, did, approved, deadline) =>
-      call(async () => {
-        const result = await api.me.inbox.answers.post(
-          { did, kind: "friend", answer: approved ? "approved" : "denied" },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true };
-      }),
-  };
   return {
     /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
     relationship: (token: string, did: string, deadline: AbortSignal) =>
@@ -162,6 +103,62 @@ export function createRelationships(client: BackendClient) {
         GRAPH,
         (data) => ({ members: data.members }),
       ),
-    ...writes,
+
+    /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
+    relate: (token: string, did: string, kind: "follow" | "friend", ask: boolean, deadline: AbortSignal) =>
+      answer(
+        () => {
+          const at = api.users({ actor: did })({ kind });
+          return ask ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
+        },
+        GRAPH,
+        ({ state }) => ({ state }),
+      ),
+
+    /** Blocks or mutes `did` (`on: true`), or lifts it. */
+    setSafety: (token: string, did: string, which: "block" | "mute", on: boolean, deadline: AbortSignal) =>
+      answer(
+        () => {
+          const at = api.users({ actor: did })[which];
+          return on ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
+        },
+        GRAPH,
+        (data) => ({ on: data.on }),
+      ),
+
+    /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
+    report: (
+      token: string,
+      subject: string,
+      reason: ReportReason,
+      details: string | undefined,
+      deadline: AbortSignal,
+    ) =>
+      answer(
+        () => api.reports.post({ subject, reason, ...(details === undefined ? {} : { details }) }, as(token, deadline)),
+        REPORT,
+      ),
+
+    /** Files a signed-out visitor's report of an account (DID) or one record (at:// URI) in unset's own name. */
+    visitorReport: (report: Api["visitor-reports"]["post"]["body"], deadline: AbortSignal) =>
+      answer(() => api["visitor-reports"].post(report, { fetch: { signal: deadline } }), VISITOR_REPORT),
+
+    /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
+    setChosen: (token: string, did: string, on: boolean, deadline: AbortSignal) =>
+      answer(() => {
+        const at = api.me.chosen({ did });
+        return on ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
+      }, GRAPH),
+
+    /** Approves or denies one friend request. */
+    answer: (token: string, did: string, approved: boolean, deadline: AbortSignal) =>
+      answer(
+        () =>
+          api.me.inbox.answers.post(
+            { did, kind: "friend", answer: approved ? "approved" : "denied" },
+            as(token, deadline),
+          ),
+        GRAPH,
+      ),
   };
 }

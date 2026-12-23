@@ -18,7 +18,9 @@ const typed: [
   IsAny<Api>,
   IsAny<Api["me"]["profile"]["get"]>,
   IsAny<Awaited<ReturnType<Api["me"]["profile"]["get"]>>["data"]>,
-] = [false, false, false];
+  IsAny<Extract<Awaited<ReturnType<Accounts["profile"]>>, { ok: true }>["profile"]>,
+  IsAny<Parameters<Accounts["editProfile"]>[1]>,
+] = [false, false, false, false, false];
 
 type Seen = { url: string; method: string; headers: Headers; body: unknown; signal: AbortSignal | null | undefined };
 
@@ -97,7 +99,7 @@ describe("backend accounts", () => {
   });
 
   test("the_api_type_is_not_any", () => {
-    expect(typed).toEqual([false, false, false]);
+    expect(typed).toEqual([false, false, false, false, false]);
   });
 
   test("start_sends_the_handle_and_nonce_and_returns_the_url", async () => {

@@ -1,7 +1,7 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import { isSessionToken, type AccountWrites, type EmailStatus } from "../accounts/index.ts";
+import { isSessionToken, type EmailStatus, type LegalVersions } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped, refusal } from "./responses.ts";
+import { answer, call, type CodesOf, mapped, refusal } from "./responses.ts";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
@@ -50,67 +50,6 @@ const isEmailStatus = (value: unknown): value is EmailStatus => EMAIL_STATUSES.h
 
 export function createSession(client: BackendClient) {
   const { api, as } = client;
-
-  const writes: Pick<
-    AccountWrites,
-    "startSignIn" | "startSignUp" | "completeSignIn" | "signOut" | "acceptLegal" | "checkEmail"
-  > = {
-    startSignIn: (handle, nonce, deadline) =>
-      call(async () => {
-        const result = await api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, START);
-        return { ok: true, url: result.data.url };
-      }),
-
-    startSignUp: (nonce, deadline) =>
-      call(async () => {
-        const result = await api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, SIGN_UP);
-        return { ok: true, url: result.data.url };
-      }),
-
-    completeSignIn: (query, nonce, { userAgent, address }, deadline) =>
-      call(async () => {
-        // The member's browser's User-Agent goes as this call's own; backend keeps its name with the session.
-        const result = await api.auth["sign-in"].atproto.callback.post(
-          { query, nonce, ...(address === null ? {} : { address }) },
-          {
-            fetch: { signal: deadline },
-            ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),
-          },
-        );
-        if (result.error) return mapped(result.error, COMPLETE);
-        const { sessionToken, expiresAt } = result.data;
-        if (!isSessionToken(sessionToken) || !futureExpiry(expiresAt)) throw new AppError("service.unavailable");
-        return { ok: true, token: sessionToken, expiresAt };
-      }),
-
-    signOut: (token, deadline) =>
-      call(async () => {
-        const result = await api.auth["sign-out"].post(undefined, as(token, deadline));
-        if (!result.error) return "ok";
-        if (result.error.status === 401) return "ended";
-        // Backend's own 503 (the grant could not be ended) and a backend that did not answer: both may be tried again.
-        if (result.error.status === 503) return refusal("logout.failed");
-        throw new AppError("service.unavailable");
-      }),
-
-    acceptLegal: (token, versions, deadline) =>
-      call(async () => {
-        const result = await api.me.legal.put(versions, as(token, deadline));
-        if (!result.error) return { ok: true };
-        if (result.error.status === 401) return refusal("login.session_ended", true);
-        throw new AppError("service.unavailable");
-      }),
-
-    checkEmail: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.email.check.post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, EMAIL);
-        if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
-        return { ok: true, email: result.data.email };
-      }),
-  };
   return {
     /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
     oauthClientMetadata: (deadline: AbortSignal) =>
@@ -151,6 +90,76 @@ export function createSession(client: BackendClient) {
         const result = await api.me["sign-in-server"].get(as(token, deadline));
         return result.error ? null : result.data.server;
       }),
-    ...writes,
+
+    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
+    startSignIn: (handle: string, nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } }),
+        START,
+        (data) => ({ url: data.url }),
+      ),
+
+    /** A new account at the deployment's sign-up server; the same callback signs it in. */
+    startSignUp: (nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } }),
+        SIGN_UP,
+        (data) => ({ url: data.url }),
+      ),
+
+    /**
+     * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
+     * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
+     * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
+     */
+    completeSignIn: (
+      query: string,
+      nonce: string,
+      { userAgent, address }: { readonly userAgent: string | null; readonly address: string | null },
+      deadline: AbortSignal,
+    ) =>
+      call(async () => {
+        // The member's browser's User-Agent goes as this call's own; backend keeps its name with the session.
+        const result = await api.auth["sign-in"].atproto.callback.post(
+          { query, nonce, ...(address === null ? {} : { address }) },
+          {
+            fetch: { signal: deadline },
+            ...(userAgent ? { headers: { "user-agent": userAgent } } : {}),
+          },
+        );
+        if (result.error) return mapped(result.error, COMPLETE);
+        const { sessionToken, expiresAt } = result.data;
+        if (!isSessionToken(sessionToken) || !futureExpiry(expiresAt)) throw new AppError("service.unavailable");
+        return { ok: true as const, token: sessionToken, expiresAt };
+      }),
+
+    /** Ends this session only; `ended` when there was none to end. */
+    signOut: (token: string, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.auth["sign-out"].post(undefined, as(token, deadline));
+        if (!result.error) return "ok";
+        if (result.error.status === 401) return "ended";
+        // Backend's own 503 (the grant could not be ended) and a backend that did not answer: both may be tried again.
+        if (result.error.status === 503) return refusal("logout.failed");
+        throw new AppError("service.unavailable");
+      }),
+
+    /** Records that the member agreed to these versions now. */
+    acceptLegal: (token: string, versions: LegalVersions, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.legal.put(versions, as(token, deadline));
+        if (!result.error) return { ok: true as const };
+        if (result.error.status === 401) return refusal("login.session_ended", true);
+        throw new AppError("service.unavailable");
+      }),
+
+    /** Asks the member's sign-in server again, now, whether their email is confirmed. */
+    checkEmail: (token: string, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.email.check.post(undefined, as(token, deadline));
+        if (result.error) return mapped(result.error, EMAIL);
+        if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
+        return { ok: true as const, email: result.data.email };
+      }),
   };
 }

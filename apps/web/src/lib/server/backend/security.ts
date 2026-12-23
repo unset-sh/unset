@@ -1,7 +1,6 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 type PasskeyCodes = CodesOf<
   | Api["me"]["passkeys"]["get"]
@@ -114,173 +113,6 @@ const EXPORT = {
 
 export function createSecurity(client: BackendClient) {
   const { api, as } = client;
-
-  const writes: Pick<
-    AccountWrites,
-    | "startPasskey"
-    | "addPasskey"
-    | "renamePasskey"
-    | "removePasskey"
-    | "startPasskeyCheck"
-    | "checkPasskey"
-    | "startAuthenticator"
-    | "finishAuthenticator"
-    | "removeAuthenticator"
-    | "newBackupCodes"
-    | "startSecurityEmail"
-    | "verifySecurityEmail"
-    | "removeSecurityEmail"
-    | "sendConfirmCode"
-    | "checkCode"
-    | "endDevice"
-    | "endOtherDevices"
-    | "deleteAccount"
-    | "requestDeletion"
-    | "cancelDeletion"
-  > = {
-    startPasskey: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["passkey-registrations"].post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true, registration: result.data };
-      }),
-
-    addPasskey: (token, answer, deadline) =>
-      call(async () => {
-        const result = await api.me.passkeys.post(answer, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true, passkey: result.data };
-      }),
-
-    renamePasskey: (token, id, name, deadline) =>
-      call(async () => {
-        const result = await api.me.passkeys({ id }).patch({ name }, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true, passkey: result.data };
-      }),
-
-    removePasskey: (token, id, deadline) =>
-      call(async () => {
-        const result = await api.me.passkeys({ id }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true };
-      }),
-
-    startPasskeyCheck: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["passkey-assertions"].options.post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true, check: result.data };
-      }),
-
-    checkPasskey: (token, answer, deadline) =>
-      call(async () => {
-        const result = await api.me["passkey-assertions"].post(answer, as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return { ok: true };
-      }),
-
-    startAuthenticator: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["authenticator-registrations"].post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true, ...result.data };
-      }),
-
-    finishAuthenticator: (token, code, deadline) =>
-      call(async () => {
-        const result = await api.me.authenticator.put({ code }, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    removeAuthenticator: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.authenticator.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    newBackupCodes: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["backup-codes"].post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true, backupCodes: result.data.backupCodes };
-      }),
-
-    startSecurityEmail: (token, email, deadline) =>
-      call(async () => {
-        const result = await api.me["security-email-registrations"].post({ email }, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    verifySecurityEmail: (token, code, deadline) =>
-      call(async () => {
-        const result = await api.me["security-email"].put({ code }, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    removeSecurityEmail: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["security-email"].delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    sendConfirmCode: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["confirmation-codes"].post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    checkCode: (token, answer, deadline) =>
-      call(async () => {
-        const result = await api.me.confirmations.post(answer, as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true };
-      }),
-
-    endDevice: (token, id, deadline) =>
-      call(async () => {
-        const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, DEVICE);
-        return { ok: true };
-      }),
-
-    endOtherDevices: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.sessions.delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, DEVICE);
-        return { ok: true };
-      }),
-
-    deleteAccount: (token, deadline, records) =>
-      call(async () => {
-        const result = await api.me.account.delete(undefined, {
-          ...as(token, deadline),
-          query: records ? { records: "delete" } : {},
-        });
-        if (result.error) return mapped(result.error, ACCOUNT_DELETE);
-        return { ok: true };
-      }),
-
-    requestDeletion: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.account["deletion-request"].post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, DELETION_REQUEST);
-        return { ok: true, request: result.data };
-      }),
-
-    cancelDeletion: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.account["deletion-request"].delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, DELETION_REQUEST);
-        return { ok: true };
-      }),
-  };
   return {
     passkeys: (token: string, deadline: AbortSignal) =>
       answer(
@@ -324,6 +156,126 @@ export function createSecurity(client: BackendClient) {
           state: data,
         }),
       ),
-    ...writes,
+
+    /** Starts adding a passkey. Refused with `security.sign_in_again` when the sign-in is more than a day old. */
+    startPasskey: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["passkey-registrations"].post(undefined, as(token, deadline)),
+        PASSKEY,
+        (data) => ({ registration: data }),
+      ),
+
+    /** Finishes it with the authenticator's answer, WebAuthn's `RegistrationResponseJSON`, checked by backend. */
+    addPasskey: (token: string, confirmation: Api["me"]["passkeys"]["post"]["body"], deadline: AbortSignal) =>
+      answer(
+        () => api.me.passkeys.post(confirmation, as(token, deadline)),
+        PASSKEY,
+        (data) => ({ passkey: data }),
+      ),
+
+    renamePasskey: (token: string, id: string, name: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.passkeys({ id }).patch({ name }, as(token, deadline)),
+        PASSKEY,
+        (data) => ({ passkey: data }),
+      ),
+
+    removePasskey: (token: string, id: string, deadline: AbortSignal) =>
+      answer(() => api.me.passkeys({ id }).delete(undefined, as(token, deadline)), PASSKEY),
+
+    /** Starts a passkey assertion for this session: `options` for `navigator.credentials.get`, `ceremony` kept here. */
+    startPasskeyCheck: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["passkey-assertions"].options.post(undefined, as(token, deadline)),
+        PASSKEY,
+        (data) => ({ check: data }),
+      ),
+
+    /**
+     * Finishes it with WebAuthn's `AuthenticationResponseJSON`: this session may change passkeys or open chat for 5 min.
+     * `chatReset`: the chat hop's one-time value whose "Start setup again" it is made for, once.
+     */
+    checkPasskey: (
+      token: string,
+      confirmation: Api["me"]["passkey-assertions"]["post"]["body"],
+      deadline: AbortSignal,
+    ) => answer(() => api.me["passkey-assertions"].post(confirmation, as(token, deadline)), PASSKEY),
+
+    /** Starts an authenticator app: its `otpauth:` URI and backup codes, shown once. */
+    startAuthenticator: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["authenticator-registrations"].post(undefined, as(token, deadline)),
+        CONFIRM,
+        (data) => data,
+      ),
+
+    finishAuthenticator: (token: string, code: string, deadline: AbortSignal) =>
+      answer(() => api.me.authenticator.put({ code }, as(token, deadline)), CONFIRM),
+
+    removeAuthenticator: (token: string, deadline: AbortSignal) =>
+      answer(() => api.me.authenticator.delete(undefined, as(token, deadline)), CONFIRM),
+
+    newBackupCodes: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["backup-codes"].post(undefined, as(token, deadline)),
+        CONFIRM,
+        (data) => ({ backupCodes: data.backupCodes }),
+      ),
+
+    /** Mails a code to `email`, which becomes the member's address once `verifySecurityEmail` takes it. */
+    startSecurityEmail: (token: string, email: string, deadline: AbortSignal) =>
+      answer(() => api.me["security-email-registrations"].post({ email }, as(token, deadline)), CONFIRM),
+
+    verifySecurityEmail: (token: string, code: string, deadline: AbortSignal) =>
+      answer(() => api.me["security-email"].put({ code }, as(token, deadline)), CONFIRM),
+
+    removeSecurityEmail: (token: string, deadline: AbortSignal) =>
+      answer(() => api.me["security-email"].delete(undefined, as(token, deadline)), CONFIRM),
+
+    /** Mails a confirmation code to the member's proven address. */
+    sendConfirmCode: (token: string, deadline: AbortSignal) =>
+      answer(() => api.me["confirmation-codes"].post(undefined, as(token, deadline)), CONFIRM),
+
+    /** Confirms with a code: this session may change passkeys, open chat or delete the account for 5 min. */
+    checkCode: (token: string, confirmation: Api["me"]["confirmations"]["post"]["body"], deadline: AbortSignal) =>
+      answer(() => api.me.confirmations.post(confirmation, as(token, deadline)), CONFIRM),
+
+    /** Signs out another of the member's browsers; this one signs out with `signOut` instead. */
+    endDevice: (token: string, id: string, deadline: AbortSignal) =>
+      answer(() => api.me.sessions({ id }).delete(undefined, as(token, deadline)), DEVICE),
+
+    /** Signs out every other browser and, for now, disconnects every agent; needs a confirmation in the last five minutes. */
+    endOtherDevices: (token: string, deadline: AbortSignal) =>
+      answer(() => api.me.sessions.delete(undefined, as(token, deadline)), DEVICE),
+
+    /**
+     * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
+     * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
+     * With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
+     */
+    deleteAccount: (token: string, deadline: AbortSignal, records: boolean) =>
+      answer(
+        () =>
+          api.me.account.delete(undefined, {
+            ...as(token, deadline),
+            query: records ? { records: "delete" } : {},
+          }),
+        ACCOUNT_DELETE,
+      ),
+
+    /**
+     * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
+     * `account.request_sign_in_again` past ten minutes from sign-in, and `account.not_needed` when they can delete now.
+     */
+    requestDeletion: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.account["deletion-request"].post(undefined, as(token, deadline)),
+        DELETION_REQUEST,
+        (data) => ({ request: data }),
+      ),
+
+    /** Cancels the pending deletion request; `account.no_request` when none is pending. */
+    cancelDeletion: (token: string, deadline: AbortSignal) =>
+      answer(() => api.me.account["deletion-request"].delete(undefined, as(token, deadline)), DELETION_REQUEST),
   };
 }

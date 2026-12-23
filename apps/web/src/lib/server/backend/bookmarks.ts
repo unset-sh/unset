@@ -1,7 +1,6 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 type BookmarkCodes = CodesOf<
   Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"][":key"]["delete"]
@@ -22,21 +21,6 @@ const BOOKMARKS = {
 
 export function createBookmarks(client: BackendClient) {
   const { api, as } = client;
-  const writes: Pick<AccountWrites, "addBookmark" | "removeBookmark"> = {
-    addBookmark: (token, subject, deadline) =>
-      call(async () => {
-        const result = await api.me.bookmarks.post({ subject }, as(token, deadline));
-        if (result.error) return mapped(result.error, BOOKMARKS);
-        return { ok: true, key: result.data.key };
-      }),
-
-    removeBookmark: (token, key, deadline) =>
-      call(async () => {
-        const result = await api.me.bookmarks({ key }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, BOOKMARKS);
-        return { ok: true };
-      }),
-  };
   return {
     /**
      * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
@@ -60,6 +44,16 @@ export function createBookmarks(client: BackendClient) {
         BOOKMARKS,
         ({ data, cursor: next }) => ({ bookmarks: data, ...(next === undefined ? {} : { cursor: next }) }),
       ),
-    ...writes,
+
+    /** Bookmarks a page or card (its at:// address); saving it again keeps the first. */
+    addBookmark: (token: string, subject: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.bookmarks.post({ subject }, as(token, deadline)),
+        BOOKMARKS,
+        (data) => ({ key: data.key }),
+      ),
+
+    removeBookmark: (token: string, key: string, deadline: AbortSignal) =>
+      answer(() => api.me.bookmarks({ key }).delete(undefined, as(token, deadline)), BOOKMARKS),
   };
 }

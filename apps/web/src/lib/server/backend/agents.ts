@@ -2,9 +2,8 @@
 // member's session, and the cookie-less protocol calls web passes on unchanged.
 import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped, refusal } from "./responses.ts";
+import { answer, call, type CodesOf, refusal } from "./responses.ts";
 
 type Codes = CodesOf<
   | Api["me"]["agent-requests"]["get"]
@@ -44,21 +43,6 @@ const kept = (from: Headers, names: readonly string[]): Headers => {
 };
 
 export function createAgents({ api, as, fetcher, url }: BackendClient) {
-  const writes: Pick<AccountWrites, "agentConsent" | "disconnectAgent"> = {
-    agentConsent: (token, deadline, oauthQuery, accept) =>
-      call(async () => {
-        const result = await api.me["agent-consents"].post({ oauth_query: oauthQuery, accept }, as(token, deadline));
-        if (result.error) return mapped(result.error, AGENTS);
-        return { ok: true, url: result.data.url };
-      }),
-
-    disconnectAgent: (token, clientId, deadline) =>
-      call(async () => {
-        const result = await api.me.agents({ clientId }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, AGENTS);
-        return { ok: true };
-      }),
-  };
   return {
     /** The agent and scopes the authorization server's signed `oauthQuery` asks the member to allow. */
     agentRequest: (token: string, deadline: AbortSignal, oauthQuery: string) =>
@@ -91,7 +75,18 @@ export function createAgents({ api, as, fetcher, url }: BackendClient) {
           return { ok: true as const, location };
         return refusal("agents.expired");
       }),
-    ...writes,
+
+    /** Records the member's answer; `url` returns their browser to the agent. */
+    agentConsent: (token: string, deadline: AbortSignal, oauthQuery: string, accept: boolean) =>
+      answer(
+        () => api.me["agent-consents"].post({ oauth_query: oauthQuery, accept }, as(token, deadline)),
+        AGENTS,
+        (data) => ({ url: data.url }),
+      ),
+
+    /** Cuts one agent off at once: its consent and every token it holds. */
+    disconnectAgent: (token: string, clientId: string, deadline: AbortSignal) =>
+      answer(() => api.me.agents({ clientId }).delete(undefined, as(token, deadline)), AGENTS),
   };
 }
 

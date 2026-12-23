@@ -1,5 +1,5 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites, ListingKind, PreviewAudience, ProfileField, SearchField } from "../accounts/index.ts";
+import type { ListingKind, PreviewAudience, ProfileField, SearchField, Visibility } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { answer, call, type CodesOf, fieldOf, mapped } from "./responses.ts";
 
@@ -89,60 +89,6 @@ const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "descr
 
 export function createProfile(client: BackendClient) {
   const { api, as } = client;
-
-  const writes: Pick<
-    AccountWrites,
-    "editProfile" | "setVisibility" | "setPreferences" | "setStyle" | "setSearchChoices"
-  > = {
-    editProfile: (token, edit, deadline) =>
-      call(async () => {
-        const result = await api.me.profile.patch(edit, as(token, deadline));
-        if (result.error) {
-          const refused = mapped(result.error, PROFILE);
-          const field = fieldOf<ProfileField>(result.error, FIELDS);
-          return field === null ? refused : { ...refused, field };
-        }
-        return { ok: true, profile: result.data };
-      }),
-
-    setVisibility: (token, visibility, deadline) =>
-      call(async () => {
-        const result = await api.me.page.patch({ visibility }, as(token, deadline));
-        if (result.error) return mapped(result.error, PAGE);
-        return {
-          ok: true,
-          visibility: result.data.visibility,
-          ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
-          ...(result.data.unfinished === undefined ? {} : { unfinished: result.data.unfinished }),
-          ...(result.data.late === undefined ? {} : { late: result.data.late }),
-        };
-      }),
-
-    setPreferences: (token, edit, deadline) =>
-      call(async () => {
-        const result = await api.me.preferences.patch(edit, as(token, deadline));
-        if (result.error) return mapped(result.error, PREFERENCES);
-        return { ok: true, preferences: result.data };
-      }),
-
-    setStyle: (token, edit, deadline) =>
-      call(async () => {
-        const result = await api.me.style.patch(edit, as(token, deadline));
-        if (result.error) return mapped(result.error, STYLE);
-        return { ok: true, style: result.data };
-      }),
-
-    setSearchChoices: (token, choices, deadline) =>
-      call(async () => {
-        const result = await api.me.discoverability.put({ ...choices }, as(token, deadline));
-        if (result.error) {
-          const refused = mapped(result.error, SEARCH_CHOICES);
-          const field = fieldOf<SearchField>(result.error, SEARCH_FIELDS);
-          return field === null ? refused : { ...refused, field };
-        }
-        return { ok: true, choices: result.data };
-      }),
-  };
   return {
     /**
      * A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. `token`:
@@ -182,17 +128,11 @@ export function createProfile(client: BackendClient) {
 
     /** Who sees the member's profile, as their main page chooses it. `unfinished`: as a card's (OwnedCard). */
     visibility: (token: string, deadline: AbortSignal) =>
-      call(async () => {
-        const result = await api.me.page.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PAGE);
-        const { visibility, chosen, unfinished } = result.data;
-        return {
-          ok: true as const,
-          visibility,
-          ...(chosen === undefined ? {} : { chosen }),
-          ...(unfinished === undefined ? {} : { unfinished }),
-        };
-      }),
+      answer(
+        () => api.me.page.get(as(token, deadline)),
+        PAGE,
+        (data) => data,
+      ),
 
     preferences: (token: string, deadline: AbortSignal) =>
       answer(
@@ -232,6 +172,59 @@ export function createProfile(client: BackendClient) {
         if (!Array.isArray(result.data?.data)) throw new AppError("service.unavailable");
         return result.data.data;
       }),
-    ...writes,
+
+    /** `cid` is the version the edit was chosen over: a profile changed since is `profile.conflict`. */
+    editProfile: (token: string, edit: Api["me"]["profile"]["patch"]["body"], deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.profile.patch(edit, as(token, deadline));
+        if (result.error) {
+          const refused = mapped(result.error, PROFILE);
+          const field = fieldOf<ProfileField>(result.error, FIELDS);
+          return field === null ? refused : { ...refused, field };
+        }
+        return { ok: true as const, profile: result.data };
+      }),
+
+    /**
+     * `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. `late`: the choice is
+     * saved, and those it lets in may get some cards a little later, without the member doing anything.
+     */
+    setVisibility: (token: string, visibility: Visibility, deadline: AbortSignal) =>
+      answer(
+        () => api.me.page.patch({ visibility }, as(token, deadline)),
+        PAGE,
+        (data) => data,
+      ),
+
+    /** Sets the preferences given and keeps the rest; answers them all as stored. */
+    setPreferences: (token: string, edit: Api["me"]["preferences"]["patch"]["body"], deadline: AbortSignal) =>
+      answer(
+        () => api.me.preferences.patch(edit, as(token, deadline)),
+        PREFERENCES,
+        (data) => ({ preferences: data }),
+      ),
+
+    /**
+     * Sets the fields given and keeps the other; answers the look as saved. `cid` is the version the edit was chosen over:
+     * a look changed since is `style.conflict`.
+     */
+    setStyle: (token: string, edit: Api["me"]["style"]["patch"]["body"], deadline: AbortSignal) =>
+      answer(
+        () => api.me.style.patch(edit, as(token, deadline)),
+        STYLE,
+        (data) => ({ style: data }),
+      ),
+
+    /** Replaces them; a refused text names its `field`. */
+    setSearchChoices: (token: string, choices: Api["me"]["discoverability"]["put"]["body"], deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.discoverability.put(choices, as(token, deadline));
+        if (result.error) {
+          const refused = mapped(result.error, SEARCH_CHOICES);
+          const field = fieldOf<SearchField>(result.error, SEARCH_FIELDS);
+          return field === null ? refused : { ...refused, field };
+        }
+        return { ok: true as const, choices: result.data };
+      }),
   };
 }

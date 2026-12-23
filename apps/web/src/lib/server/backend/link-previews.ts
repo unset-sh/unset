@@ -1,8 +1,7 @@
 // An article page's preview, read by backend for a card (apps/api modules/link-previews).
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 const LINK_PREVIEWS = {
   no_session: "login.session_ended",
@@ -14,15 +13,13 @@ const LINK_PREVIEWS = {
 
 export function createLinkPreviews(client: BackendClient) {
   const { api, as } = client;
-  const writes: Pick<AccountWrites, "linkPreview"> = {
-    linkPreview: (token, uri, deadline) =>
-      call(async () => {
-        const result = await api.me["link-previews"].post({ uri }, as(token, deadline));
-        if (result.error) return mapped(result.error, LINK_PREVIEWS);
-        return { ok: true, preview: result.data };
-      }),
-  };
   return {
-    ...writes,
+    /** What an article's https page says about itself, read once by backend; the picture comes as its bytes. */
+    linkPreview: (token: string, uri: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["link-previews"].post({ uri }, as(token, deadline)),
+        LINK_PREVIEWS,
+        (data) => ({ preview: data }),
+      ),
   };
 }

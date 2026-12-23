@@ -1,8 +1,7 @@
 // The member's plugins over the internal API (apps/api modules/plugins).
 import type { ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, call, type CodesOf, mapped } from "./responses.ts";
+import { answer, type CodesOf } from "./responses.ts";
 
 type Route = Api["me"]["plugins"];
 type Codes = CodesOf<
@@ -38,35 +37,6 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
 >;
 
 export function createPlugins({ api, as }: BackendClient) {
-  const writes: Pick<AccountWrites, "installPlugin" | "removePlugin" | "savePluginSettings" | "invokePlugin"> = {
-    installPlugin: (token, name, operations, author, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline));
-        if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true };
-      }),
-
-    removePlugin: (token, name, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).delete(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true };
-      }),
-
-    savePluginSettings: (token, name, values, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).settings.put({ values: { ...values } }, as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true };
-      }),
-
-    invokePlugin: (token, name, input, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).invoke.post({ input }, as(token, deadline));
-        if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true, outcome: result.data };
-      }),
-  };
   return {
     /** The plugins Core offers and the member's installations of them. */
     plugins: (token: string, deadline: AbortSignal) =>
@@ -99,6 +69,32 @@ export function createPlugins({ api, as }: BackendClient) {
           values: data.values,
         }),
       ),
-    ...writes,
+
+    /** Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw. */
+    installPlugin: (
+      token: string,
+      name: string,
+      operations: readonly string[],
+      author: string,
+      deadline: AbortSignal,
+    ) =>
+      answer(() => api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline)), PLUGINS),
+
+    removePlugin: (token: string, name: string, deadline: AbortSignal) =>
+      answer(() => api.me.plugins({ name }).delete(undefined, as(token, deadline)), PLUGINS),
+
+    savePluginSettings: (
+      token: string,
+      name: string,
+      values: Readonly<Record<string, boolean | string>>,
+      deadline: AbortSignal,
+    ) => answer(() => api.me.plugins({ name }).settings.put({ values: { ...values } }, as(token, deadline)), SETTINGS),
+
+    invokePlugin: (token: string, name: string, input: unknown, deadline: AbortSignal) =>
+      answer(
+        () => api.me.plugins({ name }).invoke.post({ input }, as(token, deadline)),
+        PLUGINS,
+        (data) => ({ outcome: data }),
+      ),
   };
 }

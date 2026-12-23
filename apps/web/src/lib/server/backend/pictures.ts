@@ -1,6 +1,6 @@
 import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { AccountWrites, UploadOrigin } from "../accounts/index.ts";
+import type { UploadOrigin } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
@@ -93,66 +93,6 @@ function isDraft(value: unknown): value is ImageAnswer {
 
 export function createPictures(client: BackendClient) {
   const { api, fetcher, url, as } = client;
-
-  const writes: Pick<AccountWrites, "addPicture" | "deletePicture" | "keepPicture" | "libraryDraft" | "uploadImage"> = {
-    addPicture: (token, draft, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.post({ draft }, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
-
-    deletePicture: (token, file, records, deadline) =>
-      call(async () => {
-        const query = records.length === 0 ? {} : { records: records.join(",") };
-        const result = await api.me.pictures({ file }).delete(undefined, { ...as(token, deadline), query });
-        if (result.error) return mapped(result.error, PICTURES);
-        return result.status === 202 && result.data ? { ok: true, held: result.data } : { ok: true };
-      }),
-
-    keepPicture: (token, file, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures({ file }).keep.post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
-
-    libraryDraft: (token, { rkey, cid }, origin, deadline) =>
-      call(async () => {
-        const request = as(token, deadline);
-        const result = await api.me.images["from-library"].post(
-          { rkey, cid },
-          { ...request, headers: { ...request.headers, ...originHeaders(origin) } },
-        );
-        if (result.error) return mapped(result.error, LIBRARY_DRAFT);
-        return { ok: true, draft: result.data };
-      }),
-
-    // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
-    // made with the same fetch, mutual TLS included, and read against the route's own type.
-    uploadImage: (token, picture, origin, deadline) =>
-      call(async () => {
-        const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
-          method: "POST",
-          headers: {
-            authorization: `Bearer ${token}`,
-            "content-type": "application/octet-stream",
-            ...originHeaders(origin),
-          },
-          body: picture,
-          signal: deadline,
-        });
-        const value: unknown = await response.json().catch(() => null);
-        if (response.status === 201 && isDraft(value)) {
-          return {
-            ok: true,
-            draft: { id: value.id, width: value.width, height: value.height },
-          };
-        }
-        if (response.ok) throw new AppError("service.unavailable");
-        return mapped({ value }, IMAGES);
-      }),
-  };
   return {
     /**
      * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
@@ -191,7 +131,74 @@ export function createPictures(client: BackendClient) {
         PICTURES,
         (data) => ({ pictures: data.data }),
       ),
-    ...writes,
+
+    /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
+    addPicture: (token: string, draft: string, deadline: AbortSignal) =>
+      answer(() => api.me.pictures.post({ draft }, as(token, deadline)), PICTURES),
+
+    /**
+     * Takes picture `file` out of every card that shows it, then deletes it. `records`: its records' keys. `held`: nobody
+     * else sees it from now on, and it is not deleted yet (the API's PictureHeldBody).
+     */
+    deletePicture: (token: string, file: string, records: readonly string[], deadline: AbortSignal) =>
+      call(async () => {
+        const query = records.length === 0 ? {} : { records: records.join(",") };
+        const result = await api.me.pictures({ file }).delete(undefined, { ...as(token, deadline), query });
+        if (result.error) return mapped(result.error, PICTURES);
+        return result.status === 202 && result.data ? { ok: true as const, held: result.data } : { ok: true as const };
+      }),
+
+    /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
+    keepPicture: (token: string, file: string, deadline: AbortSignal) =>
+      answer(() => api.me.pictures({ file }).keep.post(undefined, as(token, deadline)), PICTURES),
+
+    /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
+    libraryDraft: (
+      token: string,
+      { rkey, cid }: { readonly rkey: string; readonly cid: string },
+      origin: UploadOrigin,
+      deadline: AbortSignal,
+    ) =>
+      answer(
+        () => {
+          const request = as(token, deadline);
+          return api.me.images["from-library"].post(
+            { rkey, cid },
+            { ...request, headers: { ...request.headers, ...originHeaders(origin) } },
+          );
+        },
+        LIBRARY_DRAFT,
+        (data) => ({ draft: data }),
+      ),
+
+    /**
+     * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+     * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+     */
+    uploadImage: (token: string, picture: Blob, origin: UploadOrigin, deadline: AbortSignal) =>
+      call(async () => {
+        // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
+        // made with the same fetch, mutual TLS included, and read against the route's own type.
+        const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${token}`,
+            "content-type": "application/octet-stream",
+            ...originHeaders(origin),
+          },
+          body: picture,
+          signal: deadline,
+        });
+        const value: unknown = await response.json().catch(() => null);
+        if (response.status === 201 && isDraft(value)) {
+          return {
+            ok: true as const,
+            draft: { id: value.id, width: value.width, height: value.height },
+          };
+        }
+        if (response.ok) throw new AppError("service.unavailable");
+        return mapped({ value }, IMAGES);
+      }),
   };
 }
 
