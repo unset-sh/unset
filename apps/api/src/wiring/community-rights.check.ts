@@ -591,15 +591,16 @@ test("an admin who left and joined again acts for the community, though the host
   await host.joins(admin, group);
   await host.setRoles(second, group, admin, ["member", "admin"]);
   const send = api();
-  const save = async (text: string) =>
-    (await send(second, "PATCH", `/communities/${group}/tabs/public/documents`, card(text))).body.saved;
-  expect(await save("before")).toHaveLength(1);
+  // Each its own card: a second new one under the same key is a conflict.
+  const save = async (text: string, key: string) =>
+    (await send(second, "PATCH", `/communities/${group}/tabs/public/documents`, card(text, key))).body.saved;
+  expect(await save("before", "3jzfcijpj2z2a")).toHaveLength(1);
   await host.ask(second, "org.atgrp.leaveGroup", { group });
-  expect(await save("while away")).toBeUndefined();
+  expect(await save("while away", "3jzfcijpj2z2b")).toBeUndefined();
   await host.joins(second, group);
   await host.setRoles(admin, group, second, ["member", "admin"]);
   // Each save asks the host for a token of its own, so the ended grant is neither used nor in the way.
-  expect(await save("back")).toHaveLength(1);
+  expect(await save("back", "3jzfcijpj2z2c")).toHaveLength(1);
   expect(await grant.renews()).toBe(false);
 });
 

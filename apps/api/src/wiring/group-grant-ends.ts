@@ -98,7 +98,8 @@ export function createGrantEndPass({ log, ends, revoke, standing, now = () => ne
       });
       if (member === true) await ends.stays(leaving);
       else if (member === false || leaving.overdue) await ends.retireOne(leaving.member, leaving.group);
-      if (member === undefined && leaving.overdue) log.warn("community.leave_unconfirmed", { count: 1 });
+      if (member === undefined && leaving.overdue)
+        log.warn("community.leave_unconfirmed", { count: 1, reason: "no_answer" });
     };
     const leavers = await ends.takeLeaving(now(), BATCH);
     await Promise.all(leavers.map((leaving) => check(leaving).catch(warnOf(log, "community.grant_kept"))));

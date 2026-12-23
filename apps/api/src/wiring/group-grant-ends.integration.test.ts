@@ -389,7 +389,7 @@ test("a grant whose host never says whether its member left is ended seven days 
   logged.length = 0;
   await pass(0, endsUnder(), signedOut);
   expect(logged).toEqual([
-    ["community.leave_unconfirmed", { count: 1 }],
+    ["community.leave_unconfirmed", { count: 1, reason: "no_answer" }],
     ["community.grant_revoked", { count: 1 }],
   ]);
   expect(await admin("SELECT string_agg(key, ',') FROM app.group_grant")).toBe(`${GROUP} ${OTHER}`);

@@ -91,7 +91,7 @@ const EVENTS = [
   // could not; the class name as kind. No DID.
   "community.grant_kept",
   // The host did not say within seven days whether a member left a community, and their grant on it was ended all the
-  // same: how many.
+  // same: how many, with the reason `no_answer`. Never whose or where.
   "community.leave_unconfirmed",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
