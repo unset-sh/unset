@@ -237,7 +237,7 @@ describe("backend accounts", () => {
       [409, "switched_off", "plugins.switched_off"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", deadline())).toEqual({
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", undefined, deadline())).toEqual({
         ok: false,
         code: expected,
       });
