@@ -457,6 +457,29 @@ export function createNotificationStore(pool: Pool, now: () => number = Date.now
       );
     },
 
+    async insertState(userId, notification, ends, hours) {
+      const { reason, topic = null } = notification;
+      const states = [reason, ...(ends === undefined ? [] : [ends])].toSorted();
+      return await db.transaction(async (tx) => {
+        // One name for a state and what ends it, so that the two are told in the order they came.
+        await alikeInTurn(tx, userId, states[0] as Reason, topic);
+        const [newest] = await tx.execute<{ reason: string }>(sql`
+          SELECT reason FROM app.notification
+           WHERE user_id = ${userId}::uuid AND reason = ANY(${sql.param(states)}::text[])
+             AND topic IS NOT DISTINCT FROM ${topic} AND created_at > now() - make_interval(hours => ${hours}::int)
+           ORDER BY created_at DESC LIMIT 1`);
+        if (newest?.reason === reason) return "there";
+        await arriveInTurn(tx, userId);
+        // The clock and not the transaction's start: one that waited above would seem older than what it waited for.
+        const rows = await tx.execute(sql`
+          INSERT INTO app.notification (user_id, reason, topic, created_at)
+          SELECT ${userId}::uuid, ${reason}::text, ${topic}::text, clock_timestamp()
+           WHERE app.hold_user(${userId}::uuid) = 'here'
+          RETURNING id`);
+        return rows.length > 0 ? "stored" : "refused";
+      });
+    },
+
     async retract(userId, reason, about, topics, what): Promise<void> {
       const event = what === "all" ? undefined : what.event;
       await db.transaction(async (tx) => {

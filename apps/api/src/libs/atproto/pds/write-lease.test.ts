@@ -1,6 +1,7 @@
 // A write under a lease (pds-call.ts `underLease`), through the real adapters over a PDS that holds one call: the lease is
 // asked for just before each request that writes, so one lost while the adapter looks for a space, or waits to try again,
 // stops there.
+import { spaceAnswer } from "../test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
@@ -42,6 +43,7 @@ function pds({ loses, spaces = true, status = 200 }: { loses?: string; spaces?: 
             return Response.json({
               spaces: spaces ? [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] : [],
             });
+          if (nsid === "com.atproto.space.getSpace") return spaceAnswer(url.searchParams.get("space"));
           if (nsid === "com.atproto.space.createSpace")
             return Response.json({ space: `at:space/${DID}/${FRIENDS}/self` });
           if (!isWrite) return Response.json({ error: "RepoNotFound", message: "no repo" }, { status: 400 });

@@ -111,6 +111,7 @@ if (import.meta.main) {
       hold: lockOn({ pool: locks, log }, LockNamespace.graph),
       memberUser: () => Promise.resolve(null),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
+      checkSpaces: () => Promise.resolve(true),
     },
     jobs,
   );

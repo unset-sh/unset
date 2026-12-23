@@ -1,5 +1,6 @@
 // The private-space CardRepo over a fake PDS that answers com.atproto.space.* as the PDS does: the space is made on the
 // first write, a stale rev is a conflict, and a card that is not there is not_found.
+import { spaceAnswer } from "../test-space-rules.ts";
 import { describe, expect, test } from "bun:test";
 import type { Agent } from "@atproto/api";
 import { recordCid } from "@unset-sh/lexicons";
@@ -67,6 +68,8 @@ function pds() {
         if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
           return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
         return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+      case "com.atproto.space.getSpace":
+        return spaceAnswer(url.searchParams.get("space"));
       case "com.atproto.space.createSpace":
         state.created += 1;
         state.space = SPACE;
@@ -570,6 +573,8 @@ describe("a member's chat key copy in their private space", () => {
         }
         case "com.atproto.space.listSpaces":
           return json({ spaces: state.space === null ? [] : [{ space: state.space }] });
+        case "com.atproto.space.getSpace":
+          return spaceAnswer(url.searchParams.get("space"));
         case "com.atproto.space.createSpace":
           if (state.refuseSpace) return json({ error: "InvalidRequest", message: "space-write-day" }, 400);
           state.space = SPACE;
@@ -703,6 +708,7 @@ describe("a member's chat key copy in their private space", () => {
     expect(await copies.save(DID, next, 2, NOW)).toBe(false);
     expect(state.requests).toEqual([
       "com.atproto.space.listSpaces",
+      "com.atproto.space.getSpace",
       "com.atproto.repo.uploadBlob",
       "com.atproto.space.putRecord",
     ]);
@@ -928,6 +934,7 @@ describe("friendship protocol provisioning", () => {
         }
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/${url.searchParams.get("spaceType")}/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
         const cursor = url.searchParams.get("cursor") ?? "";
         queries.push(cursor);
         return Response.json({
@@ -1024,6 +1031,7 @@ test.each(["add", "remove"] as const)(
         const url = new URL(path, "https://pds.example");
         if (url.pathname.endsWith("listSpaces"))
           return Response.json({ spaces: [{ space: `at:space/${DID}/sh.unset.space.followers/self` }] });
+        if (url.pathname.endsWith("getSpace")) return spaceAnswer(url.searchParams.get("space"));
         const status = statuses.shift() ?? 200;
         return Response.json(status === 200 ? {} : { error: "UpstreamTimeout" }, { status });
       };
