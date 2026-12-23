@@ -122,7 +122,7 @@ describe("member rows", () => {
       `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${gone.did}', now()) RETURNING since::text`,
     );
     await expect(createMemberRows(backend).forget({ ...gone, erasure })).rejects.toThrow("community grant");
-    expect(await countsOf(gone)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
+    expect(await countsOf(gone)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
