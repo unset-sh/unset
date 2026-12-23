@@ -385,6 +385,9 @@ the stored set is touched:
 8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
 9. Let go of the turn, end the old set at its server and delete its row there.
 
+**A reconnect's state has a version of its own** (2; a sign-in's is 1). A release from before reconnecting refuses it,
+where it would otherwise finish as a new sign-in for a session that may be over.
+
 A refusal or failure before step 8 removes the session and ends the new set alone. After it, only the old set is left to
 end. What a process that dies leaves behind:
 

@@ -34,7 +34,10 @@ export const BROWSER_NONCE = /^[A-Za-z0-9_-]{43}$/;
  */
 type SignInState = { readonly nonce: string; readonly did: Did | null; readonly session?: string };
 
-const sealState = (state: SignInState): string => JSON.stringify({ v: 1, ...state });
+/** A sign-in's version, and a reconnect's own, which a release that knows no reconnect refuses instead of signing in. */
+const [SIGN_IN, RECONNECT] = [1, 2];
+const sealState = (state: SignInState): string =>
+  JSON.stringify({ v: state.session === undefined ? SIGN_IN : RECONNECT, ...state });
 
 /** The state `sealState` wrote, or null for anything else (an older sign-in's fixed value included). */
 function openState(text: string | null): SignInState | null {
@@ -46,13 +49,12 @@ function openState(text: string | null): SignInState | null {
   }
   if (typeof value !== "object" || value === null) return null;
   const { v, nonce, did, session } = value as Record<string, unknown>;
-  if (v !== 1 || typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) return null;
-  if (did === null) return session === undefined ? { nonce, did: null } : null;
-  if (typeof did !== "string") return null;
-  const parsed = parseDid(did);
+  if (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) return null;
+  if (did === null) return v === SIGN_IN && session === undefined ? { nonce, did } : null;
+  const parsed = typeof did === "string" ? parseDid(did) : null;
   if (parsed === null) return null;
-  if (session === undefined) return { nonce, did: parsed };
-  return typeof session === "string" && session !== "" ? { nonce, did: parsed, session } : null;
+  if (v === SIGN_IN && session === undefined) return { nonce, did: parsed };
+  return v === RECONNECT && typeof session === "string" && session !== "" ? { nonce, did: parsed, session } : null;
 }
 
 /** Equal nonces, compared in constant time. */

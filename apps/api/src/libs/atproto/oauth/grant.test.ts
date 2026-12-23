@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, IdentityError, type IdentityErrorKind } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
-import { createGrant, type GrantOptions, type SignInScopes, type SpacesAnswer } from "./grant.ts";
+import { createGrant, type Grant, type GrantOptions, type SignInScopes, type SpacesAnswer } from "./grant.ts";
 import type { SavedSession } from "./oauth-client.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -318,5 +318,39 @@ describe("grant", () => {
       dropTokenSet: async () => Promise.reject(new Error("db down")),
     });
     await expect(grant.end(DID, AbortSignal.timeout(1000))).rejects.toThrow("db down");
+  });
+
+  describe("a reconnect that begins on one release and comes back to another", () => {
+    /** What the release before reconnecting takes: any state of version 1, and only its nonce and its account. */
+    const takenBefore = (text: string) => {
+      const { v, nonce, did } = JSON.parse(text) as Record<string, unknown>;
+      return v === 1 && typeof nonce === "string" && (did === null || typeof did === "string");
+    };
+    /** The state `begin` leaves with the server. */
+    async function sealedBy(begin: (grant: Grant) => Promise<unknown>): Promise<string> {
+      let left = "";
+      const authorize = (_account: string, { state }: { state: string }) => {
+        left = state;
+        return Promise.resolve(new URL("https://pds.example/oauth/authorize"));
+      };
+      await begin(createGrant({ ...deps, client: { authorize } as unknown as GrantOptions["client"] }));
+      return left;
+    }
+
+    test("the older one refuses it, where it would be a sign-in, and goes on with a sign-in", async () => {
+      const deadline = AbortSignal.timeout(5_000);
+      expect(takenBefore(await sealedBy((grant) => grant.reconnect(DID, NONCE, "session", deadline)))).toBe(false);
+      expect(takenBefore(await sealedBy((grant) => grant.start(DID, NONCE, deadline)))).toBe(true);
+    });
+
+    test("this one takes a sign-in the older one began, and no reconnect in a sign-in's version", async () => {
+      const older = callback(sealed(NONCE));
+      expect((await older.grant.finish(new URLSearchParams("code=c"), NONCE, admit)).ok).toBe(true);
+      const mislabelled = callback(JSON.stringify({ v: 1, nonce: NONCE, did: DID, session: "session" }));
+      expect(await mislabelled.grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({
+        ok: false,
+        reason: "state_mismatch",
+      });
+    });
   });
 });
