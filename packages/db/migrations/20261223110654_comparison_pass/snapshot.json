@@ -1,0 +1,86 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "1dd47301-cd85-42ab-8e54-56588725ded4",
+  "prevIds": [
+    "399a49ca-bf6d-4bf2-bdbd-f0a31321a53b"
+  ],
+  "footprints": [
+    {
+      "statementType": "create_table",
+      "statementTarget": [
+        "table",
+        "appview",
+        "comparison"
+      ],
+      "writes": [
+        "s|tbl|appview.comparison",
+        "n|tbl|appview.comparison",
+        "e|tbl|appview.comparison",
+        "n|rel|appview.comparison",
+        "n|type|appview.comparison",
+        "n|rel|appview.comparison_pkey"
+      ],
+      "reads": [
+        "n|sch|appview"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "name": "comparison",
+        "isRlsEnabled": false,
+        "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison",
+        "name": "pass",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison",
+        "name": "did",
+        "type": "types.did",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "comparison",
+        "name": "comparison_pkey",
+        "columns": [
+          "pass"
+        ],
+        "nameExplicit": false,
+        "entityType": "pks"
+      }
+    }
+  ]
+}

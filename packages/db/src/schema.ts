@@ -770,6 +770,15 @@ export const appviewReaderTurn = appview.table("reader_turn", {
 });
 
 /**
+ * How far the pass that has every account compared with its PDS has come (apps/api index-comparison.ts), so that one cut
+ * off is gone on with. No row once it went through.
+ */
+export const appviewComparison = appview.table("comparison", {
+  pass: text().primaryKey(),
+  did: did().notNull(),
+});
+
+/**
  * Members who deleted their account, for what Tap keeps of their repo (apps/api left-repos.ts). `backend` writes the row
  * with the deletion. While they are gone it is due when `removed_at` is null or Tap has sent something of the repo
  * since. Once they are back Tap is told to follow the repo, at `added_at`, and the row goes when it does. `left_at`

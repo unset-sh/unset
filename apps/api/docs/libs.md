@@ -802,7 +802,10 @@ signatures and structure, backfills a repo when it is added and resends each eve
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
   record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
-  100 rows in each transaction and waits for no connection or lock past it.
+  100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
+  answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
+  not replace it. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
 
 ## Chat media bucket (`libs/media-bucket`)
 

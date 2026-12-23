@@ -86,6 +86,71 @@ test("a repo written to while it is read is read again, and its deleted card goe
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
 });
 
+test("an account whose last row goes as the process dies is still read again for what it misses", async () => {
+  await postgres.sql(database, "DELETE FROM appview.left_repo");
+  const writer = await indexed(ADA);
+  await postgres.sql(database, `DELETE FROM appview.record WHERE rkey = '${KEPT}'`);
+  const dies = {
+    ...writer,
+    compare: async (...args: Parameters<typeof writer.compare>) => {
+      await writer.compare(...args);
+      throw new Error("the process died");
+    },
+  };
+  const { publicRepos } = pds();
+  const compare = createIndexComparison({ left: repos, log: logged().log, writer: dies, publicRepos });
+  await expect(compare(ADA, new AbortController().signal)).rejects.toThrow("the process died");
+  expect(await left(ADA)).toBe("null");
+  expect((await repos.returning(10)).map(({ did }) => did)).toEqual([ADA]);
+  await postgres.sql(database, "DELETE FROM appview.left_repo");
+});
+
+test("a pass over everyone that is cut off each time goes on where it stopped, and reaches the last account", async () => {
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+     SELECT 'did:plc:' || lpad(translate(i::text, '0189', 'abcd'), 24, 'a'), '${CARD.$type}', '${KEPT}', '${CID}', '${OLD}', '{}'
+     FROM generate_series(1, 450) AS i`,
+  );
+  // The queue stands in, as what it takes and when a run's time is up is what this is about.
+  let asked: string[] = [];
+  let over = new AbortController();
+  let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+  const jobs = {
+    start: (job: { run: typeof run }) => {
+      run = job.run;
+      return {
+        enqueue: async (did: string) => {
+          await Promise.resolve();
+          asked.push(did);
+          if (asked.length === 220) over.abort();
+        },
+      };
+    },
+  };
+  const writer = createIndexWriter(pool);
+  const { publicRepos } = pds();
+  wireIndexComparison({ left: repos, log: logged().log, writer, publicRepos }, jobs as never);
+  const pass = async () => {
+    [asked, over] = [[], new AbortController()];
+    const ended = await run?.("everyone", over.signal).then(
+      () => "whole",
+      () => "cut off",
+    );
+    return { ended, asked: new Set(asked) };
+  };
+  const everyone = await writer.accounts("", 1_000, { signal: over.signal, until: performance.now() + 5_000 });
+  const passes = [await pass(), await pass(), await pass()];
+  expect(passes.map(({ ended }) => ended)).toEqual(["cut off", "cut off", "cut off"]);
+  const reached = new Set(passes.flatMap((each) => [...each.asked]));
+  expect(everyone.filter((did) => !reached.has(did))).toEqual([]);
+  await writer.reach(everyone[399], { signal: new AbortController().signal, until: performance.now() + 5_000 });
+  await postgres.sql(database, `DELETE FROM appview.record WHERE did < '${everyone[300]}'`);
+  // One that has the time asks for those before the place it began at as well, and notes that it went through.
+  expect(await pass()).toEqual({ ended: "whole", asked: new Set(everyone.slice(300)) });
+  expect(await postgres.sql(database, "SELECT count(*) FROM appview.comparison")).toBe("0");
+});
+
 test("a PDS that does not answer changes nothing, and nor does one nobody can find", async () => {
   const { lines, log } = logged();
   const writer = await indexed(ADA);

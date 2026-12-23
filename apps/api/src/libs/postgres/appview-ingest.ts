@@ -8,7 +8,7 @@
 // Keep a deleted revision per account before the indexer reads any feed that replays more.
 // Raw SQL where a write depends on another table or on the row it replaces, and for the row lock.
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
-import { appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
+import { appviewComparison, appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
@@ -104,8 +104,21 @@ async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit): Promise
   }
 }
 
+/** Moves the rows at `keys` forward to `rev`, at which the PDS still had them as they are. */
+async function confirmRecords(tx: Tx, did: string, keys: readonly RecordKey[], rev: string, limit: Limit) {
+  await within(limit, tx);
+  const list = (values: readonly string[]) => sql`${sql.param([...values])}::text[]`;
+  await tx.execute(sql`
+    UPDATE appview.record r SET rev = ${rev}
+    FROM unnest(${list(keys.map(({ collection }) => collection))}, ${list(keys.map(({ rkey }) => rkey))})
+      AS k (collection, rkey)
+    WHERE r.did = ${did} AND r.collection = k.collection AND r.rkey = k.rkey AND r.rev < ${rev}`);
+}
+
 /** The one channel there is, Tap's. */
 const CHANNEL = "tap";
+/** The one pass over accounts there is, over everyone. */
+const PASS = "everyone";
 /** Rows a comparison reads and changes in one transaction. */
 const COMPARED = 100;
 
@@ -171,15 +184,38 @@ export function createIndexWriter(pool: Pool) {
       }
     },
 
-    /** The next `count` accounts after `after` with records here, but for those whose host does not serve them. */
-    async accounts(after: string, count: number, limit: Limit): Promise<readonly string[]> {
+    /**
+     * The next `count` accounts after `after` with records here, `upTo` the last of them when given, but for those whose
+     * host does not serve them.
+     */
+    async accounts(after: string, count: number, limit: Limit, upTo?: string): Promise<readonly string[]> {
       const rows = await transactionWithin(db, limit, (tx) =>
         tx.execute<{ did: string }>(sql`
         SELECT DISTINCT r.did FROM appview.record r
-        WHERE r.did > ${after} AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = r.did AND NOT a.active)
+        WHERE r.did > ${after} ${upTo === undefined ? sql`` : sql`AND r.did <= ${upTo}`}
+          AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = r.did AND NOT a.active)
         ORDER BY r.did LIMIT ${count}`),
       );
       return rows.map(({ did }) => did);
+    },
+
+    /** The account up to which the pass over everyone had come when it was cut off; undefined once one went through. */
+    async reached(limit: Limit): Promise<string | undefined> {
+      const [pass] = await transactionWithin(db, limit, (tx) =>
+        tx.select({ did: appviewComparison.did }).from(appviewComparison).where(eq(appviewComparison.pass, PASS)),
+      );
+      return pass?.did;
+    },
+
+    /** Notes how far the pass over everyone has come, or with no `did` that it went through. */
+    async reach(did: string | undefined, limit: Limit): Promise<void> {
+      await transactionWithin(db, limit, async (tx) => {
+        if (did === undefined) return void (await tx.delete(appviewComparison).where(eq(appviewComparison.pass, PASS)));
+        await tx
+          .insert(appviewComparison)
+          .values({ pass: PASS, did })
+          .onConflictDoUpdate({ target: appviewComparison.pass, set: { did } });
+      });
     },
 
     /** The collections `did` has records of here: what a comparison has to list. */
@@ -194,10 +230,36 @@ export function createIndexWriter(pool: Pool) {
     },
 
     /**
+     * How many of `listed`, as for `compare`, the index has not got. One it would refuse is not missing. Ask before
+     * `compare`, which may take an account's last row: an account without any is not looked at again.
+     */
+    async missing(
+      did: string,
+      collections: readonly string[],
+      listed: readonly ListedRecord[],
+      limit: Limit,
+    ): Promise<number> {
+      const here = await transactionWithin(db, limit, (tx) =>
+        tx
+          .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey })
+          .from(appviewRecord)
+          .where(and(eq(appviewRecord.did, did), inArray(appviewRecord.collection, [...collections]))),
+      );
+      const known = new Set(here.map(({ collection, rkey }) => `${collection}/${rkey}`));
+      return listed.filter(
+        ({ collection, rkey, cid, value }) =>
+          !known.has(`${collection}/${rkey}`) &&
+          PUBLIC_RECORDS.has(collection) &&
+          asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete",
+      ).length;
+    },
+
+    /**
      * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
-     * left alone, and one of a type that is not public goes. A record missing here is only counted, not added: a
-     * delete Tap reported since `rev` leaves nothing to tell it by. One the index would refuse is not missing.
+     * left alone, and one of a type that is not public goes. A row that is right is now known to be so at `rev`, so a
+     * late write from in between does not replace it. A record missing here is not added: a delete Tap reported since
+     * `rev` leaves nothing to tell it by.
      * Each transaction takes some of the rows, and each change is right by itself. Once `limit` is reached this throws,
      * a wait for a connection or for someone else's lock included, and the next comparison does the rest.
      */
@@ -207,7 +269,7 @@ export function createIndexWriter(pool: Pool) {
       collections: readonly string[],
       listed: readonly ListedRecord[],
       limit: Limit,
-    ): Promise<{ readonly removed: number; readonly corrected: number; readonly missing: number }> {
+    ): Promise<{ readonly removed: number; readonly corrected: number }> {
       const there = new Map(listed.map((record) => [`${record.collection}/${record.rkey}`, record]));
       const done = { removed: 0, corrected: 0 };
       /** Compares the next rows after `after` in one transaction; the last of them, or undefined at the end. */
@@ -229,9 +291,13 @@ export function createIndexWriter(pool: Pool) {
             .orderBy(appviewRecord.collection, appviewRecord.rkey)
             .limit(COMPARED)
             .for("update");
+          const right: RecordKey[] = [];
           for (const { collection, rkey, cid } of rows) {
             const now = there.get(`${collection}/${rkey}`);
-            if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
+            if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) {
+              right.push({ collection, rkey });
+              continue;
+            }
             const write =
               now === undefined
                 ? ({ action: "delete" } as const)
@@ -240,6 +306,7 @@ export function createIndexWriter(pool: Pool) {
             await (isMainPage(collection, rkey) ? writeMainPage(tx, event, limit) : writeRecord(tx, event, limit));
             changed[write.action === "delete" ? "removed" : "corrected"] += 1;
           }
+          if (right.length > 0) await confirmRecords(tx, did, right, rev, limit);
           return rows.length < COMPARED ? undefined : rows.at(-1);
         });
         done.removed += changed.removed;
@@ -249,19 +316,7 @@ export function createIndexWriter(pool: Pool) {
       let after: RecordKey | undefined;
       do after = await some(after);
       while (after !== undefined);
-      const here = await transactionWithin(db, limit, (tx) =>
-        tx
-          .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey })
-          .from(appviewRecord)
-          .where(and(eq(appviewRecord.did, did), inArray(appviewRecord.collection, [...collections]))),
-      );
-      for (const { collection, rkey } of here) there.delete(`${collection}/${rkey}`);
-      const missing = [...there.values()].filter(
-        ({ collection, rkey, cid, value }) =>
-          PUBLIC_RECORDS.has(collection) &&
-          asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete",
-      ).length;
-      return { ...done, missing };
+      return done;
     },
   };
 }
