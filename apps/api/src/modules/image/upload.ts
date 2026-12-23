@@ -98,6 +98,8 @@ export function createImageUploads(deps: {
   readonly convert: ImageConverter | undefined;
   readonly screen: PictureScreen | undefined;
   readonly drafts: DraftStore | undefined;
+  /** Told of each file kept, so that it is not screened again when it is read back as an avatar. */
+  readonly cleared?: (did: Did, webp: Uint8Array) => Promise<void>;
 }) {
   const { check, convert, screen, drafts } = deps;
   const open = check !== undefined && convert !== undefined && screen !== undefined && drafts !== undefined;
@@ -132,6 +134,9 @@ export function createImageUploads(deps: {
       if (screened !== "clear") return { ok: false, code: screened };
       const kept = await started.draft.keep(image, stillSignedIn);
       if (!kept.ok) return kept;
+      // The store logs its own failure; the file is only screened once more.
+      // ast-grep-ignore: no-silent-catch
+      await deps.cleared?.(did, image.webp).catch(() => undefined);
       return { ok: true, draft: { id: kept.id, width: image.width, height: image.height } };
     } catch {
       return { ok: false, code: "unavailable" };

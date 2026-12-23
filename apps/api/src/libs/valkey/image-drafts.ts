@@ -52,16 +52,28 @@ export function createDraftStore(
 // Short, so a label or takedown applied in Ozone stops a picture within minutes.
 const VERDICT_S = 300;
 
+/** How long the known-abuse screen's verdict on an avatar is kept. A new list asks again at once. */
+const SCREENED_S = 30 * DAY_S;
+
+/** The known-abuse screen's verdicts on avatars (modules/image/avatars.ts), each good for the `list` it was given by. */
+export function createScreenVerdicts(client: ValkeyClient, list: string): CheckVerdicts {
+  return verdictsOf(client, `picture-screen:${list}`, SCREENED_S);
+}
+
 /** Picture check verdicts by record and file hash (modules/image/served.ts `CheckVerdicts`), kept five minutes. */
 export function createCheckVerdicts(client: ValkeyClient): CheckVerdicts {
-  const key = (hash: string) => `picture-check:${hash}`;
+  return verdictsOf(client, "picture-check", VERDICT_S);
+}
+
+function verdictsOf(client: ValkeyClient, kind: string, seconds: number): CheckVerdicts {
+  const key = (hash: string) => `${kind}:${hash}`;
   return {
     async get(hash) {
       const verdict = await client.get(key(hash));
       return verdict === "clear" || verdict === "refused" ? verdict : undefined;
     },
     async set(hash, verdict) {
-      await client.set(key(hash), verdict, "EX", VERDICT_S);
+      await client.set(key(hash), verdict, "EX", seconds);
     },
   };
 }

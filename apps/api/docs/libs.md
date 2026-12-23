@@ -271,6 +271,7 @@ What a failure means is the caller's choice. A limit never counts an action for 
 | Plugin runs' places                   | The run is refused                                                                       |
 | Reports once                          | The report is sent, possibly twice                                                       |
 | Picture check verdicts                | Checks the picture again                                                                 |
+| Known-abuse screen verdicts           | Screens the avatar again                                                                 |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.

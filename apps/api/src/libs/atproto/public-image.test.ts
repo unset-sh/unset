@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { NetGuardError } from "../egress/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { didDocument, identityOver } from "./identity.fake.ts";
+import type { ScreenedAvatarPort } from "../../modules/image/contracts.ts";
 import { createPublicImages } from "./public-image.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -50,7 +51,12 @@ function network(answers: Network = {}) {
     }
     return json({ error: "NotFound" }, 404);
   };
-  const images = createPublicImages({ fetch, fileFetch: fetch, identity: identityOver({ fetch }) });
+  const images = createPublicImages({
+    fetch,
+    fileFetch: fetch,
+    identity: identityOver({ fetch }),
+    avatar: () => expect.unreachable(),
+  });
   return { images, asked };
 }
 
@@ -170,19 +176,35 @@ describe("an avatar read", () => {
   const fetch = fetchOf(profile);
   const identity = identityOver({ fetch });
 
-  test("another_apps_png_is_served_as_the_webp_the_worker_makes", async () => {
-    const sent: Uint8Array[] = [];
+  test("the_very_file_the_profile_names_is_screened_for_its_account_and_only_what_that_gives_is_served", async () => {
+    const screened: unknown[] = [];
+    const answers = [
+      { ok: true, bytes: WEBP },
+      { ok: false, reason: "not_found" },
+    ] as const;
+    for (const answer of answers) {
+      const avatar: ScreenedAvatarPort = async (...asked) => (screened.push(asked), answer);
+      const images = createPublicImages({ fetch, fileFetch: fetch, identity, avatar });
+      expect(await images.readAvatar(DID, PNG_CID)).toEqual(answer);
+    }
+    expect(screened).toEqual([
+      [PNG, DID],
+      [PNG, DID],
+    ]);
+  });
+
+  test("another_file_than_the_profile_names_is_not_screened_or_served", async () => {
+    const swapped: Fetch = async (input) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return url.includes("getBlob") ? new Response(WEBP) : fetch(input);
+    };
     const images = createPublicImages({
       fetch,
-      fileFetch: fetch,
+      fileFetch: swapped,
       identity,
-      convert: async (bytes) => {
-        sent.push(bytes);
-        return { ok: true, image: { webp: WEBP, width: 1, height: 1 }, pdqs: [{ hash: "0".repeat(64), quality: 0 }] };
-      },
+      avatar: () => expect.unreachable(),
     });
-    expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: true, bytes: WEBP });
-    expect(sent).toEqual([PNG]);
+    expect(await images.readAvatar(DID, PNG_CID)).toEqual({ ok: false, reason: "failed" });
   });
 
   test("a_stored_generated_avatar_is_no_chosen_picture", async () => {
@@ -192,23 +214,9 @@ describe("an avatar read", () => {
       fetch: old,
       fileFetch: old,
       identity,
-      convert: () => expect.unreachable(),
+      avatar: () => expect.unreachable(),
     });
     for (const expected of [undefined, PNG_CID])
       expect(await images.readAvatar(DID, expected)).toEqual({ ok: false, reason: "not_found" });
-  });
-
-  test("without_the_worker_or_when_it_refuses_the_png_is_not_served", async () => {
-    expect(await createPublicImages({ fetch, fileFetch: fetch, identity }).readAvatar(DID, PNG_CID)).toEqual({
-      ok: false,
-      reason: "failed",
-    });
-    const busy = createPublicImages({
-      fetch,
-      fileFetch: fetch,
-      identity,
-      convert: async () => ({ ok: false, code: "busy" }),
-    });
-    expect(await busy.readAvatar(DID, PNG_CID)).toEqual({ ok: false, reason: "unavailable" });
   });
 });

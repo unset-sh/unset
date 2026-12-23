@@ -21,6 +21,7 @@ import { wireChatAccounts } from "./wiring/chat-accounts.ts";
 import { wireCommunities } from "./wiring/communities.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireHousekeeping } from "./wiring/housekeeping.ts";
+import { wireHeldPictures } from "./wiring/held-pictures.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
@@ -44,11 +45,12 @@ const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_C
 
 await requireSchema(connectionOf(config), log);
 const stores = await wireStores({ config, log });
-const images = wireImages(stores);
+const heldPictures = await wireHeldPictures(stores);
+const images = wireImages(stores, heldPictures);
 const chatAccounts = await wireChatAccounts(stores);
 const jobs = wireJobs(stores);
 const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
-const uploads = await wireUploads(stores, images);
+const uploads = wireUploads(stores, images, heldPictures);
 const communities = wireCommunities(stores, images, graph);
 // Bookmarks in the member's private space, each member's changes taking turns across replicas.
 const bookmarks = createBookmarks({
@@ -70,7 +72,7 @@ const bookmarks = createBookmarks({
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
-const moderation = await wireModeration(stores, graph, uploads);
+const moderation = await wireModeration(stores, graph, heldPictures);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);

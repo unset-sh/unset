@@ -256,7 +256,7 @@ export function plugin({
             "The file `actor`'s `sh.unset.actor.profile` names as its avatar when it is not the generated avatar, " +
             "as WebP (`application/octet-stream`), and only when its blob CID is `cid` if the query names one. Read " +
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
-            "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
+            "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker, and any file passes the known-abuse screen." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
             "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +

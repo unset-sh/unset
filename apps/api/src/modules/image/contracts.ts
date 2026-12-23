@@ -43,5 +43,17 @@ export type CommunityImagesPort = (
   viewer: Did | undefined,
 ) => ReturnType<LibraryImagesPort["read"]>;
 
+/**
+ * An avatar's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse
+ * screen cleared it for `account` (avatars.ts). `not_found` for one it refused, so the generated avatar shows.
+ */
+export type ScreenedAvatarPort = (
+  bytes: Uint8Array,
+  account: Did,
+) => Promise<
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+>;
+
 /** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
 export type CommunityAvatarsPort = (group: Did, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;

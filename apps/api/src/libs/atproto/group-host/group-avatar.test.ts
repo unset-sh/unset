@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import type { ScreenedAvatarPort } from "../../../modules/image/contracts.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createGroupAvatars } from "./group-avatar.ts";
 
@@ -10,9 +11,14 @@ const WEBP = new TextEncoder().encode(
 );
 const WEBP_CID = "bafkreih4j5i765zcp45qgcgt4eprrhjytufkk6xtshmulofcf7tju7dlum";
 
-type Host = { group?: () => Response; file?: () => Response };
+type Host = {
+  group?: () => Response;
+  file?: () => Response;
+  screen?: (bytes: Uint8Array) => Awaited<ReturnType<ScreenedAvatarPort>>;
+};
 
 function avatars(host: Host = {}) {
+  const screened: string[] = [];
   const asked: { lxm: string; auth: string | null; query: URLSearchParams }[] = [];
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,
@@ -31,16 +37,17 @@ function avatars(host: Host = {}) {
     identity,
     fetch,
     fileFetch: fetch,
+    avatar: async (bytes, account) => (screened.push(account), host.screen?.(bytes) ?? { ok: true, bytes }),
   });
-  return { read, asked };
+  return { read, asked, screened };
 }
 
 describe("a community's avatar", () => {
-  test("the file its about record names comes from its meta space, as unset, without metadata", async () => {
-    const { read, asked } = avatars();
+  test("the file its about record names comes from its meta space, as unset, once it is screened", async () => {
+    const { read, asked, screened } = avatars();
     const shown = await read(GROUP, WEBP_CID);
-    expect(shown.ok).toBe(true);
-    if (shown.ok) expect(new TextDecoder().decode(shown.bytes)).not.toContain("Jane");
+    expect(shown).toEqual({ ok: true, bytes: WEBP });
+    expect(screened).toEqual([GROUP]);
     expect(asked.map(({ lxm, auth }) => [lxm, auth])).toEqual([
       ["org.atgrp.internal.getGroup", `Bearer unset-${HOST}-org.atgrp.internal.getGroup`],
       ["org.atgrp.internal.getSpaceBlob", `Bearer unset-${HOST}-org.atgrp.internal.getSpaceBlob`],
@@ -64,6 +71,9 @@ describe("a community's avatar", () => {
     expect(other.asked).toHaveLength(1);
     const swapped = avatars({ file: () => new Response(new Uint8Array([1, 2, 3])) });
     expect(await swapped.read(GROUP, undefined)).toEqual({ ok: false, reason: "failed" });
+    expect(swapped.screened).toEqual([]);
+    const refused = avatars({ screen: () => ({ ok: false, reason: "not_found" }) });
+    expect(await refused.read(GROUP, undefined)).toEqual({ ok: false, reason: "not_found" });
   });
 
   test("a host that is down is unavailable; one that does not know the group is not_found", async () => {

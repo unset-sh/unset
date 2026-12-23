@@ -433,13 +433,22 @@ or in the personal space, since another client can put one in either (`modules/i
 gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
 labels that count are the account's and those of a public copy under the same key.
 
-An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
-(`libs/image-worker/kept.ts`). Avatars not kept yet, members' and communities', are converted one at a time: at most 16
-are under way in an API process, each account has one of them, and one waits at most 5 seconds. The worker's two places
-are for uploads alone. It converts an avatar only while no upload is there, and stops it for the first that comes
+An avatar's file is read from its own server, so the known-abuse screen below sees it before anyone does
+(`modules/image/avatars.ts`), members' and communities' alike. The image worker converts it for its hashes. A PNG or
+JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in all (`libs/image-worker/kept.ts`); a WebP
+is shown as it is, without its metadata. One the worker cannot read, an animated one included, is not shown. The verdict
+on each account's file is kept in Valkey for 30 days, or until the list changes, and a picture uploaded here has it from
+its upload, so few reads need the worker. Avatars that do are converted one at a time: at most 16 are under way in an
+API process, each account has one of them, and one waits at most 5 seconds. The worker's two places are for uploads
+alone. It converts an avatar only while no upload is there, and stops it for the first that comes
 (apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
 keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
 asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
+
+An avatar that matches the list is answered as no avatar, so the generated one shows, and unset reports the account to
+its Ozone as it does for an upload, once for each account and file. No evidence package is sealed: nobody sent the
+picture to unset, and the address unset has is the reader's, which is never recorded for this. Without a list no avatar
+from a file is shown; an empty list, on test origins, matches nothing and shows a WebP without the worker.
 
 ### The known-abuse screen
 
@@ -469,6 +478,9 @@ by hand to whoever answers a police request, uses four functions, each of which 
 `evidence.open`, `evidence.mark_notified` (the day the police were told), `evidence.hold` (a court order's date) and
 `evidence.dismiss` (destroys a package never notified). The hourly sweep destroys a package 21 days after the
 notification unless a hold runs longer.
+
+Card pictures read back from a PDS or a community's space, and search results' thumbnails, do not pass this screen when
+another app put them there; they pass the label check, or in search none.
 
 Without a list and key, only test origins take uploads, screened against an empty list. Staging's list holds only the
 hash of `deploy/environments/staging/screen-test-picture.png`, and its key is a placeholder whose private half no one
@@ -821,6 +833,7 @@ queues, so a new one needs its line here first.
 | Valkey `plugin-values:`                                                                                                                                                | Not exported (a count of one hour; the key has the DID)                                                                       | Expires on its own                                                      | An hour                                                                                                                                               | Not backed up |
 | Valkey `plugin-run-leases:`                                                                                                                                            | Not exported (runs under way)                                                                                                 | Expires on its own                                                      | When the last run's time is up                                                                                                                        | Not backed up |
 | Valkey `picture-check:`                                                                                                                                                | Not exported (a moderation verdict, clear or refused, by hash of the record and picture; names no member)                     | Not applicable                                                          | Five minutes                                                                                                                                          | Not backed up |
+| Valkey `picture-screen:`                                                                                                                                               | Not exported (the known-abuse screen's verdict, clear or refused, by hash of the account and avatar file; names no member)    | Not applicable                                                          | 30 days                                                                                                                                               | Not backed up |
 | Valkey `report:`                                                                                                                                                       | Not exported (a keyed hash; names no one)                                                                                     | Expires on its own                                                      | 7 days                                                                                                                                                | Not backed up |
 | Jobs `oauth-state`, `work-lease`, `community-grant-ends`, `evidence`, `notifications`, `erasures`, `abandoned-sign-ups`, `agent-tokens`, `sessions`, `plugin-consents` | Not exported (names no member)                                                                                                | Not applicable                                                          | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                                                     | Not backed up |
 | Jobs `page`, `graph`, `plugin-leftovers`                                                                                                                               | Not exported (a DID with work to do)                                                                                          | Expires on its own                                                      | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                                                     | Not backed up |

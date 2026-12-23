@@ -1,13 +1,10 @@
 // A community's avatar, for the avatar route: the CID its about record names, as getGroup answers unset itself, then
 // that file from its meta space through org.atgrp.internal.getSpaceBlob, which the host serves only while the meta space
-// is one anyone may read. Only the very file the CID names, within the lexicon's 2,000,000 bytes, is answered: a WebP
-// without its metadata, or a PNG or JPEG another app wrote, re-encoded to WebP by the image worker.
+// is one anyone may read. Only the very file the CID names, within the lexicon's 2,000,000 bytes, is answered, once it is
+// screened, as WebP without its metadata.
 import { bytesMatchCid } from "@unset-sh/lexicons";
-import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../shared/identity/index.ts";
-import { isWebpFile } from "../../../shared/records/image.ts";
-import type { AvatarConverter } from "../../../modules/image/upload.ts";
-import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
+import type { LibraryImagesPort, ScreenedAvatarPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
@@ -32,7 +29,8 @@ export type GroupAvatarOptions = {
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at MAX_GROUP_AVATAR_BYTES. */
   readonly fileFetch: Fetch;
-  readonly convert?: AvatarConverter | undefined;
+  /** What of the file may be shown, as WebP. */
+  readonly avatar: ScreenedAvatarPort;
 };
 
 /** The avatar of `group`, and only when its CID is `expected` if given. */
@@ -61,18 +59,9 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
       if (file.status >= 500) return { ok: false, reason: "unavailable" };
       if (!file.ok) return { ok: false, reason: "not_found" };
       const bytes = new Uint8Array(await file.arrayBuffer());
-      if (await isWebpFile(cid, bytes, MAX_GROUP_AVATAR_BYTES)) {
-        const stripped = stripMetadata(bytes);
-        return stripped.ok ? { ok: true, bytes: stripped.bytes } : { ok: false, reason: "failed" };
-      }
-      if (options.convert === undefined || bytes.length > MAX_GROUP_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
+      if (bytes.length > MAX_GROUP_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
         return { ok: false, reason: "failed" };
-      const converted = await options.convert(bytes, group);
-      if (converted.ok) return { ok: true, bytes: converted.image.webp };
-      return {
-        ok: false,
-        reason: converted.code === "busy" || converted.code === "unavailable" ? "unavailable" : "failed",
-      };
+      return await options.avatar(bytes, group);
     } catch {
       return { ok: false, reason: "unavailable" };
     }

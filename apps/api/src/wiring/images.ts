@@ -12,6 +12,9 @@ import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { MAIN_PAGE } from "../shared/documents/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
+import { createScreenedAvatars } from "../modules/image/avatars.ts";
+import { REASON_TYPES } from "../shared/reports/report.ts";
+import type { HeldPictures } from "./held-pictures.ts";
 import type { PrivateImagesPort } from "../modules/image/contracts.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
@@ -19,13 +22,31 @@ import type { Stores } from "./stores.ts";
 /** A library image's address, the same in the repo and in the personal space. */
 const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
 
-export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps) {
+export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps, held: HeldPictures) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
   // Anyone may read an avatar, so its conversion is kept and has no place of an upload; an upload's picture is new
   // each time.
   const reader = createImageWorker(config, "reading");
-  const avatarConverter = reader === undefined ? undefined : keepConversions(reader);
+  const { list, reports } = held;
+  const screenedAvatar = createScreenedAvatars({
+    list,
+    convert: reader === undefined ? undefined : keepConversions(reader),
+    verdicts: held.verdicts,
+    flag:
+      reports === undefined
+        ? undefined
+        : (did) =>
+            reports({
+              subject: { kind: "account", did },
+              reasonType: REASON_TYPES.childSafetyCsam,
+              comment:
+                "An avatar this account set in another app matched the known-abuse hash list. Unset does not show it and kept no copy or evidence.",
+              automated: true,
+            }),
+    matched: (flagged) =>
+      log.warn("picture.screen_matched", { phase: "avatar", kind: flagged ? "flagged" : "not_flagged" }),
+  });
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
@@ -34,7 +55,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
       maxBytes: MAX_FILE_BYTES,
     }),
     identity,
-    convert: avatarConverter,
+    avatar: screenedAvatar,
   });
   const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
   // A cache miss or a lost write only means the picture is checked again.
@@ -65,7 +86,7 @@ export function wireImages({ config, log, guard, identity, pdsCall, valkey }: Im
   return {
     pictureCheck,
     imageConverter,
-    avatarConverter,
+    screenedAvatar,
     verdicts,
     libraryImages,
     privateImages,
