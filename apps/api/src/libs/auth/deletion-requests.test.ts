@@ -32,7 +32,12 @@ function world(
   const auth = {
     api: {
       getSession: () => ({
-        session: { arrived: true, id: session.id, createdAt: session.signedInAt },
+        session: {
+          arrived: true,
+          expiresAt: new Date(Date.now() + 604_800_000),
+          id: session.id,
+          createdAt: session.signedInAt,
+        },
         user: { ...user },
       }),
     },

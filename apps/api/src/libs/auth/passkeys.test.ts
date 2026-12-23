@@ -32,7 +32,10 @@ describe("finishRegistration", () => {
     let stored = 0;
     const auth = {
       api: {
-        getSession: () => ({ session: { arrived: true, id: "s1", createdAt: new Date() }, user: { id: "u1" } }),
+        getSession: () => ({
+          session: { arrived: true, expiresAt: new Date(Date.now() + 604_800_000), id: "s1", createdAt: new Date() },
+          user: { id: "u1" },
+        }),
         verifyPasskeyRegistration: async () => {
           await new Promise((resolve) => setTimeout(resolve, 5));
           stored += 1;
@@ -102,7 +105,12 @@ function passkeysAged(
   const auth = {
     api: {
       getSession: () => ({
-        session: { arrived: true, id: "s1", createdAt: new Date(Date.now() - secondsAgo * 1000) },
+        session: {
+          arrived: true,
+          expiresAt: new Date(Date.now() + 604_800_000),
+          id: "s1",
+          createdAt: new Date(Date.now() - secondsAgo * 1000),
+        },
         user: { id: "u1" },
       }),
       listPasskeys: () => [stored],
@@ -224,7 +232,10 @@ describe("a chat reset's assertion", () => {
     const kept = new Map<string, { value: string; expiresAt: Date }>();
     const auth = {
       api: {
-        getSession: () => ({ session: { arrived: true, id: "s1", createdAt: new Date() }, user: { id: "u1" } }),
+        getSession: () => ({
+          session: { arrived: true, expiresAt: new Date(Date.now() + 604_800_000), id: "s1", createdAt: new Date() },
+          user: { id: "u1" },
+        }),
         verifyPasskeyAuthentication: () => {
           throw new APIError("UNAUTHORIZED", { message: "stopped", code: "UNABLE_TO_CREATE_SESSION" });
         },

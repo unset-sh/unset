@@ -399,6 +399,23 @@ describe("two first visits, the second page's answer late, so the browser has ha
     }
   }, 60_000);
 
+  test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
+    const one = await replica();
+    const anns = await signInAs(one, ann, FIRST);
+    // Two days old, so past the day after which a use moves its end.
+    await sql(`UPDATE auth."session" SET "expiresAt" = now() + interval '5 days'`);
+    const end = () => sql(`SELECT "expiresAt" FROM auth."session"`);
+    const before = await end();
+    for (const browser of [null, "not a nonce"]) expect(await one.whoIs(anns, browser)).toBeNull();
+    for (const close of closing.splice(0)) await close();
+    const restarted = await replica();
+    expect(await restarted.whoIs(anns, null)).toBeNull();
+    expect(await end()).toBe(before);
+    // Its own browser's first use is a use like any other.
+    expect(await restarted.whoIs(anns, FIRST)).toBe(ann);
+    expect(await sql(`SELECT "expiresAt" > now() + interval '6 days 23 hours' FROM auth."session"`)).toBe("t");
+  });
+
   test.each([null, "not a nonce"])(
     "a first use that does not name the browser is nobody's and ends nothing: %s",
     async (none) => {

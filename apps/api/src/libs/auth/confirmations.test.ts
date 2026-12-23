@@ -53,6 +53,7 @@ function world(
       getSession: () => ({
         session: {
           arrived: true,
+          expiresAt: new Date(Date.now() + 604_800_000),
           id: options.sessionId ?? "s1",
           createdAt: new Date(Date.now() - (options.signedInS ?? 0) * 1000),
         },

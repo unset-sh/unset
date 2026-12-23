@@ -29,7 +29,10 @@ import { createSignInAttempts } from "./sign-in-attempts.ts";
 import * as schema from "@unset-sh/db/auth-schema";
 import type { AuthSecrets } from "./secrets.ts";
 
-/** A session ends after this long without use: seven days. */
+/**
+ * A session ends at most this long after its last use: seven days. A use moves its end only once a day
+ * (SESSION_UPDATE_AGE_S), so it can be up to a day less.
+ */
 export const SESSION_EXPIRES_IN_S = 7 * 24 * 60 * 60;
 /** A use at least this long after the session's last renewal renews it: one day. */
 export const SESSION_UPDATE_AGE_S = 24 * 60 * 60;
@@ -208,8 +211,8 @@ export function createAuth(options: AuthOptions) {
         // Until then: the key of the browser it was made for (oauth/grant.ts `browserKey`), the only one it arrives in.
         browser: { type: "string", required: false, input: false, returned: false },
       },
-      // Sliding expiry written out so an upgrade cannot change it: a session ends after SESSION_EXPIRES_IN_S without
-      // use, and a use after SESSION_UPDATE_AGE_S since the last renewal moves its end forward.
+      // Sliding expiry written out so an upgrade cannot change it: a session ends SESSION_EXPIRES_IN_S after its
+      // last renewal, and a use after SESSION_UPDATE_AGE_S since the last renewal moves its end forward.
       expiresIn: SESSION_EXPIRES_IN_S,
       updateAge: SESSION_UPDATE_AGE_S,
       freshAge: SESSION_FRESH_AGE_S,
@@ -315,8 +318,8 @@ export const signInUnfinished = (headers: Headers): boolean => firstUses.get(hea
 
 /**
  * The caller's session, or null when there is none. The request that brings a session for the first time settles whether
- * it is this browser's (sign-in-attempts.ts `arrive`); one that does not say which browser it comes from gets null.
- * Throws StoreError as `lookAtSession` does.
+ * it is this browser's (sign-in-attempts.ts `arrive`); one that does not say which browser it comes from gets null. Only
+ * a session that counts is used by this, which moves its end once a day. Throws StoreError as `lookAtSession` does.
  */
 export async function readSession(auth: Auth, headers: Headers) {
   const found = await lookAtSession(auth, headers);
@@ -330,21 +333,29 @@ export async function readSession(auth: Auth, headers: Headers) {
     if (answer !== "arrived") return null;
   }
   firstUses.set(headers, "arrived");
-  return found;
+  // As Better Auth 1.7.30 reckons it (dist/api/routes/session.mjs, `shouldBeUpdated`), so it is asked again once a day.
+  const lastMoved = found.session.expiresAt.getTime() - SESSION_EXPIRES_IN_S * 1000;
+  const due = lastMoved + SESSION_UPDATE_AGE_S * 1000 <= Date.now();
+  return due && headers.get(SESSION_USE) !== "none" ? storedSession(auth, headers, "renew") : found;
 }
 
 /**
- * The session these headers bring as it is stored, with no question about the browser: for a look of the API's own.
- * Always read from the database, so one that ended elsewhere is seen on the next request. Throws StoreError when the
- * database cannot say, which is not "no session": Better Auth 1.7.30 answers whatever its adapter threw with a server
- * error of its own (dist/api/routes/session.mjs, `getSession`). `disableRefresh` answers before the write there that
- * moves the session's end.
+ * The session these headers bring as it is stored, with no question about the browser and its end left where it is: for
+ * a look of the API's own.
  */
-export async function lookAtSession(auth: Auth, headers: Headers) {
+export const lookAtSession = (auth: Auth, headers: Headers) => storedSession(auth, headers, "leave");
+
+/**
+ * Always read from the database, so a session that ended elsewhere is seen on the next request. Throws StoreError when
+ * the database cannot say, which is not "no session": Better Auth 1.7.30 answers whatever its adapter threw with a
+ * server error of its own (dist/api/routes/session.mjs, `getSession`). `disableRefresh` answers before the write there
+ * that moves the session's end.
+ */
+async function storedSession(auth: Auth, headers: Headers, end: "renew" | "leave") {
   try {
     return await auth.api.getSession({
       headers,
-      query: { disableCookieCache: true, disableRefresh: headers.get(SESSION_USE) === "none" },
+      query: { disableCookieCache: true, disableRefresh: end === "leave" },
     });
   } catch (error) {
     if (error instanceof APIError && error.status === "INTERNAL_SERVER_ERROR") {
