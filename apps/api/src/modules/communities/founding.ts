@@ -1,7 +1,7 @@
 // What a new community's names may be: counted in graphemes as the group host counts them, and names kept for Unset's
 // own accounts refused to anyone else.
 import { isReservedName } from "../../shared/identity/index.ts";
-import { graphemes } from "./join-form.ts";
+import { fitsGraphemes } from "../../shared/graphemes.ts";
 
 /** org.atgrp.internal.provisionGroup takes at most this many graphemes for the display name. */
 export const DISPLAY_NAME_GRAPHEMES = 64;
@@ -20,8 +20,8 @@ export function checkFounding({ name, displayName, description }: FoundingNames,
   const about = description?.trim();
   if (
     shown === "" ||
-    graphemes(shown) > DISPLAY_NAME_GRAPHEMES ||
-    (about !== undefined && graphemes(about) > DESCRIPTION_GRAPHEMES)
+    !fitsGraphemes(shown, DISPLAY_NAME_GRAPHEMES) ||
+    (about !== undefined && !fitsGraphemes(about, DESCRIPTION_GRAPHEMES))
   )
     return { ok: false, refusal: "invalid_request" };
   if (!official && isReservedName(name)) return { ok: false, refusal: "handle_taken" };
