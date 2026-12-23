@@ -7,13 +7,14 @@ import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
-import { queuesFor, takePlace } from "../libs/postgres/lock.ts";
+import { LockNamespace, queuesFor, takePlace } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { parseTarget } from "../modules/bookmarks/targets.ts";
-import { CHANGE_MS } from "../shared/change-time.ts";
+import { CHANGE_MS, changeTime, inChangeTime } from "../shared/change-time.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { wireBookmarks } from "./bookmarks.ts";
 import { wireGraph } from "./graph.ts";
+import { memberTurns } from "./member-turns.ts";
 import { silent } from "./test-member-grants.ts";
 import { servers } from "./test-member-servers.ts";
 
@@ -225,6 +226,39 @@ test("what chat did not take of a block is on record, and the graph job's visit 
   expect(asked).toEqual([false, true]);
   expect(await left()).toBe("");
 }, 30_000);
+
+test("a preference that is saved and then published has one time for both", async () => {
+  const { preferences } = api();
+  const ends: (number | undefined)[] = [];
+  const { answer } = world;
+  world.answer = (...asked) => {
+    ends.push(changeTime()?.deadlineAt);
+    return answer(...asked);
+  };
+  expect(await preferences.edit(ME, { publicFollows: true })).toMatchObject(DONE);
+  expect(ends.length).toBeGreaterThan(2);
+  expect(typeof ends[0]).toBe("number");
+  expect(new Set(ends).size).toBe(1);
+});
+
+test("where a member's repo is, is looked for no longer than their change has left", async () => {
+  const turn = memberTurns({
+    log: silent,
+    config: { SIGN_UP_SERVER: OURS },
+    identity: { pdsOf: () => new Promise(() => undefined) },
+  } as never)(database.memberServerLockPool, LockNamespace.bookmarks);
+  const { ms } = await timed(
+    inChangeTime(async () => {
+      const ran = turn(
+        ME,
+        async () => undefined,
+        () => undefined,
+      );
+      await expect(ran).rejects.toThrow("lock.timeout");
+    }, 200),
+  );
+  expect(ms).toBeLessThan(1_500);
+});
 
 test("visits of the graph job to members whose servers never answer leave places, and end when the job is stopped", async () => {
   const on = api();

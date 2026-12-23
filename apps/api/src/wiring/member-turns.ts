@@ -3,14 +3,15 @@
 // ours, which most are, and the very last for blocks and removals, wherever the member's server is. Who gets no place soon is told "busy", with nothing changed.
 import type { Identity } from "../libs/atproto/identity.ts";
 import { type LockNamespace, type LockPool, type Share, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { inChangeTime } from "../shared/change-time.ts";
+import { changeTime, inChangeTime } from "../shared/change-time.ts";
 import type { HoldLock, TurnFor } from "../shared/documents/page-lease.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { within } from "../utils/within.ts";
 import type { Stores } from "./stores.ts";
 
-/** How long a turn waits for a place: longer than a change takes on a server that is well. A visit of the job, for whom
- * nobody waits, has longer. */
+/** How long a turn waits for a place, which is a connection: longer than a change takes on a server that is well. Its wait
+ * for the same member's other changes is not in it (../libs/postgres/lock.ts). A visit of the job, for whom nobody waits,
+ * has longer. */
 const PLACE_MS = 3_000;
 const JOB_PLACE_MS = 10_000;
 /** How long the look at where a member's repo is may take, which another server may have to answer. */
@@ -41,10 +42,11 @@ export function memberTurns({ log, config, identity }: TurnStores) {
 
   async function serverOf(did: Did): Promise<string> {
     const found = identity.pdsOf(did).then(({ origin }) => origin);
+    const left = (changeTime()?.deadlineAt ?? Infinity) - performance.now();
     // Nobody can say where it is, which the share is for.
     return within(
       found.catch(() => UNKNOWN),
-      LOOKUP_MS,
+      Math.max(0, Math.min(LOOKUP_MS, left)),
       UNKNOWN,
     );
   }

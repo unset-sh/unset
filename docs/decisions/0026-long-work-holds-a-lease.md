@@ -75,8 +75,10 @@ account hold a lease, so no slow server keeps others from those.
 Follows, friends, blocks, lists, preferences, bookmarks and community tabs share their places so that slow servers do not
 hold up everyone (`apps/api/src/wiring/member-turns.ts`):
 
-- **A change has 20 seconds,** tries again and its waits for a place included. Then every request it has open ends, and
-  it fails. A visit of the graph job has five minutes instead, since a member may have many records, and its requests end
+- **A change has 20 seconds,** counted once, from where its request comes in. Everything it waits for gets the smaller of
+  its own limit and what is left of them: its calls and their tries, a connection, and the same member's lock in another
+  API copy. Then every request it has open ends, and it fails. Work that goes on after the answer, such as a notice,
+  has its own 20 seconds. A visit of the graph job has five minutes instead, since a member may have many records, and its requests end
   as soon as the job is stopped.
 - **A server that is not ours has one place at a time** in each pool, whether it is the member's or that of the person
   they follow. Ours is the one in `SIGN_UP_SERVER`; without that setting no server has a share. Servers nobody can name
@@ -84,7 +86,8 @@ hold up everyone (`apps/api/src/wiring/member-turns.ts`):
 - **The last places are kept.** In the pool for follows and blocks, one is for blocks and removals, wherever the member's
   server is, and for anything else members on other servers leave one more. In the other pool they leave one, and so does a community's tab. The graph job always leaves
   one, and two for a member on another server.
-- **Who gets no place in three seconds is told `busy`,** and nothing was changed. A block or removal is on record by then
+- **Who gets no place in three seconds is told `busy`,** and nothing was changed. The three seconds are the wait for a
+  connection alone, not for the same member's other changes, which may take longer. A block or removal is on record by then
   and holds in unset; the graph job finishes it. A visit of the job waits ten seconds and is made again later.
 
 So members on one other server take turns in each API copy, also when that server is well, and at most one member on

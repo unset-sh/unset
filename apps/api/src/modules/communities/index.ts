@@ -1,6 +1,7 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
+import { inChangeTime } from "../../shared/change-time.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import type { createPageLease } from "../../shared/documents/page-lease.ts";
@@ -458,25 +459,26 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, body, status }) => {
-        if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
-        const draft = await images.draft(session.did, body.draft);
-        if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
-        if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
-        const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
-        const set = await tabLease.run(aboutTurn(group.did), () =>
-          group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
-        );
-        if (set.ok) return status(204, undefined);
-        if ("failure" in set) return refuseMember(status, set.failure);
-        return set.code === "conflict"
-          ? status(409, problem(409, "conflict"))
-          : status(429, problem(429, "image_limit"));
-      },
+      ({ session, params, body, status }) =>
+        inChangeTime(async () => {
+          if (images === undefined) return status(503, problem(503, "drafts_unavailable"));
+          const draft = await images.draft(session.did, body.draft);
+          if (draft === "unavailable") return status(503, problem(503, "drafts_unavailable"));
+          if (draft === undefined) return status(404, problem(404, "image_draft_missing"));
+          const group = await groupOf(params.actor);
+          if (!group.ok)
+            return group.failure === "unavailable"
+              ? status(503, problem(503, "communities_unavailable"))
+              : refuseMember(status, group.failure);
+          const set = await tabLease.run(aboutTurn(group.did), () =>
+            group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
+          );
+          if (set.ok) return status(204, undefined);
+          if ("failure" in set) return refuseMember(status, set.failure);
+          return set.code === "conflict"
+            ? status(409, problem(409, "conflict"))
+            : status(429, problem(429, "image_limit"));
+        }),
     )
     .delete(
       "/communities/:actor/avatar",
@@ -498,20 +500,21 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, query: { cid }, status }) => {
-        if (cid === undefined) return status(409, problem(409, "conflict"));
-        const group = await groupOf(params.actor);
-        if (!group.ok)
-          return group.failure === "unavailable"
-            ? status(503, problem(503, "communities_unavailable"))
-            : refuseMember(status, group.failure);
-        const set = await tabLease.run(aboutTurn(group.did), () =>
-          group.membership.setAvatar(session.did, group.did, null, cid),
-        );
-        if (set.ok) return status(204, undefined);
-        if ("code" in set && set.code === "conflict") return status(409, problem(409, "conflict"));
-        return refuseMember(status, "failure" in set ? set.failure : "failed");
-      },
+      ({ session, params, query: { cid }, status }) =>
+        inChangeTime(async () => {
+          if (cid === undefined) return status(409, problem(409, "conflict"));
+          const group = await groupOf(params.actor);
+          if (!group.ok)
+            return group.failure === "unavailable"
+              ? status(503, problem(503, "communities_unavailable"))
+              : refuseMember(status, group.failure);
+          const set = await tabLease.run(aboutTurn(group.did), () =>
+            group.membership.setAvatar(session.did, group.did, null, cid),
+          );
+          if (set.ok) return status(204, undefined);
+          if ("code" in set && set.code === "conflict") return status(409, problem(409, "conflict"));
+          return refuseMember(status, "failure" in set ? set.failure : "failed");
+        }),
     )
     .get(
       "/communities/:actor/join-form",
@@ -1019,25 +1022,26 @@ export function plugin({
           tags: ["communities"],
         },
       },
-      async ({ session, params, body, status }) => {
-        if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
-        const tab = await tabOf(params);
-        if (!tab.ok) return refuseTab(status, tab.failure);
-        // The store reads the tab as it is made, so that is inside the turn too.
-        return tabLease.run(`${tab.group} ${params.tab}`, async () => {
-          const store = await tab.openFor(session.did);
-          if (!store.ok) return refuseMember(status, store.failure);
-          const result = await saveOwnedDocuments(
-            tabLease.guard(store.value),
-            tab.group,
-            body.documents,
-            new Date().toISOString(),
-            // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-            images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
-            textScreens({ author: session.did, space: `community ${tab.group}, tab ${params.tab}` }),
-          );
-          return savedBody(result);
-        });
-      },
+      ({ session, params, body, status }) =>
+        inChangeTime(async () => {
+          if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
+          const tab = await tabOf(params);
+          if (!tab.ok) return refuseTab(status, tab.failure);
+          // The store reads the tab as it is made, so that is inside the turn too.
+          return tabLease.run(`${tab.group} ${params.tab}`, async () => {
+            const store = await tab.openFor(session.did);
+            if (!store.ok) return refuseMember(status, store.failure);
+            const result = await saveOwnedDocuments(
+              tabLease.guard(store.value),
+              tab.group,
+              body.documents,
+              new Date().toISOString(),
+              // A draft is the admin's own upload, kept under their DID; it is published as the group's.
+              images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
+              textScreens({ author: session.did, space: `community ${tab.group}, tab ${params.tab}` }),
+            );
+            return savedBody(result);
+          });
+        }),
     );
 }

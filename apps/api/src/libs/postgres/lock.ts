@@ -5,6 +5,7 @@
 // which Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own
 // pool, so waiting on a lock never takes a connection from normal queries.
 import { createHash } from "node:crypto";
+import { changeTime } from "../../shared/change-time.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { type Pool, sqlstateOf } from "./pool.ts";
 
@@ -139,12 +140,13 @@ export function takePlace(places: Places, left: number, share: Share = WHOLE): P
  * `begin` without end and cannot take it back, so a caller that gave up would still run later. Here nobody asks the
  * pool before a connection is free for them. Work on the same lock waits its turn first, without a connection, so one
  * member's requests never hold more than one of them, however slow their server answers. `queueMs`: the wait for a
- * connection, when it has a time of its own; what it took is given to `waited`.
+ * connection, when it has a time of its own; what it took is given to `waited`. `end`: how long anything may still wait.
  */
 async function takeConnection(
   pool: Pool,
   name: string,
   left: () => number,
+  end: () => number,
   queueMs?: number,
   waited: (ms: number) => void = () => undefined,
   share?: Share,
@@ -160,7 +162,11 @@ async function takeConnection(
   };
   try {
     const asked = performance.now();
-    const release = await takePlace(queues.connections, queueMs ?? left(), share);
+    const release = await takePlace(
+      queues.connections,
+      queueMs === undefined ? left() : Math.min(queueMs, end()),
+      share,
+    );
     if (queueMs !== undefined) waited(performance.now() - asked);
     return () => {
       release();
@@ -196,6 +202,7 @@ export const REQUEST_QUEUE_MS = 20_000;
  * the log line too, for work that is meant to go on.
  * `queueMs` gives the wait for a connection a time of its own, so that `waitMs` is only what others' work on the same key
  * may take: nobody is told that their own work is in the way when it is other members'. `share` is what it leaves others.
+ * Work of a change (shared/change-time.ts) waits for none of this past the end of that change.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still
  * stands and `lock.lost` is logged: the lock was released with the transaction either way. `fn` gets `ask`, which asks
  * Postgres over the lock's own connection whether the lock is still held; no answer within `askMs` counts as no.
@@ -219,16 +226,20 @@ export async function withAdvisoryLock<T>(
   };
   const queueMs = options.queueMs === undefined ? undefined : milliseconds(options.queueMs);
   let until = performance.now() + waitMs;
-  /** What is left of the wait. Asked at each step, since a busy process runs its timers late. */
-  const left = () => {
-    const ms = Math.ceil(until - performance.now());
+  const endsAt = changeTime()?.deadlineAt ?? Infinity;
+  /** What is left until `at`, which must be something. */
+  const leftUntil = (at: number) => {
+    const ms = Math.ceil(at - performance.now());
     if (ms <= 0) throw new LockError("lock.timeout");
     return ms;
   };
+  /** What is left of the wait. Asked at each step, since a busy process runs its timers late. */
+  const left = () => leftUntil(Math.min(until, endsAt));
   const leave = await takeConnection(
     lock.pool,
     `${namespace}:${key}`,
     left,
+    () => leftUntil(endsAt),
     queueMs,
     (ms) => (until += ms),
     options.share,

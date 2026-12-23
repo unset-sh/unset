@@ -184,7 +184,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead),
+      // One that publishes is a save and what follows from it, in one time.
+      preferences: eachInChangeTime(publishedPreferences(memberPreferences, publicPreferences, graph.publish, ahead)),
     },
   };
 }
