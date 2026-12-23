@@ -1,7 +1,7 @@
 // sh.unset.plugin.notify as Core delivers it: under the plugin's title, limited to NOTICES_PER_HOUR from the plugin,
 // then kept or dropped by the member's notification settings. A dropped notice is answered as sent, after the hourly
-// count, so a plugin cannot learn the member's settings. Whether the plugin still may is asked last, so one removed
-// while its notice was on the way delivers nothing. With Valkey the notices sent are counted, so clearing the
+// count, so a plugin cannot learn the member's settings. Whether the plugin still may is asked last, and once more in
+// the transaction that stores the notice, so one removed while its notice was on the way delivers nothing. With Valkey the notices sent are counted, so clearing the
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../../domains/identity/index.ts";
 import { notify } from "../../domains/notifications/notifications.ts";
@@ -12,14 +12,14 @@ import type { Notification } from "../../domains/notifications/notifications.ts"
 
 export type PluginNoticePorts = {
   readonly memberUser: (did: Did) => Promise<string | null>;
-  readonly store: Pick<NotificationStore, "insert" | "insertUnder">;
+  readonly store: Pick<NotificationStore, "insertPermitted">;
   /** True while the plugin may send this member another notice this hour; counts the one asked for. */
   readonly limit?: (member: Did, plugin: string) => Promise<boolean>;
   readonly choose: (did: Did, notification: Pick<Notification, "reason" | "plugin">) => Promise<Choice>;
 };
 
 export function pluginNotices({ memberUser, store, limit, choose }: PluginNoticePorts): CoreOperations["notify"] {
-  return async (member, plugin, notice, allowed) => {
+  return async (member, plugin, notice, { allowed, version }) => {
     const userId = await memberUser(member);
     if (userId === null) return "no_inbox";
     let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
@@ -36,13 +36,17 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
           }
           const kept = { ...notification, counted: choice.badge };
           // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-          if (!choice.show) outcome = "sent";
-          else if (limit === undefined)
-            outcome = (await store.insertUnder(userId, kept, NOTICES_PER_HOUR, 1)) ? "sent" : "rate_limited";
-          else {
-            await store.insert(userId, kept, undefined);
+          if (!choice.show) {
             outcome = "sent";
+            return;
           }
+          const stored = await store.insertPermitted(
+            userId,
+            kept,
+            { did: member, plugin: plugin.name, operation: "sh.unset.plugin.notify", version },
+            limit === undefined ? { limit: NOTICES_PER_HOUR, hours: 1 } : undefined,
+          );
+          outcome = stored === "inserted" ? "sent" : stored === "denied" ? "denied" : "rate_limited";
         },
       },
       {

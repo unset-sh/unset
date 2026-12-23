@@ -14,13 +14,18 @@ import {
 export const CALL_TIMEOUT_MS = 5_000;
 /**
  * How long a call past that deadline may still hold its place, if its work has not ended by then. Longer than a storage
- * write can take: 10 s for its turn and 5 s for each of the store's two requests.
+ * write can take: 10 s for its turn and 5 s for each of the store's three requests.
  */
 export const CALL_HOLD_MS = 30_000;
 /** Calls being worked on in this process, for every run together; past it a call answers `unavailable`. */
 export const MAX_CALLS_IN_FLIGHT = 32;
 /** The largest call, as the JSON of its operation and input, in bytes; a larger one answers `unavailable`. */
 export const MAX_CALL_BYTES = 32 * 1024;
+/**
+ * The largest answer to a call, as its JSON, in bytes; a larger one is answered `unavailable`. Twice all a plugin may
+ * store for one member, and half of what the runner takes.
+ */
+export const MAX_ANSWER_BYTES = 512 * 1024;
 
 const unavailable: OperationResult = { ok: false, error: "unavailable" };
 
@@ -97,7 +102,7 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
 
   return {
     timeoutMs: options.timeoutMs,
-    run(plugin, module, input, call) {
+    run(plugin, module, input, call, signal) {
       return new Promise<RunOutcome>((resolve) => {
         const reqId = currentRequestId();
         const ws = new WebSocket(`${base.replace(/^http/, "ws")}/run`);
@@ -107,12 +112,16 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
           if (done) return;
           done = true;
           clearTimeout(timer);
+          signal?.removeEventListener("abort", stop);
+          // The runner ends a run whose socket closes.
           ws.close();
           resolve(outcome);
         };
+        const stop = () => finish({ ok: false, error: "unavailable" });
         const reply = async (message: Message) => {
           const started = performance.now();
-          const result = await answer(call, message);
+          let result = await answer(call, message);
+          if (Buffer.byteLength(JSON.stringify(result)) > MAX_ANSWER_BYTES) result = unavailable;
           options.onCall?.({ reason: result.ok ? "ok" : result.error, ms: Math.round(performance.now() - started) });
           // The run may have ended while Core worked: its socket is closed then, and the answer goes nowhere.
           if (!done) ws.send(JSON.stringify({ type: "answer", id: message.id, result }));
@@ -144,8 +153,10 @@ export function createPluginRunner(options: PluginRunnerOptions): PluginRunner {
           calls += 1;
           void reply(message);
         };
-        ws.onerror = () => finish({ ok: false, error: "unavailable" });
-        ws.onclose = () => finish({ ok: false, error: "unavailable" });
+        ws.onerror = stop;
+        ws.onclose = stop;
+        if (signal?.aborted === true) stop();
+        else signal?.addEventListener("abort", stop);
       });
     },
   };

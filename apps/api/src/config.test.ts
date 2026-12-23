@@ -5,7 +5,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ConfigError, loadConfig } from "@unset-sh/server-kit";
-import { backendConfig, indexerConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
+import { backendConfig, indexerConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -182,8 +182,6 @@ describe("the queue Valkey", () => {
     expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://api@valkey-queue:6379")).toBeUndefined();
     expect(backendConfig.fields.VALKEY_QUEUE_USER.parse("api")).toBe("api");
     expect(backendConfig.fields.VALKEY_QUEUE_USER.default).toBe("default");
-    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("plugin-worker")).toBe("plugin-worker");
-    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("a b")).toBeUndefined();
   });
 
   test("has its own password outside dev and test, and none without a queue", () => {
@@ -210,52 +208,6 @@ describe("Better Auth's secret", () => {
     expect(holds({ BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
     expect(holds({ BETTER_AUTH_SECRET: "single", BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
     expect(holds({})).toBe(false);
-  });
-});
-
-describe("the plugin worker", () => {
-  test("holds no secret it shares with the API: no database role, OpenFGA, package store or API key", () => {
-    const keys = Object.keys(pluginWorkerConfig.fields);
-    for (const key of [
-      "PG_PASSWORD",
-      "PG_USER",
-      "PG_AUTH_PASSWORD",
-      "PG_POOL_MAX",
-      "OPENFGA_URL",
-      "OPENFGA_KEY",
-      "PLUGIN_RUNNER_URL",
-      "PLUGIN_STORE_URL",
-      "PLUGIN_STORE_ACCESS_KEY",
-      "PLUGIN_STORE_SECRET_KEY",
-      "PLUGIN_PACKAGES",
-      "INTERNAL_HOSTS",
-      "BETTER_AUTH_SECRET",
-      "SEAL_KEYRING",
-      "ATPROTO_OAUTH_KEYSET",
-      "SERVICE_SIGNING_KEY",
-      "CHAT_TICKET_SIGNING_KEY",
-      "CHAT_ERASE_SIGNING_KEY",
-      "CHAT_MEDIA_SECRET_KEY",
-      "MAIL_SMTP_URL",
-      "PLUGIN_DATA_SECRET_KEY",
-      "INTERNAL_TLS_KEY",
-    ])
-      expect(keys).not.toContain(key);
-    expect(keys).toContain("PLUGIN_WORKER_SIGNING_KEY");
-    expect(keys).toContain("API_INTERNAL_URL");
-  });
-
-  test("its TLS to the API is all three files over https, or none only in dev and test", () => {
-    const refusedTls = (config: Record<string, unknown>) =>
-      pluginWorkerConfig.rules
-        .filter((rule) => ["API_TLS_CERT", "API_TLS_KEY", "API_CA", "API_INTERNAL_URL"].includes(rule.key))
-        .filter((rule) => !rule.holds(config as never))
-        .map((rule) => rule.key);
-    const files = { API_TLS_CERT: {}, API_TLS_KEY: {}, API_CA: {} };
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080", ...files })).toEqual([]);
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "http://api:8080", ...files })).toHaveLength(4);
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080" })).toHaveLength(4);
-    expect(refusedTls({ UNSET_ENV: "dev", API_INTERNAL_URL: "http://api:8080" })).toEqual([]);
   });
 });
 

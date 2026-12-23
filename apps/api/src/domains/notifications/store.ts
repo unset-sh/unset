@@ -10,6 +10,15 @@ export type NotificationViewer = {
   readonly sessionCreatedAt: Date;
 };
 
+/** What a plugin's notice may be sent under: the installation its run began with, still as it was then. */
+export type NoticePermission = {
+  readonly did: Did;
+  readonly plugin: string;
+  readonly operation: string;
+  /** The installation's version (domains/plugins HeldInstallation). */
+  readonly version: string;
+};
+
 export type NotificationStore = {
   /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
   insert(userId: string, notification: Notification, sentAt?: Date): Promise<void>;
@@ -38,6 +47,16 @@ export type NotificationStore = {
     hours: number,
     members?: readonly Did[],
   ): Promise<boolean>;
+  /**
+   * A plugin's notice, inserted as `insert` does, or as `insertUnder` does with `under`, only while `permission` holds:
+   * both are read and written in one transaction, so a removal of the plugin comes before the notice or after it.
+   */
+  insertPermitted(
+    userId: string,
+    notification: Notification,
+    permission: NoticePermission,
+    under?: { readonly limit: number; readonly hours: number },
+  ): Promise<"inserted" | "over_limit" | "denied">;
   /**
    * Deletes the member's entries with `reason` that are about `about`. One from before entries named their member is
    * matched by its topic, one of `topics`: a handle can have moved to someone else since, so it decides nothing more.

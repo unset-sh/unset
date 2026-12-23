@@ -19,8 +19,6 @@ export function createAuthz(config: OpenFgaConfig, log: Logger) {
   });
 }
 
-export type Authz = ReturnType<typeof createAuthz>;
-
 export type AuthzSeed = { readonly url: string; readonly storeId: string; readonly modelId: string };
 
 export const authzSeed = (config: OpenFgaConfig): AuthzSeed => ({

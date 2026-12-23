@@ -2,7 +2,11 @@
 // replaces the grants, removal deletes the row, one member's installation is not another's, and an operation this
 // build does not offer grants nothing.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { join } from "node:path";
+import { MIGRATIONS } from "@unset-sh/db/migrate";
 import type { Did } from "../../domains/identity/index.ts";
+import { parseOccurrence, raiseFor } from "../../domains/plugins/events.ts";
+import type { InstallationState } from "../../domains/plugins/index.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -21,13 +25,17 @@ beforeEach(() => postgres.empty(database));
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const BOB = `did:plc:${"b".repeat(24)}` as Did;
+const CHANGED = "sh.unset.plugin.event.profileChanged";
 
 describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    expect(await store.get(ALICE, "hello")).toMatchObject({
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+    });
     expect(await store.get(BOB, "hello")).toBeNull();
     await store.save(ALICE, "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
@@ -35,12 +43,72 @@ describe("plugin installations", () => {
     expect(await store.list(ALICE)).toEqual(new Map());
   });
 
+  test("every save is another version, a removal and a new install with the same grants included", async () => {
+    const store = createPluginInstallations(backend);
+    const state = { enabled: true, operations: ["sh.unset.plugin.notify"] as const };
+    const versions: (string | undefined)[] = [];
+    for (let i = 0; i < 3; i++) {
+      await store.save(ALICE, "hello", state);
+      versions.push((await store.get(ALICE, "hello"))?.version);
+      expect((await store.get(ALICE, "hello"))?.version).toBe(versions[i] as string);
+      if (i === 1) await store.remove(ALICE, "hello");
+    }
+    expect(new Set(versions).size).toBe(3);
+    expect(versions).not.toContain(undefined);
+  });
+
+  test("an event names the installation it was raised for, though the plugin is installed again right after it is read", async () => {
+    const store = createPluginInstallations(backend);
+    const state = { enabled: true, operations: [CHANGED] as const };
+    await store.save(ALICE, "hello", state);
+    await store.save(ALICE, "off", { ...state, enabled: false });
+    await store.save(BOB, "hello", state);
+    const raisedFor = (await store.get(ALICE, "hello"))?.version;
+    const reinstalling = (async (...query: Parameters<Pool>) => {
+      const rows: unknown = await backend(...query);
+      await store.remove(ALICE, "hello");
+      await store.save(ALICE, "hello", state);
+      return rows;
+    }) as unknown as Pool;
+    const asked: (string | undefined)[] = [];
+    const ports = {
+      installations: createPluginInstallations(reinstalling),
+      enqueue: async (id: string) => void asked.push(parseOccurrence(id)?.version),
+    };
+    await raiseFor(ports, ALICE, CHANGED, "2026-12-08T01:02:03.000Z");
+    expect(asked).toEqual([raisedFor]);
+    expect((await store.get(ALICE, "hello"))?.version).not.toBe(raisedFor);
+  });
+
+  test("an event about a member whose erasure began asks for no run", async () => {
+    const store = createPluginInstallations(backend);
+    await store.save(ALICE, "hello", { enabled: true, operations: [CHANGED] });
+    await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
+    );
+    const asked: string[] = [];
+    await raiseFor(
+      { installations: store, enqueue: async (id) => void asked.push(id) },
+      ALICE,
+      CHANGED,
+      "2026-12-08T01:02:03.000Z",
+    );
+    expect(asked).toEqual([]);
+  });
+
   test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
     const store = createPluginInstallations(backend);
     await store.save(ALICE, "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [], author: "did:web:unset.sh" });
+    expect(await store.get(ALICE, "hello")).toMatchObject({
+      enabled: true,
+      operations: [],
+      author: "did:web:unset.sh",
+    });
     await postgres.sql(database, `UPDATE app.plugin_installation SET author = NULL`);
-    expect(await store.get(ALICE, "hello")).toEqual({ enabled: true, operations: [] });
+    const unnamed = await store.get(ALICE, "hello");
+    expect(unnamed).toMatchObject({ enabled: true, operations: [] });
+    expect(unnamed).not.toHaveProperty("author");
   });
 
   test("an operation the build no longer offers is not read as granted", async () => {
@@ -49,34 +117,33 @@ describe("plugin installations", () => {
       `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at)
          VALUES ('${BOB}', 'hello', true, '["sh.unset.plugin.profile.read", "account.delete@1"]', now())`,
     );
-    expect(await createPluginInstallations(backend).get(BOB, "hello")).toEqual({
+    expect(await createPluginInstallations(backend).get(BOB, "hello")).toMatchObject({
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
     });
   });
 
-  test("granting pages through enabled installations that hold an event, by member then plugin", async () => {
-    const store = createPluginInstallations(backend);
-    const HOURLY = "sh.unset.plugin.event.hourly" as const;
-    const CAROL = `did:plc:${"c".repeat(24)}` as Did;
-    const DAN = `did:plc:${"d".repeat(24)}` as Did;
-    await store.save(CAROL, "feed", { enabled: true, operations: [HOURLY] });
-    await store.save(CAROL, "notes", { enabled: true, operations: ["sh.unset.plugin.notify", HOURLY] });
-    await store.save(CAROL, "off", { enabled: false, operations: [HOURLY] });
-    await store.save(DAN, "feed", { enabled: true, operations: [HOURLY] });
-    await store.save(DAN, "quiet", { enabled: true, operations: ["sh.unset.plugin.notify"] });
-    const first = await store.granting(HOURLY, undefined, 2);
-    expect(first).toEqual([
-      { did: CAROL, plugin: "feed" },
-      { did: CAROL, plugin: "notes" },
+  test("the grants of the withdrawn events go, and what the member allowed besides them stays as it was", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO app.plugin_installation (did, plugin, enabled, operations, updated_at) VALUES
+         ('${ALICE}', 'both', true, '["sh.unset.plugin.event.hourly","sh.unset.plugin.notify","sh.unset.plugin.event.daily"]', '2026-01-01Z'),
+         ('${ALICE}', 'none', false, '["sh.unset.plugin.notify"]', '2026-01-01Z')`,
+    );
+    const migration = "20261222220313_withdrawn_plugin_events/migration.sql";
+    await postgres.sql(database, await Bun.file(join(MIGRATIONS.dir, migration)).text());
+    expect(
+      await backend`SELECT plugin, enabled, operations, updated_at = '2026-01-01Z' AS untouched
+                      FROM app.plugin_installation WHERE did = ${ALICE} ORDER BY plugin`,
+    ).toEqual([
+      { plugin: "both", enabled: true, operations: ["sh.unset.plugin.notify"], untouched: true },
+      { plugin: "none", enabled: false, operations: ["sh.unset.plugin.notify"], untouched: true },
     ]);
-    expect(await store.granting(HOURLY, first[1], 2)).toEqual([{ did: DAN, plugin: "feed" }]);
   });
 
   test("a member being erased has no installation to run, while the erasure still finds what to delete", async () => {
     const store = createPluginInstallations(backend);
-    const HOURLY = "sh.unset.plugin.event.hourly" as const;
-    const state = { enabled: true, operations: [HOURLY] };
+    const state: InstallationState = { enabled: true, operations: ["sh.unset.plugin.notify"] };
     await store.save(ALICE, "hello", state);
     await store.save(BOB, "hello", state);
     await postgres.sql(
@@ -84,8 +151,7 @@ describe("plugin installations", () => {
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
     );
     expect(await store.get(ALICE, "hello")).toBeNull();
-    expect(await store.get(BOB, "hello")).toEqual(state);
-    expect(await store.granting(HOURLY, undefined, 5)).toEqual([{ did: BOB, plugin: "hello" }]);
+    expect(await store.get(BOB, "hello")).toMatchObject(state);
     expect(await store.list(ALICE)).toEqual(new Map([["hello", state]]));
   });
 });

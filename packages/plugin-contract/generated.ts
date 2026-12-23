@@ -15,8 +15,6 @@ export const CALLS = {
 } as const;
 
 export const EVENTS = {
-  "sh.unset.plugin.event.daily": { grant: "event_daily", input: lex.event.daily.main },
-  "sh.unset.plugin.event.hourly": { grant: "event_hourly", input: lex.event.hourly.main },
   "sh.unset.plugin.event.profileChanged": { grant: "event_profile_changed", input: lex.event.profileChanged.main },
 } as const;
 
@@ -24,8 +22,6 @@ export const GRANTS = [
   "bookmark_add",
   "bookmark_list",
   "bookmark_remove",
-  "event_daily",
-  "event_hourly",
   "event_profile_changed",
   "notify",
   "profile_read",
@@ -44,8 +40,6 @@ export type OperationTypes = {
     output: sh.unset.plugin.bookmark.list.$OutputBody;
   };
   "sh.unset.plugin.bookmark.remove": { input: sh.unset.plugin.bookmark.remove.$InputBody; output: undefined };
-  "sh.unset.plugin.event.daily": { input: sh.unset.plugin.event.daily.Main; output: never };
-  "sh.unset.plugin.event.hourly": { input: sh.unset.plugin.event.hourly.Main; output: never };
   "sh.unset.plugin.event.profileChanged": { input: sh.unset.plugin.event.profileChanged.Main; output: never };
   "sh.unset.plugin.notify": { input: sh.unset.plugin.notify.$InputBody; output: undefined };
   "sh.unset.plugin.profile.read": {

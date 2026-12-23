@@ -15,7 +15,7 @@ resources:
 generatorOptions:
   labels: { unset.sh/phase: config }
 configMapGenerator:
-  # UNSET_COMMIT, the OpenFGA ids, the plugin package id and the plugin worker's public key come from local/.
+  # UNSET_COMMIT, the OpenFGA ids and the plugin package id come from local/.
   - { name: release, literals: [UNSET_ENV=prod] }
   - name: postgres-client
     literals:

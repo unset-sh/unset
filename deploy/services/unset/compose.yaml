@@ -28,17 +28,6 @@ services:
     healthcheck:
       disable: true
 
-  # The API's image (apps/api src/plugin-worker.ts) with its own configuration: takes the events plugins run for off the
-  # queue Valkey and has the API raise and run them. It holds no secret shared with the API (decision 9): its own
-  # Ed25519 signing key, whose public half the API holds, opens a 10-minute session token, and its own client
-  # certificate reaches the API's internal listener. It reaches the queue Valkey on `data` and the API on `app`.
-  plugin-worker:
-    extends:
-      service: api
-    command: ["src/plugin-worker.ts"]
-    mem_limit: 256m
-    pids_limit: 64
-
   # The image worker (apps/image-worker): decodes members' uploaded pictures and writes the WebP a library image holds.
   # It holds no data and no secret but its own TLS identity, which the environment supplies as INTERNAL_TLS_*_FILE; it
   # answers only callers with a client certificate. An environment joins it to one internal network shared with the API

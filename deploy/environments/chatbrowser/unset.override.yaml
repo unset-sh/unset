@@ -154,6 +154,5 @@ services:
     depends_on: { api: { condition: service_healthy } }
 
   # Staging's processes, not run here.
-  plugin-worker: !reset null
   plugin-runner: !reset null
   indexer: !reset null

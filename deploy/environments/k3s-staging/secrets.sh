@@ -48,12 +48,6 @@ pair() {
   create "$1.key" p256
   create "$1.crt" cert "$@"
 }
-ed25519_key() {
-  bun -e 'process.stdout.write(require("node:crypto").generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "pem" }))'
-}
-raw_public() {
-  bun -e 'const c = require("node:crypto"); process.stdout.write(c.createPublicKey(require("node:fs").readFileSync(process.argv[1])).export({ format: "jwk" }).x)' "$1"
-}
 oauth_keyset() {
   bun -e 'const k = require("node:crypto").generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ format: "jwk" });
 process.stdout.write(JSON.stringify({ keys: [{ ...k, kid: "k3s-staging-1", alg: "ES256" }] }))'
@@ -72,7 +66,6 @@ service() { printf 'DNS:%s,DNS:%s.unset,DNS:%s.unset.svc' "$1" "$1" "$1"; }
 # The API shows this certificate to the image worker too, so it is also a client's.
 pair api server-ca serverAuth,clientAuth "$(service api)"
 pair web client-ca clientAuth
-pair plugin-worker client-ca clientAuth
 for name in image-worker openfga valkey valkey-queue; do pair "$name" data-ca serverAuth "$(service "$name")"; done
 pair postgres data-ca serverAuth "$(service postgres-rw),$(service postgres-ro),$(service postgres-r)"
 pair plc-db data-ca serverAuth "$(service plc-db-rw),$(service plc-db-ro),$(service plc-db-r)"
@@ -81,14 +74,12 @@ create outbound-cas.crt cat data-ca.crt edge-ca.crt
 
 for role in migrator backend backend_auth door indexer openfga plc; do create "pg_${role}_password" random; done
 for name in openfga_key better_auth_secret space_notify_key rate_limit_key tap_admin_password pds_jwt_secret \
-  pds_admin_password valkey_password valkey_queue_api_password valkey_queue_worker_password valkey_queue_web_password; do
+  pds_admin_password valkey_password valkey_queue_api_password valkey_queue_web_password; do
   create "$name" random
 done
 create pds_plc_rotation_key k256
 create seal_keyring keyring
 create atproto_oauth_keyset oauth_keyset
-create plugin_worker_signing_key ed25519_key
-create plugin_worker_public_key raw_public plugin_worker_signing_key
 for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api; do
   create "${name}_access_key" access_key
   create "${name}_secret_key" random
@@ -117,7 +108,6 @@ valkey_queue_config() {
   valkey_tls
   echo "user default off"
   echo "user api on #$(sha valkey_queue_api_password) ~* &* +@all"
-  echo "user plugin-worker on #$(sha valkey_queue_worker_password) ~plugin-* +@all -@dangerous"
   echo "user web on #$(sha valkey_queue_web_password) ~rl:* +@all -@dangerous"
 }
 create valkey.conf valkey_config
@@ -170,7 +160,6 @@ give unset api data-ca.crt client-ca.crt outbound-cas.crt api.crt api.key pg_bac
   valkey_queue_api_password plugin_packages_reader_access_key plugin_packages_reader_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
 give unset web web.crt web.key server-ca.crt data-ca.crt valkey_queue_web_password rate_limit_key
-give unset plugin-worker plugin-worker.crt plugin-worker.key server-ca.crt data-ca.crt plugin_worker_signing_key valkey_queue_worker_password
 give unset image-worker image-worker.crt image-worker.key server-ca.crt
 give unset indexer data-ca.crt pg_indexer_password tap_admin_password
 give unset tap tap_admin_password edge-ca.crt
@@ -178,6 +167,5 @@ give unset pds pds_jwt_secret pds_admin_password pds_plc_rotation_key edge-ca.cr
 give unset pds-setup pds_admin_password
 give unset plc data-ca.crt plc_db_password=pg_plc_password
 give unset-edge edge-tls edge.crt edge.key
-kubectl create configmap public-keys -n unset --from-file=edge-ca.crt --from-file=plugin_worker_public_key \
-  --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+kubectl create configmap public-keys -n unset --from-file=edge-ca.crt --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 echo "Secrets are in place"

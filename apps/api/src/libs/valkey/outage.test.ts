@@ -1,14 +1,13 @@
 // What the Valkey stores do while Valkey is down, silent or back again: a real Valkey behind a TCP relay that the test
 // cuts, mutes and restores. Fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { afterEach, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
 import { createAgentBudget } from "./agent-budget.ts";
 import { clientOf } from "./client.ts";
 import { createDailyCounts, utcDay } from "./daily-counts.ts";
 import { createValkeys } from "./create.ts";
 import { createCheckVerdicts, createDraftStore } from "./image-drafts.ts";
-import { createPluginEvents } from "./plugin-events.ts";
 import { createNoticeLimit } from "./plugin-notices.ts";
 import { reportOnce } from "./report-once.ts";
 import { Relay } from "./test-relay.ts";
@@ -270,27 +269,6 @@ test("a spend Valkey took without answering is counted once, not sent again", as
   await failsAfter(counts.spend(alice, "friend", 10, now));
   relay.mode = "open";
   expect(await counts.used(alice, "friend", now)).toBe(2);
-});
-
-test("a worker's wait for an event may outlast the timeout, and still ends soon when Valkey goes silent", async () => {
-  const relay = await startRelay();
-  const stream = `plugin-events-test-${crypto.randomUUID()}`;
-  const worker = createPluginEvents(optionsOf(relay), { stream });
-  const api = createPluginEvents({ url, password, timeoutMs: 2_000 }, { stream });
-  expect(await worker.take("one", 1, TIMEOUT_MS * 2, 60_000)).toEqual([]);
-  const waiting = worker.take("one", 1, 10_000, 60_000);
-  await Bun.sleep(TIMEOUT_MS * 2);
-  const did = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
-  const input = { at: "2026-12-08T01:00:00.000Z" };
-  await api.publish({ did, plugin: "p", event: "sh.unset.plugin.event.hourly", input }, crypto.randomUUID(), 1_000);
-  const taken = await waiting;
-  expect(taken.map((t) => t.plugin)).toEqual(["p"]);
-  for (const t of taken) await worker.finish(t.id);
-  relay.mode = "mute";
-  expect(await failsAfter(worker.take("one", 1, TIMEOUT_MS, 60_000))).toBeLessThan(SOON_MS);
-  const valkey = clientOf({ url, password, timeoutMs: 2_000 });
-  await valkey.send("DEL", [stream]);
-  valkey.close();
 });
 
 /**

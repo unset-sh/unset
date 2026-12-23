@@ -8,16 +8,9 @@ if ("refused" in manifest) throw new Error(`manifest refused: ${manifest.refused
 
 test("greets the member by name and counts the greetings", async () => {
   const fake = fakeCore({ manifest });
-  expect(await backend({}, fake.core)).toEqual({ greeting: "Hello, Ada!", times: 1, lastHourly: null });
+  expect(await backend({}, fake.core)).toEqual({ greeting: "Hello, Ada!", times: 1 });
   expect(await backend({}, fake.core)).toMatchObject({ times: 2 });
   expect(fake.stored.get("greetings")).toEqual({ times: 2 });
-});
-
-test("notes the hour it ran, and shows it on the next greeting", async () => {
-  const fake = fakeCore({ manifest });
-  const at = "2026-12-09T03:00:00.000Z";
-  expect(await backend({ $type: "sh.unset.plugin.event.hourly", at }, fake.core)).toEqual({ saved: true });
-  expect(await backend({}, fake.core)).toMatchObject({ lastHourly: at });
 });
 
 test("says why when the member did not grant reading their profile", async () => {

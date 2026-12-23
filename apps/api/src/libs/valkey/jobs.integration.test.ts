@@ -402,10 +402,32 @@ test("a copy that may run two at once does another id's work during a long run, 
   expect(await overlaps()).toBe(0);
 }, 60_000);
 
+test("a delivery asked for again while it waits, runs or is done runs once, whichever copy is asked", async () => {
+  await setUp();
+  const id = "did:plc:alice/2026-12-08T01:02:03.000Z";
+  await want("busy", "open");
+  await want(id, "open");
+  const [one, two] = [here("one", { once: true }), here("two", { once: true, concurrency: 1 })];
+  await ask(one, "busy");
+  await ask(two, id);
+  await until(async () => (await runsOf(id)) === 1);
+  await want("waiting");
+  for (const app of [one, two, one]) await app.enqueue("waiting");
+  for (const app of [one, two, one]) await app.enqueue(id);
+  await release("busy");
+  await release(id);
+  await until(async () => (await isDone(id)) && (await isDone("waiting")) && (await isDone("busy")));
+  for (const app of [one, two]) await app.enqueue(id);
+  await want("last");
+  await one.enqueue("last");
+  await until(() => isDone("last"));
+  expect([await runsOf(id), await runsOf("waiting"), await runsOf("busy")]).toEqual([1, 1, 1]);
+}, 60_000);
+
 test("a restarted process finds what was saved and never asked for", async () => {
   await setUp();
-  const first = apart("first");
   await want("alice");
+  const first = apart("first");
   await until(() => isDone("alice"));
   first.kill("SIGTERM");
   expect(await first.exited).toBe(0);

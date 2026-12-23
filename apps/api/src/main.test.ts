@@ -72,6 +72,34 @@ const fgaStore = async (): Promise<{ storeId: string; modelId: string }> => {
   return { storeId, modelId: out.trim() };
 };
 
+/** A model in the same store with one relation the API's own does not have, as after a change of the model. */
+const anotherModel = async (): Promise<string> => {
+  const models = `${fgaUrl}/stores/${env.OPENFGA_STORE_ID}/authorization-models`;
+  const headers = { authorization: `Bearer ${fgaKey}`, "content-type": "application/json" };
+  const read = await fetch(`${models}/${env.OPENFGA_MODEL_ID}`, { headers });
+  const { authorization_model: own } = (await read.json()) as {
+    authorization_model: {
+      schema_version: string;
+      type_definitions: {
+        type: string;
+        relations: Record<string, object>;
+        metadata: { relations: Record<string, object> };
+      }[];
+    };
+  };
+  const installation = own.type_definitions.find(({ type }) => type === "installation");
+  if (installation === undefined) throw new Error("the model has no installation");
+  installation.relations.granted_more = { this: {} };
+  installation.metadata.relations.granted_more = { directly_related_user_types: [{ type: "member" }] };
+  const written = await fetch(models, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ schema_version: own.schema_version, type_definitions: own.type_definitions }),
+  });
+  if (!written.ok) throw new Error(`OpenFGA model not written: ${written.status}`);
+  return ((await written.json()) as { authorization_model_id: string }).authorization_model_id;
+};
+
 beforeAll(async () => {
   if (valkeyUrl === undefined || valkeyPassword === undefined) {
     throw new Error("The boot test needs VALKEY_URL and VALKEY_PASSWORD for a Valkey.");
@@ -150,6 +178,20 @@ const signedIn = async (did: Did): Promise<string> => {
      INSERT INTO appview.page_change (did, due_at) VALUES ('${did}', now() + interval '1 hour')`,
   );
   return token;
+};
+
+/** The first status its probe answers, ready or not. */
+const answerWithin = async (child: Bun.Subprocess, ms: number, port: number): Promise<number | undefined> => {
+  const deadline = performance.now() + ms;
+  while (performance.now() < deadline && child.exitCode === null) {
+    const status = await fetch(`http://127.0.0.1:${port}/health`).then(
+      (r) => r.status,
+      () => undefined,
+    );
+    if (status !== undefined) return status;
+    await Bun.sleep(250);
+  }
+  return undefined;
 };
 
 const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort): Promise<number | undefined> => {
@@ -252,6 +294,48 @@ describe("boot with its services", () => {
       expect({ what, status: answer.status, exit: await child.exited }).toEqual({ what, status, exit: 0 });
     },
     60_000,
+  );
+
+  // OpenFGA decides with `compare` too: Postgres is only asked beside it, so there is nothing to serve by without it.
+  test.each([
+    ["postgres", { own: true, other: true, away: true }],
+    ["compare", { own: true, other: false, away: false }],
+    ["openfga", { own: true, other: false, away: false }],
+  ])(
+    "with AUTHZ_MODE=%s is ready by whoever decides, whether OpenFGA has its own model, another one or is away",
+    async (mode, expected) => {
+      const openfga = {
+        own: {},
+        other: { OPENFGA_MODEL_ID: await anotherModel() },
+        away: { OPENFGA_URL: "http://127.0.0.1:9" },
+      };
+      const ready = async (settings: Record<string, string>) => {
+        const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+        const child = Bun.spawn(["bun", "src/main.ts"], {
+          cwd: apiDir,
+          env: {
+            ...env,
+            ...settings,
+            AUTHZ_MODE: mode,
+            LISTEN_PORT: String(listen),
+            PROBE_PORT: String(probe),
+            PLUGIN_CALLS_PORT: String(calls),
+          },
+          stdout: "ignore",
+          stderr: "ignore",
+          timeout: 60_000,
+        });
+        // It runs and answers; what it answers then has to stay for a while to count as not ready.
+        const answered = await answerWithin(child, 30_000, probe);
+        const health = answered === 200 ? answered : await healthWithin(child, 3_000, probe);
+        child.kill("SIGTERM");
+        expect({ answered: typeof answered, exit: await child.exited }).toEqual({ answered: "number", exit: 0 });
+        return health === 200;
+      };
+      const [own, other, away] = await Promise.all([ready(openfga.own), ready(openfga.other), ready(openfga.away)]);
+      expect({ own, other, away }).toEqual(expected);
+    },
+    90_000,
   );
 
   test("serves members while the queue is away, also from its start, and its health answer shows the outage", async () => {

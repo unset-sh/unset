@@ -110,7 +110,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     });
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
-    const { plugins } = await wirePlugins(
+    const { plugins } = wirePlugins(
       {
         ...pools,
         log,
@@ -128,6 +128,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       { notificationSettings: {} } as never,
       {} as never,
       {} as never,
+      undefined,
     );
     for (const name of ["notes", "tasks"])
       await createPluginInstallations(pools.pool).save(member, name, { enabled: true, operations: [] });
