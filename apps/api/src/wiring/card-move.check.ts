@@ -160,6 +160,16 @@ async function member(start: Place) {
       if (!read.ok) throw new Error("not read back");
       return read.value as Record<string, unknown>;
     },
+    /** Puts `look` in the record a look had of its own before; with none given, what is there. */
+    earlierLook: async (look?: object) => {
+      const at = { repo: did, collection: STYLE_COLLECTION, rkey: STYLE_KEY };
+      if (look !== undefined) {
+        const record = { $type: STYLE_COLLECTION, createdAt: NOW, ...look };
+        await direct.com.atproto.repo.putRecord({ ...at, record, validate: false });
+      }
+      const { data } = await direct.com.atproto.repo.listRecords({ repo: did, collection: STYLE_COLLECTION });
+      return data.records[0]?.value;
+    },
     /** Another app writes a record that has nothing to do with the page. */
     writeAside: () =>
       direct.com.atproto.repo.createRecord({
@@ -322,11 +332,14 @@ describe("a look saved on a page", () => {
   test("goes from its earlier record into the page, and stays there while the page's card moves away and back", async () => {
     const m = await member("public");
     const before = await m.page();
+    await m.earlierLook({ accent: "rose", typography: "mono" });
     const read = await m.styles.get(m.did);
     if (!read.ok) throw new Error(read.reason);
+    expect(read.style).toMatchObject({ accent: "rose", typography: "mono" });
     const saved = await m.styles.edit(m.did, { accent: "blue" }, read.style.cid);
     if (!saved.ok) throw new Error(saved.reason);
-    expect(await m.page()).toEqual({ ...before, style: { accent: "blue" } });
+    expect(await m.page()).toEqual({ ...before, style: { accent: "blue", typography: "mono" } });
+    expect(await m.earlierLook()).toBeUndefined();
     // The version computed here is the one the look has once the PDS gives it back.
     expect(await m.styles.get(m.did)).toEqual(saved);
     for (const level of ["only-me", null] as const) {

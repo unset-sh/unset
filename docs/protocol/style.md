@@ -32,10 +32,12 @@ counts, or empty while there is no look. A save sends the `cid` its choice was m
 another tab or app, answers `conflict` and nothing is written, unless the look already holds the choice, as when a
 save's answer was lost and it is sent again. A card moved or a level chosen meanwhile is no conflict.
 
-A look is saved in the page, with whatever the earlier record held of it; that record stays as it was. The write takes the
-page's lease and swaps on the repo's head. A member who has no page yet keeps their look in the earlier record, since a
-look publishes no page. Writing that record needs the `repo:sh.unset.actor.style` OAuth scope, which is asked for but not
-required to sign in: a member who signed in before it was asked for is asked to sign in again then (`scope_missing`).
+A look is saved in the page, with whatever the earlier record held of it. The same commit deletes that record, since
+it would show again once the page is deleted. A grant that may not delete it saves the look all the same, and leaves
+the record for a later save. The write takes the page's lease and swaps on the repo's head. A member who has no page
+yet keeps their look in the earlier record, since a look publishes no page. Writing that record needs the
+`repo:sh.unset.actor.style` OAuth scope, which is asked for but not required to sign in: a member who signed in before
+it was asked for is asked to sign in again then (`scope_missing`).
 
 ## Routes
 

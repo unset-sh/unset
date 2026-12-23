@@ -60,12 +60,15 @@ type Failure = "conflict" | "scope_missing" | "pds_unreachable" | "session_ended
 
 /** A member's main page in memory: a write swapped on another head than the current one is refused. */
 function pageOf(first: Record<string, unknown> | null) {
-  const held: { page: typeof first; head: number; writes: number; lost: boolean } = {
+  const held: { page: typeof first; head: number; writes: number; lost: boolean; mayDelete: boolean } = {
     page: first,
     head: 0,
     writes: 0,
     lost: false,
+    mayDelete: true,
   };
+  /** Deletes the earlier record, which a commit may do beside its write of the page. */
+  const earlier = { drop: () => {} };
   /** What another app does to the repo between a save's read and its write, once each. */
   const meanwhile: (() => void)[] = [];
   const repo: Parameters<typeof createStyles>[0] = {
@@ -74,21 +77,30 @@ function pageOf(first: Record<string, unknown> | null) {
     applyWrites: async (_did, writes, swap) => {
       meanwhile.shift()?.();
       if (swap !== `head-${held.head}`) return { ok: false, failure: "conflict" };
-      const [write] = writes;
-      if (writes.length !== 1 || write?.op !== "update" || write.collection !== "sh.unset.actor.page")
+      const [write, dropped, ...more] = writes;
+      if (more.length > 0 || write?.op !== "update" || write.collection !== "sh.unset.actor.page")
         throw new Error("only the page is written");
+      if (dropped !== undefined) {
+        if (dropped.op !== "delete" || dropped.collection !== "sh.unset.actor.style") throw new Error("not that one");
+        if (!held.mayDelete) return { ok: false, failure: "scope_missing" };
+        earlier.drop();
+      }
       held.page = { ...write.record };
       held.head += 1;
       held.writes += 1;
       return held.lost ? { ok: false, failure: "unconfirmed" } : { ok: true, records: [] };
     },
   };
-  return { held, meanwhile, repo };
+  return { held, meanwhile, repo, earlier };
 }
 
 /** A repo holding one look in its earlier record, whose version changes with every write, and `page`. */
 function repo(record: unknown, failure?: Failure, page = pageOf(null)) {
   const held = { record, cid: record === null ? null : ("cid-0" as string | null), writes: 0 };
+  page.earlier.drop = () => {
+    if (held.record === null) throw new Error("the PDS deletes no record that is not there");
+    held.record = held.cid = null;
+  };
   const records: RecordStore<Readonly<Record<string, unknown>>> = {
     load: async () =>
       failure === undefined || failure === "conflict"
@@ -226,7 +238,7 @@ describe("a look in the page's record", () => {
     const saved = await w.styles.edit(DID, { accent: "blue" }, before.cid);
     expect(saved).toMatchObject({ ok: true, style: { accent: "blue" } });
     expect(w.page.held.page).toEqual({ ...page, style: { ...page.style, accent: "blue" } });
-    expect(w.held).toMatchObject({ record: { accent: "rose" }, writes: 0 });
+    expect(w.held).toMatchObject({ record: null, writes: 0 });
     // The answer's version is the one the next save names.
     expect(saved).toEqual({ ok: true, style: await opened(w) });
   });
@@ -306,7 +318,7 @@ describe("the first look saved on a page that has none yet", () => {
     tokens: { radius: "2" },
   };
 
-  test("goes into the page with the rest of the earlier look, whose record stays as it was", async () => {
+  test("goes into the page with the rest of the earlier look, whose record goes in the same commit", async () => {
     const w = repo(earlier, undefined, pageOf(page));
     const saved = await w.styles.edit(DID, { accent: "blue" }, "cid-0");
     expect(saved).toMatchObject({ ok: true, style: { accent: "blue", typography: "mono" } });
@@ -314,10 +326,46 @@ describe("the first look saved on a page that has none yet", () => {
       ...page,
       style: { accent: "blue", typography: "mono", tokens: { radius: "2" } },
     });
-    expect(w.held).toMatchObject({ record: earlier, writes: 0 });
+    expect(w.held).toMatchObject({ record: null, writes: 0 });
+    expect(w.page.held.writes).toBe(1);
     // The next save is made over the look in the page.
     if (!saved.ok) throw new Error(saved.reason);
     expect(await w.styles.edit(DID, { accent: "green" }, saved.style.cid)).toMatchObject({ ok: true });
+  });
+
+  test("does not come back once its page is deleted, nor on the page made after it", async () => {
+    const w = repo(earlier, undefined, pageOf(page));
+    expect(await w.styles.edit(DID, { accent: "blue" }, "cid-0")).toMatchObject({ ok: true });
+    for (const next of [null, page]) {
+      w.page.held.page = next;
+      expect(await w.styles.get(DID)).toEqual({ ok: true, style: { ...DEFAULT_STYLE, cid: "" } });
+    }
+  });
+
+  test("is saved with a grant that may not delete the earlier record, which then shows again without the page", async () => {
+    const w = repo(earlier, undefined, pageOf(page));
+    w.page.held.mayDelete = false;
+    const saved = await w.styles.edit(DID, { accent: "blue" }, "cid-0");
+    expect(saved).toMatchObject({ ok: true, style: { accent: "blue", typography: "mono" } });
+    expect(w.page.held).toMatchObject({ page: { style: { accent: "blue" } }, writes: 1 });
+    expect(w.held.record).toEqual(earlier);
+    w.page.held.page = null;
+    expect(await w.styles.get(DID)).toMatchObject({ style: { accent: "rose" } });
+    // The next save with a grant that may, takes it away.
+    w.page.held.page = { ...page, style: { accent: "blue" } };
+    w.page.held.mayDelete = true;
+    const now = await w.styles.get(DID);
+    if (!now.ok) throw new Error(now.reason);
+    expect(await w.styles.edit(DID, { accent: "green" }, now.style.cid)).toMatchObject({ ok: true });
+    expect(w.held.record).toBeNull();
+  });
+
+  test("a later one is saved though the earlier record cannot be read: nothing of it counts any more", async () => {
+    const w = repo(earlier, "pds_unreachable", pageOf({ ...page, style: { accent: "blue" } }));
+    const now = await w.styles.get(DID);
+    if (!now.ok) throw new Error(now.reason);
+    expect(await w.styles.edit(DID, { accent: "green" }, now.style.cid)).toMatchObject({ ok: true });
+    expect(w.held.record).toEqual(earlier);
   });
 
   test("needs no earlier look", async () => {

@@ -20,6 +20,12 @@ for older versions, and an entry each in the index, the export and the erasure.
   swapped on the repo's head, under the page's lease. When the repo moved meanwhile, the save reads again and compares.
 - **A look's version is the CID of the look, not of the page.** Moving a card in another tab is no newer look, and a
   changed look is a conflict, as before.
+- **A look that moves leaves nothing behind.** The commit that puts a look in the page deletes the earlier record, when
+  the member's grant allows it. Left there, an old look would show again once the page is deleted, for good.
+- **Old copies of the API stop first.** One from before this decision saves into the earlier record, which nobody reads
+  once the page carries a look, so the member's save would be lost. The K3s manifest names this with the member locks
+  (decision 0026); on Compose and Coolify it is done by hand. Going back needs a version that
+  reads both places: an older one shows the default look for every look saved since.
 - **Readers come before writers.** The earlier record goes only when every reader and writer in use knows the page's
   `style`. No job rewrites members' repos.
 
@@ -30,10 +36,9 @@ edits the page.
 
 ## Consequences
 
-- An app that reads only the earlier record shows the look that was chosen last before the page carried one.
-- While a rollout has servers from before this decision, a look saved through one of them is not seen on a page that
-  already carries a `style`. So the release that writes it into pages follows the one that reads it.
-- A page that is deleted takes its look with it. Until the earlier record goes, that one then shows again.
+- An app that reads only the earlier record shows no look for a member whose look is in their page.
+- A page that is deleted takes its look with it. Only a member whose grant could not delete the earlier record sees that
+  one again.
 
 ## Alternatives considered
 

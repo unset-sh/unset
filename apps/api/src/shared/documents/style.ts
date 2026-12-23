@@ -8,6 +8,7 @@ import type { PublicRecordRead } from "./public-page.ts";
 import type { StoreFailure } from "../store-failure.ts";
 import type { CardRepo } from "./card-repo.ts";
 import { createVersionedRecord, type RecordStore, sameFields } from "./record-store.ts";
+import type { DocumentWrite } from "./page-commit.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
 
 const lexicon = sh.unset.actor.style;
@@ -81,7 +82,8 @@ const TRIES = 3;
 
 /**
  * The caller's look, read from their main page's record, or from the earlier one while the page carries none. A save puts
- * it in the page, which leaves the earlier record as it is. The caller holds the page's lease for an edit.
+ * it in the page and deletes the earlier record in the same commit, or it would show again once the page is deleted. The
+ * caller holds the page's lease for an edit.
  */
 export function createStyles(
   repo: Pick<CardRepo, "latestCommit" | "loadPage" | "applyWrites">,
@@ -127,6 +129,8 @@ export function createStyles(
       cid: string,
     ): Promise<{ ok: true; style: OwnStyle } | { ok: false; reason: StoreFailure | "conflict" }> {
       const fields = Object.keys(edit);
+      // A grant from before the look had a permission of its own may write the page and not delete that record.
+      let mayDelete = true;
       for (let tries = 0; tries < TRIES; tries += 1) {
         // The head first, so a write swapped on it fails if the page changed since.
         const head = await repo.latestCommit(did);
@@ -139,8 +143,9 @@ export function createStyles(
           if (!saved.ok) return { ok: false, reason: saved.failure };
           return { ok: true, style: { ...readStyle(saved.value), cid: saved.cid } };
         }
-        const stored = await lookOf(did, read);
-        if (!stored.ok) return stored;
+        const before = await earlier.load(did);
+        if (read.look === undefined && !before.ok) return { ok: false, reason: before.failure };
+        const stored = read.look ?? (before.ok ? before : { value: null, cid: "" });
         const look = lookWith(edit, stored.value);
         if (stored.cid !== cid) {
           // The look already holds the choice, as when a save's answer was lost and it is sent again.
@@ -149,13 +154,16 @@ export function createStyles(
         }
         // The rest of the page, its level and cards most of all, goes back as it was read, and is not judged.
         const record = { ...read.page, $type: PAGE_COLLECTION, style: look };
-        const written = await repo.applyWrites(
-          did,
-          [{ op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }],
-          head.cid,
-        );
+        const writes: DocumentWrite[] = [{ op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }];
+        const deletes = mayDelete && before.ok && before.value !== null;
+        if (deletes) writes.push({ op: "delete", collection: STYLE_COLLECTION, rkey: STYLE_KEY });
+        const written = await repo.applyWrites(did, writes, head.cid);
         if (written.ok) return { ok: true, style: { ...readStyle(look), cid: await recordCid(look) } };
         if (written.failure === "unconfirmed") return { ok: false, reason: "pds_unreachable" };
+        if (written.failure === "scope_missing" && deletes) {
+          mayDelete = false;
+          continue;
+        }
         if (written.failure !== "conflict") return { ok: false, reason: written.failure };
       }
       // The look is still the one it was chosen over, so the same save may be sent again.
