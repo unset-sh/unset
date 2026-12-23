@@ -1,7 +1,7 @@
 // The link preview route's request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../shared/http/problem.ts";
-import { closed } from "../../shared/http/schema.ts";
+import { Problem } from "../../../shared/http/problem.ts";
+import { closed } from "../../../shared/http/schema.ts";
 import { ARTICLE_URI_LENGTH } from "./contracts.ts";
 
 export const LinkPreviewBody = closed({

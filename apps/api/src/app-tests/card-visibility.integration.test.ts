@@ -4,10 +4,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { checkedRead } from "../domains/image/served.ts";
+import { checkedRead } from "../modules/image/served.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
-import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "../domains/page/card-visibility.ts";
+import { type PictureFiles, pictureFiles, rehomeCards, setCardVisibility } from "../modules/page/card-visibility.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const KINDS: Record<string, string> = {

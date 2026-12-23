@@ -12,11 +12,11 @@ import {
   pictureFiles,
   rehomeCards,
   chooseCardVisibility,
-} from "../../domains/page/card-visibility.ts";
+} from "./card-visibility.ts";
 import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../shared/documents/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
-import { addPicture, listPictures } from "../../domains/page/pictures.ts";
-import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/page/picture-deletion.ts";
+import { addPicture, listPictures } from "./pictures.ts";
+import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "./picture-deletion.ts";
 import {
   type DraftPictures,
   holdDeletes,
@@ -67,11 +67,11 @@ export type PageDeps = {
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
   readonly privateCards: CardRepo;
-  /** The member's uploaded drafts (domains/image/upload.ts), which a content write may publish. */
+  /** The member's uploaded drafts (modules/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
   /**
-   * Reconciles cumulative audience copies (domains/profile/audience.ts). Withdrawal precedes source changes
+   * Reconciles cumulative audience copies (modules/page/audience-copies.ts). Withdrawal precedes source changes
    * that may remove data. False is reported to the caller; a retry uses current canonical records.
    */
   readonly audiences: {

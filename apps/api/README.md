@@ -67,8 +67,8 @@ Module layout and boundaries:
 - Product rules live in `src/domains/`. SDKs live in `src/libs/`, the only folder that imports outside libraries
   (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
 - A record's definition (its fields, limits and how a stored one is read) that two features use lives in
-  `src/shared/records/`, which imports no feature. Profiles may use page rules; pages and picture uploads never use a
-  profile (rules `page-below-profile` and `image-stands-alone`).
+  `src/shared/records/`, and what they share in editing a member's page in `src/shared/documents/`. Neither imports a
+  feature.
 - One module reaches another only through that module's `contracts.ts` (`bun run boundaries` refuses anything else).
   HTTP schemas two modules share live in `src/shared/http/`. An adapter reaches a feature only through its
   `contracts.ts` and the files `LIB_FEATURE_IMPORTS` in the boundaries rules names.

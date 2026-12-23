@@ -5,7 +5,7 @@ import { testDeps } from "../../app-tests/test-deps/index.ts";
 import type { PublicCard } from "../../shared/documents/public-page.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { DISCOVERABILITY_OFF, type Discoverability } from "../../domains/profile/discoverability.ts";
+import { DISCOVERABILITY_OFF, type Discoverability } from "./discoverability/discoverability.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
 import type { PublicProfilesPort } from "./contracts.ts";
 

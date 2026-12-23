@@ -14,17 +14,17 @@ import {
   type ReadAt,
 } from "../shared/authz/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
-import { pictureFiles } from "../domains/page/card-visibility.ts";
-import { finishPage } from "../domains/page/finish-narrowings.ts";
+import { pictureFiles } from "../modules/page/card-visibility.ts";
+import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { CARD_COLLECTION, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { type Audience } from "../shared/records/audience.ts";
-import { publishPage, withdrawAudience } from "../domains/profile/audience.ts";
-import { recordedCopies } from "../domains/profile/copies.ts";
-import { createProfileVisibility, type ProfileStore } from "../domains/profile/operations.ts";
-import { dropAvatarIn } from "../domains/profile/operations.ts";
+import { publishPage, withdrawAudience } from "../modules/page/audience-copies.ts";
+import { recordedCopies } from "../modules/page/copies.ts";
+import { createProfileVisibility, type ProfileStore } from "../modules/profile/operations.ts";
+import { dropAvatarIn } from "../modules/profile/operations.ts";
 import { chosenAvatar } from "../shared/records/profile.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";

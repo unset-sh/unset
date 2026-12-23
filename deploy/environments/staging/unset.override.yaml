@@ -141,7 +141,7 @@ services:
       # The packages offered, each by its index's SHA-256, which its publisher below prints
       # (`bun deploy/services/unset/plugin-store/publish.ts packages/plugins/hello --print` gives the same from a checkout).
       PLUGIN_PACKAGES: &plugin-packages 4a22fcc67caa7f351966ed7090bae0abe3c85951ddc6253cc92df5101a09d960
-      # The known-abuse screen (domains/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
+      # The known-abuse screen (modules/image/safety.ts): staging's list holds only its test picture's hash. Evidence is
       # sealed to a placeholder key no one holds the private half of, so staging packages can never be opened.
       PICTURE_HASH_LIST: /config/picture-hash-list.txt
       EVIDENCE_PUBLIC_KEY: U4Auy5h-Mk0io7us2jTmrbpmqV-WjKDFjDTRTG34fnw

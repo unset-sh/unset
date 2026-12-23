@@ -1,5 +1,5 @@
 // Fakes for profiles, discoverability, preferences and styles.
-import type { DiscoverabilityPort } from "../../modules/discoverability/contracts.ts";
+import type { DiscoverabilityPort } from "../../modules/profile/discoverability/contracts.ts";
 import type { ProfilesPort, PublicProfilesPort } from "../../modules/profile/contracts.ts";
 import type { InternalApiDeps } from "../../app.ts";
 import { unused } from "./unused.ts";

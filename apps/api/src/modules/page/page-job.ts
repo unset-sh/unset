@@ -2,7 +2,7 @@
 // page leaves the queue only when nothing is left to do for it. What must happen and when the next try is stay in
 // Postgres (libs/postgres/page-changes.ts), so losing the job queue or the process costs time and never the change.
 import type { Did } from "../../shared/identity/index.ts";
-import type { PageFinished } from "../../domains/page/finish-narrowings.ts";
+import type { PageFinished } from "./finish-narrowings.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 /**
@@ -51,7 +51,7 @@ export const reportPageTry =
 /**
  * One page's sync, all of it under the page's own lock: the page's unfinished changes are carried on, it is held to the
  * level its record has, its cards moved to match and what its audiences are owed published
- * (domains/page/finish-narrowings.ts). A page that stays unread for a day is closed: its level is a day old, and the
+ * (modules/page/finish-narrowings.ts). A page that stays unread for a day is closed: its level is a day old, and the
  * index the page is shown from is no better, since both missed the same change.
  */
 export const syncPage =

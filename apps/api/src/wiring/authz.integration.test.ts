@@ -14,10 +14,10 @@ import {
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
-import { confirmPage, finishPage } from "../domains/page/finish-narrowings.ts";
+import { confirmPage, finishPage } from "../modules/page/finish-narrowings.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { PAGE_COLLECTION, readVisibility, type Visibility } from "../shared/documents/visibility.ts";
-import { createProfileVisibility, type PageStore } from "../domains/profile/operations.ts";
+import { createProfileVisibility, type PageStore } from "../modules/profile/operations.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";

@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ownProfile, principalOf, type ProfileVisibility } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { createProfileVisibility } from "../../domains/profile/operations.ts";
+import { createProfileVisibility } from "../../modules/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { countProfileLevels, createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";

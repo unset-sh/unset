@@ -1,4 +1,4 @@
-// What the page routes call: who sees the caller's profile (src/domains/profile/operations.ts
+// What the page routes call: who sees the caller's profile (src/modules/profile/operations.ts
 // `createProfileVisibility`), for the caller's own DID only. No Elysia here: the controller (./index.ts) turns each
 // outcome into an HTTP answer.
 import type { Did } from "../../shared/identity/index.ts";

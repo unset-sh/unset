@@ -8,7 +8,7 @@ import type { ReadAt } from "../shared/authz/index.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import type { Visibility } from "../shared/documents/visibility.ts";
-import { createProfileVisibility, type PageStore } from "../domains/profile/operations.ts";
+import { createProfileVisibility, type PageStore } from "../modules/profile/operations.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const NOW = "2026-11-25T15:00:00.000Z";

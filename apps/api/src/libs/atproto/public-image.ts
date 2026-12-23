@@ -5,7 +5,7 @@ import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { isRecordFile, isWebpFile, parseImageRecord } from "../../shared/records/image.ts";
-import type { ImageConverter } from "../../domains/image/upload.ts";
+import type { ImageConverter } from "../../modules/image/upload.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import { parseDid } from "../../shared/identity/index.ts";

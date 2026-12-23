@@ -6,8 +6,8 @@
 // The worker is one fixed, configured origin on a private network, so the public egress guard (libs/egress) does
 // not apply.
 import { readCapped, requestIdHeaders } from "@unset-sh/server-kit";
-import type { ImageConverter, PictureCode } from "../../domains/image/upload.ts";
-import { MAX_WEBP_BYTES } from "../../domains/image/upload.ts";
+import type { ImageConverter, PictureCode } from "../../modules/image/upload.ts";
+import { MAX_WEBP_BYTES } from "../../modules/image/upload.ts";
 
 export type WorkerTls = { readonly cert: string; readonly key: string; readonly ca: string };
 

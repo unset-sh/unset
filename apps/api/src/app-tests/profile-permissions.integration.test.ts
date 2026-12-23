@@ -7,7 +7,7 @@ import { type Authorizer, principalOf, type ProfileVisibility } from "../shared/
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
-import { setCardVisibility } from "../domains/page/card-visibility.ts";
+import { setCardVisibility } from "../modules/page/card-visibility.ts";
 import { CARD_COLLECTION, publicPage, type PublicRecordRead } from "../shared/documents/public-page.ts";
 import {
   authzLevel,
@@ -17,10 +17,10 @@ import {
   VISIBILITIES,
   type Visibility,
 } from "../shared/documents/visibility.ts";
-import { createDiscoverability } from "../domains/profile/discoverability.ts";
-import { personOf } from "../domains/profile/people.ts";
+import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
+import { personOf } from "../modules/search/people.ts";
 import { type Audience } from "../shared/records/audience.ts";
-import { publishAudience } from "../domains/profile/audience.ts";
+import { publishAudience } from "../modules/page/audience-copies.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { online } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";

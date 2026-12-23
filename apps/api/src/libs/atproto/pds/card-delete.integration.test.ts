@@ -4,11 +4,11 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { ReadAt } from "../../../shared/authz/index.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { type CardMoves, setCardVisibility } from "../../../domains/page/card-visibility.ts";
-import { finishPage } from "../../../domains/page/finish-narrowings.ts";
+import { type CardMoves, setCardVisibility } from "../../../modules/page/card-visibility.ts";
+import { finishPage } from "../../../modules/page/finish-narrowings.ts";
 import type { Narrowings } from "../../../shared/documents/narrowing.ts";
 import { saveOwnedPages } from "../../../shared/documents/own-documents.ts";
-import { createProfileVisibility } from "../../../domains/profile/operations.ts";
+import { createProfileVisibility } from "../../../modules/profile/operations.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { AppviewIndex } from "../../postgres/appview-index.ts";
 import { createPageNarrowings } from "../../postgres/page-narrowings.ts";
