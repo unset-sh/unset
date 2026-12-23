@@ -18,17 +18,16 @@ hands what they built to the server. The indexer (`src/indexer.ts`,
 [libs](docs/libs.md#appview-indexer-libstap)) is another process of this image: it writes Tap's events into the AppView
 index and builds nothing else.
 
-| Layer              | Folders | Holds                                                                                                    |
-| ------------------ | ------- | -------------------------------------------------------------------------------------------------------- |
-| `src/domains/`     | 14      | Product rules, no I/O                                                                                    |
-| `src/app.ts`       |         | The Elysia app; `serve.ts` listens for it and `openapi.ts` documents it                                  |
-| `src/shared/`      |         | What several features share: HTTP guards and schemas, identity, documents, record definitions, ingestion |
-| `src/utils/`       |         | Pure helpers                                                                                             |
-| `src/app-tests/`   |         | Tests of the whole app, and the test app they use                                                        |
-| `src/modules/`     | 27      | HTTP routes (`index.ts`), their schemas (`model.ts`) and contracts                                       |
-| `src/libs/`        | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems                                         |
-| `src/server/jobs/` |         | What the background jobs do: pages, graph and plugin events                                              |
-| `src/wiring/`      |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...                              |
+| Layer               | Folders | Holds                                                                                                    |
+| ------------------- | ------- | -------------------------------------------------------------------------------------------------------- |
+| `src/app.ts`        |         | The Elysia app; `serve.ts` listens for it and `openapi.ts` documents it                                  |
+| `src/shared/`       |         | What several features share: HTTP guards and schemas, identity, documents, record definitions, ingestion |
+| `src/utils/`        |         | Pure helpers                                                                                             |
+| `src/app-tests/`    |         | Tests of the whole app, and the test app they use                                                        |
+| `src/modules/`      | 16      | One feature each: routes (`index.ts`), schemas (`model.ts`), rules and contracts                         |
+| `src/domains/chat/` |         | Chat's rules, which stay here until chat is released for change                                          |
+| `src/libs/`         | 23      | Vendor SDKs, Postgres, Valkey, the PDS and other outside systems                                         |
+| `src/wiring/`       |         | One `wire<Area>` per area: stores, images, uploads, pages, graph, chat, ...                              |
 
 | Belongs here                                                    | Boundary                                                 |
 | --------------------------------------------------------------- | -------------------------------------------------------- |
@@ -64,8 +63,8 @@ Module layout and boundaries:
 - `src/modules/<feature>/` holds `index.ts` (controller), `model.ts` (HTTP validation schemas), `service.ts`
   (framework-free operations, when needed) and `contracts.ts` (literal values, limits and what other modules may use).
   Chat and notifications have `service.ts` implementations; notifications keeps its contracts beside its operations.
-- Product rules live in `src/domains/`. SDKs live in `src/libs/`, the only folder that imports outside libraries
-  (Elysia in controllers and server files excepted). `src/main.ts` wires dependencies.
+- Product rules live beside the routes of their feature, without I/O. SDKs live in `src/libs/`, the only folder that imports outside libraries
+  (Elysia in controllers, the app and `src/shared/http/` excepted). `src/main.ts` wires dependencies.
 - A record's definition (its fields, limits and how a stored one is read) that two features use lives in
   `src/shared/records/`, and what they share in editing a member's page in `src/shared/documents/`. Neither imports a
   feature.

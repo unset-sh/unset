@@ -1,14 +1,14 @@
 // The graph job: retries deliveries, takes in what others left in members' inboxes and repairs lists and public copies,
-// inside the API (server/jobs/graph-visit.ts). It is prompted by a space host's callback and by a request that left
+// inside the API (modules/graph/graph-visit.ts). It is prompted by a space host's callback and by a request that left
 // something undone, and looks every few seconds for the members who are due.
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import type { WriteLease } from "../libs/atproto/pds/pds-call.ts";
-import { createGraph, type GraphPorts } from "../domains/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createPageLease, type HoldLock } from "../shared/documents/page-lease.ts";
-import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../server/jobs/graph-visit.ts";
+import { NOTIFIED_SWEEP_MS, UNNOTIFIED_SWEEP_MS, visitMember } from "../modules/graph/graph-visit.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 

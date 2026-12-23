@@ -10,7 +10,7 @@ import {
   parseNotificationIds,
   readSize,
 } from "../../shared/notifications.ts";
-import type { NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import type { NotificationStore, NotificationViewer } from "./store.ts";
 import { within } from "../../utils/within.ts";
 
 export type InboxViewer = NotificationViewer & { readonly did: Did };

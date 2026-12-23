@@ -556,7 +556,7 @@ flowchart TD
 - **A visit ends only what it began with.** Each ask and each visit gives the row a new `version`, and the visit under way
   keeps its version in front of the place (`version|place`). An ask meanwhile leaves the member due; a visit that was
   overtaken changes nothing.
-- **A request asks first** (`domains/graph/publish.ts`): before it changes a relationship or the public copies, it asks
+- **A request asks first** (`modules/graph/publish.ts`): before it changes a relationship or the public copies, it asks
   for a visit in a minute, and takes that back once everything is done. A request that is cut off is therefore finished
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
@@ -571,7 +571,7 @@ queue, takes the other member's host away and shifts the clock.
 ## Plugin events
 
 When a member saves their profile, each of their plugins that asked for the event runs, by the job `plugin-event`
-(`wiring/plugin-events.ts`, `server/jobs/plugin-events.ts`, `domains/plugins/events.ts`).
+(`wiring/plugin-events.ts`, `modules/plugins/plugin-events.ts`, `modules/plugins/events.ts`).
 
 ```mermaid
 flowchart LR

@@ -5,8 +5,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { join } from "node:path";
 import { MIGRATIONS } from "@unset-sh/db/migrate";
 import type { Did } from "../../shared/identity/index.ts";
-import { parseOccurrence, raiseFor } from "../../domains/plugins/events.ts";
-import type { InstallationState } from "../../domains/plugins/index.ts";
+import { parseOccurrence, raiseFor } from "../../modules/plugins/events.ts";
+import type { InstallationState } from "../../modules/plugins/broker.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";

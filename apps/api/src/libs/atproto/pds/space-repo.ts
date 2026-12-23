@@ -31,7 +31,7 @@ import {
   MUTE,
   NOTICE,
   spaceOf,
-} from "../../../domains/graph/graph.ts";
+} from "../../../modules/graph/graph.ts";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { readingAnyDepth } from "../../../utils/json-depth.ts";
 import type { Allowance } from "../listing.ts";
@@ -526,7 +526,7 @@ export function createForeignSpaceWrites(pdsCall: PdsCall) {
 }
 
 /** Any record of the member's own in their private space (their follows, friendships, answers), with their own grant. */
-/** Records in the member's public repo, for the graph's public copies (domains/graph `published`). */
+/** Records in the member's public repo, for the graph's public copies (modules/graph `published`). */
 export function createPublicRecords(pdsCall: PdsCall) {
   const call = <T>(did: Did, op: (agent: Agent) => Promise<T>) =>
     pdsCall(context(), did, op, { idempotent: true }).then((result) =>
@@ -715,7 +715,7 @@ async function deleteFromSpace(agent: Agent, did: Did, space: string, collection
   }
 }
 
-/** What a member writes into another account's inbox: requests and notices (domains/graph/graph.ts). */
+/** What a member writes into another account's inbox: requests and notices (modules/graph/graph.ts). */
 const INBOX_WRITES = [NOTICE, FOLLOW_REQUEST, FRIEND_REQUEST] as const;
 const DELIVERY = sh.unset.graph.delivery.$type;
 /** The member's own graph records that name another account. A block or mute is kept until the rest is gone. */

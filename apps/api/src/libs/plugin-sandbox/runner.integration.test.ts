@@ -12,7 +12,7 @@ import {
   createPlugins,
   type InstallationStore,
   type PluginRunner,
-} from "../../domains/plugins/index.ts";
+} from "../../modules/plugins/broker.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { startTestMembers } from "../auth/test-members.ts";

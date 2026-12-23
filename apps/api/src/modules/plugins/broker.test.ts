@@ -13,7 +13,7 @@ import {
   RUN_GRACE_MS,
   type RunCall,
   type RunOutcome,
-} from "./index.ts";
+} from "./broker.ts";
 import { heldAs, memoryData } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 

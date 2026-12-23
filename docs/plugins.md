@@ -221,9 +221,9 @@ it, nothing is requested from that site.
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
 | `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
-| `apps/api/src/domains/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
+| `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
 | `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/server/jobs/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                               | The background job that runs plugins for an event                                    |
+| `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                    |
 | `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |

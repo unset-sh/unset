@@ -2,7 +2,7 @@
 // and by its own `call` only, and stop with the run.
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { currentRequestId, withRequestId } from "@unset-sh/server-kit";
-import { RUN_GRACE_MS, type RunCall } from "../../domains/plugins/index.ts";
+import { RUN_GRACE_MS, type RunCall } from "../../modules/plugins/broker.ts";
 import { createPluginRunner, MAX_ANSWER_BYTES, MAX_CALL_BYTES, MAX_CALLS_IN_FLIGHT } from "./index.ts";
 
 const PLUGIN = "p".repeat(64);

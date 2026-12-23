@@ -16,7 +16,7 @@ import {
   REASONS,
   RETIRED_REASONS,
 } from "../../shared/notifications.ts";
-import type { NoticePermission, NotificationStore, NotificationViewer } from "../../domains/notifications/store.ts";
+import type { NoticePermission, NotificationStore, NotificationViewer } from "../../modules/notifications/store.ts";
 import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";

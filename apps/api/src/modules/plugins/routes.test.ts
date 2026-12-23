@@ -1,11 +1,11 @@
-// The plugin routes through the internal API, over the real operations (domains/plugins) with in-memory ports: who may
+// The plugin routes through the internal API, over the real operations (modules/plugins) with in-memory ports: who may
 // install and use a plugin, and what each refusal answers.
 import { describe, expect, test } from "bun:test";
 import type { Decision } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
-import { heldAs, memoryData } from "../../domains/plugins/test-ports.ts";
+import { createPlugins, type InstallationState } from "./broker.ts";
+import { heldAs, memoryData } from "./test-ports.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 

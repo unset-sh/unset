@@ -43,7 +43,7 @@ export const STYLE_SCOPE = `repo:${sh.unset.actor.style.$type}`;
 /** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
 export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
 
-/** Public copies of accepted follows and friendships, published when the member's preferences ask (domains/graph `publish`). Optional. */
+/** Public copies of accepted follows and friendships, published when the member's preferences ask (modules/graph `publish`). Optional. */
 export const GRAPH_PUBLIC_SCOPES = [
   `repo:${sh.unset.graph.follow.$type}`,
   `repo:${sh.unset.graph.friend.$type}`,

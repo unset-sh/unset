@@ -4,8 +4,8 @@
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Connection } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { createPlugins } from "../domains/plugins/index.ts";
-import { memoryData } from "../domains/plugins/test-ports.ts";
+import { createPlugins } from "../modules/plugins/broker.ts";
+import { memoryData } from "../modules/plugins/test-ports.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";

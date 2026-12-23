@@ -298,7 +298,7 @@ profile; the rest need only a session or are public by design.
   fetch from any DID's PDS.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
-  anything. `install` in `domains/plugins` decides what counts as more under the install lock, from the installation as
+  anything. `install` in `modules/plugins` decides what counts as more under the install lock, from the installation as
   it is by then. Using an installed plugin needs a session, and the broker decides again every operation the plugin calls.
 - **Search:** a session is all either search needs. Web search reads nothing of anyone's, and people search shows only
   profile basics, which are public on the network, so there is no resource to ask about. A query is never logged; web

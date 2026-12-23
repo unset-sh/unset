@@ -292,7 +292,7 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
-  // Where the last visit stopped in the member's inbox (apps/api domains/graph/inbox.ts). It names nobody who wrote there.
+  // Where the last visit stopped in the member's inbox (apps/api modules/graph/inbox.ts). It names nobody who wrote there.
   place: text(),
   /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
   owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
@@ -355,7 +355,7 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * A member's installation of a plugin (apps/api modules/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
  * This row alone says what the plugin may do (apps/api libs/postgres/authorizer.ts).
  */
