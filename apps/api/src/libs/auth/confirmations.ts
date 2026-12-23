@@ -469,7 +469,9 @@ export function createConfirmations(
       const result = await counted(found.user.id, async () => {
         if (method === "email") {
           const checked = await checkEmailCode(found, code, "confirm");
-          return typeof checked === "string" ? checked : true;
+          if (typeof checked === "string") return checked;
+          // The address may have been replaced since, and whoever reads the old one confirms nothing.
+          return checked.email === verifiedEmailOf(found) ? true : "code_expired";
         }
         try {
           if (method === "authenticator")
