@@ -927,6 +927,122 @@ test("a member's own unfinished change to fewer people holds against a wider pag
   expect(await level(alice)).toBe("owner-only true");
 }, 60_000);
 
+const PRIVATE = "sh.unset.space.private";
+/** A public page with a card in the public repo, which another app then takes to its owner alone. */
+async function closedElsewhere() {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  await confirmed(alice, start("before"));
+  for (const end of ends.splice(0)) await end();
+  await alice.nowSays("owner-only");
+  return alice;
+}
+/** The card is where the page puts it, once, and nothing is left to do. */
+async function movedAway(alice: Member) {
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+  expect((await alice.privateHas()).toSorted()).toEqual(["first", "open"]);
+  expect(await level(alice)).toBe("owner-only true");
+  expect(await sql(`SELECT DISTINCT state FROM app.page_narrowing WHERE did = '${alice.did}'`)).toBe("finished");
+}
+
+test.each([
+  { when: "before", what: PRIVATE, step: "the new copy and its place on the page are written" },
+  { when: "after", what: PRIVATE, step: "they are written" },
+  { when: "before", what: "repo", step: "the old copy is deleted" },
+  { when: "after", what: "repo", step: "it is deleted" },
+] as const)(
+  "a card's move that Tap's report began, killed $when $step, is finished by the next process",
+  async ({ when, what }) => {
+    const alice = await closedElsewhere();
+    await tapReports(alice, "owner-only");
+    const held = pds.holdNext(when, what);
+    const first = start("first");
+    await held.reached;
+    await first.kill();
+    held.release();
+    // Whatever was left, the page is closed.
+    expect(await level(alice)).toBe("owner-only true");
+    start("second");
+    await makeDue();
+    await movedAway(alice);
+  },
+  90_000,
+);
+
+test.each([
+  { what: PRIVATE, step: "new copy was written" },
+  { what: "repo", step: "old copy was deleted" },
+])(
+  "a card's move whose answer is lost once its $step is finished, with one copy of the card",
+  async ({ what }) => {
+    const alice = await closedElsewhere();
+    await tapReports(alice, "owner-only");
+    const held = pds.holdNext("after", what, true);
+    const app = start("only");
+    await held.reached;
+    held.release();
+    await until(async () => app.logged("page.sync_failed").length > 0 || !(await queued(alice)));
+    await makeDue();
+    await movedAway(alice);
+  },
+  90_000,
+);
+
+test("a card its PDS refuses to move stays closed to others past every retry, is reported, and moves once it may", async () => {
+  const alice = await closedElsewhere();
+  pds.refuse("com.atproto.space.applyWrites", "InvalidRequest");
+  await tapReports(alice, "owner-only");
+  const app = start("only");
+  for (let tries = 1; tries <= 9; tries += 1) {
+    await until(() => app.logged("page.sync_failed").length >= tries);
+    await makeDue();
+    await app.prompt(alice.did);
+  }
+  expect(app.logged("page.stuck")[0]).toMatchObject({ reason: "cards", attempt: 8 });
+  expect(await queued(alice)).toBe(true);
+  expect([await alice.publicHas(), await level(alice)]).toEqual([["open"], "owner-only true"]);
+  pds.allow("com.atproto.space.applyWrites");
+  await makeDue();
+  await movedAway(alice);
+}, 120_000);
+
+test("a card's move whose member's grant ends in the middle waits for their sign-in, closed to others", async () => {
+  const alice = await closedElsewhere();
+  await tapReports(alice, "owner-only");
+  const held = pds.holdNext("before", "repo");
+  const first = start("first");
+  await held.reached;
+  await first.kill();
+  held.release();
+  const grant = [...members];
+  await signedOut(alice);
+  const away = start("away");
+  await makeDue();
+  await until(() => away.logged("page.sync_waits").length > 0);
+  expect(await level(alice)).toBe("owner-only true");
+  expect(await queued(alice)).toBe(true);
+  await away.kill();
+  members = grant;
+  await signedIn.signIn(alice.did);
+  start("back");
+  await makeDue();
+  await movedAway(alice);
+}, 90_000);
+
+test("a page that comes to name no level opens no card", async () => {
+  const alice = await closedElsewhere();
+  await tapReports(alice, "owner-only");
+  const app = start("only");
+  await movedAway(alice);
+  await alice.nowSays(undefined);
+  await tapReports(alice, undefined);
+  await until(async () => !(await queued(alice)));
+  expect(app.logged("page.sync_failed")).toEqual([]);
+  expect(await alice.publicHas()).toEqual([]);
+  expect((await alice.privateHas()).toSorted()).toEqual(["first", "open"]);
+}, 60_000);
+
 test("what only a member's grant can finish waits for their sign-in, and calls for nobody meanwhile", async () => {
   const alice = await member();
   await alice.owe();
