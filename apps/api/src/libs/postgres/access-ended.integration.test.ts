@@ -54,6 +54,7 @@ test.each([ACTOR, OTHER])(
     // The ask's own transaction, held open after it wrote: the erasure's delete would not see that row.
     const [wrote, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
     const slow = {
+      options: pool.options,
       begin: (work: (tx: Pool) => Promise<unknown>) =>
         pool.begin(async (tx) => {
           const done = await work(tx);

@@ -211,7 +211,7 @@ describe("deadlines and callers who leave", () => {
     const unanswered = special;
     special = (call) =>
       call.path === "/auth/sign-in/atproto" ? json({ url: "https://pds.example/authorize" }) : unanswered(call);
-    const answer = await web.call("/login/again", form(tokenOf("anna"), "next=%2Fhome"));
+    const answer = await web.call(`/login/again?member=${didOf("anna")}`, form(tokenOf("anna"), "next=%2Fhome"));
     await until(() => seen.hungUp === 1, "the sign-out was asked and given up on");
     expect(answer.status).toBe(503);
     expect(sessionCookies(answer)).toEqual([]);

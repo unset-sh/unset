@@ -37,7 +37,7 @@
         </ol>
       </section>
     {/if}
-    <form {@attach pending} method="POST" action={asOpened("")} class="flex flex-col gap-6">
+    <form {@attach pending} method="POST" autocomplete="off" action={asOpened("")} class="flex flex-col gap-6">
       {#if form?.error}
         <Alert.Root variant="destructive" role="alert">
           <Alert.Description>{form.error}</Alert.Description>
