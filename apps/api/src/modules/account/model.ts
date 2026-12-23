@@ -152,5 +152,6 @@ export const DeletionCancelRefused = {
   401: Problem(401, ["no_session"]),
   403: Problem(403, ["untrusted_origin", "forbidden"]),
   404: Problem(404, ["not_found"]),
+  409: Problem(409, ["deletion_begun"]),
   503: Problem(503, ["authorization_unavailable"]),
 } as const;

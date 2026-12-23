@@ -2,6 +2,7 @@
 // Each is tried in three places: under way as the erasure (member-rows.ts) begins to delete, begun while it has deleted
 // and not yet committed, and once it is only on record. None may leave a row behind. The last test compares the writes
 // here with every table that names a member, so a new one cannot be left out.
+import type { TapEvent } from "../tap/event.ts";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
 import type { ReadAt } from "../../shared/authz/index.ts";
@@ -63,6 +64,8 @@ type Write = {
   readonly write: (pool: Pool, userId: string) => Promise<unknown>;
   /** It may go on while the erasure is only on record: the member may still come back. */
   readonly whileGoing?: true;
+  /** Someone else's own choice about them, which their erasure leaves until it is done. */
+  readonly stays?: true;
 };
 const NARROWING: Ask = { card: "", level: "only-me", ownLevel: null, withPage: false, sourceCid: null };
 const seen = (pool: Pool, userId: string) =>
@@ -71,6 +74,10 @@ const noticeOf = (userId: string) =>
   admin(`INSERT INTO app.notification (id, user_id, reason) VALUES ('${NOTICE}', '${userId}', 'new_follower')`);
 const INSTALLED = { enabled: true, operations: ["sh.unset.plugin.profile.read" as const], author: OTHER };
 const TRUST = { state: "held" as const, liftsAt: new Date(), checkedAt: new Date() };
+
+/** Stores `event` as the process that reads Tap does, in a turn of its own. */
+const indexed = async (pool: Pool, event: TapEvent) =>
+  (await createIndexWriter(pool).takeTurn(async () => true)).apply(event);
 
 const WRITES: readonly Write[] = [
   {
@@ -172,6 +179,7 @@ const WRITES: readonly Write[] = [
   {
     name: "a removal of them",
     into: "app.access_ended.other",
+    stays: true,
     write: (pool) =>
       createAccessEnded(pool).begin({ actor: OTHER, other: DID, actions: ["remove_follower"], askedAt: NOW }),
   },
@@ -180,8 +188,8 @@ const WRITES: readonly Write[] = [
     into: "appview.record.did",
     by: "indexer",
     whileGoing: true,
-    write: async (pool) =>
-      (await createIndexWriter(pool).takeTurn(async () => true)).apply({
+    write: (pool) =>
+      indexed(pool, {
         id: 1,
         type: "record",
         did: DID,
@@ -196,8 +204,8 @@ const WRITES: readonly Write[] = [
     into: "appview.account.did",
     by: "indexer",
     whileGoing: true,
-    write: async (pool) =>
-      (await createIndexWriter(pool).takeTurn(async () => true)).apply({
+    write: (pool) =>
+      indexed(pool, {
         id: 1,
         type: "identity",
         did: DID,
@@ -229,7 +237,12 @@ async function settledOrWaiting(work: Promise<unknown>) {
   let over = false;
   // How it ended is the caller's to see.
   void work.catch(() => undefined).finally(() => (over = true));
-  while (!over && (await admin("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")) === "0")
+  while (
+    !over &&
+    (await admin(
+      "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+    )) === "0"
+  )
     await Bun.sleep(5);
 }
 /** A write that is refused may say so. */
@@ -244,7 +257,7 @@ describe.each(WRITES)("$name", (each) => {
     expect(await left(each, userId)).toBe(1);
   });
 
-  test("under way when their rows are deleted, goes with them", async () => {
+  test("under way when their rows are deleted, is not missed", async () => {
     const userId = await joined();
     await each.before?.(userId);
     let erased: Promise<unknown> | undefined;
@@ -254,7 +267,7 @@ describe.each(WRITES)("$name", (each) => {
       await settledOrWaiting(erased);
     });
     await erased;
-    expect(await left(each, userId)).toBe(0);
+    expect(await left(each, userId)).toBe(each.stays === true ? 1 : 0);
   });
 
   test("begun before their rows are gone for good, writes none", async () => {

@@ -4,8 +4,12 @@
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
+import type { LevelTimes } from "../modules/page/level-turns.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
@@ -23,6 +27,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { wirePageCards } from "./page-cards.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
 import { startProcess, until } from "./test-process.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
@@ -183,6 +188,168 @@ test("a change whose process died before it told the queue is finished by the ne
   await alice.owe();
   start("next");
   await settles(alice, "first");
+}, 60_000);
+
+/** What a process with the connections `on` changes pages with. */
+function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: LevelTimes) {
+  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  return wirePageCards(
+    {
+      log,
+      pool: on,
+      lockPool: on,
+      memberServerLockPool: on,
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall: call,
+      facts: {
+        readingNow: () => createProfileLevels(pool).readingNow(),
+        recordProfileVisibility: () => Promise.resolve(),
+      },
+      levelTimes,
+    } as unknown as Parameters<typeof wirePageCards>[0],
+    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+  );
+}
+
+test.each([
+  ["made it the member's to answer", true],
+  ["left it as it was", false],
+])(
+  "a process that slept past its turn does not end a change, when the next one %s",
+  async (_what, changes) => {
+    const { did } = await member();
+    const call = callsTo(pds.url, members, log);
+    const slow = pageCardsOn(pool, call);
+    const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
+    const ask = { card: "card", level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
+    await slow.pageLease.run(did, async () => {
+      const begun = await slow.narrowings.begin(did, ask);
+      const read = await slow.narrowings.update(did, begun, { state: "settling" });
+      if (read === null) throw new Error("not recorded");
+      await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+      const left = await next.pageLease.run(did, async () =>
+        changes ? next.narrowings.update(did, read, { state: "conflict" }) : read,
+      );
+      await expect(slow.narrowings.update(did, read, { state: "finished" })).rejects.toThrow("lease.lost");
+      await expect(slow.narrowings.clear(did, read)).rejects.toThrow("lease.lost");
+      expect(await next.narrowings.of(did)).toEqual([left as NonNullable<typeof left>]);
+    });
+  },
+  30_000,
+);
+
+test.each(["clear", "update"] as const)(
+  "a %s of the page's own change that waits for the lease until its time is over changes nothing",
+  async (step) => {
+    const { did } = await member();
+    const times = { turnMs: 700, waitMs: 5_000, answerMs: 8_000 };
+    const { levelTurns, narrowings } = pageCardsOn(pool, callsTo(pds.url, members, log), times);
+    let held: Narrowing | undefined;
+    const change = async () => {
+      const ask = { card: WHOLE_PAGE, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+      held = await narrowings.begin(did, ask);
+      const [locked, over] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const other = pool.begin(async (tx) => {
+        await tx`SELECT 1 FROM app.work_lease WHERE key = ${did} FOR UPDATE`;
+        locked.resolve();
+        await over.promise;
+      });
+      await locked.promise;
+      setTimeout(over.resolve, 900);
+      try {
+        if (step === "clear") await narrowings.clear(did, held);
+        else await narrowings.update(did, held, { level: "public" });
+      } finally {
+        await other;
+      }
+    };
+    expect(await levelTurns.choose(did, "public", change, () => Promise.resolve())).toEqual({ kind: "stopped" });
+    expect(held).toBeDefined();
+    expect(await narrowings.of(did)).toEqual([held as Narrowing]);
+  },
+  30_000,
+);
+
+/** A member's request, in this process, to close a public page of three cards; its turn ends when the first has moved. */
+async function closingThatEnds(queued: boolean) {
+  const alice = await member();
+  const { did } = alice;
+  const call = callsTo(pds.url, members, log);
+  const repo = createCardRepo(call);
+  const head = await repo.latestCommit(did);
+  if (!head.ok) throw new Error(head.failure);
+  const keys = ["3jzfcijpj2z2c", "3jzfcijpj2z2d", "3jzfcijpj2z2e"];
+  const cards = keys.map((rkey) => ({ uri: `at://${did}/${CARD_COLLECTION}/${rkey}` }));
+  const made = await repo.applyWrites(
+    did,
+    [
+      ...keys.map((rkey) => ({ op: "create", collection: CARD_COLLECTION, rkey, record: card(rkey) }) as const),
+      {
+        op: "update",
+        collection: PAGE_COLLECTION,
+        rkey: "self",
+        record: { $type: PAGE_COLLECTION, createdAt: NOW, visibility: "public", cards },
+      },
+    ],
+    head.cid,
+  );
+  if (!made.ok) throw new Error(made.failure);
+  const api = pageCardsOn(pool, call);
+  let moves = 0;
+  const app = internalApi(
+    testDeps({
+      sessions: { current: async () => ({ did, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" },
+      narrowings: api.narrowings,
+      shownLevel: async () => "public",
+      pages: api.pages,
+      cards: {
+        ...api.pageCards.public,
+        applyWrites: async (...asked) => {
+          if (asked[1].some((write) => write.op === "delete") && (moves += 1) === 1)
+            await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+          return api.pageCards.public.applyWrites(...asked);
+        },
+      },
+      privateCards: api.pageCards.private,
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
+      pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
+    }),
+  );
+  const answer = await app.handle(
+    new Request("http://backend/me/page", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visibility: "only-me" }),
+    }),
+  );
+  return {
+    alice,
+    answer: { status: answer.status, body: await answer.json() },
+    inPublic: async () => {
+      const listed = await repo.listRecords(did, CARD_COLLECTION);
+      if (!listed.ok) throw new Error(listed.failure);
+      return listed.records.length;
+    },
+  };
+}
+
+test("a closing whose turn ended says it goes on, is queued by then, and the job finishes it by itself", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(true);
+  expect(answer).toEqual({ status: 200, body: { visibility: "only-me", unfinished: "moving", unmoved: 3 } });
+  expect(await queued(alice)).toBe(true);
+  expect(await inPublic()).toBe(3);
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
+}, 60_000);
+
+test("the job finds such a closing by its own time too, when nothing queued it", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(false);
+  expect(answer.body).toMatchObject({ unfinished: "moving" });
+  expect(await queued(alice)).toBe(false);
+  await sql("UPDATE app.page_narrowing SET due_at = due_at - interval '30 seconds'");
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
 }, 60_000);
 
 test("a publication that nothing queued is found and finished", async () => {

@@ -149,7 +149,7 @@ The API's two copies are replaced one after the other, except when the commit ta
 way than the running API does ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)): two such copies do not
 see each other's turns. The API's manifest names its way (`unset.sh/member-locks`). When the running one has another name,
 or none, `deploy.sh` stops both copies, waits until they are gone and only then starts the new ones, so the site answers
-with errors for a minute or so. The first commit with migration `20261222205907_work_lease` is such a change, and so is
+with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
 going back to one from before it. Use this `deploy.sh` for going back too: that commit's own does not stop them.
 
 ### Keep room on the nodes
@@ -232,7 +232,11 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. The API's copies can open 80 of the 84 connections the `backend` role may hold.
+  its own memory. Each copy of the API can open 27 connections, and the `backend` role may hold 112: enough for two
+  new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
+  to 150 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
+  going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
@@ -288,7 +292,7 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 | Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                       |
 | Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                          |
 | A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                    |
-| Saving fails with `too many connections`                       | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                |
+| Saving fails with `too many connections`                       | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                 |
 | Saving a page answers `busy`                                   | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                           |
 | `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                        |
 | `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                           |
@@ -336,7 +340,8 @@ version is approved again. A commit from before approvals does not ask for one: 
 [going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins) first.
 
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
-refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`, which brings back the worker's keys. Stop the API first, as that script does not:
+refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
+which brings back the worker's keys. Stop the API first, as that script does not:
 `./cluster.sh kubectl -n unset delete deployment/api --cascade=foreground --wait`. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
 `valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
@@ -380,9 +385,10 @@ still runs it goes in this order. Write down what the comparisons print, with th
    values in `material` and the ids in `ids`: going back needs all of them.
 
 **To go back,** run `./deploy.sh <commit>` with the one commit that `openfga_release` in the script names. It refuses every
-other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. It stops the running API
-first, because that release takes turns at a member's data in another way, so the site is away until its API runs. That release's own scripts then
-make the Secrets again from `material`, start OpenFGA on its old database and bring back its API.
+other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
+make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
+running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
+It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
 [The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
 question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 

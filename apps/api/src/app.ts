@@ -122,12 +122,12 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
         // Only the routes that change a page name this answer in their types; web shows it as unavailable for any other.
         return status(503, problem(503, "busy")) as never;
       }
+      log?.logError(error);
       // Whose session or grant it is could not be read: no answer about the caller, and worth another try. The code is
       // the one every route lists (ALWAYS in problem.ts), since web's types hold what this returns for each route.
       if (error instanceof StoreError && error.code !== "store.superseded") {
         return status(503, problem(503, "failed"));
       }
-      log?.logError(error);
       return status(500, problem(500, "failed"));
     })
     // Label route refusals after handling; keep response mapping in Elysia. Error hooks set this header themselves.

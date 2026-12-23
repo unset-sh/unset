@@ -2,6 +2,8 @@
 // row in `app.work_lease` with an end by Postgres's clock, renewed while the work runs, so no connection is held
 // meanwhile. Two rules keep it safe: only a clear answer from Postgres that came in time counts, and a finished row stays
 // for a while. A lease cannot call back a request that has left, so what the work writes elsewhere keeps its own guard.
+import { compile, createDb, type Db, type Tx } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import {
   type HoldLock,
   LockNamespace,
@@ -12,6 +14,7 @@ import {
   queuesFor,
   takePlace,
 } from "./lock.ts";
+import { isBusy } from "../../shared/busy.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -52,6 +55,7 @@ export const JOB_WAIT_MS = 20_000;
 
 type Claim = {
   readonly pool: Pool;
+  readonly db: Db;
   readonly namespace: LockNamespace;
   readonly key: string;
   readonly holder: string;
@@ -83,7 +87,7 @@ export async function withLease<T>(
   const leaseMs = milliseconds(options.leaseMs ?? 15_000);
   const totalMs = milliseconds(options.totalMs ?? 60_000);
   const answerMs = Math.min(MAX_ANSWER_MS, Math.floor(leaseMs / 3));
-  const claim: Claim = { pool, namespace, key, holder: crypto.randomUUID(), leaseMs, answerMs };
+  const claim: Claim = { pool, db: createDb(pool), namespace, key, holder: crypto.randomUUID(), leaseMs, answerMs };
 
   const { line, endTurn } = await takeTurn(pool, `${namespace}:${key}`, until);
   try {
@@ -110,7 +114,7 @@ export async function withLease<T>(
     const within: Lease["within"] = async (database, write) => {
       if (done || ended.signal.aborted) throw new LeaseError("lease.lost");
       return database.begin(async (tx) => {
-        const [own] = await holds(tx, claim, generation);
+        const [own] = await holds(createDb(tx), claim, generation);
         if (own === undefined) throw new LeaseError("lease.lost");
         return write(tx);
       });
@@ -226,6 +230,8 @@ async function take(claim: Claim, until: number): Promise<string> {
       const [row] = await send(claim.pool, () => ask(claim), Math.min(claim.answerMs, left), giveBack);
       if (row !== undefined) return row.generation;
     } catch (cause) {
+      // It waited behind other work for a connection and was never sent, so it asks again while there is time.
+      if (isBusy(cause)) continue;
       throw new LeaseError(performance.now() < until ? "lease.unavailable" : "lease.busy", { cause });
     }
     await Bun.sleep(Math.min(pause * (0.5 + Math.random() / 2), left));
@@ -233,34 +239,38 @@ async function take(claim: Claim, until: number): Promise<string> {
 }
 
 /** One row when the lease was free. `DEFAULT` draws the generation once the row is locked, so later holders have higher ones. */
-const ask = ({ pool, namespace, key, holder, leaseMs }: Claim) => pool<{ generation: string }[]>`
+const ask = ({ db, namespace, key, holder, leaseMs }: Claim) =>
+  db.execute<{ generation: string }>(sql`
   INSERT INTO app.work_lease AS held (namespace, key, holder, expires_at)
   VALUES (${namespace}::int4, ${key}, ${holder}::uuid, clock_timestamp() + ${leaseMs} * interval '1 millisecond')
   ON CONFLICT (namespace, key) DO UPDATE
     SET holder = EXCLUDED.holder, generation = DEFAULT,
         expires_at = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
     WHERE held.expires_at <= clock_timestamp()
-  RETURNING generation`;
+  RETURNING generation`);
 
 /** One row when the lease was still this holder's; one that has ended stays ended. */
-const renew = ({ pool, namespace, key, holder, leaseMs }: Claim, generation: string) => pool<unknown[]>`
+const renew = ({ db, namespace, key, holder, leaseMs }: Claim, generation: string) =>
+  db.execute(sql`
   UPDATE app.work_lease SET expires_at = clock_timestamp() + ${leaseMs} * interval '1 millisecond'
   WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
     AND generation = ${generation}::int8 AND expires_at > clock_timestamp()
-  RETURNING 1`;
+  RETURNING 1`);
 
 /** One row, locked for `tx`, when the lease is still this holder's. A renewal waits for the lock as another holder does. */
-const holds = (tx: Pool, { namespace, key, holder }: Claim, generation: string) => tx<unknown[]>`
+const holds = (tx: Db | Tx, { namespace, key, holder }: Claim, generation: string) =>
+  tx.execute(sql`
   SELECT 1 FROM app.work_lease
   WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
     AND generation = ${generation}::int8 AND expires_at > clock_timestamp()
-  FOR SHARE`;
+  FOR SHARE`);
 
 /** Ends the lease if it is still this holder's. Its row stays, for `sweepLeases`. */
-const finish = ({ pool, namespace, key, holder }: Claim) => pool<unknown[]>`
+const finish = ({ db, namespace, key, holder }: Claim) =>
+  db.execute(sql`
   UPDATE app.work_lease SET expires_at = clock_timestamp()
   WHERE namespace = ${namespace}::int4 AND key = ${key} AND holder = ${holder}::uuid
-    AND expires_at > clock_timestamp()`;
+    AND expires_at > clock_timestamp()`);
 
 /**
  * Deletes the rows nobody has used for an hour, at most `BATCH * MAX_BATCHES` in one run, and counts them. Not sooner:
@@ -268,15 +278,19 @@ const finish = ({ pool, namespace, key, holder }: Claim) => pool<unknown[]>`
  * Postgres cancels this role's statements after 2 seconds.
  */
 export async function sweepLeases(pool: Pool, signal?: AbortSignal): Promise<number> {
+  const db = createDb(pool);
   let swept = 0;
   for (let batch = 0; batch < MAX_BATCHES; batch++) {
     // statement_timestamp() stands still during the statement, so the index finds where the old rows end.
     const { count } = await untilAbort(
-      pool<unknown[] & { count: number }>`
+      compile<unknown[] & { count: number }>(
+        pool,
+        db.execute(sql`
         WITH old AS (
           SELECT namespace, key FROM app.work_lease WHERE expires_at < statement_timestamp() - interval '1 hour'
           ORDER BY expires_at LIMIT ${BATCH} FOR UPDATE SKIP LOCKED)
-        DELETE FROM app.work_lease AS row USING old WHERE row.namespace = old.namespace AND row.key = old.key`,
+        DELETE FROM app.work_lease AS row USING old WHERE row.namespace = old.namespace AND row.key = old.key`),
+      ),
       signal,
     );
     swept += count;

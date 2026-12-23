@@ -19,11 +19,11 @@ import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "./authorizer.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import { eraseRows } from "./test-erasure.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres } from "./test-database.ts";
 import { putInstallation } from "../../modules/plugins/test-ports.ts";
+import { eraseRows } from "./test-erasure.ts";
 
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */

@@ -30,7 +30,8 @@
   {/if}
   {#if form?.saved && form.unmoved && !form.finishing}
     <p role="status" class="m-0">
-      {form.unmoved === 1 ? "One card" : `${form.unmoved} cards`} could not be moved yet. Save again to retry.
+      {form.unmoved === 1 ? "One card is" : `${form.unmoved} cards are`} still being moved. If a card needs a choice from
+      you, the editor asks you.
     </p>
   {/if}
   {#snippet actions()}
