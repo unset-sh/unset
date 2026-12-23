@@ -116,7 +116,9 @@ What the package leaves open, the API adds:
   its `visit` gives one to a run that reads many records. The package's own cache holds a credential for as long as it is
   valid, up to an hour, so the reader does not use it.
 - **One deadline for a credential.** The tokens from the viewer's PDS and the requests to the space's host share 15
-  seconds. A read that waits for a credential waits no longer than its own 15 seconds.
+  seconds. A read that waits for a credential waits no longer than its own 15 seconds. All of them end with the request's
+  read or change they are part of (`shared/change-time.ts`): a page's cards are read eight at a time, and each batch
+  would otherwise get 15 seconds more.
 - **Whole listings.** The package's iterators end without an error at a repeated cursor and have no limit, so each page
   goes through `listing.ts`.
 - **Answers that say enough.** A successful answer without a valid CID or revision is an error, never "not there": a save

@@ -2,6 +2,7 @@
 // space's policy again for every page. A page it cannot give, or gives in a shape its lexicon does not have, fails the
 // read: taken for the end, it would show a tab without some of its cards, and save the page over without them.
 import type { MemberFailure } from "../../../modules/communities/contracts.ts";
+import { withinTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { Json } from "../as-sent.ts";
@@ -12,7 +13,7 @@ export const LIST_RECORDS = "org.atgrp.internal.listSpaceRecords";
 const ANSWER_WITHIN_MS = 10_000;
 
 /** When a read begun now must be over. */
-export const answerDeadline = () => AbortSignal.timeout(ANSWER_WITHIN_MS);
+export const answerDeadline = () => withinTime(ANSWER_WITHIN_MS);
 
 export type IndexedRecord = {
   readonly uri: string;

@@ -39,7 +39,7 @@ async function library(answer: (token: string | null) => Response = () => new Re
     sent.push(`${new URL(request.url).origin} ${token}`);
     return answer(token);
   };
-  const session = new OAuthSession(server as never, DID as never, getter as never, fetch as never);
+  const session = new OAuthSession(server as never, DID, getter as never, fetch as never);
   return { session, asked, sent };
 }
 const used = (tokenSet: TokenSet) => () => ({ version: "1", value: { tokenSet } });

@@ -20,6 +20,7 @@ import {
 import { fromJson, sh, toJson } from "@unset-sh/lexicons";
 import { untilAbort } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { withinTime } from "../../shared/change-time.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { asSent, type Json, LISTED } from "./as-sent.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
@@ -64,7 +65,8 @@ const MAX_CURSOR = 512;
 
 /**
  * One call's requests all end by this time, so a host that answers a page at a time cannot hold a read for minutes. So do
- * the steps to a credential together, from the first token to the last answer.
+ * the steps to a credential together, from the first token to the last answer. All of them end with the read or change
+ * they are part of (shared/change-time.ts).
  */
 const CALL_TIMEOUT_MS = 15_000;
 
@@ -242,7 +244,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const opened = open(viewer, space, listingAllowance());
       if (opened === undefined) return false;
       try {
-        await opened.authorize({ signal: AbortSignal.timeout(timeoutMs) });
+        await opened.authorize({ signal: withinTime(timeoutMs) });
         return true;
       } catch {
         return false;
@@ -288,7 +290,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
         const { body } = await opened.getRecord(collection as Collection, rkey, {
           ...UNCHECKED,
           repo: repo as string as Repo,
-          signal: AbortSignal.timeout(timeoutMs),
+          signal: withinTime(timeoutMs),
         });
         return { ok: true, value: toJson(body.value), cid: body.cid };
       } catch (error) {
@@ -317,7 +319,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const opened = open(viewer, space, left, (response) => sent.keep(response));
       if (opened === undefined) return { ok: false, reason: "not_found" };
       const found: { rkey: string; value: unknown; cid: string }[] = [];
-      const signal = AbortSignal.timeout(timeoutMs);
+      const signal = withinTime(timeoutMs);
       const query = { repo: repo as string as Repo, collection: collection as Collection };
       try {
         const pages = pagesOf(
@@ -353,7 +355,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const opened = open(viewer, space, listingAllowance());
       if (opened === undefined) return { ok: false, reason: "not_found" };
       try {
-        const signal = AbortSignal.timeout(timeoutMs);
+        const signal = withinTime(timeoutMs);
         const { body } = await opened.listWriters({
           ...UNCHECKED,
           limit,

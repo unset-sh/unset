@@ -1,4 +1,5 @@
 // The space reader's own rules: a member of a member space reads its record, a non-member is refused, the owner reads it.
+import { inReadTime } from "../../shared/change-time.ts";
 import { describe, expect, spyOn, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createAudiencePages } from "./audience-pages.ts";
@@ -283,6 +284,16 @@ describe("asking for a credential", () => {
     const late = { ok: false, reason: "unavailable" } as const;
     expect(await Promise.all([list(), list()])).toEqual([late, late]);
     expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test("ends with the read it is part of, and asks for nothing more", async () => {
+    const { asked, list } = await slow(80, 10_000);
+    const started = performance.now();
+    const read = () => inReadTime(list, () => "late" as const, 120);
+    expect(await read()).toBe("late");
+    expect(performance.now() - started).toBeLessThan(200);
+    await Bun.sleep(150);
+    expect(asked).toEqual(["delegation", "authorize"]);
   });
 
   test("a session that never answers is given up, and the next read asks again", async () => {

@@ -3,6 +3,7 @@
 // (group-host/as-group.ts). Reading a space as somebody else needs a credential: ../space-reader.ts.
 import type { Client } from "@atproto/lex-client";
 import { lexicons } from "@atproto/lex-space";
+import { changeTime, withinTime } from "../../../shared/change-time.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
 import { type Allowance, charge, listingAllowance, type PageQuery, pagesOf } from "../listing.ts";
@@ -333,8 +334,10 @@ export async function ensureSpace(client: Client, did: Did, type: SpaceType = PR
 /** @atproto/pds 0.6.0 answers 400; the other is what HTTP has for the same thing. */
 export const ALREADY_THERE = { names: ["SpaceAlreadyExists"], statuses: [400, 409] };
 
+/** The time of calls that belong together, which end with the read or change they are part of. */
 export function context(ms = 15_000): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
+  const deadlineAt = Math.min(performance.now() + ms, changeTime()?.deadlineAt ?? Infinity);
+  return { memo: new Map(), deadline: withinTime(ms), deadlineAt };
 }
 
 export const isNotFound = (error: unknown): boolean =>

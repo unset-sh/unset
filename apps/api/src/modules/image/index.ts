@@ -1,6 +1,7 @@
 // A member's new picture: `POST /me/images` makes a draft the next save can publish to their PDS, and
 // `GET /users/:actor/images/...` serves a library image from its owner's PDS, only for accounts unset.sh knows, or from a
 // community's tab on unset's group host.
+import { inReadTime, READ_MS } from "../../shared/change-time.ts";
 import { Elysia, t } from "elysia";
 import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
@@ -53,6 +54,8 @@ export type ImageDeps = {
   readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
   readonly uploadPlaces: UploadPlaces;
+  /** READ_MS unless a test is in a hurry. */
+  readonly readMs?: number;
 };
 
 const USER_AGENT_MAX = 512;
@@ -86,6 +89,7 @@ export function plugin({
   members,
   trust,
   uploadPlaces,
+  readMs = READ_MS,
 }: ImageDeps) {
   /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
   const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
@@ -228,43 +232,48 @@ export function plugin({
           tags: ["images"],
         },
       },
-      async ({ params, request, set, status }) => {
-        const owner = await ownerFor(params.actor, request.headers);
-        if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
-        if (owner === "hidden") return status(404, problem(404, "not_found"));
-        let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
-        if (owner === "unknown") {
-          // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
-          const group = parseDid(params.actor);
-          if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
-          const session = await sessions.current(request.headers);
-          const member = session === null ? "deny" : await isActiveMember(authorizer, session);
-          if (member === "unavailable") return status(503, problem(503, "pds_unreachable"));
-          const viewer = member === "allow" ? session?.did : undefined;
-          const { rkey, cid } = params;
-          result = await communityImages(group, rkey, cid, viewer, (file) =>
-            screened(file, { store: "tab", owner: group, rkey, cid, viewer }),
-          );
-        } else {
-          const viewer = (await sessions.current(request.headers))?.did ?? null;
-          result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
-        }
-        if (result.ok) {
-          set.headers["content-type"] = "application/octet-stream";
-          return result.bytes.slice().buffer;
-        }
-        const { reason } = result;
-        switch (reason) {
-          case "not_found":
-            return status(404, problem(404, reason));
-          case "failed":
-            return status(502, problem(502, reason));
-          case "unavailable":
-            return status(503, problem(503, "pds_unreachable"));
-          default:
-            return unreachable(reason);
-        }
-      },
+      async ({ params, request, set, status }) =>
+        inReadTime(
+          async () => {
+            const owner = await ownerFor(params.actor, request.headers);
+            if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+            if (owner === "hidden") return status(404, problem(404, "not_found"));
+            let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
+            if (owner === "unknown") {
+              // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
+              const group = parseDid(params.actor);
+              if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
+              const session = await sessions.current(request.headers);
+              const member = session === null ? "deny" : await isActiveMember(authorizer, session);
+              if (member === "unavailable") return status(503, problem(503, "pds_unreachable"));
+              const viewer = member === "allow" ? session?.did : undefined;
+              const { rkey, cid } = params;
+              result = await communityImages(group, rkey, cid, viewer, (file) =>
+                screened(file, { store: "tab", owner: group, rkey, cid, viewer }),
+              );
+            } else {
+              const viewer = (await sessions.current(request.headers))?.did ?? null;
+              result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
+            }
+            if (result.ok) {
+              set.headers["content-type"] = "application/octet-stream";
+              return result.bytes.slice().buffer;
+            }
+            const { reason } = result;
+            switch (reason) {
+              case "not_found":
+                return status(404, problem(404, reason));
+              case "failed":
+                return status(502, problem(502, reason));
+              case "unavailable":
+                return status(503, problem(503, "pds_unreachable"));
+              default:
+                return unreachable(reason);
+            }
+          },
+          () => status(503, problem(503, "pds_unreachable")),
+          readMs,
+        ),
     )
     .get(
       "/users/:actor/avatar",
