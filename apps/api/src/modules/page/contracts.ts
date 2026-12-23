@@ -7,7 +7,7 @@ import type { Narrowing } from "../../shared/documents/narrowing.ts";
 export type { Visibility } from "../../shared/documents/visibility.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";
 type ReadFailure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
-type WriteFailure = ReadFailure | "conflict" | "authorization_unavailable";
+type WriteFailure = ReadFailure | "conflict" | "authorization_unavailable" | "inactive";
 
 export type PagesPort = {
   /**

@@ -52,6 +52,8 @@ test.each([
       publicLink: nothing,
     },
   });
+  // The words show once the editor has loaded its libraries, which can take longer than waitFor waits.
+  await vi.dynamicImportSettled();
   await waitFor(() => expect(orderShown()).toEqual(["Card a", "Card b"]));
   await fireEvent.keyDown(screen.getAllByRole("article")[0] as HTMLElement, { key: "ArrowDown", altKey: true });
   await waitFor(() => expect(orderShown()).toEqual(["Card b", "Card a"]));

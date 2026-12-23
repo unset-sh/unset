@@ -16,6 +16,7 @@ import {
   createSessions,
   disconnectAllAgents,
   type MethodChanges,
+  createSessionsEnd,
   createUserErasure,
 } from "../libs/auth/index.ts";
 import { createAuthExport } from "../libs/auth/member-user.ts";
@@ -31,6 +32,7 @@ import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
+import { StoreError } from "../shared/store-error.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
@@ -53,29 +55,14 @@ export function wireAuth(
   { storedValues, spaceValues }: PluginWiring,
   jobs: JobsWiring,
 ) {
-  const {
-    config,
-    log,
-    pool,
-    lockPool,
-    erasureLockPool,
-    ownStoreLockPool,
-    authDatabase,
-    pdsCall,
-    facts,
-    identity,
-    memberUser,
-  } = stores;
-  const { client, sessionStore, signInLock, groupGrantEnds, publicGuard } = stores;
+  const { config, log, pool, lockPool, ownStoreLockPool, authDatabase, pdsCall, facts, identity, memberUser } = stores;
+  const { sessionStore, signInParts, signInLock, groupGrantEnds, publicGuard } = stores;
   const grant = createGrant({
-    client,
-    dropTokenSet: (did) => signInLock.tokenSets.del(did),
-    scopes: signInLock,
+    ...signInParts,
     resolveHandle: identity.resolve,
     signUpServer: config.SIGN_UP_SERVER,
-    log,
   });
-  const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
+  const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
   // A member who deletes their account (modules/account/erasure.ts), and the hourly retry of one that stopped
   // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
@@ -88,6 +75,7 @@ export function wireAuth(
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: (did, erasure) => groupGrantEnds.retire(did, erasure),
         facts,
@@ -189,7 +177,14 @@ export function wireAuth(
     routes: {
       oauthClientMetadata: () => stores.oauthClientMetadata,
       serviceDidDocument: () => stores.serviceIdentity?.document(),
-      signInServer: async (did: Did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
+      signInServer: async (did: Did) => {
+        const grant = await sessionStore.get(did).catch((error: unknown) => {
+          // Not read any more, and the member signs in again: no grant, as far as this answer goes.
+          if (error instanceof StoreError && error.code === "store.old_format") return undefined;
+          throw error;
+        });
+        return grant?.tokenSet.iss ?? null;
+      },
       sessions: {
         ...sessions,
         ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),

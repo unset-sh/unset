@@ -5,10 +5,12 @@
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { createPrivateRecord } from "../libs/atproto/pds/space-repo.ts";
-import { lockOn, LockNamespace, type LockPool, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
 import type { PrivateRecordStore } from "../modules/preferences/private-record.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import type { Did } from "../shared/identity/index.ts";
+import type { MemberTurns } from "./member-turns.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
 
 export type PreferencesRecord = {
@@ -17,8 +19,8 @@ export type PreferencesRecord = {
   readonly serialize: <T>(did: Did, work: () => Promise<T>, goesOn?: () => Promise<boolean>) => Promise<T>;
 };
 
-export function memberPreferencesRecord(pdsCall: PdsCall, lock: LockPool): PreferencesRecord {
-  const lease = createPageLease(lockOn(lock, LockNamespace.preferences, { queueMs: REQUEST_QUEUE_MS }));
+export function memberPreferencesRecord(pdsCall: PdsCall, turns: MemberTurns, lockPool: Pool): PreferencesRecord {
+  const lease = createPageLease(turns(lockPool, LockNamespace.preferences));
   return {
     store: createPrivateRecord(underLease(pdsCall, lease), PREFERENCES_COLLECTION, PREFERENCES_KEY),
     serialize: lease.run,

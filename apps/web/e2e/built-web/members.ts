@@ -12,11 +12,19 @@ const PLUGIN_UI = "a".repeat(64);
 export const ALERT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 export const blockedBy = ({ handle }: typeof ADA) => `blocked-by-${handle}`;
 
-/** The site with both members, what they saved, and whether the API refuses to end a session. */
+/** The site with both members, what they saved, and whether the API refuses to end a session or has lost its grants. */
 export async function startMembers() {
   const members = new Map<string, typeof ADA>();
   const saves: { readonly by: string; readonly body: unknown }[] = [];
-  const state = { failSignOut: false, plugin: { html: "", served: 0, runs: 0 } };
+  const state = {
+    failSignOut: false,
+    grantEnded: false,
+    setupDone: false,
+    plugin: { html: "", served: 0, runs: 0 },
+  };
+  /** The session that asked to reconnect, by the nonce it did so with. */
+  const reconnecting = new Map<string, string>();
+  let signIns = 0;
   const later = () => new Date(Date.now() + 86_400_000).toISOString();
   const site = await startSite(
     ({ method, path, token, body }) => {
@@ -24,9 +32,16 @@ export async function startMembers() {
       if (path === "/auth/sign-in/atproto") {
         return json({ url: `https://${SIGN_IN_HOST}/?as=${sent()["identifier"] ?? sent()["handle"] ?? ""}` });
       }
+      if (path === "/auth/sign-in/atproto/end") return { status: 204 };
       if (path === "/auth/sign-in/atproto/callback") {
+        const asker = reconnecting.get(sent()["nonce"] ?? "");
+        if (asker !== undefined) {
+          if (asker !== token) return problem(400, "expired");
+          state.grantEnded = false;
+          return json({ sessionToken: asker, expiresAt: later() });
+        }
         const member = new URLSearchParams(sent()["query"]).get("code") === BEN.handle ? BEN : ADA;
-        const sessionToken = `${`s${members.size}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
+        const sessionToken = `${`s${(signIns += 1)}`.padEnd(32, "x")}.${"s".repeat(43)}=`;
         members.set(sessionToken, member);
         return json({ sessionToken, expiresAt: later() });
       }
@@ -40,9 +55,18 @@ export async function startMembers() {
       if (path === "/me/session") {
         return json({ did: member.did, expiresAt: later(), email: "confirmed", legal: LEGAL });
       }
+      if (path === "/me/reconnect") {
+        reconnecting.set(sent()["nonce"] ?? "", token ?? "");
+        return json({ url: `https://${SIGN_IN_HOST}/?as=${member.handle}` });
+      }
       if (path === "/me/profile") {
+        if (state.grantEnded) return problem(401, "session_ended");
         if (method !== "GET") saves.push({ by: member.handle, body: sent() });
         return json({ ...member, description: "", cid: CID });
+      }
+      // Known only once a test says so: until then a sign-in lands on the setup roadmap.
+      if (path === "/me/confirmation-methods" && state.setupDone) {
+        return json({ passkeys: 1, authenticator: false, backupCodes: 0, email: null });
       }
       // What only this member may see: whom they blocked, and an alert.
       if (path === "/me/hidden") {
@@ -76,7 +100,7 @@ export async function startMembers() {
     },
     (asked) => `${ORIGIN}/auth/callback?state=x&iss=x&code=${asked.searchParams.get("as")}`,
   );
-  return Object.assign(state, { site, saves });
+  return Object.assign(state, { site, saves, endSessions: () => members.clear() });
 }
 
 export async function signIn(tab: Page, { handle }: typeof ADA) {

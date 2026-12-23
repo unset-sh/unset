@@ -35,7 +35,8 @@ export async function memberOf(
   if (token === null) return undefined;
   const { accounts, sessions } = services();
   const kept = reads(request) && !checks ? sessions.fresh(token) : undefined;
-  const found = kept ?? (await accounts.memberOf(token, deadline, !checks));
+  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
+  const found = kept ?? (await accounts.memberOf(token, deadline, !checks, nonce));
   if (found === null) {
     sessions.forget(token);
     // This answer may arrive after another tab has signed in: it would remove that sign-in's cookie, of the same name.

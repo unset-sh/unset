@@ -98,8 +98,8 @@ export type MatchedUpload = {
   readonly context: UploadContext;
 };
 
-/** Seals and keeps a match's evidence package; throws when it could not be kept. */
-export type EvidenceKeeper = (upload: MatchedUpload) => Promise<void>;
+/** Seals and keeps a match's evidence package, and answers its id; throws when it could not be kept. */
+export type EvidenceKeeper = (upload: MatchedUpload) => Promise<string>;
 /** Puts a match in front of unset's moderators. */
 export type MatchFlag = (did: Did) => Promise<unknown>;
 
@@ -117,16 +117,20 @@ export function createPictureScreen(deps: {
   readonly list: HeldList;
   readonly keep: EvidenceKeeper;
   readonly flag: MatchFlag | undefined;
+  /**
+   * Told of a package whose match the moderators have, so that nobody reports it again. When that fails, or the process
+   * ends before it, the match is reported twice, which is better than never.
+   */
+  readonly reported?: (id: string) => Promise<unknown>;
   readonly events?: ScreenEvents;
 }): PictureScreen {
   return async ({ pdqs, ...upload }) => {
     const nearest = nearestMatch(deps.list, pdqs);
     if (nearest === undefined) return "clear";
     const [kept, flagged] = await Promise.all([
-      deps.keep({ ...upload, ...nearest }).then(
-        () => true,
-        () => false,
-      ),
+      // Told below, as lost evidence.
+      // ast-grep-ignore: no-silent-catch
+      deps.keep({ ...upload, ...nearest }).catch(() => undefined),
       deps.flag === undefined
         ? Promise.resolve(false)
         : deps.flag(upload.did).then(
@@ -134,7 +138,8 @@ export function createPictureScreen(deps: {
             () => false,
           ),
     ]);
-    deps.events?.matched(kept, flagged);
+    if (kept !== undefined && flagged) await deps.reported?.(kept);
+    deps.events?.matched(kept !== undefined, flagged);
     return "refused";
   };
 }

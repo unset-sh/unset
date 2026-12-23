@@ -73,6 +73,8 @@ export const PreferencesRefused = {
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
   503: Problem(503, ["authorization_unavailable", "pds_unreachable"]),
 } as const;
+/** `busy`: serve.ts holds only so many large edits at once. */
+export const PreferencesNotNow = Problem(503, ["authorization_unavailable", "pds_unreachable", "busy"]);
 export const PreferencesFailed = Problem(502, ["failed"]);
 export const BadBody = Problem(400, ["invalid_request"]);
 export const PreferencesConflict = Problem(409, ["conflict"]);

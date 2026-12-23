@@ -12,6 +12,7 @@ import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/
 import { identityErrorIn } from "../../../shared/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import { isBusy } from "../../../shared/busy.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 
 export function className(error: unknown): string {
   return error instanceof Error && error.name !== "" ? error.name : "Error";
@@ -49,7 +50,9 @@ export function isLockTimeout(error: unknown): boolean {
 }
 
 /** What `client.restore` did. `unexpected` is still not a logout: the caller logs the class and returns transient. */
-export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "unavailable" | "unexpected" {
+export function restoreOutcome(
+  error: unknown,
+): "auth_dead" | "old_format" | "lock_timeout" | "unavailable" | "unexpected" {
   if (
     error instanceof TokenRefreshError ||
     error instanceof TokenRevokedError ||
@@ -61,6 +64,8 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
   ) {
     return "auth_dead";
   }
+  // Only a new sign-in replaces it. It is not dead: nothing is known of the grant, so nothing ends it.
+  if (error instanceof StoreError && error.code === "store.old_format") return "old_format";
   if (isLockTimeout(error)) return "lock_timeout";
   // A renewal asks for the member's identity afresh first, so an outage there comes before any token is spent.
   if (isUnreachable(error) || identityErrorIn(error)?.kind === "unavailable") return "unavailable";
@@ -71,7 +76,7 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
 export type OpFailure =
   | { readonly kind: "unauthorized" }
   | { readonly kind: "rate_limited" }
-  | { readonly kind: "scope_missing"; readonly scope?: string }
+  | { readonly kind: "scope_missing" }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number }
   | { readonly kind: "retryable" }
   /** No answer, or one that leaves open whether a write landed (`writeFailure`). Not sent again. */
@@ -94,14 +99,6 @@ function scopeMissing(error: unknown): boolean {
   if (errorCode(error) === "ScopeMissingError") return true;
   if (error instanceof Error && error.name === "ScopeMissingError") return true;
   return authenticate(error)?.includes('error="insufficient_scope"') === true;
-}
-
-/** ScopeMissingError's message is `Missing required scope "<scope>"`; a `scope` field wins. */
-function missingScope(error: unknown): string | undefined {
-  const scope = record(error)?.scope;
-  if (typeof scope === "string") return scope;
-  const message = error instanceof Error ? error.message : undefined;
-  return message === undefined ? undefined : /^Missing required scope "([^"\s]{1,256})"$/.exec(message)?.[1];
 }
 
 type Refusal = { readonly names: readonly string[]; readonly statuses: readonly number[] };
@@ -184,10 +181,7 @@ export function opFailure(error: unknown): OpFailure {
   // (`error` from the body, else "PayloadTooLarge" from the code), which the rule below would read as unexpected. A
   // proxy's bare 413 reads the same.
   if (status === 413) return { kind: "rejected", xrpcError: errorCode(error) ?? "PayloadTooLarge", status };
-  if (status === 403 && scopeMissing(error)) {
-    const scope = missingScope(error);
-    return scope === undefined ? { kind: "scope_missing" } : { kind: "scope_missing", scope };
-  }
+  if (status === 403 && scopeMissing(error)) return { kind: "scope_missing" };
   if (status !== undefined && status >= 400 && status < 500) {
     const name = xrpcName(error);
     if (name !== undefined) return { kind: "rejected", xrpcError: name, status };

@@ -31,9 +31,9 @@ export async function wireStores({ config, log }: Base) {
   const authDatabase = createAuthConnection(config, log);
   const memberUser = createMemberUser(authDatabase);
   const runtime = await createAtprotoRuntime(config, pools, memberUser, log).catch(exitOnConfigError);
-  const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
-    exitOnConfigError,
-  );
+  const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY, {
+    pds: config.SIGN_UP_SERVER,
+  }).catch(exitOnConfigError);
   // Every decision on who may do what goes through `authorizer`; each page change records the level it reads.
   const { authorizer, publicPages, facts } = wireAuthz(log, pool);
   const valkeys = createValkeys(config);

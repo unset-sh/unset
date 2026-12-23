@@ -1,11 +1,12 @@
 // The systems around a member's OAuth grant that are not ours, for the tests of the wiring (wiring/member-grants.integration.test.ts): the
 // member's PDS with its authorization server, the lookup of the member's identity, and a client key for unset.
+import { OAuthCallbackError } from "@atproto/oauth-client";
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
 import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import type { SavedSession } from "./oauth-client.ts";
-import { SCOPE } from "./scopes.ts";
+import { PRIVATE_SPACE, SCOPE } from "./scopes.ts";
 
 export const PDS = "https://pds-test.dev";
 const clientKey = await JoseKey.generate(["ES256"], "held");
@@ -15,6 +16,8 @@ export const signingKeyset = new Secret(JSON.stringify({ keys: [clientKey.privat
 export const dpopJwk = (await JoseKey.generate(["ES256"], "dpop")).privateJwk as SavedSession["dpopJwk"];
 
 export const did = `did:plc:${"a".repeat(24)}` as Did;
+/** Another account on the same server. */
+export const otherDid = `did:plc:${"b".repeat(24)}` as Did;
 
 const json = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json", ...headers } });
@@ -40,11 +43,22 @@ export function standInServer() {
   const state = {
     lastState: "",
     refuseRefresh: false,
+    /** The account the member picks at the server, and the scope they leave ticked. */
+    account: did,
+    scope: SCOPE,
+    /** What the PDS answers when asked for the member's spaces; undefined for its own answer. */
+    spaces: undefined as (() => Response) | undefined,
+    /** Runs once the server has given a sign-in its tokens, before it answers with them. */
+    granted: async () => {},
     /** Sign-ins whose access tokens the PDS answers with `invalid_token`. */
     refused: new Set<string>(),
     revoking: Promise.resolve(),
+    /** The authorization server fails when asked to revoke. */
+    refuseRevoke: false,
     /** Refresh and access tokens the authorization server was asked to revoke. */
     revoked: [] as string[],
+    /** The same, with those it failed for. */
+    askedToRevoke: [] as string[],
     /** Runs once the server has spent a refresh token, before it answers with the new one. */
     refreshed: async () => {},
     /** Takes over a grant that a stand-in in another process gave, by its newest refresh token and its key. */
@@ -59,9 +73,9 @@ export function standInServer() {
       access_token: `at-${signIn}-${turn}`,
       refresh_token: `rt-${signIn}-${turn}`,
       token_type: "DPoP",
-      sub: did,
+      sub: state.account,
       expires_in: 3600,
-      scope: SCOPE,
+      scope: state.scope,
     });
   };
   const end = (signIn: string) => {
@@ -98,7 +112,11 @@ export function standInServer() {
     if (pathname === "/oauth/token") {
       const key = proofKey(request);
       const refresh = body.get("refresh_token");
-      if (refresh === null) return tokens(String((signIns += 1)), 0, key);
+      if (refresh === null) {
+        const answered = tokens(String((signIns += 1)), 0, key);
+        await state.granted();
+        return answered;
+      }
       const [, signIn = "", turn = ""] = refresh.split("-");
       const grant = grants.get(signIn);
       if (state.refuseRefresh || grant?.refresh !== refresh || grant.key !== key) {
@@ -111,6 +129,8 @@ export function standInServer() {
     }
     if (pathname === "/oauth/revoke") {
       const token = body.get("token") ?? "";
+      state.askedToRevoke.push(token);
+      if (state.refuseRevoke) return json({ error: "server_error" }, 503);
       state.revoked.push(token);
       end(token.split("-")[1] ?? "");
       await state.revoking;
@@ -119,7 +139,12 @@ export function standInServer() {
     await state.called();
     const signIn = /^DPoP at-(\d+)-/.exec(request.headers.get("authorization") ?? "")?.[1] ?? "";
     const grant = grants.get(signIn);
-    return state.refused.has(signIn) || grant?.refresh === undefined || grant.key !== proofKey(request)
+    const live = !(state.refused.has(signIn) || grant?.refresh === undefined || grant.key !== proofKey(request));
+    if (live && pathname === "/xrpc/com.atproto.space.listSpaces") {
+      if (state.spaces !== undefined) return state.spaces();
+      return state.scope.includes(PRIVATE_SPACE) ? json({ spaces: [] }) : json({ error: "ScopeMissingError" }, 403);
+    }
+    return !live
       ? json({ error: "InvalidToken" }, 401, { "www-authenticate": 'DPoP error="invalid_token"' })
       : json({ did, handle: "alice.pds-test.dev", active: true });
   };
@@ -127,5 +152,9 @@ export function standInServer() {
 }
 
 export const identity = identityOver({
-  fetch: plcAnswering((asked) => (asked === did ? didDocument(did, PDS) : undefined)),
+  fetch: plcAnswering((asked) => (asked === did || asked === otherDid ? didDocument(asked, PDS) : undefined)),
 });
+
+/** What the library throws for a callback whose state it does not know. */
+export const unknownState = (query: URLSearchParams): Error =>
+  new OAuthCallbackError(query, "Unknown authorization session");

@@ -83,6 +83,9 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit): Promise<b
   return written.length > 0;
 }
 
+/** The account's lock, before any row of theirs: an erasure takes it first too, and then deletes the rows. */
+const holdAccount = (tx: Tx, did: string) => tx.execute(sql`SELECT app.hold_account(${did})`);
+
 /** `writeRecord` for a main page; a change of who may see it is queued for the page job in the same transaction. */
 async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit): Promise<void> {
   if (limit) await within(limit, tx);
@@ -151,6 +154,7 @@ export function createIndexWriter(pool: Pool) {
         .for("share");
       if (mine === undefined) throw new ReaderReplacedError();
       if (event.type === "record") {
+        await holdAccount(tx, event.did);
         await (isMainPage(event.collection, event.rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
         return;
       }
@@ -166,6 +170,18 @@ export function createIndexWriter(pool: Pool) {
       if (event.status === "deleted") await tx.delete(appviewRecord).where(eq(appviewRecord.did, event.did));
     });
   return {
+    /**
+     * Has the page job look at the main page of `did` at once, also when a try at it is running or it waits for a later
+     * one: an event of that account cannot be stored, and what comes after it, a page made private included, waits with
+     * Tap. The tries so far still count. The caller spaces its doubts (wiring/index-reader.ts), which bounds the looks.
+     */
+    async doubt(did: string): Promise<void> {
+      await db.execute(sql`
+        INSERT INTO appview.page_change (did)
+        SELECT ${did} WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`);
+    },
+
     /**
      * Begins a reader's turn, once the last write of the one before has landed. `apply` stores events until the next
      * turn. `held` says whether this process still holds the channel's lock. It is asked after the current turn was
@@ -305,6 +321,7 @@ export function createIndexWriter(pool: Pool) {
       const some = async (after: RecordKey | undefined): Promise<RecordKey | undefined> => {
         const changed = { removed: 0, corrected: 0 };
         const last = await transactionWithin(db, limit, async (tx) => {
+          await holdAccount(tx, did);
           const rows = await tx
             .select({
               collection: appviewRecord.collection,

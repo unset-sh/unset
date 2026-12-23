@@ -10,10 +10,11 @@ predates one process per run, so staging does not yet run what this page describ
 
 ## What runs a call
 
-The API reads a plugin's package from the package store (RustFS bucket `plugin-packages`), each file by the SHA-256 of
-its bytes, and refuses bytes that do not match. It opens one WebSocket to the runner for the run and sends the bundled
-backend module and the input. Each call the plugin makes to Core comes back on that socket as an operation and its
-input, numbered, and Core's answer goes out on it. The outcome is the last message.
+The API reads a plugin's package from its own image (`PLUGIN_SOURCE=bundle`, as on both stagings) or from the package
+store (RustFS bucket `plugin-packages`), each file by the SHA-256 of its bytes, and refuses bytes that do not match. It
+opens one WebSocket to the runner for the run and sends the bundled backend module and the input. Each call the plugin
+makes to Core comes back on that socket as an operation and its input, numbered, and Core's answer goes out on it. The
+outcome is the last message.
 
 The socket is what authenticates a call. The API opened it for one run and keeps, in its own memory, who that run acts
 for, the operations granted when it began, its deadline and its call count. No message can name a run, a member or a

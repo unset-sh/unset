@@ -144,6 +144,34 @@ test("an entry about a member is named by who has the handle now, and by the DID
   for (verdict of unproven) expect(await topics(), verdict.status).toEqual(new Set([former, long]));
 });
 
+test("one that could not be stored says so, so that whoever sent it can try again", async () => {
+  const [about, reader] = [`did:plc:${"5".repeat(24)}` as Did, `did:plc:${"6".repeat(24)}` as Did];
+  const userId = await userOf(reader);
+  const store = createNotificationStore(backend);
+  const lines: string[] = [];
+  let away = true;
+  const { tell } = graphNotices({
+    log: createLogger({ service: "api", commit: "test", env: "test", write: (line) => void lines.push(line) }),
+    memberUser: async () => userId,
+    identity: { handleOf: async () => ({ status: "invalid" }) },
+    settings: { wants: async () => true },
+    store: {
+      ...store,
+      insertUnder: async (...entry) => {
+        if (away) throw new Error("postgres is away");
+        return store.insertUnder(...entry);
+      },
+    },
+  });
+  await expect(tell(reader, "new_follower", about, "first")).rejects.toThrow("postgres is away");
+  expect(lines.join()).toContain("graph.tell_failed");
+  away = false;
+  await tell(reader, "new_follower", about, "first");
+  // Told already is told.
+  await tell(reader, "new_follower", about, "first");
+  expect(await backend`SELECT about FROM app.notification WHERE user_id = ${userId}`).toHaveLength(1);
+});
+
 describe("a notice held up while the member's settings are read", () => {
   const [about, reader] = [`did:plc:${"j".repeat(24)}` as Did, `did:plc:${"k".repeat(24)}` as Did];
   let readerId: string;

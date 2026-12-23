@@ -19,6 +19,12 @@ import { wireTabLease } from "./communities.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 
+/** Nobody knows a server as ours, so nobody has to leave places for it. */
+const NO_SHARE = {
+  config: { SIGN_UP_SERVER: undefined },
+  identity: { pdsOf: async () => new URL("https://pds.example") },
+};
+
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 const ADA = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const BEA = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -38,7 +44,7 @@ beforeAll(async () => {
   cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience, `${GROUP} public`));
   // One after the other: the first gives the role its password for this run.
   const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
-  leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool }));
+  leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool, ...NO_SHARE }));
 }, 60_000);
 afterAll(() => postgres?.stop());
 

@@ -1,4 +1,4 @@
-// What the client asks for and what a sign-in must have been granted.
+// What the client asks for.
 import { describe, expect, test } from "bun:test";
 import { isAtprotoOauthScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
 import { sh } from "@unset-sh/lexicons";
@@ -6,16 +6,16 @@ import {
   ACCOUNT_EMAIL_SCOPE,
   allowsFence,
   allowsKeyCopy,
-  grantCovers,
+  COMING_SPACE_SCOPES,
+  UNDECIDED_SCOPES,
   GRAPH_DECLARATION_SCOPE,
-  PICTURE_SCOPES,
+  PRIVATE_SPACE,
   PLUGIN_SPACES_SCOPE,
   REPORT_SCOPE,
   GROUP_FOUNDING_SCOPES,
   GROUP_MEMBER_SCOPES,
   SCOPE,
   SPACES_SCOPE,
-  STYLE_SCOPE,
 } from "./scopes.ts";
 
 describe("scopes", () => {
@@ -107,40 +107,80 @@ describe("scopes", () => {
         { action: "read" },
       ),
     ).toBe(false);
-    expect(
-      grantCovers(
-        SCOPE.split(" ")
-          .filter((scope) => !scope.startsWith("space:"))
-          .join(" "),
-      ),
-    ).toEqual({ ok: true });
   });
 
-  test("grantCovers_what_we_ask_for", () => {
-    expect(grantCovers(SCOPE)).toEqual({ ok: true });
+  test("the_shared_bookmark_and_the_settings_record_may_be_written_in_the_private_space_and_nowhere_else", () => {
+    const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const permissions = new ScopePermissions(SCOPE.split(" "));
+    for (const collection of ["community.lexicon.bookmarks.bookmark", "sh.unset.preferences"] as const) {
+      expect(permissions.allowsRepo({ collection, action: "create" })).toBe(false);
+      for (const scope of SPACES_SCOPE.split(" ")) {
+        const grant = SpacePermission.fromString(scope)?.withResolvedAuthority(self);
+        if (!grant) throw new Error("Invalid space scope");
+        const target = { authority: self, spaceType: grant.spaceType, skey: "self" } as const;
+        expect(new ScopePermissions(grant.toString()).allowsSpace(target, { action: "create", collection })).toBe(
+          grant.spaceType === PRIVATE_SPACE,
+        );
+      }
+    }
   });
 
-  test("grantCovers_missing_atproto_and_writes", () => {
-    expect(grantCovers("repo:sh.unset.actor.profile?action=create")).toEqual({
-      ok: false,
-      missing: [
-        "atproto",
-        "repo:sh.unset.actor.profile?action=update",
-        "repo:sh.unset.actor.profile?action=delete",
-        ...["create", "update", "delete"].map((action) => `repo:sh.unset.actor.page?action=${action}`),
-        ...["create", "update", "delete"].map((action) => `repo:sh.unset.card?action=${action}`),
-      ],
+  describe("what is asked for before anything uses it", () => {
+    const self = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    type Nsid = `${string}.${string}.${string}`;
+    /** The actions these grants allow on `collection`, in a space of the member's own and of someone else's. */
+    const allowed = (spaceType: Nsid, collection: Nsid, skey = "self") => {
+      const permissions = new ScopePermissions(
+        [...COMING_SPACE_SCOPES, PLUGIN_SPACES_SCOPE].map((scope) => {
+          const grant = SpacePermission.fromString(scope);
+          if (!grant) throw new Error("Invalid space scope");
+          return grant.withResolvedAuthority(self).toString();
+        }),
+      );
+      const may = (authority: typeof self | typeof other) => [
+        ...(permissions.allowsSpace({ authority, spaceType, skey }, { action: "read" }) ? ["read"] : []),
+        ...(["create", "update", "delete"] as const).filter((action) =>
+          permissions.allowsSpace({ authority, spaceType, skey }, { action, collection }),
+        ),
+      ];
+      return { own: may(self), others: may(other) };
+    };
+
+    test("friend requests and their answers: left in others' inboxes, read in one's own", () => {
+      const inbox = "sh.unset.space.inbox";
+      // The grant for others' inboxes names no owner, so it counts for the member's own too.
+      expect(allowed(inbox, "sh.unset.friendship.request")).toEqual({
+        own: ["read", "create", "delete"],
+        others: ["create", "delete"],
+      });
+      expect(allowed(inbox, "sh.unset.friendship.response")).toEqual({
+        own: ["read", "create", "update", "delete"],
+        others: ["create", "update", "delete"],
+      });
+      expect(allowed(inbox, "sh.unset.card").others).toEqual([]);
     });
-  });
 
-  test("grantCovers_a_grant_from_before_the_page_and_cards_as_missing_them", () => {
-    // A member who signed in when only the profile was asked for consents again for the page and the cards.
-    expect(grantCovers("atproto repo:sh.unset.actor.profile")).toMatchObject({
-      ok: false,
-      missing: expect.arrayContaining([
-        "repo:sh.unset.actor.page?action=update",
-        "repo:sh.unset.card?action=create",
-      ]) as string[],
+    test("a plugin's values: in the member's own space for that plugin, whatever its key", () => {
+      const key = "notes:did:plc:cccccccccccccccccccccccc";
+      for (const collection of ["sh.unset.plugin.value", "sh.unset.fence"] as const)
+        expect(allowed("sh.unset.space.plugin", collection, key)).toEqual({
+          own: ["read", "create", "update", "delete"],
+          others: [],
+        });
+      expect(allowed("sh.unset.space.plugin", "sh.unset.card", key).own).toEqual(["read"]);
+    });
+
+    test("what is not decided yet can be granted, and is not asked for", () => {
+      expect(UNDECIDED_SCOPES.filter((token) => !isAtprotoOauthScope(token))).toEqual([]);
+      const asked = SCOPE.split(" ");
+      expect(UNDECIDED_SCOPES.filter((token) => asked.includes(token))).toEqual([]);
+      const permissions = new ScopePermissions(asked);
+      expect(permissions.allowsRpc({ aud: "did:web:host.example", lxm: "org.atgrp.listJoinRequests" })).toBe(false);
+      const list = { authority: other, spaceType: "org.atgrp.members", skey: "self" } as const;
+      expect(permissions.allowsSpace(list, { action: "create", collection: "org.atgrp.confirmation" })).toBe(false);
+      const inbox = { authority: other, spaceType: "sh.unset.space.inbox", skey: "self" } as const;
+      expect(permissions.allowsSpace(inbox, { action: "read_self" })).toBe(false);
     });
   });
 
@@ -149,7 +189,7 @@ describe("scopes", () => {
       "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
-        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ` +
+        `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${COMING_SPACE_SCOPES.join(" ")} ` +
         `${PLUGIN_SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
         `${REPORT_SCOPE} ${GROUP_FOUNDING_SCOPES.join(" ")} ${GROUP_MEMBER_SCOPES.join(" ")}`,
     );
@@ -188,15 +228,11 @@ describe("scopes", () => {
     expect(allowsKeyCopy("")).toBe(false);
   });
 
-  test("the declaration and public list copies are asked for and do not invalidate older sessions", () => {
+  test("the declaration and public list copies are asked for", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
     expect(permissions.allowsRepo({ collection: "sh.unset.graph.declaration", action: "create" })).toBe(true);
     expect(permissions.allowsRepo({ collection: "sh.unset.graph.friend", action: "create" })).toBe(true);
     expect(permissions.allowsRepo({ collection: "sh.unset.graph.block", action: "create" })).toBe(false);
-    const older = SCOPE.replace(GRAPH_DECLARATION_SCOPE, "")
-      .replace("repo:sh.unset.graph.follow", "")
-      .replace("repo:sh.unset.graph.friend", "");
-    expect(grantCovers(older)).toEqual({ ok: true });
   });
 
   test("the_report_scope_allows_createReport_to_any_service_and_no_other_call", () => {
@@ -212,7 +248,6 @@ describe("scopes", () => {
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.redeemAdmission" })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.provisionGroup" })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deleteGroup" })).toBe(false);
-    expect(grantCovers(SCOPE.replace(` ${GROUP_FOUNDING_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
   test("the_member_scopes_allow_joining_leaving_reading_and_answering_requests_but_not_running_groups", () => {
@@ -228,7 +263,6 @@ describe("scopes", () => {
     ])
       expect(permissions.allowsRpc({ aud, lxm })).toBe(true);
     expect(permissions.allowsRpc({ aud, lxm: "org.atgrp.internal.deactivateGroup" })).toBe(false);
-    expect(grantCovers(SCOPE.replace(` ${GROUP_MEMBER_SCOPES.join(" ")}`, ""))).toEqual({ ok: true });
   });
 
   test("the_email_scope_reads_the_email_and_changes_nothing", () => {
@@ -239,15 +273,6 @@ describe("scopes", () => {
     expect(permissions.allowsAccount({ attr: "repo", action: "read" })).toBe(false);
   });
 
-  test("grantCovers_a_grant_from_before_the_email_scope", () => {
-    // Asked for, not required: a session granted before it was asked for still starts, and its email reads as unknown.
-    const before = SCOPE.split(" ")
-      .filter((token) => token !== ACCOUNT_EMAIL_SCOPE)
-      .join(" ");
-    expect(new ScopePermissions(before.split(" ")).allowsAccount({ attr: "email", action: "read" })).toBe(false);
-    expect(grantCovers(before)).toEqual({ ok: true });
-  });
-
   test("the_blob_scopes_allow_webp_uploads_and_no_other_picture", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
     expect(permissions.allowsBlob({ mime: "image/png" })).toBe(false);
@@ -256,34 +281,9 @@ describe("scopes", () => {
     expect(permissions.allowsRepo({ collection: "sh.unset.embed.image", action: "create" })).toBe(true);
   });
 
-  test("grantCovers_a_grant_from_before_the_picture_scopes_and_one_with_the_png_scope_no_longer_asked_for", () => {
-    // Pictures are optional: a session granted before they were asked for still starts. So does one whose grant is wider.
-    const before = SCOPE.split(" ")
-      .filter((token) => !(PICTURE_SCOPES as readonly string[]).includes(token))
-      .join(" ");
-    expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/webp" })).toBe(false);
-    expect(grantCovers(before)).toEqual({ ok: true });
-    expect(grantCovers(`${SCOPE} blob:image/png`)).toEqual({ ok: true });
-  });
-
-  test("the_style_scope_writes_the_style_record_and_a_grant_from_before_it_still_starts", () => {
+  test("the_style_scope_writes_the_style_record", () => {
     expect(
       new ScopePermissions(SCOPE.split(" ")).allowsRepo({ collection: "sh.unset.actor.style", action: "update" }),
     ).toBe(true);
-    const before = SCOPE.split(" ")
-      .filter((token) => token !== STYLE_SCOPE)
-      .join(" ");
-    expect(grantCovers(before)).toEqual({ ok: true });
-  });
-
-  test("grantCovers_a_wider_grant_from_before_the_trim", () => {
-    // A session that was granted the library and gallery collections too still starts: coverage needs at least this.
-    const wider = `${SCOPE} repo:sh.unset.embed.image repo:sh.unset.gallery`;
-    expect(grantCovers(wider)).toEqual({ ok: true });
-  });
-
-  test("grantCovers_another_collection_grants_nothing", () => {
-    expect(grantCovers("atproto repo:app.bsky.feed.post")).toMatchObject({ ok: false });
-    expect(grantCovers("")).toMatchObject({ ok: false });
   });
 });

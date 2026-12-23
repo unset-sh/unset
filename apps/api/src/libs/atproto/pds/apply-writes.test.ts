@@ -31,7 +31,7 @@ function pds(answer: unknown, status = 200) {
       }),
     },
     attempt: (use) => use(),
-    endSessions: async () => undefined,
+    forgetGrant: async () => undefined,
     tokenSetRemains: async () => true,
     log: { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined },
   });

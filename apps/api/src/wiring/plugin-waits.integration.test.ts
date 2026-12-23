@@ -4,7 +4,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import type { SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { keyOfSet } from "../libs/atproto/oauth/oauth-client.ts";
@@ -37,7 +37,7 @@ const SLOW = ["b", "c", "d", "e", "f"].map(member);
 const ME = member("a");
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 
 /** The object store, with nothing in it. */
 const store = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { status: 404 }) });
@@ -124,7 +124,7 @@ function api() {
     signInLock: createSignInLock({
       store: { ...sessionStore, keyOf: keyOfSet },
       lock: createRequestLock({ pool: pools.lockPool, log: silent }),
-      turn: createSignInTurn({ pool: pools.signInLockPool, log: silent }, { pool: pools.lockPool, log: silent }),
+      turn: createSignInTurn({ pool: pools.lockPool, log: silent }),
     }),
     groupGrantEnds: { retire: async () => undefined },
     identity: { forget: () => undefined },

@@ -1,26 +1,35 @@
-// Test support for account-leaving.integration.test.ts: one copy of the API as far as signing in and deleting an
+// Test support for account-leaving.integration.test.ts and sign-in-routes.integration.test.ts: one copy of the API as far as signing in and deleting an
 // account go, over real Postgres. It can stop dead after a step of a deletion, as a killed process does: that step is
 // done, nothing after it runs, and its connections and locks are gone. The systems outside unset stand in and outlive it.
 import { Secret } from "@unset-sh/server-kit";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
-import { createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
+import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
-import { createAccounts, createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
-import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
+import { createAccounts, createAuth, createAuthDatabase, createPasskeys, createSessions } from "../libs/auth/index.ts";
+import {
+  createErasureRetry,
+  createSessionsEnd,
+  createSignUpSweep,
+  createUserErasure,
+} from "../libs/auth/user-erasure.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { createProfileLevels } from "../libs/postgres/authorizer.ts";
+import type { standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
 import { type ErasureStep, eraseMember, type MemberRows } from "../modules/account/erasure.ts";
 import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { grantOver, memberGrants } from "./test-member-grants.ts";
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 /** What every copy logged, a line each. */
 export const logged: string[] = [];
 const log = createLogger({
@@ -30,19 +39,27 @@ const log = createLogger({
   write: (line) => void logged.push(line),
 });
 
+export const AUTH_SECRET = "s".repeat(48);
+/** The browser's nonce. */
+const NONCE = `${"A".repeat(42)}Q`;
+
 /** Who each system outside unset still knows. */
 export const outside = {
   matrix: new Set<Did>(),
   communities: new Set<Did>(),
   plugins: new Set<Did>(),
   pds: new Set<Did>(),
-  permissions: new Set<Did>(),
 };
 
-export async function startAccountApi(postgres: TestPostgres, database: string, stopAfter?: ErasureStep) {
+/** With `server`, sign-ins go through the OAuth library to that stand-in; without it, a callback names its account. */
+export async function startAccountApi(
+  postgres: TestPostgres,
+  database: string,
+  stopAfter?: ErasureStep,
+  server?: ReturnType<typeof standInServer>,
+) {
   const backend = await postgres.connectAs(database, "backend");
   const locks = await postgres.connectAs(database, "backend");
-  const turns = await postgres.connectAs(database, "backend");
   const authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
@@ -60,40 +77,43 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
       return new Promise<never>(() => undefined);
     };
 
-  const signInLock = createSignInLock({
+  const members =
+    server === undefined
+      ? undefined
+      : await memberGrants({ pool: backend, lockPool: locks }, server, undefined, sealer, undefined, log);
+  const namedLock = createSignInLock({
     store: { ...createOAuthSessionStore<SavedSession>({ pool: backend, sealer, log }), keyOf: keyOfSet },
     lock: createRequestLock({ pool: locks, log }),
-    turn: createSignInTurn({ pool: turns, log }, { pool: locks, log }),
+    turn: createSignInTurn({ pool: locks, log }),
   });
-  const real = createGrant({
-    client: {
-      revoke: async (did: Did) => {
-        outside.pds.delete(did);
-        await signInLock.tokenSets.del(did);
-      },
-    } as never,
-    dropTokenSet: (did) => signInLock.tokenSets.del(did),
-    scopes: signInLock,
+  const signInLock = members?.signInLock ?? namedLock;
+  /** The server vouches for the DID the callback names, with a grant of its own for each sign-in. */
+  const namedGrant = createGrant({
+    client: {} as never,
+    // Each sign-in starts as its answer comes.
+    pending: async () => {
+      const [clock] = (await backend`SELECT clock_timestamp()::text AS at`) as { at: string }[];
+      return JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: clock?.at });
+    },
+    exchange: (query) => {
+      const did = parseDid(query.get("sub") ?? "");
+      if (did === null) return Promise.reject(new Error("no account named"));
+      outside.pds.add(did);
+      const saved = { authMethod: { method: "none" }, tokenSet: { sub: did } } as unknown as SavedSession;
+      const fetchHandler = () => Promise.reject(new Error("not asked"));
+      return Promise.resolve({ did, saved: () => saved, fetchHandler, end: () => Promise.resolve() });
+    },
+    endSaved: (did) => {
+      outside.pds.delete(did);
+      return Promise.resolve();
+    },
+    replaced: createReplacedGrantStore<SavedSession>({ pool: backend, sealer, log }),
+    askForSpaces: () => Promise.resolve("allowed"),
+    scopes: namedLock,
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,
   });
-  const grant: Grant = {
-    ...real,
-    async finish(query) {
-      const did = parseDid(query.get("sub") ?? "");
-      if (did === null) return { ok: false, reason: "expired" } as const;
-      outside.pds.add(did);
-      await signInLock.tokenSets.del(did);
-      await signInLock.tokenSets.set(did, {
-        authMethod: { method: "none" },
-        tokenSet: { sub: did },
-      } as unknown as SavedSession);
-      return { ok: true, did } as const;
-    },
-  };
-  const facts = {
-    forgetMember: step("facts", (did: Did) => void outside.permissions.delete(did)),
-  };
+  const grant = members === undefined ? namedGrant : grantOver(members, log);
   const erased = createErasedMembers(backend, { pool: locks, log }, signInLock.exclusive);
   const rows = createMemberRows(backend);
   const chatAccounts = createChatAccountStore(backend);
@@ -109,12 +129,13 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
         forgetPlugins: step("plugins", (did: Did) => void outside.plugins.delete(did)),
         rows: { forget: step("rows", (member: Parameters<MemberRows["forget"]>[0]) => rows.forget(member)) },
         erased: {
-          begin: step("start", (did: Did) => erased.begin(did)),
+          begin: step("start", (...asked: Parameters<typeof erased.begin>) => erased.begin(...asked)),
           onRecord: (did, erasure) => erased.onRecord(did, erasure),
         },
         stillAlone: signInLock.stillHeld,
+        endSessions: createSessionsEnd(authDatabase),
         endGrant: step("grant", (did: Did, deadline: AbortSignal) => grant.end(did, deadline)),
-        facts,
+        facts: { forgetMember: step("facts", (did: Did) => createProfileLevels(backend).forgetMember(did)) },
       },
       member,
       deadline,
@@ -122,7 +143,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   );
   const auth = createAuth({
     database: authDatabase,
-    secret: new Secret("s".repeat(48)),
+    secret: new Secret(AUTH_SECRET),
     webOrigin: "https://web.test",
     grant,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
@@ -142,9 +163,12 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   return {
     backend,
     erased,
+    sessions,
+    accounts,
+    passkeys: createPasskeys(auth, (_userId, work) => work()),
     /** Signs `did` in on one more browser; its token, or null when the sign-in is refused. */
     async signIn(did: Did): Promise<string | null> {
-      const result = await sessions.complete(`code=c&state=s&sub=${did}`, `${"A".repeat(42)}Q`, undefined, undefined);
+      const result = await sessions.complete(`code=c&state=s&sub=${did}`, NONCE, undefined, undefined);
       return result.ok ? result.sessionToken : null;
     },
     /** Who `token` is signed in as; null when its session is refused. */
@@ -168,12 +192,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     stopped: stopped.promise,
     /** Its connections close at once, whatever they were doing. */
     async kill() {
-      await Promise.all([
-        backend.close({ timeout: 0 }),
-        locks.close({ timeout: 0 }),
-        turns.close({ timeout: 0 }),
-        authDatabase.close(),
-      ]);
+      await Promise.all([backend.close({ timeout: 0 }), locks.close({ timeout: 0 }), authDatabase.close()]);
     },
   };
 }

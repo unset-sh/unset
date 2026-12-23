@@ -331,6 +331,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // Anyone may read it. Like every page in the shell it runs the shell's script (group `app`) and reads the session, so
   // the shell shows the right controls.
   "/(app)/signed-out": { group: "app", limit: "default", session: "optional" },
+  "/.well-known/atproto-did": { group: "static", limit: "default" },
   "/.well-known/did.json": { group: "static", limit: "default" },
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
@@ -409,6 +410,15 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   // Reads this browser's own Strict cookie, so it is private and never stored. No script: a meta refresh and a link.
   // The load sets the private cache header, because a public group does not.
   "/login/continue": { group: "public", limit: "default" },
+  // A signed-in member whose own server ended unset's access starts a new grant here. It asks nothing of that server
+  // before the press. `onboarding`: the email gate would send them to a check that needs the grant.
+  "/login/reconnect": {
+    group: "public",
+    limit: "default",
+    writeLimit: "signInAgain",
+    maxBody: 1024,
+    session: "onboarding",
+  },
   // "Create an account" on the sign-in form: a POST at the sign-in limit, like the form's own.
   "/login/create": {
     group: "public",

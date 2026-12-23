@@ -1,6 +1,9 @@
 // Communities on the group host (Atmosphere Groups): founding, the directory, membership, tabs and join forms, the
 // community pictures, and the notices their admins and members get. Without the group host's URL or unset's service
 // identity, each is absent and the routes answer that communities are off.
+import { fetchInTime } from "../shared/change-time.ts";
+import { askerNow } from "../shared/identity/asker.ts";
+import { memberTurns, type TurnStores } from "./member-turns.ts";
 import { savedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { GROUP_SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
@@ -29,7 +32,7 @@ import { communitySource } from "../modules/preferences/notification-settings/se
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
-import { LockNamespace, lockOn, REQUEST_QUEUE_MS } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import { createUnsavedGrantEnd, endingGrants } from "./group-grant-ends.ts";
@@ -45,6 +48,8 @@ export function wireCommunities(
   const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, groupGrantEnds } = stores;
   const { memberUser, notificationStore, identity } = stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
+  const hostFetch = fetchInTime(libraryFetch(guard));
+  const tabLease = wireTabLease(stores);
   const hosted =
     config.GROUP_HOST_URL === undefined
       ? undefined
@@ -62,7 +67,7 @@ export function wireCommunities(
           scope: GROUP_SCOPE,
           saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
           endGrant: (session) => endUnsaved(endedGrantOf(savedSession(session))),
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
           log,
         });
   const communityDirectory =
@@ -76,7 +81,7 @@ export function wireCommunities(
           did: groupHostDid,
           hosted,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
         });
   const actAsGroup =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -86,9 +91,8 @@ export function wireCommunities(
           did: groupHostDid,
           client,
           pdsCall,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
         });
-  const tabLease = wireTabLease(stores);
   const communityMembership =
     config.GROUP_HOST_URL === undefined ||
     groupHostDid === undefined ||
@@ -102,7 +106,7 @@ export function wireCommunities(
             hosted,
             pdsCall,
             asGroup: actAsGroup,
-            fetch: libraryFetch(guard),
+            fetch: hostFetch,
             stillHeld: tabLease.stillHeld,
           }),
           { log, ends: groupGrantEnds },
@@ -115,7 +119,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
         });
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -124,7 +128,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           pdsCall,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
           asGroup: actAsGroup,
           stillHeld: tabLease.stillHeld,
         });
@@ -138,7 +142,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
           asGroup: actAsGroup,
         });
   const communityImages =
@@ -155,7 +159,7 @@ export function wireCommunities(
           identity: serviceIdentity,
           pdsCall,
           asGroup: actAsGroup,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });
   const communityAvatars =
@@ -169,7 +173,7 @@ export function wireCommunities(
           did: groupHostDid,
           hosted,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard),
+          fetch: hostFetch,
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
           avatar: screenedAvatar,
         });
@@ -209,7 +213,7 @@ export function wireCommunities(
             url: new URL(config.GROUP_HOST_URL),
             did: groupHostDid,
             identity: serviceIdentity,
-            fetch: libraryFetch(guard),
+            fetch: hostFetch,
           }),
     routes: {
       ...(communityAvatars === undefined
@@ -251,9 +255,13 @@ export function wireCommunities(
  * One writer at a time for a community's tab, in every process. The group host takes a tab's writes without a version to
  * compare, so the lock is one that a paused process keeps.
  */
-export const wireTabLease = ({ log, memberServerLockPool }: Pick<Stores, "log" | "memberServerLockPool">) =>
+export const wireTabLease = (stores: TurnStores & Pick<Stores, "memberServerLockPool">) =>
   createPageLease(
-    lockOn({ pool: memberServerLockPool, log }, LockNamespace.pageAudience, { queueMs: REQUEST_QUEUE_MS }),
+    // The key names the community, so whoever saves is who asked. All tabs wait on one host, which leaves a place.
+    memberTurns(stores)(stores.memberServerLockPool, LockNamespace.pageAudience, { leaves: 1 }, () => {
+      const asker = askerNow();
+      return asker === undefined ? [] : [asker.did];
+    }),
   );
 
 /** What a member's inbox gets from a community. A failure is only logged. */
