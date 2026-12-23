@@ -36,6 +36,12 @@ So an AVIF may have at most 25 megapixels, which keeps about a fifth of the limi
 other formats may have 70. Some of the largest AVIF grids do not finish within the time limit on half a core and are
 answered `failed`. Measure again when sharp or libvips changes.
 
+With the API in front, six members each sending a 70 megapixel JPEG of about 30 MB at once, until every one is a draft,
+took the API to between 632 and 954 MB of its 1 GiB and this service to between 248 and 340 MB (arm64, both under staging's
+limits without swap). The API converts two at a time (`UPLOADS_AT_ONCE`). In the twelve runs with
+counted answers it came above 900 MB only when four or more pictures had been refused as busy and sent again.
+`deploy/test/image-worker/uploads.test.ts` repeats it and fails above 85% of either limit.
+
 ## Perceptual hash (`src/pdq.ts`)
 
 Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
