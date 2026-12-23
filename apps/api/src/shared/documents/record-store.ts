@@ -84,7 +84,8 @@ export function createVersionedRecord<R extends StoredFields, F extends string =
   };
 }
 
-const sameFields = (existing: unknown, record: StoredFields, fields: readonly string[]) =>
+/** Whether `existing` already holds what `record` gives each of `fields`. */
+export const sameFields = (existing: unknown, record: StoredFields, fields: readonly string[]) =>
   typeof existing === "object" &&
   existing !== null &&
   fields.every((field) => isDeepStrictEqual((existing as StoredFields)[field], record[field]));

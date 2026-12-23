@@ -1,10 +1,10 @@
-// The style routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/style.json).
+// The style routes' request and response schemas (docs/protocol/style.md).
 import { t } from "elysia";
 import { Problem } from "../../../shared/http/problem.ts";
 import { CidOrNew } from "../../../shared/http/document-schema.ts";
 import { closed, styleFields } from "../../../shared/http/schema.ts";
 
-/** The caller's own look and its version: the record's CID, empty while there is no record. */
+/** The caller's own look and its version: the look's CID, empty while there is none. */
 export const OwnStyle = closed({ ...styleFields, cid: CidOrNew });
 /** The version the edit was chosen over, and the fields it changes, at least one. */
 export const StyleEditBody = closed(
