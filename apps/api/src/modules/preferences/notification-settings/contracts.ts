@@ -26,14 +26,18 @@ export type Change = {
 /** The member whose choices these are: their server is asked by DID, what is held here is kept by user id. */
 export type Member = { readonly did: Did; readonly userId: string };
 
+/** A sender hidden here, and the request that hid it. */
+export type Hold = { readonly source: Source; readonly by: string };
+
 /** The choices as last read, and what was hidden here since. */
 export type HeldChoices = {
   /** Null until the record was read once. */
   readonly settings: Settings | null;
   /** Hidden here; the record does not say so yet. */
   readonly muted: readonly Source[];
-  /** The requests that hid them. */
-  readonly requests: readonly string[];
+  readonly holds: readonly Hold[];
+  /** How often a sender was hidden here. More than before means that someone hid one since. */
+  readonly hides: number;
   /** The record should be read again, and the member's server may be asked. */
   readonly due: boolean;
   readonly version: number;
@@ -44,9 +48,10 @@ export type ChoicesStore = {
   readonly of: (userId: string) => Promise<HeldChoices>;
   /**
    * Hides `sources` from now on for the request `by`, until a save that found it here is `saved`, or `by` takes them
-   * back. A sender stays hidden while any request holds it. Throws for a user who is gone.
+   * back. A sender stays hidden while any request holds it. Answers `hides` with this one counted. Throws for a user who
+   * is gone.
    */
-  readonly mute: (userId: string, sources: readonly Source[], by: string) => Promise<void>;
+  readonly mute: (userId: string, sources: readonly Source[], by: string) => Promise<number>;
   /** Takes back what `by` hid: its save was refused. */
   readonly unmute: (userId: string, by: string) => Promise<void>;
   /**
@@ -54,8 +59,8 @@ export type ChoicesStore = {
    * back; earlier requests need not hold the same senders any longer.
    */
   readonly wait: (userId: string, by: string) => Promise<void>;
-  /** What a save wrote, with the `requests` it found here as it began: what came since is not in it, and stays. */
-  readonly saved: (userId: string, settings: Settings, requests: readonly string[]) => Promise<void>;
+  /** What a save wrote, which ends the holds it found here and settled: what came since is not in it, and stays. */
+  readonly saved: (userId: string, settings: Settings, settled: readonly Hold[]) => Promise<void>;
   /** What a read found, kept only while `version` is still the one held as it began. */
   readonly read: (userId: string, settings: Settings, version: number) => Promise<void>;
   readonly failed: (userId: string) => Promise<void>;

@@ -37,6 +37,9 @@ beforeEach(async () => {
 });
 const admin = (text: string) => postgres.sql(database, text);
 
+/** Runs once, before the next save has its turn. */
+const turns = { before: async () => {} };
+
 /** The member's server: one record, which may be refused, away, or changed by another app as unset writes. */
 function server(record: unknown = null) {
   const at = {
@@ -77,7 +80,12 @@ function server(record: unknown = null) {
       },
     },
     choices: createNotificationChoices(pool),
-    serialize: (_did, work) => work(),
+    serialize: async (_did, work) => {
+      const { before } = turns;
+      turns.before = async () => {};
+      await before();
+      return await work();
+    },
     watch: async (did) => void watched.push(did),
     now: () => "2026-12-22T00:00:00.000Z",
   });
@@ -281,6 +289,103 @@ describe("hiding a sender", () => {
     expect(await store.dismissUpTo(me, shown.id)).toHaveLength(1);
     await save({ source: "people", show: true });
     expect(await list()).toMatchObject({ from: [ASKER] });
+  });
+});
+
+describe("a list that is full", () => {
+  const others = Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false }));
+  const pending = async (sources: readonly unknown[] = others) => {
+    const site = server({ sources });
+    await site.settings.get(me);
+    await site.follow(ASKER);
+    site.at.fails = "pds_unreachable";
+    expect(await site.save({ source: "people", show: false })).toMatchObject({ ok: true, saving: ["people"] });
+    site.at.fails = null;
+    expect(await site.list()).toMatchObject({ from: [] });
+    return site;
+  };
+
+  test.each([
+    ["shown", { source: "people", show: true }],
+    ["reset", { source: "people", reset: true }],
+    ["reset from what the page showed", { source: "people", reset: true, was: { show: false, badge: true } }],
+  ] as const)("lets one more, hidden while the server was away, be %s", async (_name, change) => {
+    for (const more of [0, 5]) {
+      const site = await pending([
+        ...others,
+        ...Array.from({ length: more }, (_, n) => ({ source: `plugin:q${n}`, show: false })),
+      ]);
+      expect(await site.save(change)).toMatchObject({ ok: true, saving: [] });
+      expect(await site.list()).toMatchObject({ from: [ASKER] });
+      expect((site.at.record as { sources: unknown[] }).sources).toHaveLength(500 + more);
+      await admin("DELETE FROM app.notification_choices; DELETE FROM app.notification");
+    }
+  });
+
+  test("keeps one more hidden and waiting, and everything else can be read and changed", async () => {
+    const { at, list, save, settings } = await pending();
+    expect(await settings.get(me)).toMatchObject({ ok: true, saving: ["people"] });
+    expect(await save({ source: "plugin:p1", badge: false })).toMatchObject({ ok: true, saving: ["people"] });
+    expect(at.record).toMatchObject({ sources: { 1: { source: "plugin:p1", badge: false } } });
+    await later(2);
+    const { reads } = at;
+    await list();
+    await list();
+    expect(at.reads).toBe(reads + 1);
+    // Room for it: it is saved with what made the room.
+    expect(await save({ source: "plugin:p1", reset: true })).toMatchObject({ ok: true, saving: [] });
+    expect((at.record as { sources: unknown[] }).sources).toContainEqual(expect.objectContaining({ source: "people" }));
+    expect(await list()).toMatchObject({ from: [] });
+  });
+
+  test("refuses one more while the server answers, and one it would not read back", async () => {
+    const { save } = server({ sources: others });
+    expect(await save({ source: "people", show: false })).toEqual({ ok: false, reason: "invalid_request" });
+    const over = server({ sources: [...others, { source: "people", badge: true }] });
+    expect(await over.save({ source: "people", show: false })).toEqual({ ok: false, reason: "invalid_request" });
+    expect(await over.save({ source: "plugin:p1", show: true })).toMatchObject({ ok: true });
+  });
+});
+
+describe("a hide that a later save ended", () => {
+  test("is not written once its turn comes, and what came with it is", async () => {
+    const { at, list, follow, save } = server();
+    await follow(ASKER);
+    const [reading, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    // The hide is noted, and its turn comes only after the other save: the test's `serialize` lets it wait here.
+    turns.before = async () => {
+      reading.resolve();
+      await go.promise;
+    };
+    const hide = save({ source: "people", show: false, badge: false }, { source: "communities", badge: false });
+    await reading.promise;
+    expect(await list()).toMatchObject({ from: [] });
+    expect(await save({ source: "people", show: true })).toMatchObject({ ok: true, saving: [] });
+    go.resolve();
+    expect(await hide).toMatchObject({ ok: true, saving: [] });
+    expect(await list()).toMatchObject({ from: [ASKER] });
+    expect(at.record).toMatchObject({
+      sources: [
+        { source: "people", show: true, badge: false },
+        { source: "communities", show: true, badge: false },
+      ],
+    });
+  });
+
+  test("but one that came after the save that shows it stays, and that save is told", async () => {
+    const { list, follow, save } = server();
+    await follow(ASKER);
+    const [arrived, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    turns.before = async () => {
+      arrived.resolve();
+      await go.promise;
+    };
+    const show = save({ source: "people", show: true });
+    await arrived.promise;
+    expect(await save({ source: "people", show: false })).toMatchObject({ ok: true });
+    go.resolve();
+    expect(await show).toEqual({ ok: false, reason: "conflict" });
+    expect(await list()).toMatchObject({ from: [] });
   });
 });
 

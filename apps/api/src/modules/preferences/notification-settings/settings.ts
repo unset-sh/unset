@@ -54,12 +54,12 @@ const entriesOf = (stored: unknown): readonly unknown[] => {
   return Array.isArray(sources) ? sources : [];
 };
 
-const sourceIn = (entry: unknown) => parseSource(fieldsOf(entry)["source"]);
+const sourceIn = (entry: unknown): Source | null => parseSource(fieldsOf(entry)["source"]);
 
-/** The settings a stored record (or null) holds, as the lexicon reads it: the first entry for a sender wins. */
-export function readSettings(stored: unknown): Settings {
+/** What `entries` choose: the first entry for a sender wins. */
+function settingsIn(entries: readonly unknown[]): Settings {
   const settings = new Map<Source, Choice>();
-  for (const entry of entriesOf(stored).slice(0, MAX_SOURCES)) {
+  for (const entry of entries) {
     const source = sourceIn(entry);
     if (source === null || settings.has(source)) continue;
     const { show, badge } = fieldsOf(entry);
@@ -68,31 +68,66 @@ export function readSettings(stored: unknown): Settings {
   return settings;
 }
 
-/**
- * The record to write over `existing` with `changes` applied, or null when a change names a sender the member cannot
- * change or the record would hold more senders than its lexicon allows. Every entry no change names stays as it was
- * written, and so do the fields this version does not know, since other apps write here too. What a change leaves out stays as it applies now, so a community taken
- * off the badge while all communities are hidden stays hidden. A choice stays the member's own when it equals the
- * default, until it is reset.
- */
-export function withChanges(existing: unknown, changes: readonly Change[], now: string) {
-  const before = readSettings(existing);
-  let sources = entriesOf(existing);
+/** The settings a stored record (or null) holds, as the lexicon reads it: no more senders than it allows. */
+export const readSettings = (stored: unknown): Settings => settingsIn(entriesOf(stored).slice(0, MAX_SOURCES));
+
+/** The entries of `sources` with `changes` applied, or null when one names a sender the member cannot change. */
+function entriesWith(sources: readonly unknown[], changes: readonly Change[]): readonly unknown[] | null {
+  const before = settingsIn(sources);
+  let after = sources;
   for (const change of changes) {
     const source = parseSource(change.source);
     if (source === null) return null;
     if (change.reset === true) {
-      sources = sources.filter((entry) => sourceIn(entry) !== source);
+      after = after.filter((entry) => sourceIn(entry) !== source);
       continue;
     }
     const applies = choiceFor(before, source);
     const choice = { show: change.show ?? applies.show, badge: change.badge ?? applies.badge };
     // The first entry for a sender is the one that counts.
-    const at = sources.findIndex((entry) => sourceIn(entry) === source);
-    sources =
-      at === -1 ? [...sources, { source, ...choice }] : sources.with(at, { ...fieldsOf(sources[at]), ...choice });
+    const at = after.findIndex((entry) => sourceIn(entry) === source);
+    after = at === -1 ? [...after, { source, ...choice }] : after.with(at, { ...fieldsOf(after[at]), ...choice });
   }
-  if (sources.length > MAX_SOURCES) return null;
+  return after;
+}
+
+/**
+ * The record to write over `existing` with the senders `waiting` to be hidden, and `changes` after them; or null when a
+ * change names a sender the member cannot change, or one whose choice would not be read back since the list is full.
+ * Every entry no change names stays as it was written, and so do the fields this version does not know, since other
+ * apps write here too. What a change leaves out stays as it applies now, so a community taken off the badge while all
+ * communities are hidden stays hidden. A choice stays the member's own when it equals the default, until it is reset.
+ * In a full list, what is new and says nothing is left out, and then those who wait: no change fails for them.
+ */
+export function withChanges(
+  existing: unknown,
+  changes: readonly Change[],
+  now: string,
+  waiting: readonly Source[] = [],
+) {
+  const before = entriesOf(existing);
+  const hidden = entriesWith(
+    before,
+    waiting.map((source) => ({ source, show: false })),
+  );
+  let sources = hidden && entriesWith(hidden, changes);
+  if (sources === null) return null;
+  const had = new Set<Source | null>(before.map(sourceIn));
+  const changed = new Set<Source | null>(changes.map(({ source }) => parseSource(source)));
+  const without = (source: Source) => (sources ?? []).filter((entry) => sourceIn(entry) !== source);
+  for (const source of changed) {
+    if (sources.length <= MAX_SOURCES) break;
+    if (source === null || had.has(source)) continue;
+    const other = without(source);
+    const [own, applies] = [choiceFor(settingsIn(sources), source), choiceFor(settingsIn(other), source)];
+    if (own.show === applies.show && own.badge === applies.badge) sources = other;
+  }
+  for (const source of waiting.toReversed()) {
+    if (sources.length <= MAX_SOURCES) break;
+    if (!had.has(source) && !changed.has(source)) sources = without(source);
+  }
+  if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
+  if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
   return { ...fieldsOf(existing), $type: SETTINGS_COLLECTION, sources, updatedAt: now };
 }
 
@@ -116,6 +151,11 @@ export function applied(settings: Settings | null, muted: readonly Source[]): Se
   for (const source of muted) now.set(source, { ...choiceFor(settings ?? new Map(), source), show: false });
   return now;
 }
+
+const isHide = ({ show, reset }: Change): boolean => show === false && reset !== true;
+const isLift = ({ show, reset }: Change): boolean => show === true || reset === true;
+/** What a change says besides hiding its sender. */
+const rest = ({ source, badge }: Change): Change[] => (badge === undefined ? [] : [{ source, badge }]);
 
 export type SettingsPorts = {
   readonly store: PrivateRecordStore;
@@ -147,17 +187,32 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
     void watch(did).catch(() => undefined);
   };
 
-  /** Writes `changes`, and with them what was hidden here before. */
-  const write = ({ did, userId }: Member, changes: readonly Change[]): Promise<SettingsSaved> =>
+  /**
+   * Writes `changes`, and with them what was hidden here before. For a save `asked` by a member, its place among the
+   * others is when it came and not when its turn did: a hide of its own that a later save ended is not written, and one
+   * that came since is not lifted.
+   */
+  const write = (
+    { did, userId }: Member,
+    asked: readonly Change[],
+    came?: { readonly request: string; readonly hides: number },
+  ): Promise<SettingsSaved> =>
     serialize(did, async () => {
-      const { muted, requests } = await choices.of(userId);
-      const all: readonly Change[] = [...muted.map((source) => ({ source, show: false })), ...changes];
+      const { muted, holds, hides } = await choices.of(userId);
+      const isEnded = ({ source }: Change) =>
+        !holds.some((hold) => hold.source === source && hold.by === came?.request);
+      const changes =
+        came === undefined
+          ? asked
+          : asked.flatMap((change) => (isHide(change) && isEnded(change) ? rest(change) : [change]));
+      const isOvertaken = (now: Settings, change: Change) =>
+        came !== undefined && hides > came.hides && isLift(change) && !choiceFor(now, change.source as Source).show;
       const changed = await changeRecord(store, did, {
         over: (existing) => {
-          const settled = withChanges(existing, all.slice(0, muted.length), now());
-          const record = settled && withChanges(settled, changes, now());
+          const record = withChanges(existing, changes, now(), muted);
           if (record === null) return "invalid";
-          if (changes.some((change) => isStale(readSettings(settled), change))) return "conflict";
+          const applies = applied(readSettings(existing), muted);
+          if (changes.some((change) => isStale(applies, change) || isOvertaken(applies, change))) return "conflict";
           return isSame(readSettings(existing), readSettings(record)) ? null : record;
         },
         touches: (existing) => {
@@ -168,7 +223,11 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
       if (!changed.ok) return changed;
       const settings = readSettings(changed.record);
       watched(did);
-      await choices.saved(userId, settings, requests);
+      // One the full list had no room for waits on.
+      const settled = holds.filter(
+        ({ source }) => settings.get(source)?.show === false || changes.some((change) => change.source === source),
+      );
+      await choices.saved(userId, settings, settled);
       const { muted: left } = await choices.of(userId);
       return { ok: true, settings: applied(settings, left), saving: left };
     });
@@ -177,7 +236,11 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
   const read = async (member: Member, held: HeldChoices): Promise<SettingsRead> => {
     if (held.muted.length > 0) {
       const saved = await write(member, []);
-      if (saved.ok) return saved;
+      if (saved.ok) {
+        // What still waits is not tried again on each notice.
+        if (saved.saving.length > 0) await choices.failed(member.userId);
+        return saved;
+      }
       await choices.failed(member.userId);
       return { ok: false, reason: refused(saved.reason) };
     }
@@ -232,11 +295,16 @@ export function createNotificationSettings({ store, choices, serialize, watch, n
      */
     async edit(member: Member, changes: readonly Change[]): Promise<SettingsSaved> {
       if (!changes.every(({ source }) => parseSource(source) !== null)) return { ok: false, reason: "invalid_request" };
-      const hiding = changes.filter(({ show, reset }) => show === false && reset !== true);
+      const hiding = changes.filter(isHide);
       const hides = [...new Set(hiding.map(({ source }) => source as Source))];
       const request = crypto.randomUUID();
-      if (hides.length > 0) await choices.mute(member.userId, hides, request);
-      const saved = await write(member, changes);
+      const came =
+        hides.length > 0
+          ? await choices.mute(member.userId, hides, request)
+          : changes.some(isLift)
+            ? (await choices.of(member.userId)).hides
+            : 0;
+      const saved = await write(member, changes, { request, hides: came });
       if (saved.ok || hides.length === 0) return saved;
       if (saved.reason !== "pds_unreachable") {
         await choices.unmute(member.userId, request);

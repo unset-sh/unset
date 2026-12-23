@@ -161,6 +161,8 @@ export const notificationChoices = app.table(
       .array()
       .notNull()
       .default(sql`'{}'`),
+    /** How often a sender was hidden here, so a save knows of one that came after it. */
+    hides: bigint("hides", { mode: "number" }).notNull().default(0),
     /** Counts what made an earlier read old, so one that began before it is not kept. */
     version: bigint("version", { mode: "number" }).notNull().default(0),
     /** When the record was read, or null once it is known to have changed since. */

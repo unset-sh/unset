@@ -106,6 +106,22 @@
       "row": {
         "schema": "app",
         "table": "notification_choices",
+        "name": "hides",
+        "type": "bigint",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "notification_choices",
         "name": "version",
         "type": "bigint",
         "typeSchema": null,

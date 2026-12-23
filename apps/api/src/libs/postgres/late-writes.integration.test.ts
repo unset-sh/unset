@@ -118,7 +118,7 @@ const WRITES: readonly Write[] = [
   { name: "what the account has seen", into: "app.notification_account_seen.user_id", before: noticeOf, write: seen },
   ...(
     [
-      ["a sender hidden", (held, userId) => held.mute(userId, ["people"], REQUEST)],
+      ["a sender hidden", (held, userId) => held.mute(userId, ["people"], REQUEST).then(() => {})],
       ["choices saved", (held, userId) => held.saved(userId, new Map(), [])],
       ["choices read", (held, userId) => held.read(userId, new Map(), 0)],
       ["choices that could not be read", (held, userId) => held.failed(userId)],
@@ -347,7 +347,7 @@ describe("someone who deleted their account and signed up again", () => {
     const store = createNotificationChoices(backend);
     await store.saved(now, new Map([["people", { show: false, badge: true }]]), []);
     await expect(store.mute(old, ["communities"], REQUEST)).rejects.toThrow("store.superseded");
-    await store.saved(old, new Map(), [REQUEST]);
+    await store.saved(old, new Map(), [{ source: "people", by: REQUEST }]);
     await store.unmute(old, REQUEST);
     expect(await store.of(old)).toMatchObject({ settings: null, muted: [] });
     expect((await store.of(now)).settings).toEqual(new Map([["people", { show: false, badge: true }]]));

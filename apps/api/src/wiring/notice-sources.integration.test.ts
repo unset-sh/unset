@@ -179,7 +179,7 @@ describe("hiding a sender", () => {
   test("while its notice is between the look at the settings and the write, lists and counts none of it", async () => {
     const { tell } = senders();
     await tell(ME, "new_follower", ASKER);
-    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["people"], REQUEST);
+    meanwhile = async () => void (await createNotificationChoices(pool).mute(viewer.userId, ["people"], REQUEST));
     await tell(ME, "new_follower", OTHER);
     expect(await list()).toEqual({ entries: [], unseen: 0 });
     // What came after is not kept, so showing the sender again brings back only what was there.
@@ -190,7 +190,7 @@ describe("hiding a sender", () => {
   test("keeps the plugin's earlier notice where a new one under its key would have taken its place", async () => {
     const { plugin } = senders();
     await plugin("one", "daily");
-    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["plugin:hello"], REQUEST);
+    meanwhile = async () => void (await createNotificationChoices(pool).mute(viewer.userId, ["plugin:hello"], REQUEST));
     expect(await plugin("two", "daily")).toBe("sent");
     await createNotificationChoices(pool).unmute(viewer.userId, REQUEST);
     expect((await list()).entries.map(({ text }) => text)).toEqual(["one"]);

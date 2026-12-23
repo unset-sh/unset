@@ -4,7 +4,7 @@ import { internalApi } from "../../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { PrivateRecordStore } from "../private-record.ts";
-import type { ChoicesStore } from "./contracts.ts";
+import type { ChoicesStore, Hold } from "./contracts.ts";
 import { createNotificationSettings } from "./settings.ts";
 import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";
 
@@ -12,17 +12,30 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const GROUP = "did:plc:gggggggggggggggggggggggg" as Did;
 const RIDERS: MemberCommunity = { did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" };
 
-/** Postgres holding nothing of the member's choices (wiring/notification-choices.integration.test.ts has the real one). */
-const NOTHING_HELD: ChoicesStore = {
-  of: async () => ({ settings: null, muted: [], requests: [], due: true, version: 0 }),
-  mute: async () => {},
-  unmute: async () => {},
-  wait: async () => {},
-  saved: async () => {},
-  read: async () => {},
-  failed: async () => {},
-  changed: async () => {},
-};
+/** One member's row while a save runs, which is all these tests need of it (wiring/notification-choices.integration.test.ts has the real one). */
+function heldChoices(): ChoicesStore {
+  let holds: readonly Hold[] = [];
+  return {
+    of: async () => ({
+      settings: null,
+      muted: holds.map(({ source }) => source),
+      holds,
+      hides: 0,
+      due: true,
+      version: 0,
+    }),
+    mute: async (_userId, sources, by) => {
+      holds = sources.map((source) => ({ source, by }));
+      return 0;
+    },
+    unmute: async () => void (holds = []),
+    wait: async () => {},
+    saved: async () => void (holds = []),
+    read: async () => {},
+    failed: async () => {},
+    changed: async () => {},
+  };
+}
 
 function app(
   stored: unknown,
@@ -46,7 +59,7 @@ function app(
   };
   const settings = createNotificationSettings({
     store,
-    choices: NOTHING_HELD,
+    choices: heldChoices(),
     serialize: (_did, work) => work(),
     watch: async () => {},
     now: () => "2026-12-10T00:00:00.000Z",

@@ -32,7 +32,7 @@ const leaving = (kept: SQL) => sql`
                               coalesce(array_agg(each.by ORDER BY each.place), '{}')
                          FROM ${HIDDEN} WHERE ${kept})`;
 
-const NOTHING_HELD: HeldChoices = { settings: null, muted: [], requests: [], due: true, version: 0 };
+const NOTHING_HELD: HeldChoices = { settings: null, muted: [], holds: [], hides: 0, due: true, version: 0 };
 
 export function createNotificationChoices(pool: Pool): ChoicesStore {
   const db = createDb(pool);
@@ -43,6 +43,7 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
           choices: notificationChoices.choices,
           muted: notificationChoices.muted,
           mutedBy: notificationChoices.mutedBy,
+          hides: notificationChoices.hides,
           version: notificationChoices.version,
           due: sql<boolean>`
             (${notificationChoices.readAt} IS NULL
@@ -57,21 +58,24 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
       return {
         settings: row.choices === null ? null : decode(row.choices),
         muted: [...new Set(row.muted)] as Source[],
-        requests: [...new Set(row.mutedBy)],
+        holds: row.muted.map((source, n) => ({ source: source as Source, by: row.mutedBy[n] ?? "" })),
+        hides: row.hides,
         due: row.due,
         version: row.version,
       };
     },
 
     async mute(userId, sources, by) {
-      const rows = await db.execute(sql`
-        INSERT INTO app.notification_choices AS held (user_id, muted, muted_by)
-        SELECT ${userId}::uuid, ${sql.param(sources)}::text[], array_fill(${by}::uuid, ARRAY[${sources.length}::int])
+      const rows = await db.execute<{ hides: string }>(sql`
+        INSERT INTO app.notification_choices AS held (user_id, muted, muted_by, hides)
+        SELECT ${userId}::uuid, ${sql.param(sources)}::text[], array_fill(${by}::uuid, ARRAY[${sources.length}::int]), 1
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id) DO UPDATE
-          SET muted = held.muted || excluded.muted, muted_by = held.muted_by || excluded.muted_by
-        RETURNING user_id`);
-      if (rows.length === 0) throw new StoreError("store.superseded");
+          SET muted = held.muted || excluded.muted, muted_by = held.muted_by || excluded.muted_by,
+              hides = held.hides + 1
+        RETURNING hides`);
+      if (rows[0] === undefined) throw new StoreError("store.superseded");
+      return Number(rows[0].hides);
     },
 
     async unmute(userId, by) {
@@ -91,14 +95,17 @@ export function createNotificationChoices(pool: Pool): ChoicesStore {
          WHERE user_id = ${userId}::uuid AND app.hold_user(${userId}::uuid) = 'here'`);
     },
 
-    async saved(userId, settings, requests) {
+    async saved(userId, settings, settled) {
+      const [senders, requests] = [settled.map(({ source }) => source), settled.map(({ by }) => by)];
       await db.execute(sql`
         INSERT INTO app.notification_choices AS held (user_id, choices, version, read_at)
         SELECT ${userId}::uuid, ${encode(settings)}::text::jsonb, 1, now()
          WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id) DO UPDATE
           SET choices = excluded.choices, version = held.version + 1, read_at = now(), failed_at = NULL,
-              ${leaving(sql`each.by <> ALL(${sql.param(requests)}::uuid[])`)}`);
+              ${leaving(sql`NOT EXISTS (
+                SELECT 1 FROM unnest(${sql.param(senders)}::text[], ${sql.param(requests)}::uuid[]) AS ended (sender, by)
+                 WHERE ended.sender = each.sender AND ended.by = each.by)`)}`);
     },
 
     async read(userId, settings, version) {

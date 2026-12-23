@@ -8,6 +8,7 @@ CREATE TABLE "app"."notification_choices" (
 	"choices" jsonb,
 	"muted" text[] DEFAULT '{}'::text[] NOT NULL,
 	"muted_by" uuid[] DEFAULT '{}'::uuid[] NOT NULL,
+	"hides" bigint DEFAULT 0 NOT NULL,
 	"version" bigint DEFAULT 0 NOT NULL,
 	"read_at" timestamp with time zone,
 	"failed_at" timestamp with time zone,
@@ -17,4 +18,4 @@ CREATE TABLE "app"."notification_choices" (
 );
 --> statement-breakpoint
 -- backend keeps the row and deletes it with the account; it never moves one to another member.
-GRANT SELECT, INSERT, DELETE, UPDATE (choices, muted, muted_by, version, read_at, failed_at) ON app.notification_choices TO backend;
+GRANT SELECT, INSERT, DELETE, UPDATE (choices, muted, muted_by, hides, version, read_at, failed_at) ON app.notification_choices TO backend;

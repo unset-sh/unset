@@ -1,5 +1,5 @@
 // Saves of one member's notification settings that cross each other, in every order their steps can take, over the real
-// row as `backend`: a sender is hidden from the moment a save asks for it until a save that began later shows it again,
+// row as `backend`: a sender is hidden from the moment a save asks for it until a save that came later shows it again,
 // or the one that hid it is refused (docs/protocol/notification-settings.md).
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { AsyncLocalStorage } from "node:async_hooks";
@@ -45,6 +45,7 @@ type Actor = {
   state: "running" | "held" | "turn" | "done";
   go: () => void;
   /** When its steps were done, by the count of steps so far. */
+  arrived?: number;
   asked?: number;
   began?: number;
   saved?: number;
@@ -68,7 +69,10 @@ function crossing(saves: readonly Save[]) {
       actor.go = resolve;
       become(actor, state);
     });
-  const step = async <T>(done: "asked" | "saved" | "refused" | null, work: () => Promise<T>): Promise<T> => {
+  const step = async <T>(
+    done: "arrived" | "asked" | "saved" | "refused" | null,
+    work: () => Promise<T>,
+  ): Promise<T> => {
     const actor = acting.getStore();
     if (actor === undefined) return await work();
     await hold(actor, "held");
@@ -85,8 +89,10 @@ function crossing(saves: readonly Save[]) {
     wait: (...args) => step(null, () => real.wait(...args)),
     saved: (...args) => step("saved", () => real.saved(...args)),
     of: async (userId) => {
-      const held = await real.of(userId);
       const actor = acting.getStore();
+      if (actor?.save === "show, saved" && actor.arrived === undefined && turn !== actor)
+        return await step("arrived", () => real.of(userId));
+      const held = await real.of(userId);
       // The first look of a save that has its turn; the others are for its answer.
       if (actor !== undefined && turn === actor) actor.began ??= clock += 1;
       return held;
@@ -159,24 +165,30 @@ function crossing(saves: readonly Save[]) {
   };
 }
 
-/** Whether the sender is to be hidden after the steps done so far. */
+/**
+ * Whether the sender is to be hidden after the steps done so far: someone hid it, and nobody who came later showed it.
+ * Whose turn came first decides nothing.
+ */
 function shouldHide(actors: readonly Actor[]): boolean {
-  const isDone = (save: Save) => save.endsWith("saved");
-  const shownSince = (when: number) =>
-    actors.some(({ save, began = 0, saved }) => save === "show, saved" && saved !== undefined && began >= when);
+  const isShown = (since: number) =>
+    actors.some(({ save, arrived = 0, saved }) => save === "show, saved" && saved !== undefined && arrived > since);
   return actors.some((actor) => {
-    if (actor.asked === undefined) return false;
-    const asked = actor.asked;
-    if (actor.refused === undefined) return !shownSince(actor.saved === undefined ? asked : (actor.began ?? 0));
+    const { asked, refused } = actor;
+    if (asked === undefined || isShown(asked)) return false;
     // Refused, but another save found it hidden meanwhile and saved it with its own.
-    const { refused } = actor;
-    const taking = actors
-      .filter((other) => other !== actor && isDone(other.save) && other.saved !== undefined)
-      .map(({ began = 0 }) => began)
-      .filter((began) => began > asked && began < refused);
-    return taking.length > 0 && !shownSince(Math.min(...taking));
+    return (
+      refused === undefined ||
+      actors.some(({ began = 0, saved }) => saved !== undefined && began > asked && began < refused)
+    );
   });
 }
+
+/** A save that shows the sender is turned down only for one that hid it since. */
+const isTurnedDownWell = (actors: readonly Actor[]) =>
+  actors.every(
+    ({ save, saved, arrived = 0, began = 0 }) =>
+      save !== "show, saved" || saved !== undefined || actors.some(({ asked = 0 }) => asked > arrived && asked < began),
+  );
 
 /** Runs `saves` in every order their steps can take; answers each step after which the sender is hidden wrongly or not. */
 async function everyOrder(saves: readonly Save[]) {
@@ -208,6 +220,7 @@ async function everyOrder(saves: readonly Save[]) {
     }
     expect(run.actors.map(({ state }) => state)).toEqual(saves.map(() => "done"));
     expect(run.failures).toEqual([]);
+    if (!isTurnedDownWell(run.actors)) wrong.push(`${saves.join(" + ")}: ${taken.join("")} turned down`);
     await run.readAgain();
     await check("read again");
     orders += 1;
