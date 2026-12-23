@@ -31,9 +31,10 @@ export type PageFinish = {
 
 /**
  * What a pass leaves for another try. `cards`: the page was read and its level recorded, and a card, a copy or a change
- * is still to be finished. `unread`: the page could not be read, or its level not recorded.
+ * is still to be finished. `pictures`: only pictures no public card shows are, which could not leave the public repo.
+ * `unread`: the page could not be read, or its level not recorded.
  */
-export type PageFinished = "done" | "cards" | "unread";
+export type PageFinished = "done" | "cards" | "pictures" | "unread";
 
 /** Caller holds the page's lock. */
 export async function finishPage(
@@ -83,7 +84,8 @@ export async function finishPage(
   await settle({ moves, pages }, did);
   if (!level) return "unread";
   // Asked after the publication: what it could not take out of the repo is still on record.
-  return left + unmoved === 0 && !(owes && (await owed(did))) ? "done" : "cards";
+  if (left + unmoved > 0) return "cards";
+  return owes && (await owed(did)) ? "pictures" : "done";
 }
 
 /**

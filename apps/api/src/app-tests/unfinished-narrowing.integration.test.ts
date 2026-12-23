@@ -4073,6 +4073,8 @@ describe("a picture no public card shows any more", () => {
     /** The picture is in the repo still, and the page job comes back for it. */
     const waits = async (w: World) => {
       await w.look();
+      // Nothing else is left, so the job may come less and less often.
+      expect(await w.finish()).toBe("pictures");
       expect(pictureKeys(w.open)).toEqual([path]);
       expect(await w.owes()).toBe(true);
     };

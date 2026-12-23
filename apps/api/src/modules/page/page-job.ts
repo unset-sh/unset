@@ -7,11 +7,12 @@ import type { Logger } from "../../shared/log/index.ts";
 
 /**
  * How one try at a page ended. `cards`: its level is right, and a card or a copy is not where it belongs.
+ * `pictures`: all of that is right, and pictures no public card shows are still in the public repo.
  * `unread`: the page could not be read, so its level may be out of date; `closed`: nor for a day, and it is its owner's
  * alone from now on. `unsettled`: a store or the page's lock failed, so its level may be out of date.
  * `waits`: its level is right, and the rest needs the member to sign in again.
  */
-export type PageSync = "done" | "cards" | "unread" | "closed" | "unsettled" | "waits";
+export type PageSync = "done" | "cards" | "pictures" | "unread" | "closed" | "unsettled" | "waits";
 
 export type PageTryPorts<Change> = {
   /** Counts the try and sets the time of the next one; null when the page is not due. */
@@ -20,13 +21,15 @@ export type PageTryPorts<Change> = {
   readonly done: (change: Change) => Promise<void>;
   /** Notes that the page needs only its member's sign-in, unless something asked for it since `begin`. */
   readonly waits: (change: Change) => Promise<void>;
+  /** Puts the next try off, further each time, after a day of tries that left only pictures (loose-pictures.ts). */
+  readonly rarely: (change: Change & { readonly tries: number }) => Promise<void>;
   /** Never throws. */
   readonly sync: (did: Did, signal: AbortSignal) => Promise<PageSync>;
   readonly report: (ended: PageSync, tries: number) => void;
 };
 
 export const tryPage =
-  <Change>({ begin, done, waits, sync, report }: PageTryPorts<Change>) =>
+  <Change>({ begin, done, waits, rarely, sync, report }: PageTryPorts<Change>) =>
   async (did: Did, signal: AbortSignal): Promise<void> => {
     signal.throwIfAborted();
     const change = await begin(did);
@@ -34,10 +37,14 @@ export const tryPage =
     const ended = await sync(did, signal);
     if (ended === "done") await done(change);
     if (ended === "waits") await waits(change);
+    if (ended === "pictures") await rarely(change);
     report(ended, change.tries);
   };
 
-/** By count of tries only, never whose page. From `stuckTries` on, someone has to look at it, unless it waits. */
+/**
+ * By count of tries only, never whose page. From `stuckTries` on, someone has to look at it, unless it waits or has only
+ * pictures left: those are logged on their own, and it is often nobody here who can do something about them.
+ */
 export const reportPageTry =
   (log: Logger, stuckTries: number) =>
   (ended: PageSync, tries: number): void => {
@@ -45,7 +52,7 @@ export const reportPageTry =
     if (ended === "waits") return log.info("page.sync_waits", { attempt: tries });
     log.warn("page.sync_failed", { reason: ended, attempt: tries });
     if (ended === "closed") log.error("page.closed_unread", { attempt: tries });
-    if (tries >= stuckTries) log.error("page.stuck", { reason: ended, attempt: tries });
+    if (tries >= stuckTries && ended !== "pictures") log.error("page.stuck", { reason: ended, attempt: tries });
   };
 
 /**

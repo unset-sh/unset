@@ -12,14 +12,17 @@ describe("the queue", () => {
   const after = async (ended: PageSync) => {
     const queue = new Set([DID]);
     let waits = false;
+    let rarely = false;
     await tryPage<{ did: Did; tries: number }>({
       begin: async (did) => ({ did, tries: 1 }),
       done: async ({ did }) => void queue.delete(did),
       waits: async () => void (waits = true),
+      rarely: async () => void (rarely = true),
       sync: async () => ended,
       report: () => undefined,
     })(DID, going);
     if (waits) return "waits";
+    if (rarely) return "rarely";
     return queue.has(DID) ? "queued" : "gone";
   };
 
@@ -27,6 +30,7 @@ describe("the queue", () => {
     expect(await after("done")).toBe("gone");
     for (const ended of ["cards", "unread", "closed", "unsettled"] as const) expect(await after(ended)).toBe("queued");
     expect(await after("waits")).toBe("waits");
+    expect(await after("pictures")).toBe("rarely");
   });
 
   test("a page that is not due is left alone, and so is every page once the process is stopping", async () => {
@@ -36,6 +40,7 @@ describe("the queue", () => {
         begin,
         done: async () => undefined,
         waits: async () => undefined,
+        rarely: async () => undefined,
         sync: async () => {
           touched += 1;
           return "done";
@@ -68,6 +73,7 @@ test("the log says a page needs someone once it was tried often enough, by count
   report("cards", 8);
   report("closed", 30);
   report("waits", 30);
+  report("pictures", 30);
   expect(records.map(({ level, event, reason, attempt }) => [level, event, reason, attempt])).toEqual([
     ["info", "page.sync_done", undefined, 9],
     ["warn", "page.sync_failed", "cards", 7],
@@ -77,6 +83,7 @@ test("the log says a page needs someone once it was tried often enough, by count
     ["error", "page.closed_unread", undefined, 30],
     ["error", "page.stuck", "closed", 30],
     ["info", "page.sync_waits", undefined, 30],
+    ["warn", "page.sync_failed", "pictures", 30],
   ]);
   expect(JSON.stringify(records)).not.toContain("did:");
 });

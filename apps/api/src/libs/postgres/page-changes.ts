@@ -26,6 +26,8 @@ export const UNREAD = "1 day";
 const DOUBLINGS = 7;
 /** A day of tries (24.5 hours). An unread page is closed by then, so a PDS that never comes back is asked less often. */
 const DAY_TRIES = 30;
+/** The longest wait of a page with only pictures left is a day doubled this often, 32 days. */
+const RARE_DOUBLINGS = 5;
 
 /** Tries after which a page still queued needs someone to look at it. It is never let go. */
 export const STUCK_TRIES = 8;
@@ -77,6 +79,17 @@ export function createPageChanges(pool: Pool) {
       await db.execute(sql`
         UPDATE appview.page_change SET sign_in_awaited = due_at
         WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`);
+    },
+    /**
+     * Puts the next try off when the one `begin` gave left only pictures that could not leave the public repo: after a day
+     * of tries to a day, and twice as long each time. Whoever asks for the page moves `due_at` to now.
+     */
+    rarely: async ({ did, version, dueAt, tries }: PageChange): Promise<void> => {
+      if (tries < DAY_TRIES) return;
+      await db.execute(sql`
+        UPDATE appview.page_change
+           SET due_at = now() + interval '1 day' * power(2, least(${tries - DAY_TRIES}::int, ${RARE_DOUBLINGS}::int))
+         WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`);
     },
     /** Notes that the queued page could not be read. Answers whether it has not been for a day, whatever changed since. */
     unread: async (did: Did): Promise<boolean> => {
@@ -138,7 +151,8 @@ export function createPageChanges(pool: Pool) {
      * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
      * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
      * again (`waits`), nor one whose member is being erased, nor one that was closed because nobody could read it while
-     * its member is signed in nowhere: nobody is shown it, and a PDS that is gone for good stays so.
+     * its member is signed in nowhere: nobody is shown it, and a PDS that is gone for good stays so. Nor has one with only pictures left
+     * after a day of tries (`rarely`), which is the only one whose next try is more than six hours away.
      */
     waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = await db.execute<{
@@ -149,6 +163,7 @@ export function createPageChanges(pool: Pool) {
                coalesce(greatest(extract(epoch FROM now() - min(owed_since)), 0), 0)::int AS "oldestS"
           FROM appview.page_change c
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
+           AND due_at <= now() + interval '6 hours'
            AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
              OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))
            AND NOT (unread_since IS NOT NULL

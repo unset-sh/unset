@@ -36,6 +36,12 @@
   const isAvatar = (picture: Picture) => data.avatar !== null && picture.file === data.avatar;
   const unused = (picture: Picture) => picture.uses.length === 0 && !isAvatar(picture);
   const isPrivate = (picture: Picture) => picture.records.every((record) => record.store === "private");
+  /** Nothing public shows it, and it could not be moved out of the public repo yet, which the page job tries again. */
+  const leftPublic = (picture: Picture) =>
+    picture.deleting === undefined &&
+    !isAvatar(picture) &&
+    !isPrivate(picture) &&
+    picture.uses.every((use) => use.store === "private");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en", { dateStyle: "medium", timeZone: "UTC" });
   const KINDS: Record<string, string> = {
     pictures: "Pictures card",
@@ -305,6 +311,15 @@
                     : "It could not be deleted, and unset stopped trying. Delete it again, or show it again."}
                 </p>
                 {@render keep(selected.file)}
+              </Alert.Description>
+            </Alert.Root>
+          {/if}
+          {#if leftPublic(selected)}
+            <Alert.Root>
+              <Alert.Title>Not private yet</Alert.Title>
+              <Alert.Description>
+                No public card shows this picture, but its file is still public in your account. unset makes it private
+                as soon as it can. If you don't need the picture any more, you can delete it.
               </Alert.Description>
             </Alert.Root>
           {/if}

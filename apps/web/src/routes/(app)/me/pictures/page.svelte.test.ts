@@ -87,3 +87,23 @@ test.each([
     expect(openedForOf(new URL(each.getAttribute("action") ?? "", state.url))).toBe(data.did);
   }
 });
+
+test.each([
+  ["on no card", {}, true],
+  ["only on a private card", { uses: [{ store: "private", card: "card", kind: "pictures" }] }, true],
+  ["on a public card", { uses: [{ store: "public", card: "card", kind: "pictures" }] }, false],
+  ["in the private library alone", { records: [{ store: "private", rkey: "pic", cid: "bafyrecord" }] }, false],
+  ["being deleted", { deleting: "again" }, false],
+])("a picture %s says whether its file is still public in the member's account", (_where, more, says) => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [], ...more }];
+  render(Page, { props: { data: { ...data, pictures }, form: null } as unknown as Props });
+  expect(screen.queryAllByText(/its file is still public in your account/)).toHaveLength(says ? 1 : 0);
+});
+
+test("the avatar is public anyway, so nothing is said of its picture", () => {
+  state.url = new URL(`https://unset.test/me/pictures?open=${FILE}`);
+  const pictures = [{ ...PICTURE, uses: [] }];
+  render(Page, { props: { data: { ...data, avatar: FILE, pictures }, form: null } as unknown as Props });
+  expect(screen.queryByText(/its file is still public in your account/)).toBeNull();
+});

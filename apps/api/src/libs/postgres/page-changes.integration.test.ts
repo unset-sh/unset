@@ -122,6 +122,33 @@ test("a page counts as stuck after so many tries, and stays queued", async () =>
   expect(await queued()).toBe(`${DID}:${STUCK_TRIES}`);
 });
 
+test("a page with only pictures left is tried less and less often after a day of tries, and then calls for nobody", async () => {
+  await signIn(DID);
+  await queue.enqueue(DID);
+  const days = async () => Math.round((await wait()) / 86_400);
+  const tryAt = async (attempts: number) => {
+    await sql(`UPDATE appview.page_change SET attempts = ${attempts - 1}`);
+    await makeDue();
+    await queue.rarely(await begin());
+  };
+  await tryAt(29);
+  expect([await days(), (await queue.waiting()).stuck]).toEqual([0, 1]);
+  const waits: unknown[] = [];
+  for (const at of [30, 31, 32, 35, 36, 90]) {
+    await tryAt(at);
+    waits.push(await days());
+  }
+  expect(waits).toEqual([1, 2, 4, 32, 32, 32]);
+  expect(await queue.waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  // Whoever changes something has it looked at now, also while a try is under way.
+  await queue.enqueue(DID);
+  expect(await queue.due(10)).toEqual([DID]);
+  const change = await begin();
+  await queue.enqueue(DID);
+  await queue.rarely(change);
+  expect(await queue.due(10)).toEqual([DID]);
+});
+
 describe("how long the oldest page has waited", () => {
   /** As if `time` had gone by. */
   const pass = (time: string) => sql(`UPDATE appview.page_change SET owed_since = owed_since - interval '${time}'`);
