@@ -26,7 +26,7 @@ export type PublicRepo =
  * is being asked.
  */
 export async function readPublicRepo(
-  fetch: Fetch,
+  guarded: Fetch,
   service: URL,
   did: Did,
   collections: readonly string[],
@@ -34,7 +34,7 @@ export async function readPublicRepo(
 ): Promise<PublicRepo> {
   const ask: MemberSession["fetchHandler"] = (path, init) => {
     const signals = init?.signal ? [signal, init.signal] : [signal];
-    return fetch(new URL(path, service), { ...init, signal: AbortSignal.any(signals) });
+    return guarded(new URL(path, service), { ...init, signal: AbortSignal.any(signals) });
   };
   const client = memberClient({ fetchHandler: ask }, did);
   const latestRev = async () => {
