@@ -2,12 +2,14 @@
 import type { OwnProfile } from "./accounts/index.ts";
 import { single } from "./sign-in/sign-in.ts";
 
-/** A form that names no version can only make a first profile. */
-export function openedProfile(form: FormData): Pick<OwnProfile, "cid" | "displayName" | "description"> {
+/** `cid` null: the form names no version, or more than one. An empty one says there was no record yet. */
+export type OpenedProfile = Pick<OwnProfile, "displayName" | "description"> & { readonly cid: string | null };
+
+export function openedProfile(form: FormData): OpenedProfile {
   const displayName = single(form, "displayNameWas") ?? "";
   const description = single(form, "descriptionWas") ?? "";
   return {
-    cid: single(form, "cidWas") ?? "",
+    cid: single(form, "cidWas"),
     ...(displayName === "" ? {} : { displayName }),
     ...(description === "" ? {} : { description }),
   };
