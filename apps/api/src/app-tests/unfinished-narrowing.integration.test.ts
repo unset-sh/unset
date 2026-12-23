@@ -1830,6 +1830,43 @@ describe("choices of who sees the page that overlap", () => {
     expect([await w.everyone(), await unfinished(w)]).toEqual([nobody, []]);
   }, 30_000);
 
+  test("a card closed during a long page change is refused with nothing begun, or hidden before the answer", async () => {
+    const ofCard = (w: World) =>
+      pool`SELECT level FROM app.page_narrowing WHERE did = ${w.owner} AND card = ${SECRET}`.then(
+        (rows) => rows.length,
+      );
+    for (const ends of [false, true]) {
+      const w = await slowMachine();
+      await setPage(w, "public");
+      await settle(w);
+      const stop = w.gate.stopAt("before a write", 1);
+      const paging = setPage(w, "signed-in");
+      await stop.reached;
+      const during = await w.everyone();
+      expect(during).toEqual({ ...everybody, visitor: [] });
+      const began = performance.now();
+      const closing = setCard(w, "only-me");
+      await w.lockWanted();
+      if (ends) stop.resume();
+      const { status, body } = await closing;
+      // Well before web gives the request up.
+      expect(performance.now() - began).toBeLessThan(15_000);
+      if (ends) {
+        expect(status).toBe(200);
+        const hidden: Views = { visitor: [], stranger: [OTHER], follower: [OTHER], friend: [OTHER] };
+        expect(await w.everyone()).toEqual(hidden);
+        await paging;
+        await settle(w);
+        expect(await w.everyone()).toEqual(hidden);
+      } else {
+        expect([status, body.code, await ofCard(w)]).toEqual([503, "busy", 0]);
+        expect(await w.everyone()).toEqual(during);
+        stop.resume();
+        await paging;
+      }
+    }
+  }, 60_000);
+
   test("an opening that still waits for its turn does not win over a closing asked after it", async () => {
     const w = await closedPage();
     const stop = w.gate.stopAt("before a write", 1);

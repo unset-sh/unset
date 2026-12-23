@@ -286,6 +286,8 @@ makes the next (`libs/atproto/pds/space-fence.ts`,
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
+it was. Only the whole page's level holds before its turn (`level-turns.ts`).
 
 A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
 `pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
