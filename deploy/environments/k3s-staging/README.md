@@ -9,7 +9,10 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse and the simulated testers.
+- **No chat.** No chat server or chat door runs here, and neither web nor the API has a chat setting. Messages opens a panel that says
+  it is not turned on, setup leaves its step out, and health answers do not depend on it.
+- **No simulated testers.** They start only where every host name has the label `staging`: [before the names are
+  public](#before-the-names-are-public).
 - **Mail stays inside** until someone gives it a provider: [Send mail to the outside](#send-mail-to-the-outside).
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
@@ -286,7 +289,10 @@ the day this environment gets public names and certificates, and only if the own
    a line says `WRONG`, take the rule away again: `./cluster.sh kubectl -n unset delete networkpolicy public-egress`.
 3. Remove `PDS_DISABLE_SSRF_PROTECTION` and `OZONE_DEV_MODE`: with a way out, the network rules no longer stand in for them.
 4. Set `GROUP_HOST_URL=https://groups.k3s.unset.ac` in `app/api.env`, or the name it has by then, and deploy.
-5. Before anyone else is let in, go through this list with made-up members. Stop at the first that fails.
+5. If the simulated testers should come too, choose names with the label `staging` in each, such as `staging.example.org`
+   and `.staging.example.net`. [Their guard](../../../apps/personas/src/guard.ts) refuses all others, today's included, and stays as it is.
+   They still need manifests, and a way in for the bots that steer them.
+6. Before anyone else is let in, go through this list with made-up members. Stop at the first that fails.
 
 | #   | Do this                                                            | Expect                                                                               |
 | --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
