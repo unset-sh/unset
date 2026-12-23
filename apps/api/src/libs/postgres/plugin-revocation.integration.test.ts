@@ -5,7 +5,8 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
-import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
+import { createPlugins, type PluginData, type RunCall, type Serialize } from "../../modules/plugins/broker.ts";
+import { createStoredValues } from "../../modules/plugins/stored.ts";
 import { memoryData } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
@@ -80,8 +81,11 @@ const data: PluginData = {
 const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
   const { main, locks, installs } = pools[index] as (typeof pools)[number];
   const store = createPluginInstallations(main);
+  const catalog = { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] };
+  const serialize: Serialize = (key, work) =>
+    withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work);
   const plugins = createPlugins({
-    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    catalog,
     packages: { file: async () => "module" },
     store,
     runner: {
@@ -105,11 +109,12 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     data,
-    serialize: (key, work) => withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work),
+    serialize,
     serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
   });
   const erased = createErasedMembers(main, { pool: locks, log }, (_did, work) => work(new AbortController().signal));
-  return { plugins, store, erased };
+  const storedValues = createStoredValues({ store, catalog, data, serialize });
+  return { plugins, storedValues, store, erased };
 };
 
 type Replica = ReturnType<typeof replica>;
@@ -228,7 +233,7 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await checked.reached;
   const other = replica(1);
   await other.erased.begin(ALICE);
-  await other.plugins.forget(ALICE);
+  await other.storedValues.forget(ALICE);
   checked.open();
   expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
   expect(await stored()).toEqual({});

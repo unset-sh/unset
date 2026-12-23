@@ -98,7 +98,7 @@ describe("member rows", () => {
     // Nor for an erasure they asked for since: it is another one.
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
-    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {

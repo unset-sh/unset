@@ -15,6 +15,7 @@ import {
   type RunCall,
   type RunOutcome,
 } from "./broker.ts";
+import { createStoredValues } from "./stored.ts";
 import { heldAs, memoryData } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
@@ -307,8 +308,9 @@ describe("storage", () => {
   }) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const removed: string[] = [];
+    const catalog = { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] };
     const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      catalog,
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
@@ -338,7 +340,13 @@ describe("storage", () => {
         end: async () => (run.end(), await pending),
       };
     };
-    return { plugins, start, removed };
+    const storedValues = createStoredValues({
+      store: { list: async () => new Map() },
+      catalog,
+      data: options.data,
+      serialize: (_key, work) => work(),
+    });
+    return { plugins, storedValues, start, removed };
   };
   const memory = () => {
     const objects = new Map<string, Readonly<Record<string, object>>>();
@@ -434,33 +442,33 @@ describe("storage", () => {
 
   test("forgetting a member deletes every offered plugin's values for them, and fails when the store is down", async () => {
     const { objects, data } = memory();
-    const { plugins, start } = setup({ data });
+    const { storedValues, start } = setup({ data });
     for (const did of [ALICE, BOB]) {
       const run = await start(did);
       await run.call(WRITE, { key: "k", value: {} });
       await run.end();
     }
-    await plugins.forget(ALICE);
+    await storedValues.forget(ALICE);
     expect([...objects.keys()]).toEqual([`${BOB}/notes`]);
     const fail = async () => {
       throw new Error("down");
     };
     await expect(
-      setup({ data: { read: fail, create: fail, write: fail, remove: fail } }).plugins.forget(ALICE),
+      setup({ data: { read: fail, create: fail, write: fail, remove: fail } }).storedValues.forget(ALICE),
     ).rejects.toThrow();
-    await setup({}).plugins.forget(ALICE);
+    await setup({}).storedValues.forget(ALICE);
   });
 
   test("a member's export holds each plugin they installed and what it stored for them, never another's", async () => {
     const { data } = memory();
-    const { plugins, start } = setup({ data });
-    expect(await plugins.held(ALICE)).toEqual([]);
+    const { storedValues, start } = setup({ data });
+    expect(await storedValues.held(ALICE)).toEqual([]);
     const run = await start(ALICE);
     await run.call(WRITE, { key: "k", value: { n: 1 } });
     await run.end();
-    const held = await plugins.held(ALICE);
+    const held = await storedValues.held(ALICE);
     expect(held.map(({ name, values }) => ({ name, values }))).toEqual([{ name: "notes", values: { k: { n: 1 } } }]);
-    expect(await plugins.held(BOB)).toEqual([]);
+    expect(await storedValues.held(BOB)).toEqual([]);
   });
 
   test("two writes at once both land", async () => {

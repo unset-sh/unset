@@ -613,6 +613,10 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
 [OpenFGA is back](#take-openfga-away): stop the newer API, then deploy the older commit, which brings back the worker
 and its own pins. Members' hourly and daily grants do not come back; Hello's hourly run waits until a member ticks it again.
 
+**Switch plugins off** by unsetting `PLUGIN_RUNNER_URL` on `api`, and nothing else. The store's address and both keys
+stay: a member's data export and the end of their account read and delete what plugins stored through them. Without the
+`plugin-data-api` key, the export of a member with a plugin fails and their deletion waits until the key is back.
+
 **Move the plugin runner's pin when the API needs a newer runner**: the number in `apps/plugin-runner/protocol-version`
 is then above that of the pinned runner's commit. A runner that is too old answers every plugin call as unavailable, and
 its new image can only be built from the staging branch, so the order is merge, build, pin, deploy:

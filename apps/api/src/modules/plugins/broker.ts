@@ -299,7 +299,7 @@ function localQueue(): Serialize {
 }
 
 /** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
-function serialized(data: PluginData, serialize: Serialize) {
+export function serialized(data: PluginData, serialize: Serialize) {
   const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
     serialize(`${member}/${plugin}`, work);
   return {
@@ -691,36 +691,9 @@ export function createPlugins(ports: PluginPorts) {
       });
     },
 
-    /**
-     * Every plugin the member installed, with what it may do, and what any plugin stored for them, for their data
-     * export. Throws when the store cannot answer.
-     */
-    async held(did: Did): Promise<readonly HeldPlugin[]> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = [...new Set([...mine.keys(), ...catalog.map((e) => e.manifest.name)])].toSorted();
-      const held = await Promise.all(
-        names.map(async (name): Promise<HeldPlugin | null> => {
-          const values = await data.all(did, name);
-          const installed = mine.get(name) ?? null;
-          return installed === null && Object.keys(values).length === 0 ? null : { name, installed, values };
-        }),
-      );
-      return held.filter((plugin) => plugin !== null);
-    },
-
     /** Each plugin Core offers, by name, with its title. */
     async titles(): Promise<ReadonlyMap<string, string>> {
       return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
-    },
-
-    /**
-     * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
-     * repeating is harmless.
-     */
-    async forget(did: Did): Promise<void> {
-      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
-      const names = new Set([...catalog.map((e) => e.manifest.name), ...mine.keys()]);
-      await Promise.all([...names].map((name) => data.clear(did, name)));
     },
 
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */

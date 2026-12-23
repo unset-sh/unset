@@ -47,7 +47,7 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
 ) {
   const {
     config,
@@ -80,7 +80,7 @@ export function wireAuth(
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+        forgetPlugins: (did) => storedValues.forget(did),
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
@@ -182,7 +182,7 @@ export function wireAuth(
             userOf: memberUser,
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
-            plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+            plugins: (member) => storedValues.held(member),
             spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);

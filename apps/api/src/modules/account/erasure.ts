@@ -84,10 +84,10 @@ export type ErasurePorts = {
   /** Told when a chat row that is not pending goes without the lifecycle, chat not being configured. */
   readonly chatUnconfigured?: () => void;
   /**
-   * Deletes what every plugin stored for the member (modules/plugins `forget`). Undefined where plugins are not
-   * configured.
+   * Deletes what every plugin stored for the member (modules/plugins/stored.ts `forget`), whether or not plugins can
+   * run. Throws while any may be left, which keeps the installations that name it.
    */
-  readonly forgetPlugins?: (did: Did) => Promise<void>;
+  readonly forgetPlugins: (did: Did) => Promise<void>;
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
   readonly erased: Pick<ErasedMembers, "begin">;
@@ -160,8 +160,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
     // Before the rows, whose installations a plugin's run needs.
-    const forgetPlugins = ports.forgetPlugins;
-    if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
+    await step("plugins", () => ports.forgetPlugins(member.did));
     await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();
