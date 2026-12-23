@@ -51,10 +51,11 @@ describe("plugins", () => {
     backendConfig.rules.filter((rule) => KEYS.includes(rule.key)).every((rule) => rule.holds(config as never));
   const set = Object.fromEntries(KEYS.map((key) => [key, "set"]));
 
-  test("run with everything they need, the key to their stored values included, or not at all", () => {
+  test("run with everything they need, the key to their stored values included, and without the runner not at all", () => {
     expect(starts({})).toBe(true);
     expect(starts(set)).toBe(true);
-    for (const missing of KEYS) expect(starts({ ...set, [missing]: undefined })).toBe(false);
+    for (const missing of KEYS.filter((key) => key !== "PLUGIN_RUNNER_URL"))
+      expect(starts({ ...set, [missing]: undefined })).toBe(false);
     // Without the key to stored values, removing a plugin could not delete what it kept.
     expect(starts({ ...set, PLUGIN_DATA_ACCESS_KEY: undefined, PLUGIN_DATA_SECRET_KEY: undefined })).toBe(false);
   });
@@ -345,5 +346,39 @@ describe("the indexer's Tap password file", () => {
     ["not permitted", hex, 0o000, "unreadable"],
   ] as const)("refuses boot when it is %s", (_, content, mode, reason) => {
     expect(refusal(content, mode)).toBe(reason);
+  });
+});
+
+describe("plugin settings", () => {
+  const PLUGINS = [
+    "RUNNER_URL",
+    "STORE_URL",
+    "STORE_ACCESS_KEY",
+    "STORE_SECRET_KEY",
+    "DATA_ACCESS_KEY",
+    "DATA_SECRET_KEY",
+  ];
+  /** Whether the API starts with every plugin setting but these. */
+  const startsWithout = (...left: readonly string[]) => {
+    const config = Object.fromEntries(
+      PLUGINS.filter((key) => !left.includes(key)).map((key) => [`PLUGIN_${key}`, "x"]),
+    );
+    const rules = backendConfig.rules.filter((rule) => rule.key.startsWith("PLUGIN_"));
+    return rules.every((rule) => rule.holds(config as never));
+  };
+
+  test("plugins are switched off by the runner alone, and what they stored stays in reach", () => {
+    expect(startsWithout()).toBe(true);
+    expect(startsWithout("RUNNER_URL")).toBe(true);
+    expect(startsWithout(...PLUGINS)).toBe(true);
+  });
+
+  test("the runner without the store or its key, half a key and a key without the store are refused", () => {
+    expect(startsWithout("STORE_URL")).toBe(false);
+    expect(startsWithout("STORE_ACCESS_KEY", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "DATA_SECRET_KEY")).toBe(false);
+    expect(startsWithout("RUNNER_URL", "STORE_URL")).toBe(false);
   });
 });

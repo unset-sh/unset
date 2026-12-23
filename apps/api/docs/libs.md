@@ -308,7 +308,7 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. Two delete old rows at start and hourly
+retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
 run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
 their member's events ([below](#plugin-events)).
@@ -716,7 +716,16 @@ A member's stored values are one object per plugin (`libs/plugin-data`). A write
 that reaches the store after the plugin was removed is refused. The first write makes an empty object to replace, asks for
 the permission again and only then sends the values. The empty object can still arrive late. It holds no value of the
 plugin's, but its name holds the member's DID, so the hourly job `plugin-leftovers` (`wiring/plugin-leftovers.ts`) deletes
-the values of every member erased in the last two days again, the earliest first.
+the values of erased members again, the earliest first. Each stays due until that has succeeded a day or more after they
+were erased (`app.erased_member.settled`), however long the queue or the store was away. The erasure deletes the
+installations, so it keeps their plugins' names with the member (`app.erased_member.plugins`) until then: the catalogue
+lists only the packages it can read now. `leftoversOverdue` in `/health` counts those not cleaned after 7 days.
+
+A clean-up's lock goes with its connection, and by then the member may be back and have stored new values. The store
+cannot join a transaction, so each delete names its copy: a clean-up reads the copy's ETag, then asks Postgres whether the
+erasure (or the removal of the plugin) it works for still stands, then deletes with `If-Match`. An account can store
+nothing before its DID is off `app.erased_member` and `app.erasure_pending`, so a copy read before that answer is the
+old account's, and one stored since has another ETag and stays: the store answers 412 (measured on RustFS 1.0.7).
 
 [`plugin-events.integration.test.ts`](../src/wiring/plugin-events.integration.test.ts) stops, kills and doubles the
 process, takes the queue away and changes permissions during runs.
@@ -744,8 +753,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
 
 - The index is a projection, never the truth: the PDS is. Any of it can be dropped and filled again from Tap, and no
   fact goes into `appview` that a member's repo does not hold.
-- Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`, so an erased member's
-  records are not stored again.
+- Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`. It may also ask
+  `app.hold_account`, so an erased member's records are not stored again.
 - Only the types in `libs/tap/public-records.ts` are held: those a member writes to their public repo for anyone. A
   type meant for a space, such as a block, is refused if someone publishes it, and a comparison removes a copy from
   before.
@@ -828,11 +837,11 @@ The API stores no files. It deletes chat's attachments from Synapse's bucket wit
 (`libs/media-bucket`, `domains/chat/media.ts`). A feature that stores files adds its own object-store port and S3
 adapter, with tests against RustFS (`deploy/services/rustfs`) or the provider chosen by then.
 
-## Startup and hourly housekeeping (`wiring/cleanup.ts`)
+## Housekeeping (`wiring/cleanup.ts`)
 
-This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
-
-The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
-the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
-without them. Expired OAuth state and old lease rows are [background jobs](#background-jobs-libsvalkeyjobsts), and so is any
-new background work.
+The notification sweep, the expired-session sweep, evidence retention, the abandoned sign-up sweep and the sweep of
+agents' expired tokens run every hour, and the erasure retry every five minutes. Each is a
+[background job](#background-jobs-libsvalkeyjobsts), so one copy of the API at a time does a scheduled pass. Each copy
+also makes one pass as it starts, whether or not the queue can be reached. A pass that fails is logged under the sweep's
+own `_failed` event and not tried again before the next one is due. Reads enforce each expiry without them.
+While the queue Valkey is away no scheduled pass runs, only those at startup.

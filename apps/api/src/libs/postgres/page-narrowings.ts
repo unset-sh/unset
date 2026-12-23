@@ -6,6 +6,7 @@
 // Raw SQL where a write depends on the row it replaces or on the clock, or takes rows with SKIP LOCKED.
 import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
+import { askerOf } from "../../shared/identity/index.ts";
 import {
   levelOf,
   type Narrowing,
@@ -114,8 +115,9 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       }
       const [row] = await db.execute<Row>(sql`
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
-        VALUES (${did}, ${ask.card}, ${ask.level}, ${ownLevelOf(ask)}, ${ask.withPage}, ${ask.sourceCid},
-          'moving', now() + ${FIRST_WAIT}::interval)
+        SELECT ${did}::text, ${ask.card}::text, ${ask.level}::text, ${ownLevelOf(ask)}::text, ${ask.withPage}::boolean,
+               ${ask.sourceCid}::text, 'moving', now() + ${FIRST_WAIT}::interval
+         WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
         ON CONFLICT (did, card) DO UPDATE
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
@@ -138,14 +140,17 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       return row === undefined ? null : narrowingOf(row);
     },
+    // The member's lock first: an erasure that holds it waits for no row this has.
     async clear(did, held) {
       await db.execute(sql`
-        WITH gone AS (
-          DELETE FROM app.page_narrowing
-           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid AND state = ${held.state}
-          RETURNING did)
+        WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state),
+        gone AS (
+          DELETE FROM app.page_narrowing USING account
+           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+             AND page_narrowing.state = ${held.state}
+          RETURNING did, account.state)
         INSERT INTO app.page_narrowing (did, card, level, state, due_at)
-        SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone
+        SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone WHERE state = 'here'
         ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`);
     },
     async wake(limit = 100) {

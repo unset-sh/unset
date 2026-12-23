@@ -9,9 +9,11 @@ vi.mock("#lib/server/compose.ts", () => ({
 }));
 
 const pending = {
+  id: "r1",
   requestedAt: "2026-12-14T23:00:00.000Z",
   deletableFrom: "2026-12-17T23:00:00.000Z",
   expiresAt: "2026-12-24T23:00:00.000Z",
+  begun: false,
 };
 const state = (request: typeof pending | null) => ({
   ok: true,

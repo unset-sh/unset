@@ -49,6 +49,7 @@ const authWith = (keys: Pick<AuthOptions, "secret" | "secrets">) =>
     grant: {} as Grant,
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });

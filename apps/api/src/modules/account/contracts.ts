@@ -9,25 +9,47 @@ export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | 
 
 /**
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
- * deleted. `failed`: a step of the erasure did not finish (modules/account/erasure.ts); nothing that remains is lost by
- * trying again.
+ * deleted. `records_refused`: the same, because this sign-in may not delete them, so trying again does not help. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
+ * record and the member is signed out everywhere, but a step did not finish (modules/account/erasure.ts); the retry
+ * finishes it without them.
  */
-export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
+export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "records_refused" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * `refused`: their PDS does not let this sign-in delete something.
  * It starts no further call once `stop` aborts.
  */
-export type MemberRecordsPort = (did: Did, stop?: AbortSignal) => Promise<"ok" | "session_ended" | "failed">;
+export type MemberRecordsPort = (
+  did: Did,
+  stop?: AbortSignal,
+) => Promise<"ok" | "session_ended" | "refused" | "failed">;
+
+/**
+ * A deletion request that has waited, as it is kept, and whether its turn is lost: another copy may take a cancel then,
+ * so nothing more is deleted before the deletion has begun.
+ */
+export type DeletionClaim = {
+  readonly request: string;
+  readonly lost: AbortSignal;
+  /**
+   * Puts on record that the deletion has begun, before the first step that cannot be undone, and answers the request as
+   * it is kept from then on: it can no longer be cancelled and never lapses, so the next try goes on with it. Null when
+   * a cancel came first. Asking again changes nothing.
+   */
+  readonly commit: () => Promise<string | null>;
+};
 
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
    * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
-   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account.
+   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account. With `claim`
+   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`. Before
+   * `clearRecords` the request is committed, so no cancel is answered once a record may be gone.
    */
-  delete(headers: Headers, clearRecords?: MemberRecordsPort): Promise<DeleteOutcome>;
+  delete(headers: Headers, clearRecords?: MemberRecordsPort, claim?: DeletionClaim): Promise<DeleteOutcome>;
 };
 
 /** How long a deletion request waits before it can be used, so the member's other browsers can see it and cancel it. */
@@ -35,11 +57,16 @@ export const DELETE_WAIT_S = 72 * 60 * 60;
 /** How long a request stays usable once its wait is over; after that it lapses. */
 export const DELETE_WINDOW_S = 7 * 24 * 60 * 60;
 
-/** A request to delete the account without a confirmation: made, usable from, and lapsing at. */
+/**
+ * A request to delete the account without a confirmation: which one, made, usable from, and lapsing at. `begun`: a
+ * deletion with it started on the member's records and stopped before the account; it can be finished, not cancelled.
+ */
 export type DeletionRequest = {
+  readonly id: string;
   readonly requestedAt: Date;
   readonly deletableFrom: Date;
   readonly expiresAt: Date;
+  readonly begun: boolean;
 };
 
 export type RequestRefusal = "no_session" | "sign_in_again" | "not_needed";
@@ -60,17 +87,21 @@ export type DeletionRequestsPort = {
   request(
     headers: Headers,
   ): Promise<{ ok: true; created: boolean; request: DeletionRequest } | { ok: false; reason: RequestRefusal }>;
-  /** Cancels the pending request, from any of the member's sessions; it waits for a deletion under way to end. */
-  cancel(headers: Headers): Promise<"ok" | "no_session" | "not_found">;
+  /**
+   * Cancels the request `id`, from any of the member's sessions; it waits for a deletion under way to end. `not_found`
+   * once another is pending, or none: a page opened before then cannot cancel what it did not show. `begun`: the
+   * deletion has begun, whether or not it finished. After `ok` no deletion begins with it.
+   */
+  cancel(headers: Headers, id: string): Promise<"ok" | "no_session" | "not_found" | "begun">;
   /**
    * Runs the deletion `work` when the request lets this session delete: past its wait, not lapsed (`waiting`, `none`),
-   * and the session signed in within ten minutes (`sign_in_again`). No cancel runs meanwhile. The request stays until
-   * the erasure deletes it with the account, so a deletion that fails can be tried again. `email`: the member's proven
+   * and the session signed in within ten minutes (`sign_in_again`). `work` gets the request to begin the deletion with
+   * (`AccountsPort.delete`). It stays until then, so a deletion that never began can be tried again. `email`: the member's proven
    * security address, read before the deletion.
    */
   deleteWith<T>(
     headers: Headers,
-    work: () => Promise<T>,
+    work: (claim: DeletionClaim) => Promise<T>,
   ): Promise<{ ok: true; email: string | null; result: T } | { ok: false; reason: CheckRefusal }>;
   /** Tells `email` the account was deleted. Keeps no copy of it. */
   tellDeleted(email: string): Promise<void>;
@@ -91,7 +122,7 @@ export const DELETION_LIST = {
     newMemberLimits: "Your new-member limits",
     chat: "Your Messages account, which is closed for good",
     chatServer: "Your devices and encrypted history on the chat server",
-    communities: "unset's access to the communities you joined through it",
+    communities: "unset's access to the communities you joined through it, given up within 24 hours",
     removals: "Removals and blocks your account provider hasn't taken yet",
     plugins: "What your plugins stored with unset",
     grant: "unset's permission to use your account",
@@ -99,6 +130,7 @@ export const DELETION_LIST = {
   kept: {
     pdsAccount: "Your main account, handle and password, with your account provider",
     spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
+    notices: "Notices unset left there for people you no longer follow, or who no longer follow you",
   },
 } as const;
 
@@ -110,6 +142,8 @@ export type ErasedMember = {
   readonly sessionIds: readonly string[];
   /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
   readonly erasure?: ErasureId;
+  /** The deletion request it begins with, used up in the same step (`DeletionClaim`). */
+  readonly request?: string;
 };
 
 /** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */

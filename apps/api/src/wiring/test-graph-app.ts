@@ -108,6 +108,7 @@ if (import.meta.main) {
       notified: options.notified,
       ports: () => ports,
       hold: lockOn({ pool: locks, log }, LockNamespace.graph),
+      memberUser: () => Promise.resolve(null),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
     jobs,

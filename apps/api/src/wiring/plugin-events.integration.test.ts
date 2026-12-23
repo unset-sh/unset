@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Connection } from "@unset-sh/server-kit";
 import type { Did } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import type { InstallationStore } from "../modules/plugins/broker.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
@@ -84,6 +85,7 @@ type Run = {
 function startRunner() {
   type Socket = Bun.ServerWebSocket<{ closed: boolean; answered: PromiseWithResolvers<unknown>; calls: number }>;
   const runs: Run[] = [];
+  const held = new Set<Socket>();
   let answer: object | undefined;
   const server = Bun.serve({
     port: 0,
@@ -101,8 +103,11 @@ function startRunner() {
           result: unknown;
         };
         if (message.type === "answer") return ws.data.answered.resolve(message.result);
-        const end = (outcome: object = { ok: true, value: null }) =>
-          void ws.send(JSON.stringify({ type: "outcome", outcome }));
+        const end = (outcome: object = { ok: true, value: null }) => {
+          held.delete(ws);
+          ws.send(JSON.stringify({ type: "outcome", outcome }));
+        };
+        held.add(ws);
         const call = (operation: string, input: object) => {
           ws.data.answered = Promise.withResolvers();
           ws.data.calls += 1;
@@ -121,12 +126,14 @@ function startRunner() {
       },
       close(ws: Socket) {
         ws.data.closed = true;
+        held.delete(ws);
       },
     },
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
     runs,
+    held: () => held.size,
     answerWith: (outcome: object | undefined) => {
       answer = outcome;
     },
@@ -183,7 +190,7 @@ const unbegun = async () => {
  */
 const settled = async (app: ReturnType<typeof start>, ...others: ReturnType<typeof start>[]) => {
   const at = moment();
-  await store.save(CAROL, "feed", HELD);
+  await store.save(asUser(CAROL), "feed", HELD);
   await app.raise(CAROL, at);
   await until(() => runsAt(at).length === 1);
   await until(() => [app, ...others].every((each) => each.raised()));
@@ -202,13 +209,15 @@ const queued = async () => {
 
 test("a change runs each plugin that was granted it once, with the event and its time, and queues identifiers only", async () => {
   runner.answerWith(DONE);
-  await store.save(ALICE, "notes", HELD);
-  await store.save(ALICE, "feed", { enabled: true, operations: [READ], author: AUTHOR });
-  await store.save(BOB, "notes", { ...HELD, enabled: false });
+  await store.save(asUser(ALICE), "notes", HELD);
+  await store.save(asUser(ALICE), "feed", { enabled: true, operations: [READ], author: AUTHOR });
+  await store.save(asUser(BOB), "notes", { ...HELD, enabled: false });
   const app = start();
   const at = moment();
   await app.raise(ALICE, at);
   await app.raise(BOB, at);
+  // Runs start side by side, so a later event's may reach the runner first.
+  await until(() => runsAt(at).length > 0);
   await settled(app);
   expect(runsAt(at).map(({ plugin, input }) => ({ plugin, input }))).toEqual([
     { plugin: "notes", input: { $type: CHANGED, at } as never },
@@ -225,7 +234,7 @@ test("a change runs each plugin that was granted it once, with the event and its
 }, 60_000);
 
 test("an event raised again while it waits, runs or is done, in any process, runs once", async () => {
-  for (const did of [ALICE, BOB]) await store.save(did, "notes", HELD);
+  for (const did of [ALICE, BOB]) await store.save(asUser(did), "notes", HELD);
   const [one, two] = [start(), start()];
   const at = moment();
   await one.raise(ALICE, at);
@@ -244,16 +253,16 @@ test("an event raised again while it waits, runs or is done, in any process, run
 test("an event that waited is not run once its plugin was removed, switched off by its member or for everyone, lost the grant or was installed again", async () => {
   for (const change of [
     () => store.remove(ALICE, "notes"),
-    () => store.save(ALICE, "notes", { ...HELD, enabled: false }),
-    () => store.save(ALICE, "notes", { enabled: true, operations: [READ], author: AUTHOR }),
-    () => store.remove(ALICE, "notes").then(() => store.save(ALICE, "notes", HELD)),
+    () => store.save(asUser(ALICE), "notes", { ...HELD, enabled: false }),
+    () => store.save(asUser(ALICE), "notes", { enabled: true, operations: [READ], author: AUTHOR }),
+    () => store.remove(ALICE, "notes").then(() => store.save(asUser(ALICE), "notes", HELD)),
     () => everyone("notes", true),
     () => everyone("notes", false),
   ]) {
     runner.answerWith(undefined);
     await postgres.sql(database, "TRUNCATE app.plugin_switch");
-    for (const plugin of ["notes", "feed"]) await store.save(BOB, plugin, HELD);
-    await store.save(ALICE, "notes", HELD);
+    for (const plugin of ["notes", "feed"]) await store.save(asUser(BOB), plugin, HELD);
+    await store.save(asUser(ALICE), "notes", HELD);
     const app = start();
     const [busy, at] = [moment(), moment()];
     await app.raise(BOB, busy);
@@ -270,7 +279,7 @@ test("an event that waited is not run once its plugin was removed, switched off 
 }, 120_000);
 
 test("a plugin that fails is not run again, and one the runner could not run is", async () => {
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   const app = start();
   const [failed, refused] = [moment(), moment()];
   runner.answerWith({ ok: false, error: "crashed" });
@@ -288,7 +297,7 @@ test("a plugin that fails is not run again, and one the runner could not run is"
 }, 60_000);
 
 test("a runner that stays away ends the event after its tries, which is reported", async () => {
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   runner.answerWith({ ok: false, error: "unavailable" });
   const app = start();
   const at = moment();
@@ -301,7 +310,7 @@ test("a runner that stays away ends the event after its tries, which is reported
 test.each(["kill", "terminate"] as const)(
   "a run whose process ends by %s is stopped, and another process runs the event again",
   async (how) => {
-    await store.save(ALICE, "notes", HELD);
+    await store.save(asUser(ALICE), "notes", HELD);
     const first = start();
     const at = moment();
     await first.raise(ALICE, at);
@@ -323,7 +332,7 @@ test.each(["kill", "terminate"] as const)(
 
 test("an event raised just before the process stops is run by the next one", async () => {
   runner.answerWith(DONE);
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   const first = start();
   await settled(first);
   const at = moment();
@@ -355,7 +364,7 @@ const inbox = async (did: Did) =>
 
 test("an event asked for again after the queue forgot it runs again, and its notices are not sent again", async () => {
   await postgres.sql(database, "DELETE FROM app.notification");
-  await store.save(ALICE, "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
   const app = start({ users, keepDoneMs: 1_000 });
   const [at, next] = [moment(), moment()];
   await app.raise(ALICE, at);
@@ -379,7 +388,7 @@ test("an event asked for again after the queue forgot it runs again, and its not
 
 test("a process killed after its plugin's notice was sent leaves the event to another, which sends it no second time", async () => {
   await postgres.sql(database, "DELETE FROM app.notification");
-  await store.save(ALICE, "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
   const first = start({ users });
   const at = moment();
   await first.raise(ALICE, at);
@@ -393,7 +402,7 @@ test("a process killed after its plugin's notice was sent leaves the event to an
 }, 60_000);
 
 test("a run whose permission was taken away and given back is refused, and the next event's run is not", async () => {
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   const app = start();
   const [at, next] = [moment(), moment()];
   await app.raise(ALICE, at);
@@ -401,7 +410,7 @@ test("a run whose permission was taken away and given back is refused, and the n
   const [run] = runsAt(at);
   expect(await run?.read()).toEqual({ ok: true, value: { key: "k" } });
   await store.remove(ALICE, "notes");
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   expect(await run?.read()).toEqual({ ok: false, error: "denied" });
   run?.end();
   await app.raise(ALICE, next);
@@ -411,7 +420,7 @@ test("a run whose permission was taken away and given back is refused, and the n
 
 test("an event raised while the queue is away is dropped and said so, and later ones run once it is back", async () => {
   runner.answerWith(DONE);
-  await store.save(ALICE, "notes", HELD);
+  await store.save(asUser(ALICE), "notes", HELD);
   const relay = new Relay(VALKEY.url);
   await relay.up();
   ends.push(() => relay.down());

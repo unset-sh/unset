@@ -2,6 +2,9 @@
   "app.group_grant.sealed": {
     "rowKey": "key"
   },
+  "app.group_grant_end.sealed": {
+    "rowKey": "id"
+  },
   "app.oauth_session.sealed": {
     "rowKey": "did"
   },

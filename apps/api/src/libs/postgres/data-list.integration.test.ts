@@ -72,8 +72,14 @@ test("every Valkey key has a line, and every line's key exists", async () => {
 test("every job queue has a line, and every line's queue exists", async () => {
   const queues: string[] = [];
   for (const { file, text } of await sources("wiring")) {
-    const names = [...text.matchAll(/\bjobs\??\.start\(\{\s*name: "([a-z-]+)"/g)].map((match) => match[1] ?? "");
-    expect({ file, starts: names.length }).toEqual({ file, starts: [...text.matchAll(/\bjobs\??\.start\(/g)].length });
+    // Housekeeping names its jobs where it hands them to cleanup.ts, whose one start takes the name from there.
+    if (file === "cleanup.ts") continue;
+    const names = [
+      ...text.matchAll(/\bjobs\??\.start\(\{\s*name: "([a-z-]+)"/g),
+      ...text.matchAll(/\bjob: \{ jobs, name: "([a-z-]+)"/g),
+    ].map((match) => match[1] ?? "");
+    const starts = [...text.matchAll(/\bjobs\??\.start\(|\bstartCleanup\(\{/g)].length;
+    expect({ file, starts: names.length }).toEqual({ file, starts });
     queues.push(...names);
   }
   expect(named("Jobs").toSorted()).toEqual(queues.toSorted());

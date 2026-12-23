@@ -19,6 +19,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/libs/postgres/schema.test.ts",
       "apps/api/src/libs/valkey/jobs.integration.test.ts",
       "apps/api/src/wiring/access-removal.integration.test.ts",
+      "apps/api/src/app-tests/account-leaving.integration.test.ts",
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
@@ -43,7 +44,9 @@ export const SERVICES: Record<Service, ServiceInfo> = {
     files: [
       "apps/api/src/main.test.ts",
       "apps/api/src/libs/valkey/*.test.ts",
+      "apps/api/src/wiring/cleanup.integration.test.ts",
       "apps/api/src/wiring/{graph,page}-job.integration.test.ts",
+      "apps/api/src/wiring/group-grant-ends.integration.test.ts",
       "apps/api/src/wiring/plugin-{events,leftovers}.integration.test.ts",
       "apps/api/src/app-tests/uploads.integration.test.ts",
       "apps/web/src/lib/server/valkey/buckets.bun.test.ts",
