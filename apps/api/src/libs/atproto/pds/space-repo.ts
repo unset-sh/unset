@@ -11,7 +11,12 @@ import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { type GonePictures, withoutPicturesIn } from "../../../shared/documents/card-pictures.ts";
-import { type CardLoad, type ListedRecord, type SpaceCardRepo } from "../../../shared/documents/card-repo.ts";
+import {
+  type CardLoad,
+  type ListedRecord,
+  type ReadUntil,
+  type SpaceCardRepo,
+} from "../../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
 import {
   CARD_COLLECTION,
@@ -107,8 +112,8 @@ export function createSpaceCardRepo(
 ): SpaceCardRepo {
   const together = new AsyncLocalStorage<Map<string, string>>();
   const remembered = () => known() ?? together.getStore();
-  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean) =>
-    pdsCall(context(), did, (_agent, client) => op(client), { idempotent });
+  const call = <T>(did: Did, op: (client: Client) => Promise<T>, idempotent: boolean, until?: ReadUntil) =>
+    pdsCall({ ...context(), ...until }, did, (_agent, client) => op(client), { idempotent });
   /** The member's space, found once in a turn: `find` is not asked again for one that is there. */
   const spaceFor = async <T extends string | undefined>(did: Did, find: () => Promise<T>): Promise<T | string> => {
     const key = `${type} ${did}`;
@@ -149,7 +154,7 @@ export function createSpaceCardRepo(
       );
       return result.kind === "ok" ? { ok: true, cid: result.value } : { ok: false, failure: failureOf(result) };
     },
-    async revision(did) {
+    async revision(did, until) {
       const result = await call(
         did,
         async (client) => {
@@ -157,12 +162,13 @@ export function createSpaceCardRepo(
           return space === undefined ? "none" : revOf(client, space);
         },
         true,
+        until,
       );
       return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
     },
     asOne: (reads) => together.run(new Map(), reads),
-    async loadPage(did) {
-      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true);
+    async loadPage(did, until) {
+      const result = await call(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), true, until);
       if (result.kind !== "ok") return { ok: false, failure: failureOf(result) };
       return { ok: true, value: result.value === null ? null : result.value.value };
     },
@@ -172,7 +178,7 @@ export function createSpaceCardRepo(
       if (result.value === null) return { ok: false, failure: "not_found" };
       return { ok: true, value: result.value.value, cid: result.value.cid };
     },
-    async listRecords(did, collection) {
+    async listRecords(did, collection, until) {
       const result = await call(
         did,
         async (client) => {
@@ -188,6 +194,7 @@ export function createSpaceCardRepo(
           return records;
         },
         true,
+        until,
       );
       return result.kind === "ok" ? { ok: true, records: result.value } : { ok: false, failure: failureOf(result) };
     },

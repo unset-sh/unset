@@ -3,7 +3,7 @@
 import { within } from "../../utils/within.ts";
 import type { Did } from "../identity/index.ts";
 import type { StoreFailure } from "../store-failure.ts";
-import type { CardRepo, ListedRecord, SpaceCardRepo } from "./card-repo.ts";
+import type { CardRepo, ListedRecord, ReadUntil, SpaceCardRepo } from "./card-repo.ts";
 import { CARD_COLLECTION, cardRefs } from "./public-page.ts";
 
 /** One store's page and the card records it holds, by record key. */
@@ -19,18 +19,25 @@ const LIST_READS = 5;
 const LIST_MS = 15_000;
 
 /** Page and records side by side. */
-async function readStore(repo: CardRepo, did: Did): Promise<StoreRead> {
-  const [page, listed] = await Promise.all([repo.loadPage(did), repo.listRecords(did, CARD_COLLECTION)]);
+async function readStore(repo: CardRepo, did: Did, until: ReadUntil): Promise<StoreRead> {
+  const [page, listed] = await Promise.all([repo.loadPage(did, until), repo.listRecords(did, CARD_COLLECTION, until)]);
   if (!page.ok) return { ok: false, reason: page.failure };
   if (!listed.ok) return { ok: false, reason: listed.failure };
   return { ok: true, page: page.value, records: new Map(listed.records.map((record) => [record.rkey, record])) };
 }
 
+/** The cards a page names that are in neither store, as one text. */
+function missingFrom(did: Did, stores: readonly Extract<StoreRead, { ok: true }>[]): string {
+  const named = stores.flatMap((store) => cardRefs(did, store.page).map((ref) => ref.rkey));
+  const missing = named.filter((rkey) => !stores.some((store) => store.records.has(rkey)));
+  return [...new Set(missing)].toSorted().join(" ");
+}
+
 /**
  * Both stores, and what `beside` reads with them, with no card missing because it was on its way between the two. Every
- * move commits to the space, so when the space's revision is as it was and each page's cards are there, nothing moved.
- * Otherwise both are read again until a read has every card the one before it had: a card that one read missed had
- * moved, and the next finds it. `busy` when no read could tell, `late` when the member's server took too long.
+ * move commits to the space, so a read counts only when the space's revision is the same before and after it. If a page
+ * then names a card neither store has, only a second such read that misses the same cards says that they are gone.
+ * `busy` when no read could tell; `late` when the member's server took too long, and it is asked nothing from then on.
  */
 export async function readOwnedStores<T>(
   stores: { readonly public: CardRepo; readonly private: SpaceCardRepo },
@@ -38,30 +45,29 @@ export async function readOwnedStores<T>(
   beside: () => Promise<T>,
   ms = LIST_MS,
 ): Promise<OwnedStoresRead<T> | "busy" | "late"> {
-  const ends = performance.now() + ms;
+  const until: ReadUntil = { deadline: AbortSignal.timeout(ms), deadlineAt: performance.now() + ms };
   const settled = async (): Promise<OwnedStoresRead<T> | "busy" | "late"> => {
-    let revision = await stores.private.revision(did);
-    let before: readonly string[] | undefined;
+    let revision = await stores.private.revision(did, until);
+    let gone: string | undefined;
     for (let reads = 0; reads < LIST_READS; reads += 1) {
-      if (performance.now() >= ends) return "late";
+      if (until.deadline.aborted) return "late";
       const [open, closed, other] = await Promise.all([
-        readStore(stores.public, did),
-        readStore(stores.private, did),
+        readStore(stores.public, did, until),
+        readStore(stores.private, did, until),
         beside(),
       ]);
+      if (until.deadline.aborted) return "late";
       const read = { public: open, private: closed, beside: other };
       // The caller answers why, and gives no list.
       if (!open.ok || !closed.ok) return read;
-      const now = await stores.private.revision(did);
-      const named = [open, closed].map((store) => ({ store, keys: cardRefs(did, store.page).map((ref) => ref.rkey) }));
-      const listed = new Set(named.flatMap(({ store, keys }) => keys.filter((rkey) => store.records.has(rkey))));
-      const whole = named.every(({ keys }) => keys.every((rkey) => listed.has(rkey)));
-      if (whole && revision.ok && now.ok && now.rev === revision.rev) return read;
-      if (before?.every((rkey) => listed.has(rkey)) === true) return read;
-      before = [...listed];
+      const now = await stores.private.revision(did, until);
+      const still = revision.ok && now.ok && now.rev === revision.rev;
+      const missing = still ? missingFrom(did, [open, closed]) : undefined;
+      if (missing === "" || (missing !== undefined && missing === gone)) return read;
+      gone = missing;
       revision = now;
     }
-    return "busy";
+    return until.deadline.aborted ? "late" : "busy";
   };
   return within(stores.private.asOne(settled), ms, "late");
 }

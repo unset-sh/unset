@@ -62,3 +62,71 @@ test("a quick server gets five reads, then the member is asked to try again", as
   // The space's revision before the first read and after each, and page and records of both stores in each.
   expect(quick.reads()).toBe(1 + 5 * 5);
 });
+
+/** What one read of both stores finds: the space's revision before it, and by store the cards its page names and those it holds. */
+type Step = {
+  readonly rev: string;
+  readonly open?: readonly string[];
+  readonly closed?: readonly string[];
+  readonly held?: readonly string[];
+};
+
+/** A member whose stores answer each read of both with the next of `steps`, and the last one from then on. */
+function scripted(steps: readonly Step[]) {
+  let asked = 0;
+  const step = () => steps[Math.min(asked, steps.length) - 1] as Step;
+  const store = (side: "open" | "closed") => {
+    const names = () => step()[side] ?? [];
+    return {
+      loadPage: async () => ({
+        ok: true,
+        value: { cards: names().map((rkey) => ({ uri: `at://${DID}/${CARD_COLLECTION}/${rkey}` })) },
+      }),
+      listRecords: async () => ({
+        ok: true,
+        records: names()
+          .filter((rkey) => step().held?.includes(rkey) !== false)
+          .map((rkey) => ({ rkey, cid: "bafycard", value: {} })),
+      }),
+    };
+  };
+  const space = {
+    ...store("closed"),
+    asOne: <T>(work: () => Promise<T>) => work(),
+    // Asked before each read, so it begins the next one.
+    revision: async () => {
+      asked += 1;
+      return { ok: true, rev: step().rev };
+    },
+  };
+  return { public: store("open") as unknown as CardRepo, private: space as unknown as SpaceCardRepo };
+}
+
+/** The cards a read of `steps` gives, of both stores, or why it gives none. */
+async function cardsOf(steps: readonly Step[]) {
+  const read = await readOwnedStores(scripted(steps), DID, async () => undefined);
+  if (typeof read === "string") return read;
+  if (!read.public.ok || !read.private.ok) return "failed";
+  return [...read.public.records.keys(), ...read.private.records.keys()].toSorted();
+}
+
+test("a card that two reads missed, as it moved there and back, is in the answer", async () => {
+  for (const other of [[], ["other"]]) {
+    const short = { closed: other };
+    const steps = [
+      { rev: "1", ...short },
+      { rev: "2", ...short },
+      { rev: "3", closed: ["moving", ...other] },
+    ];
+    expect(await cardsOf(steps)).toEqual(["moving", ...other]);
+  }
+});
+
+test("a named card that one steady read misses is looked for once more", async () => {
+  const [missed, there] = [
+    { rev: "1", open: ["a", "b"], held: ["a"] },
+    { rev: "1", open: ["a", "b"] },
+  ];
+  expect(await cardsOf([missed, there])).toEqual(["a", "b"]);
+  expect(await cardsOf([missed])).toEqual(["a"]);
+});

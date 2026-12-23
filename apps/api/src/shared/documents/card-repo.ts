@@ -14,6 +14,13 @@ export type ListedRecord = { readonly rkey: string; readonly cid: string; readon
 
 export type ApplyRecords = readonly { readonly rkey: string; readonly cid: string }[];
 
+/** When the reader stops waiting: past it nothing more is asked, not even the rest of a listing. */
+export type ReadUntil = {
+  readonly deadline: AbortSignal;
+  /** When `deadline` fires, on `performance.now()`'s clock. */
+  readonly deadlineAt: number;
+};
+
 export type CardRepo = {
   /**
    * The repo's current commit: its CID, which a save reads before the page and cards it builds on, and in the public
@@ -27,12 +34,14 @@ export type CardRepo = {
   >;
   loadPage(
     did: Did,
+    until?: ReadUntil,
   ): Promise<{ readonly ok: true; readonly value: unknown } | { readonly ok: false; readonly failure: StoreFailure }>;
   loadCard(did: Did, rkey: string): Promise<CardLoad>;
   /** Every record of `collection`, or a failure when that is too much to read; none when the store does not exist yet. */
   listRecords(
     did: Did,
     collection: string,
+    until?: ReadUntil,
   ): Promise<
     | { readonly ok: true; readonly records: readonly ListedRecord[] }
     | { readonly ok: false; readonly failure: StoreFailure }
@@ -73,6 +82,7 @@ export type SpaceCardRepo = CardRepo & {
   /** The space's revision, which every commit to it changes, whoever made it; `none` for a space that is not there. */
   revision(
     did: Did,
+    until?: ReadUntil,
   ): Promise<{ readonly ok: true; readonly rev: string } | { readonly ok: false; readonly failure: StoreFailure }>;
   /** Runs `reads`, looking up where the space is only once for all of them. */
   asOne<T>(reads: () => Promise<T>): Promise<T>;
