@@ -21,7 +21,8 @@ import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { memberServiceAuth } from "./membership.ts";
 import type { ActAsGroup } from "./as-group.ts";
-import { cardsShown, GET_SPACE_BLOB, LIST_RECORDS, readTab, tabSpace } from "./tabs.ts";
+import { answerDeadline, LIST_RECORDS } from "./space-index.ts";
+import { cardsShown, GET_SPACE_BLOB, readTab, tabSpace } from "./tabs.ts";
 
 const CALL_TIMEOUT_MS = 10_000;
 const AUTH_TTL_S = 60;
@@ -89,7 +90,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
     // not tell that one no card shows is there.
     const [listed, held] = await Promise.all([
       call(hostFetch, LIST_RECORDS, { group, space, uri }, listAuth.value),
-      readTab(hostFetch, options.url, group, tab, listAuth.value),
+      readTab({ fetch: hostFetch, url: options.url, bearer: listAuth.value, deadline: answerDeadline() }, group, tab),
     ]);
     if (listed.status >= 500) return { ok: false, reason: "unavailable" };
     if (!held.ok) return refused(held.failure);

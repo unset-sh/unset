@@ -2,7 +2,7 @@
 // connections, and exits 0, or exits 1 when the grace period ends first.
 import { type ChildProcess, spawn } from "node:child_process";
 import { connect, createServer as createNetServer } from "node:net";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 
 const SHUTDOWN = new URL("./shutdown.ts", import.meta.url).href;
 const SERVER_KIT = new URL("../../../../../../packages/server-kit/src/process.ts", import.meta.url).href;
@@ -16,10 +16,17 @@ const freePort = () =>
     });
   });
 
-/** A child process serving `/slow` (300 ms) and `/never`; resolves with the port it printed once listening. */
-async function serve(
-  graceMs: number,
-): Promise<{ child: ChildProcess; port: Promise<number>; exit: Promise<number | null> }> {
+/**
+ * A child process serving `/slow`, answered once `finish` is called, and `/never`; resolves with the port it printed
+ * once listening. `arrived` resolves once it has a request in hand.
+ */
+async function serve(graceMs: number): Promise<{
+  child: ChildProcess;
+  port: Promise<number>;
+  arrived: Promise<void>;
+  finish: () => void;
+  exit: Promise<number | null>;
+}> {
   const free = await freePort();
   // The child wires drain and onProcessEvents around a plain node:http server, as apps/web/server.ts does.
   const code = `
@@ -30,19 +37,23 @@ async function serve(
     const server = createServer((request, response) => {
       inFlight += 1;
       response.once("close", () => { inFlight -= 1; });
-      if (request.url === "/slow") setTimeout(() => response.end("done"), 300);
+      if (request.url === "/slow") process.once("message", () => { response.end("done"); process.disconnect(); });
+      process.send("arrived");
     });
     const log = { info: () => undefined, error: () => undefined, logError: () => undefined };
     onProcessEvents(log, () => drain(server, { graceMs: ${graceMs}, inFlight: () => inFlight, hooks: [] }), { graceMs: 10000 });
     server.listen(${free}, "127.0.0.1", () => process.stdout.write(${free} + "\\n"));
   `;
-  const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"] });
+  const child = spawn(process.execPath, ["--input-type=module", "-e", code], {
+    stdio: ["ignore", "pipe", "inherit", "ipc"],
+  });
   const port = new Promise<number>((resolve, reject) => {
     child.stdout?.once("data", (chunk: Buffer) => resolve(Number(chunk.toString().trim())));
     child.once("exit", () => reject(new Error("server exited before listening")));
   });
   const exit = new Promise<number | null>((resolve) => child.once("exit", (status) => resolve(status)));
-  return { child, port, exit };
+  const arrived = new Promise<void>((resolve) => child.once("message", () => resolve()));
+  return { child, port, arrived, finish: () => child.send("finish"), exit };
 }
 
 const refused = (port: number) =>
@@ -55,17 +66,18 @@ const refused = (port: number) =>
     socket.once("error", () => resolve(true));
   });
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Waits until the child has taken its first signal: from then on it accepts no connection. */
+const closed = (port: number) => vi.waitFor(async () => expect(await refused(port)).toBe(true), 4000);
 
 describe("shutdown", () => {
   test("graceful_shutdown", async () => {
-    const { child, port, exit } = await serve(2000);
+    const { child, port, arrived, finish, exit } = await serve(8000);
     const p = await port;
     const slow = fetch(`http://127.0.0.1:${p}/slow`, { headers: { connection: "close" } });
-    await sleep(50);
+    await arrived;
     child.kill("SIGTERM");
-    await sleep(50);
-    expect(await refused(p)).toBe(true);
+    await closed(p);
+    finish();
     const response = await slow;
     expect(response.status).toBe(200);
     expect(await response.text()).toBe("done");
@@ -73,10 +85,10 @@ describe("shutdown", () => {
   });
 
   test("shutdown_deadline", async () => {
-    const { child, port, exit } = await serve(200);
+    const { child, port, arrived, exit } = await serve(200);
     const p = await port;
     fetch(`http://127.0.0.1:${p}/never`).catch(() => undefined);
-    await sleep(50);
+    await arrived;
     const started = performance.now();
     child.kill("SIGTERM");
     expect(await exit).toBe(1);
@@ -86,12 +98,12 @@ describe("shutdown", () => {
   });
 
   test("second_signal_exits_1", async () => {
-    const { child, port, exit } = await serve(5000);
+    const { child, port, arrived, exit } = await serve(8000);
     const p = await port;
     fetch(`http://127.0.0.1:${p}/never`).catch(() => undefined);
-    await sleep(50);
+    await arrived;
     child.kill("SIGTERM");
-    await sleep(50);
+    await closed(p);
     child.kill("SIGTERM");
     expect(await exit).toBe(1);
   });

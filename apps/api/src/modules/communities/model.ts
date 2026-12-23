@@ -77,6 +77,8 @@ export const MyCommunitiesBody = closed({
       displayName: t.Optional(t.String()),
     }),
   ),
+  /** They are in more than the thousand listed. */
+  more: t.Optional(t.Literal(true)),
 });
 
 export const MyCommunitiesRefused = {
@@ -105,6 +107,8 @@ export const StandingBody = closed({
       { maxItems: 100 },
     ),
   ),
+  /** A hundred are listed, so older ones may wait behind them. */
+  moreRequests: t.Optional(t.Literal(true)),
 });
 
 /** A change to a community's settings: how people join (org.atgrp.config). */
@@ -125,6 +129,8 @@ export const StandingRefused = {
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
 
+export const MembersQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
+
 export const MembersBody = closed({
   data: t.Array(
     closed({
@@ -133,6 +139,7 @@ export const MembersBody = closed({
       roles: t.Array(t.String()),
     }),
   ),
+  cursor: t.Optional(t.String()),
 });
 
 export const ActivityQuery = t.Object({ cursor: t.Optional(t.String({ minLength: 1, maxLength: 2200 })) });
@@ -150,6 +157,8 @@ export const ActivityBody = closed({
     { maxItems: 50 },
   ),
   cursor: t.Optional(t.String()),
+  /** Set when the host holds, or may hold, older joins or requests than these entries were made from. */
+  limited: t.Optional(t.Literal(true)),
 });
 
 /** A community tab's cards, in page order, each with its layout there. Text is the document source, not HTML. */

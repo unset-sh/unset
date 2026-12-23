@@ -33,6 +33,7 @@
     <form
       {@attach pending}
       method="POST"
+      autocomplete="off"
       action={asOpened("")}
       class="flex flex-col gap-6"
       onsubmit={() => (starting = true)}

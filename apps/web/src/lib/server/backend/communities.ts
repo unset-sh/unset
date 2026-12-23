@@ -166,7 +166,7 @@ export function createCommunities(client: BackendClient) {
       answer(
         () => api.me.communities.get(as(token, deadline)),
         MEMBER,
-        (data) => ({ communities: data.data }),
+        (data) => ({ communities: data.data, more: data.more === true }),
       ),
 
     /** What follows a new community's name in its handle, such as `.c.unset.name`. */
@@ -179,12 +179,15 @@ export function createCommunities(client: BackendClient) {
         }),
       ),
 
-    /** A community's members, for a member the group host lets read them. */
-    communityMembers: (token: string, actor: string, deadline: AbortSignal) =>
+    /** A community's members, a hundred at a time, for a member the group host lets read them. */
+    communityMembers: (token: string, actor: string, cursor: string | undefined, deadline: AbortSignal) =>
       answer(
-        () => api.communities({ actor }).members.get(as(token, deadline)),
+        () =>
+          api
+            .communities({ actor })
+            .members.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } }),
         MEMBER,
-        (data) => ({ members: data.data }),
+        ({ data, cursor: next }) => ({ members: data, ...(next === undefined ? {} : { cursor: next }) }),
       ),
 
     /** A community's activity, newest first, fifty at a time, for a member the group host lets read its members. */
@@ -195,7 +198,11 @@ export function createCommunities(client: BackendClient) {
             .communities({ actor })
             .activity.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } }),
         MEMBER,
-        ({ data, cursor: next }) => ({ entries: data, ...(next === undefined ? {} : { cursor: next }) }),
+        ({ data, cursor: next, limited }) => ({
+          entries: data,
+          ...(next === undefined ? {} : { cursor: next }),
+          ...(limited === undefined ? {} : { limited }),
+        }),
       ),
 
     /** A community tab's cards with the keys a save names them by, for a member who may edit the tab as the group. */

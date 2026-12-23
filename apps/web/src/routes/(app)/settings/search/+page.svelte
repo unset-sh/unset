@@ -80,7 +80,7 @@
         ><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if values}
-      <form {@attach pending} method="POST" action={asOpened("?/save")} class="grid gap-5">
+      <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/save")} class="grid gap-5">
         <input type="hidden" name="sourcesPresent" value="1" />
         <Field.Group>
           <Field.Field>
