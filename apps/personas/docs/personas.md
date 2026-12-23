@@ -36,7 +36,8 @@ shares one computer, so each Bot is kept to its own connector by its instruction
 2. `start_visit` opens the phone or the computer and draws a mood and an impulse for the visit. A Bot that names neither gets the phone for the share of visits that
    the nearest visit window gives it (`src/schedule.ts`). The answer is the page: its accessibility outline, the
    Messages box, focus for keyboard users, and errors the page reported (`src/observe.ts`). Requests to any host
-   outside `PERSONAS_ALLOWED_HOSTS` are aborted.
+   outside `PERSONAS_ALLOWED_HOSTS` are aborted, and Chromium finds no address for such a host, so WebSockets and workers
+   do not reach one either. Nothing here covers WebRTC.
 3. The Bot uses the screen as a person does: `see_screen` returns a picture of it, and `tap` touches (phone) or clicks
    (computer) a point on that picture, or presses it long. Each action does one thing and answers with the page after
    it: `tap`, `click`, `fill`, `choose_file`, `press`, `type`, `open`, `back`, `scroll`, `wait`,
