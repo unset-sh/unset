@@ -270,12 +270,11 @@ describe("pdsCall", () => {
         throw Object.assign(new Error("Missing required scope"), {
           name: "ScopeMissingError",
           status: 403,
-          scope: "account:email",
         });
       },
       { idempotent: true },
     );
-    expect(missing).toEqual({ kind: "scope_missing", scope: "account:email" });
+    expect(missing).toEqual({ kind: "scope_missing" });
     const wrong = await pdsCall(
       null,
       DID,
@@ -307,7 +306,7 @@ describe("pdsCall", () => {
         }),
       { idempotent: false },
     );
-    expect(result).toEqual({ kind: "scope_missing", scope });
+    expect(result).toEqual({ kind: "scope_missing" });
     expect(lines).toEqual(["pds.scope_missing"]);
   });
 

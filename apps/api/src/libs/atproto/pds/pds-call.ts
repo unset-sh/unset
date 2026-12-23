@@ -33,7 +33,7 @@ export type PdsResult<T> =
       readonly wroteNothing?: "not_sent" | "refused";
     }
   | { readonly kind: "auth_dead" }
-  | { readonly kind: "scope_missing"; readonly scope?: string }
+  | { readonly kind: "scope_missing" }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number };
 
 export type PdsContext = {
@@ -266,12 +266,9 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
         }
         if (failure.kind === "rate_limited") return { kind: "transient", code: "pds_rate_limited" };
         if (failure.kind === "scope_missing") {
-          // The grant predates a permission the app now asks for: not an outage, and no field (the scope names a
-          // collection, nothing about the member).
+          // The grant predates a permission the app now asks for, or the member left it out: not an outage.
           deps.log.warn("pds.scope_missing");
-          return failure.scope === undefined
-            ? { kind: "scope_missing" }
-            : { kind: "scope_missing", scope: failure.scope };
+          return failure;
         }
         if (failure.kind === "rejected") return failure;
         const wait = backoffMs();

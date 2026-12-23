@@ -70,7 +70,7 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
 export type OpFailure =
   | { readonly kind: "unauthorized" }
   | { readonly kind: "rate_limited" }
-  | { readonly kind: "scope_missing"; readonly scope?: string }
+  | { readonly kind: "scope_missing" }
   | { readonly kind: "rejected"; readonly xrpcError: string; readonly status: number }
   | { readonly kind: "retryable" }
   /** No answer, or one that leaves open whether a write landed (`writeFailure`). Not sent again. */
@@ -93,14 +93,6 @@ function scopeMissing(error: unknown): boolean {
   if (errorCode(error) === "ScopeMissingError") return true;
   if (error instanceof Error && error.name === "ScopeMissingError") return true;
   return authenticate(error)?.includes('error="insufficient_scope"') === true;
-}
-
-/** ScopeMissingError's message is `Missing required scope "<scope>"`; a `scope` field wins. */
-function missingScope(error: unknown): string | undefined {
-  const scope = record(error)?.scope;
-  if (typeof scope === "string") return scope;
-  const message = error instanceof Error ? error.message : undefined;
-  return message === undefined ? undefined : /^Missing required scope "([^"\s]{1,256})"$/.exec(message)?.[1];
 }
 
 type Refusal = { readonly names: readonly string[]; readonly statuses: readonly number[] };
@@ -177,10 +169,7 @@ export function opFailure(error: unknown): OpFailure {
   // (`error` from the body, else "PayloadTooLarge" from the code), which the rule below would read as unexpected. A
   // proxy's bare 413 reads the same.
   if (status === 413) return { kind: "rejected", xrpcError: errorCode(error) ?? "PayloadTooLarge", status };
-  if (status === 403 && scopeMissing(error)) {
-    const scope = missingScope(error);
-    return scope === undefined ? { kind: "scope_missing" } : { kind: "scope_missing", scope };
-  }
+  if (status === 403 && scopeMissing(error)) return { kind: "scope_missing" };
   if (status !== undefined && status >= 400 && status < 500) {
     const name = xrpcName(error);
     if (name !== undefined) return { kind: "rejected", xrpcError: name, status };

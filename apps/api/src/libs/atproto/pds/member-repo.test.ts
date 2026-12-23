@@ -155,13 +155,13 @@ describe("a record of the member's own", () => {
     expect(sentTo(PUT)).toHaveLength(1);
   });
 
-  test("the grant does not cover is a missing scope, which it names", async () => {
+  test("the grant does not cover is a missing scope", async () => {
     const scope = "repo:sh.unset.actor.profile?action=update";
     answers = {
       [GET]: stored({}),
       [PUT]: json({ error: "ScopeMissingError", message: `Missing required scope "${scope}"` }, 403),
     };
-    expect(await member().save()).toEqual({ kind: "scope_missing", scope });
+    expect(await member().save()).toEqual({ kind: "scope_missing" });
   });
 });
 
