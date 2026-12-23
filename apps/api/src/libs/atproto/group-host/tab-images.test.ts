@@ -323,6 +323,26 @@ describe("a community picture opened by its address", () => {
       expect(await during((host) => (host.page = () => none), "members", away)).toBe(404);
     });
 
+    test("a file that breaks off half way is said only to someone who may still have it", async () => {
+      /** The body fails once `change` is made. */
+      const breaking = (change: (host: Host) => void) => {
+        const host: Host = {};
+        const file = () =>
+          new Response(
+            new ReadableStream({
+              pull(controller) {
+                change(host);
+                controller.error(new Error("connection closed"));
+              },
+            }),
+          );
+        return open(Object.assign(host, { file }), ME);
+      };
+      expect(await breaking(() => undefined)).toBe(503);
+      expect(await breaking((host) => (host.page = () => none))).toBe(404);
+      expect(await breaking((host) => (host.unadmitted = ["public", "members", "admins"]))).toBe(404);
+    });
+
     test("a host that no longer answers for the card leaves it unavailable", async () => {
       expect(await during((host) => (host.unread = ["members"]))).toBe(503);
     });

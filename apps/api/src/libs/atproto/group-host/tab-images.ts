@@ -165,7 +165,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
     try {
       const may = await mayHave(viewer === undefined ? ["public"] : TAB_NAMES);
       if ("ok" in may) return may;
-      const file = await fileOf(group, may.kept);
+      const file = await fileOf(group, may.kept).catch((): Read => ({ ok: false, reason: "unavailable" }));
       // Asked again once the file is here, also when it did not come: until then nothing is said of it.
       const still = await mayHave(may.tabs);
       return "ok" in still ? still : file;
