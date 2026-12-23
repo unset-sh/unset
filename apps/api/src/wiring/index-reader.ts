@@ -30,7 +30,7 @@ export type IndexReaderOptions = {
   readonly beat?: () => void;
   /** Tap may have missed something about anyone: it was away, or another process read before this one. */
   readonly onReturn?: () => void;
-  /** Tap has read this account's whole repo again. */
+  /** The index may differ from this account's repo: Tap read it whole again, or an event of it could not be stored. */
   readonly onReread?: (did: string) => void;
   /** How long one wait for the lock lasts before the next. */
   readonly waitMs?: number;
@@ -44,7 +44,10 @@ export function createIndexReader(options: IndexReaderOptions) {
   let reading = false;
   /** When Tap last answered this process, while it reads. */
   let answered = performance.now();
+  /** Accounts to compare, and since when nothing more came for them. */
   const rereads = new Map<string, number>();
+  /** Events Tap sent that could not be stored, until they are. */
+  const failing = new Set<number>();
 
   const heard = () => {
     answered = performance.now();
@@ -54,11 +57,21 @@ export function createIndexReader(options: IndexReaderOptions) {
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
     let first = true;
+    const { apply } = await writer.takeTurn();
+    log.info("index.reader_on");
     const store: Store = {
       async apply(event) {
-        // Asked for each event: a process that was paused may hold one the next reader has gone past.
+        // Ends the reading at once when the lock is gone. That nothing is stored then is up to the write itself.
         if (!(await held())) throw new Error("another process reads the channel");
-        await writer.apply(event);
+        try {
+          await apply(event);
+        } catch (error) {
+          failing.add(event.id);
+          // Tap holds back what comes after it for this account, a page made private included, so its PDS is asked.
+          rereads.set(event.did, performance.now());
+          throw error;
+        }
+        failing.delete(event.id);
         if (event.type === "record" && event.reread === true) rereads.set(event.did, performance.now());
       },
     };
@@ -91,6 +104,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       clearInterval(flush);
       // The next reader's comparison of everyone covers them.
       rereads.clear();
+      failing.clear();
     }
   }
 
@@ -106,7 +120,6 @@ export function createIndexReader(options: IndexReaderOptions) {
           if (stop.aborted) return;
           answered = performance.now();
           reading = true;
-          log.info("index.reader_on");
           try {
             await read(held, AbortSignal.any([stop, lost.signal]));
           } finally {
@@ -137,6 +150,8 @@ export function createIndexReader(options: IndexReaderOptions) {
       }
     },
     reading: () => reading,
+    /** How many events could not be stored so far. Tap sends each again, and nothing after it for that account. */
+    failing: () => failing.size,
     /** For how many seconds Tap has not answered this process, or 0 while another reads. */
     silentS: () => (reading ? Math.floor((performance.now() - answered) / 1000) : 0),
   };

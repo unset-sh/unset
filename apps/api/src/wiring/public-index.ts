@@ -42,8 +42,12 @@ export function wirePublicIndex(
   const stopping = new AbortController();
   const running = reader.run(stopping.signal);
   return {
-    /** For the health answer: whether this copy reads the channel, and for how long Tap has been silent. */
-    counts: () => ({ indexReader: Number(reader.reading()), indexSilentS: reader.silentS() }),
+    /** For the health answer: whether this copy reads, for how long Tap has been silent, how many events cannot be stored. */
+    counts: () => ({
+      indexReader: Number(reader.reading()),
+      indexSilentS: reader.silentS(),
+      indexFailing: reader.failing(),
+    }),
     /** Ends the reading once the event in hand is stored. Jobs still use the pool: stop them first. */
     async stop(): Promise<void> {
       stopping.abort();

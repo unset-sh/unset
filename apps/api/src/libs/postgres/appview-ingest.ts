@@ -8,15 +8,17 @@
 // Keep a deleted revision per account before the indexer reads any feed that replays more.
 // Raw SQL where a write depends on another table or on the row it replaces, and for the row lock.
 import { createDb, type Db, type Pool, type Tx } from "@unset-sh/db";
-import { appviewPageChange, appviewRecord } from "@unset-sh/db/schema";
+import { appviewPageChange, appviewReaderTurn, appviewRecord } from "@unset-sh/db/schema";
 import { and, eq, inArray, lte, sql } from "drizzle-orm";
 import { asIndexed, isMainPage, type TapEvent } from "../tap/event.ts";
 import { PUBLIC_RECORDS } from "../tap/public-records.ts";
 
 type RecordEvent = Omit<Extract<TapEvent, { type: "record" }>, "id" | "type" | "reread">;
 
+type RecordKey = Pick<RecordEvent, "collection" | "rkey">;
+
 /** A record as the member's PDS lists it. */
-export type ListedRecord = Pick<RecordEvent, "collection" | "rkey"> & { readonly cid: string; readonly value: unknown };
+export type ListedRecord = RecordKey & { readonly cid: string; readonly value: unknown };
 
 async function writeRecord(db: Db | Tx, event: RecordEvent): Promise<boolean> {
   const { did, collection, rkey, rev, write } = event;
@@ -55,29 +57,57 @@ async function writeMainPage(tx: Tx, event: RecordEvent): Promise<void> {
       });
 }
 
+/** The one channel there is, Tap's. */
+const CHANNEL = "tap";
+/** Rows a comparison reads and changes in one transaction. */
+const COMPARED = 100;
+
+/** Another process has begun to read the channel since, so nothing of this one is stored any more. */
+export class ReaderReplacedError extends Error {
+  override readonly name = "ReaderReplacedError";
+}
+
 export type IndexWriter = ReturnType<typeof createIndexWriter>;
 
 export function createIndexWriter(pool: Pool) {
   const db = createDb(pool);
-  return {
-    async apply(event: TapEvent): Promise<void> {
-      if (event.type === "identity") {
-        await db.transaction(async (tx) => {
-          await tx.execute(sql`
-            INSERT INTO appview.account AS a (did, handle, active, status, updated_at)
-            SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
-             WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
-            ON CONFLICT (did) DO UPDATE
-              SET handle = EXCLUDED.handle, updated_at = now(), check_attempts = 0,
-                active = a.active AND EXCLUDED.active,
-                status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
-                check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
-          if (event.status === "deleted") await tx.delete(appviewRecord).where(eq(appviewRecord.did, event.did));
-        });
+  /**
+   * Stores `event` in the turn `turn`. The turn's row stays locked until the transaction ends, so a later reader begins
+   * only once this write has landed, and a write that comes after that finds another turn there and is refused.
+   */
+  const applyIn = (turn: bigint, event: TapEvent): Promise<void> =>
+    db.transaction(async (tx) => {
+      const [mine] = await tx
+        .select({ turn: appviewReaderTurn.turn })
+        .from(appviewReaderTurn)
+        .where(and(eq(appviewReaderTurn.channel, CHANNEL), eq(appviewReaderTurn.turn, turn)))
+        .for("share");
+      if (mine === undefined) throw new ReaderReplacedError();
+      if (event.type === "record") {
+        await (isMainPage(event.collection, event.rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
         return;
       }
-      if (isMainPage(event.collection, event.rkey)) await db.transaction((tx) => writeMainPage(tx, event));
-      else await writeRecord(db, event);
+      await tx.execute(sql`
+        INSERT INTO appview.account AS a (did, handle, active, status, updated_at)
+        SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
+        ON CONFLICT (did) DO UPDATE
+          SET handle = EXCLUDED.handle, updated_at = now(), check_attempts = 0,
+            active = a.active AND EXCLUDED.active,
+            status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
+            check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`);
+      if (event.status === "deleted") await tx.delete(appviewRecord).where(eq(appviewRecord.did, event.did));
+    });
+  return {
+    /** Begins a reader's turn, once the last write of the one before has landed. `apply` stores events until the next turn. */
+    async takeTurn(): Promise<{ readonly apply: (event: TapEvent) => Promise<void> }> {
+      const [taken] = await db
+        .insert(appviewReaderTurn)
+        .values({ channel: CHANNEL, turn: 1n })
+        .onConflictDoUpdate({ target: appviewReaderTurn.channel, set: { turn: sql`${appviewReaderTurn.turn} + 1` } })
+        .returning({ turn: appviewReaderTurn.turn });
+      if (taken === undefined) throw new Error("no turn was given");
+      return { apply: (event) => applyIn(taken.turn, event) };
     },
 
     /** The next `limit` accounts after `after` with records here, but for those whose host does not serve them. */
@@ -103,41 +133,61 @@ export function createIndexWriter(pool: Pool) {
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
      * left alone, and one of a type that is not public goes. A record missing here is not added: a
      * delete Tap reported since `rev` leaves nothing to tell it by.
+     * Each transaction takes some of the rows, and each change is right by itself. Once `signal` aborts this throws, and
+     * the next comparison does the rest.
      */
     async compare(
       did: string,
       rev: string,
       collections: readonly string[],
       listed: readonly ListedRecord[],
+      signal: AbortSignal,
     ): Promise<{ readonly removed: number; readonly corrected: number }> {
       const there = new Map(listed.map((record) => [`${record.collection}/${record.rkey}`, record]));
-      return await db.transaction(async (tx) => {
-        const rows = await tx
-          .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey, cid: appviewRecord.cid })
-          .from(appviewRecord)
-          .where(
-            and(
-              eq(appviewRecord.did, did),
-              lte(appviewRecord.rev, rev),
-              inArray(appviewRecord.collection, [...collections]),
-            ),
-          )
-          .orderBy(appviewRecord.collection, appviewRecord.rkey)
-          .for("update");
-        const done = { removed: 0, corrected: 0 };
-        for (const { collection, rkey, cid } of rows) {
-          const now = there.get(`${collection}/${rkey}`);
-          if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
-          const write =
-            now === undefined
-              ? ({ action: "delete" } as const)
-              : asIndexed(collection, rkey, { action: "update", cid: now.cid, value: now.value as object });
-          const event = { did, collection, rkey, rev, write };
-          await (isMainPage(collection, rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
-          done[write.action === "delete" ? "removed" : "corrected"] += 1;
-        }
-        return done;
-      });
+      const done = { removed: 0, corrected: 0 };
+      /** Compares the next rows after `after` in one transaction; the last of them, or undefined at the end. */
+      const some = async (after: RecordKey | undefined): Promise<RecordKey | undefined> => {
+        const changed = { removed: 0, corrected: 0 };
+        const last = await db.transaction(async (tx) => {
+          const rows = await tx
+            .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey, cid: appviewRecord.cid })
+            .from(appviewRecord)
+            .where(
+              and(
+                eq(appviewRecord.did, did),
+                lte(appviewRecord.rev, rev),
+                inArray(appviewRecord.collection, [...collections]),
+                after &&
+                  sql`(${appviewRecord.collection}, ${appviewRecord.rkey}) > (${after.collection}, ${after.rkey})`,
+              ),
+            )
+            .orderBy(appviewRecord.collection, appviewRecord.rkey)
+            .limit(COMPARED)
+            .for("update");
+          for (const { collection, rkey, cid } of rows) {
+            const now = there.get(`${collection}/${rkey}`);
+            if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
+            signal.throwIfAborted();
+            const write =
+              now === undefined
+                ? ({ action: "delete" } as const)
+                : asIndexed(collection, rkey, { action: "update", cid: now.cid, value: now.value as object });
+            const event = { did, collection, rkey, rev, write };
+            await (isMainPage(collection, rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
+            changed[write.action === "delete" ? "removed" : "corrected"] += 1;
+          }
+          return rows.length < COMPARED ? undefined : rows.at(-1);
+        });
+        done.removed += changed.removed;
+        done.corrected += changed.corrected;
+        return last;
+      };
+      let after: RecordKey | undefined;
+      do {
+        signal.throwIfAborted();
+        after = await some(after);
+      } while (after !== undefined);
+      return done;
     },
   };
 }

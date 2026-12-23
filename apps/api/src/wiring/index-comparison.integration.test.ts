@@ -33,9 +33,10 @@ afterEach(() => postgres.sql(database, "DELETE FROM appview.record; DELETE FROM 
 /** `dids` in the index, each with a card its PDS still has and one it deleted. */
 async function indexed(...dids: Did[]) {
   const writer = createIndexWriter(pool);
+  const { apply } = await writer.takeTurn();
   for (const did of dids)
     for (const rkey of [KEPT, GONE])
-      await writer.apply({
+      await apply({
         id: 1,
         type: "record",
         did,
@@ -89,11 +90,35 @@ test("a PDS that does not answer changes nothing, and nor does one nobody can fi
   expect(lines).toEqual([failed, failed]);
 });
 
+test("an account that moves while it is read, or whose PDS cannot be found again, changes nothing", async () => {
+  const { lines, log } = logged();
+  const writer = await indexed(ADA);
+  const { publicRepos } = pds();
+  const signal = new AbortController().signal;
+  const old = new URL("https://pds.example");
+  let answers: (() => Promise<URL>)[] = [];
+  const pdsOf = () => (answers.shift() ?? (() => Promise.resolve(old)))();
+  const compare = createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf } });
+  answers = [() => Promise.resolve(old), () => Promise.resolve(new URL("https://new.example"))];
+  await compare(ADA, signal);
+  answers = [() => Promise.resolve(old), () => Promise.reject(new Error("the directory is away"))];
+  await compare(ADA, signal);
+  expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
+  expect(lines).toEqual([
+    ["index.compare_failed", { reason: "moved" }],
+    ["index.compare_failed", { reason: "unavailable" }],
+  ]);
+  await compare(ADA, signal);
+  expect(await left(ADA)).toBe(KEPT);
+});
+
 test("everyone is compared at start and whenever asked, but for accounts their host does not serve", async () => {
   const { log } = logged();
   const { asked, publicRepos } = pds({ away: [BEA] });
   const writer = await indexed(ADA, BEA, CAT);
-  await writer.apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
+  await (
+    await writer.takeTurn()
+  ).apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
     const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);

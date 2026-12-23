@@ -14,6 +14,9 @@ const PAGE = 500;
 /** A repo that is written to while it is read is read again at once, this often. */
 const READS = 3;
 
+/** `moved`: the account went to another PDS while it was read. */
+type Read = PublicRepo | { readonly ok: false; readonly reason: "moved" };
+
 type ComparisonDeps = {
   readonly log: Logger;
   readonly writer: Pick<IndexWriter, "accounts" | "collectionsOf" | "compare">;
@@ -21,15 +24,17 @@ type ComparisonDeps = {
 };
 
 export function createIndexComparison({ log, writer, publicRepos }: ComparisonDeps) {
-  async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<PublicRepo> {
+  async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<Read> {
     let repo: PublicRepo = { ok: false, reason: "unavailable" };
     try {
       const pds = await publicRepos.pdsOf(did);
       for (let times = 0; times < READS; times++) {
         signal.throwIfAborted();
-        repo = await readPublicRepo(publicRepos.fetch, pds, did, collections);
+        repo = await readPublicRepo(publicRepos.fetch, pds, did, collections, signal);
         if (repo.ok || repo.reason !== "changed") break;
       }
+      // Asked last, right before anything is removed: a PDS the account has left is no witness of what is deleted.
+      if (repo.ok && (await publicRepos.pdsOf(did)).href !== pds.href) return { ok: false, reason: "moved" };
     } catch {
       signal.throwIfAborted();
       return { ok: false, reason: "unavailable" };
@@ -43,7 +48,7 @@ export function createIndexComparison({ log, writer, publicRepos }: ComparisonDe
     const repo = await read(did, collections, signal);
     signal.throwIfAborted();
     if (!repo.ok) return log.info("index.compare_failed", { reason: repo.reason });
-    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records);
+    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, signal);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
   };
 }

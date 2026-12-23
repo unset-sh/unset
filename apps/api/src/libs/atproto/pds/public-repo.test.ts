@@ -6,6 +6,7 @@ import { readPublicRepo } from "./public-repo.ts";
 
 const DID = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const CID = "bafyreie5737gdxlw5i64vzichcalba3z2v5n6icifvx5xytvske7mr3hpm";
+const OTHER_CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
 const CARD = "sh.unset.card";
 const GALLERY = "sh.unset.gallery";
 const [REV, LATER] = ["3n3pfgfshrz2d", "3n3pfgfshrz2e"];
@@ -39,6 +40,7 @@ const read = (...collections: string[]) =>
     new URL("https://pds.example"),
     DID,
     collections,
+    new AbortController().signal,
   );
 
 test("every page of every collection asked for, at the revision they were read at", async () => {
@@ -66,10 +68,35 @@ test.each([
     "an entry is another account's",
     () => (lists[`${CARD} next`] = { records: [entry(CARD, key("b"), "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")] }),
   ],
+  ["an empty page repeats its cursor", () => (lists[`${CARD} next`] = { records: [], cursor: "next" })],
+  [
+    "a key comes twice with different versions",
+    () => (lists[`${CARD} next`] = { records: [{ ...entry(CARD, key("a")), cid: OTHER_CID }] }),
+  ],
   ["the revision cannot be read", () => (revs = [])],
   ["the revision cannot be read again", () => (revs = [REV])],
 ])("part of a repo is no answer: %s", async (_what, break_) => {
   lists[CARD] = { records: [entry(CARD, key("a"))], cursor: "next" };
   break_();
   expect(await read(CARD)).toEqual({ ok: false, reason: "unavailable" });
+});
+
+test("a PDS that goes on without end is left once the time is over, and what was asked of it ends", async () => {
+  const over = new AbortController();
+  let ended = 0;
+  const silent = (_input: string | URL | Request, init?: RequestInit) =>
+    new Promise<Response>((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => {
+        ended += 1;
+        reject(new Error("ended"));
+      });
+    });
+  const reading = readPublicRepo(silent, new URL("https://pds.example"), DID, [CARD], over.signal);
+  await Bun.sleep(20);
+  over.abort();
+  expect(await Promise.race([reading, Bun.sleep(1_000).then(() => "still waiting")])).toEqual({
+    ok: false,
+    reason: "unavailable",
+  });
+  expect(ended).toBe(1);
 });

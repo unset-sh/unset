@@ -46,10 +46,11 @@ const stored = () => postgres.sql(database, "SELECT string_agg(rkey, ',' ORDER B
 
 /** A process that could read, with a lock connection of its own. */
 async function start(options: Partial<IndexReaderOptions> = {}) {
+  const lockPool = await postgres.connectAs(database, "indexer", 1);
   const reader = createIndexReader({
     log: silent,
     pool,
-    lockPool: await postgres.connectAs(database, "indexer", 1),
+    lockPool,
     url: tap.url,
     password: "",
     waitMs: 200,
@@ -61,7 +62,8 @@ async function start(options: Partial<IndexReaderOptions> = {}) {
     stopping.abort();
     return running;
   };
-  ends.push(stop);
+  // The role has ten connections.
+  ends.push(() => stop().then(() => lockPool.close()));
   return { reader, stop };
 }
 const cutLocks = () =>
@@ -115,6 +117,7 @@ test("a process whose lock is lost stores nothing more, and what it had in hand 
   await until(() => first.reader.reading());
   release.resolve();
   await holding.catch(() => undefined);
+  await owner.close();
   await until(() => tap.waiting() === 0);
   expect(await stored()).toBe(KEYS.join(","));
   expect(log.filter((event) => event.startsWith("index.reader"))).toEqual([
@@ -153,4 +156,82 @@ test("everyone is to be compared when it begins to read, not after a short drop;
   await until(() => asked.length === 2);
   await Bun.sleep(300);
   expect(asked).toEqual(["everyone", DID]);
+});
+
+/** Keeps the one connection of `of`, or the card `rkey`, busy until `release`. */
+async function hold(of: Pool, rkey?: string) {
+  const [busy, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const holding = of
+    .begin(async (tx) => {
+      if (rkey === undefined) await tx`SELECT 1`;
+      else
+        await tx`INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES (${DID}, 'sh.unset.card', ${rkey}, ${CID}, ${REV}, '{}'::jsonb)`;
+      busy.resolve();
+      await free.promise;
+      throw new Error("undone");
+    })
+    // It is undone on purpose. ast-grep-ignore: no-silent-catch
+    .catch(() => undefined);
+  await busy.promise;
+  return () => (free.resolve(), holding);
+}
+
+test("a write that has not begun when the lock is lost is refused once another process reads", async () => {
+  const own = await postgres.connectAs(database, "indexer", 1);
+  const lines: [string, unknown][] = [];
+  const first = await start({ pool: own, log: { ...silent, warn: (...line) => void lines.push(line as never) } });
+  await until(() => first.reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  const release = await hold(own);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await Bun.sleep(100);
+  await cutLocks();
+  await until(() => second.reader.reading() && tap.open() === 2);
+  await until(async () => tap.waiting() === 0);
+  // What the second stored was deleted since, as a later event would have it.
+  await postgres.sql(database, "DELETE FROM appview.record");
+  await release();
+  await until(() => lines.some(([event]) => event === "index.store_failed"));
+  await Bun.sleep(100);
+  expect(await stored()).not.toBe(KEYS[0]);
+  await first.stop();
+  await own.close();
+});
+
+test("another process begins to read only once the write in hand of the one before has landed", async () => {
+  const first = await start();
+  await until(() => first.reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  const owner = await postgres.connectAs(database, "indexer", 1);
+  const release = await hold(owner, KEYS[0]);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await Bun.sleep(100);
+  await cutLocks();
+  await until(() => second.reader.reading());
+  await Bun.sleep(300);
+  expect(tap.connections()).toBe(1);
+  await release();
+  await until(() => tap.connections() > 1 && tap.waiting() === 0);
+  expect(await stored()).toBe(KEYS[0]);
+  await owner.close();
+});
+
+test("an event that cannot be stored is counted until it is, holds nobody else up, and has its account compared", async () => {
+  const compared: string[] = [];
+  const { reader } = await start({ rereadQuietMs: 100, onReread: (did) => void compared.push(did) });
+  await until(() => tap.open() === 1);
+  await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
+  try {
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.write("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", KEYS[1], REV, CARD, CID);
+    await until(async () => (await stored()) === KEYS[1]);
+    await until(() => compared.length > 0);
+    expect([reader.failing(), tap.waiting(), compared]).toEqual([1, 1, [DID]]);
+  } finally {
+    await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
+  }
+  tap.drop();
+  await until(() => tap.waiting() === 0);
+  expect(reader.failing()).toBe(0);
+  expect(await stored()).toBe(KEYS.join(","));
 });

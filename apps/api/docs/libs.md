@@ -724,13 +724,19 @@ signatures and structure, backfills a repo when it is added and resends each eve
   type meant for a space, such as a block, is refused if someone publishes it, and a comparison removes a copy from
   before.
 - An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
-  lexicon, or a collection that is not public) is acknowledged and logged by reason, never by content. A record refused by its
+  lexicon, a collection that is not public, or text Postgres cannot hold) is refused before it is stored, acknowledged,
+  and logged by reason, never by content. A record refused by its
   lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
   public and its `visibility` must apply.
+- An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
+  after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
+  SQLSTATE). Where the API reads, the account is compared with its PDS meanwhile.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
-  reads, and asks for it again before each write. Any other one waits for the lock and takes over when the reader stops
-  or its connection ends; what was not acknowledged comes again. A process that is frozen but still connected keeps the
+  reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
+  acknowledged comes again. Each reader begins a new turn (`appview.reader_turn`), and each write locks and checks that
+  row in its own transaction, as a lease does for its work. So the next reader begins only once a write in hand has
+  landed, and a write of an earlier turn that comes later is refused. A process that is frozen but still connected keeps the
   lock until it is killed.
 - A connection is given up when Tap does not open it, or does not answer a ping, within 30 seconds: a frozen Tap keeps
   its connections open. The health check fails 3 minutes after Tap last answered or an event was last stored.
@@ -756,13 +762,16 @@ The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TA
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
   Each copy of the API uses three of that role's ten connections.
-- The health answer gains `indexReader` (1 for the copy that reads) and `indexSilentS`, for how many seconds Tap has not
-  answered it. Neither makes the API unready: it serves what the index has.
+- The health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
+  index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
   some deletes and cannot know what it lost while it was away. Everyone is compared daily, when a process begins to read
   and once Tap was silent for a minute; one account after Tap read its whole repo again. It removes and corrects rows no
   newer than what it read, and adds none. A PDS that does not answer, or a repo written to three times while it is read,
-  leaves the rows until the next time (`index.compare_failed`).
+  leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
+  another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
+  record twice. The job's time limit ends the requests and the correction, which takes 100 rows in each transaction.
 
 ## Chat media bucket (`libs/media-bucket`)
 
