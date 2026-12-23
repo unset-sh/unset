@@ -391,7 +391,8 @@ function memoryStore(gate: Faults, name: string) {
         if (tooLarge.has(`${collection}/${rkey}`)) return answer("InternalServerError", 503);
         const found = await read(collection, rkey);
         if (!found.ok) return answer("RecordNotFound", 400);
-        return Response.json({ uri: `${address}/${collection}/${rkey}`, value: found.value });
+        const uri = `${address}/${collection}/${rkey}`;
+        return Response.json({ uri, cid: await recordCid(found.value), value: found.value });
       }
       case "/xrpc/com.atproto.space.applyWrites": {
         await gate.come(place);

@@ -273,4 +273,28 @@ describe("a community tab as its admins edit it", () => {
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "unconfirmed" });
     expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "failed" });
   });
+
+  test.each([
+    ["nothing", null, 0, []],
+    ["the space", null, 1, ["createSpace"]],
+    ["a refused write", {}, 1, ["applyWrites"]],
+    ["the policy", {}, 2, ["applyWrites", "updateSpace"]],
+  ] as const)("a turn lost once %s was sent stops the save there", async (_when, cards, held, sent) => {
+    const { asGroup, calls } = host((_token, nsid) =>
+      nsid === "com.atproto.space.applyWrites" ? Response.json({}, { status: 403 }) : Response.json({ space: SPACE }),
+    );
+    let asked = 0;
+    const repo = await createTabStore({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      stillHeld: async () => (asked += 1) <= held,
+      pdsCall,
+      fetch: index(cards),
+      asGroup,
+    })(ME, GROUP, "public");
+    if (!repo.ok) throw new Error("expected a store");
+    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(calls.map(([, nsid]) => nsid.replace("com.atproto.space.", ""))).toEqual([...sent]);
+  });
 });

@@ -45,7 +45,10 @@ export async function readRecord(client: Client, space: string, at: RecordKey) {
   return { value, cid: cid as string };
 }
 
-/** Writes one record over what is there; answers what the PDS says its version is. The method takes no swap: a caller that builds on a read checks it first. */
+/**
+ * Writes one record over what is there; answers the CID the PDS says it has now. The method takes no swap: a caller that
+ * builds on a read checks it first.
+ */
 export async function putRecord(
   client: Client,
   space: string,
