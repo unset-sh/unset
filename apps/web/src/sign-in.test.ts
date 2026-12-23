@@ -1376,7 +1376,7 @@ describe("first-run setup", () => {
       return { browser, landed, next };
     };
     const { browser } = await back();
-    await browser.call(naming("/setup/terms", DID), { form: {} });
+    await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
     const named = await back();
     expect(named).toMatchObject({ landed: "/setup", next: "/setup/profile" });
     await named.browser.send("/setup/profile", { form: { displayName: "River", description: "", cidWas: "" } });
