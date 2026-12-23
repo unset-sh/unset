@@ -415,7 +415,7 @@ describe("what a plugin stored in the member's own data server", () => {
     expect((await call("DELETE", `/me/plugin-data/${encodeURIComponent("never:did:web:unset.sh")}`)).status).toBe(404);
   });
 
-  describe("a write the plugin was allowed before it was removed", () => {
+  describe("a write the plugin was allowed before the member took that back", () => {
     const WRITE = "sh.unset.plugin.storage.write";
     const writer: Manifest = { ...HELLO, operations: [WRITE] };
     const wanted = { operations: [WRITE], author: AUTHOR };
@@ -464,6 +464,32 @@ describe("what a plugin stored in the member's own data server", () => {
       go();
       expect((await run).status).toBe(404);
       expect(told()).toEqual({ ok: false, error: "denied" });
+      expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+    });
+
+    test.each(["count", "change"] as const)(
+      "does not arrive once storing alone was taken from it: held at the %s",
+      async (hold) => {
+        const { call, records, run, go, told, mine } = await removing(hold);
+        expect((await call("PUT", "/me/plugins/hello", { ...wanted, operations: [] })).status).toBe(204);
+        expect(records.get("hello")).toMatchObject({ enabled: true, operations: [] });
+        go();
+        expect((await run).status).toBe(404);
+        expect(told()).toEqual({ ok: false, error: "denied" });
+        expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+      },
+    );
+
+    test("is ended by asking again when the data server could not be told that storing was taken away", async () => {
+      const { call, records, run, go, mine, state } = await removing("change");
+      const less = { ...wanted, operations: [] };
+      state.away = true;
+      expect((await call("PUT", "/me/plugins/hello", less)).status).toBe(503);
+      expect(records.get("hello")).toMatchObject({ enabled: true, operations: [] });
+      state.away = false;
+      expect((await call("PUT", "/me/plugins/hello", less)).status).toBe(204);
+      go();
+      await run;
       expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
     });
 

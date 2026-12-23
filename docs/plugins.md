@@ -237,7 +237,8 @@ it, nothing is requested from that site.
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
 - **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
   one write and is all or nothing. A run that waits for its place then does not start, and what one under way works out
-  reaches nobody, as after a removal. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
+  reaches nobody, as after a removal. Taking back storing also ends what the plugin was still storing in the member's
+  data server. While that server cannot be told it answers 503, and saving the same permissions again finishes it. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
   was not installed. A removal that cannot finish answers 503 and leaves the plugin off; Settings then says so and offers
   to try again. Saving permissions does not turn it on (`removal_unfinished`): the member has to choose to add it again,
   and what it kept is deleted first. An API running without plugins cannot reach the stored values, so there a removal

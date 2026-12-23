@@ -420,6 +420,9 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
   error: d === "deny" ? "denied" : "unavailable",
 });
 
+/** What a plugin needs to store values. */
+const STORE = "sh.unset.plugin.storage.write" satisfies OperationName;
+
 /** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
 const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
   !held?.enabled ||
@@ -851,6 +854,15 @@ export function createPlugins(ports: PluginPorts) {
       await slots.give(did, place).catch(() => {});
     }
   };
+  /** Ends what a plugin is still writing in the member's data server; false when that cannot be told. */
+  const endWrites = async (did: Did, plugin: PluginId): Promise<boolean> => {
+    try {
+      await inSpaces?.endWrites(did, plugin);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   /**
    * After an installation was switched off, as `off`: deletes what unset kept for the plugin, by its name, and the places
    * in its page the member bookmarked, while that is still how it stands (null: there is none); false when one could not
@@ -907,7 +919,9 @@ export function createPlugins(ports: PluginPorts) {
      * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. One
      * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. When the member's
      * data server still holds what this author's plugin stored before, adding it asks what to do with it (`values_kept`),
-     * and gives it to the plugin only when `kept` says `use`. What the member takes back is gone with one write. A record
+     * and gives it to the plugin only when `kept` says `use`. What the member takes back is gone with one write; taking
+     * back storing also ends what the plugin was still storing, and is `unavailable` while the member's data server
+     * cannot be told, until it is asked again. A record
      * that changed since it was read, as when the consent lapsed, is read and decided on again. Throws when the record
      * cannot be read or written.
      */
@@ -940,11 +954,7 @@ export function createPlugins(ports: PluginPorts) {
           // What this author's plugin was still writing when it was switched off is ended first: it would come after the
           // look at what is stored, and the plugin would have it without the member being asked.
           if (previous?.enabled === false && previous.author === author) {
-            const ended = await inSpaces.endWrites(did, { author, name }).then(
-              () => true,
-              () => false,
-            );
-            if (!ended) return { ok: false, reason: "unavailable" };
+            if (!(await endWrites(did, { author, name }))) return { ok: false, reason: "unavailable" };
           }
           const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
           if (held !== "settled") return { ok: false, reason: held };
@@ -958,7 +968,13 @@ export function createPlugins(ports: PluginPorts) {
             return { ok: false, reason: "unavailable" };
         }
         const chosen = { enabled: true, operations: [...new Set(operations)], author };
-        return (await ports.store.save(who, name, chosen, since)) === null ? null : { ok: true };
+        if ((await ports.store.save(who, name, chosen, since)) === null) return null;
+        // After the save, so no write is allowed any more once those under way are ended. Asked for the grants as they
+        // are and not for what this took, so one that failed here is made up for by asking again.
+        const mayHaveStored = !anew && previous !== null && found.manifest.operations.includes(STORE);
+        if (mayHaveStored && !operations.includes(STORE) && !(await endWrites(did, { author, name })))
+          return { ok: false, reason: "unavailable" };
+        return { ok: true };
       };
       return oneChange(did, name, async () => {
         for (let tries = 0; tries < CHANGE_TRIES; tries += 1) {
