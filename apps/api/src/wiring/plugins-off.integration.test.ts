@@ -193,6 +193,7 @@ function api(settings: Readonly<Record<string, unknown>>) {
     stores,
     { chatAccounts: { find: async () => null } } as never,
     {
+      notificationSettings: { known: async () => true },
       spaceReader: {
         visit: () => ({
           list: async () => ({ ok: false, reason: "not_found" }),
