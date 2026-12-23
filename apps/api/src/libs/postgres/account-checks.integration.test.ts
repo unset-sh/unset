@@ -25,7 +25,7 @@ afterAll(() => postgres.stop());
 beforeEach(() => postgres.empty(database));
 
 const say = async (active: boolean, status: string) =>
-  (await createIndexWriter(indexer).takeTurn()).apply({
+  (await createIndexWriter(indexer).takeTurn(async () => true)).apply({
     id: 1,
     type: "identity",
     did: DID,

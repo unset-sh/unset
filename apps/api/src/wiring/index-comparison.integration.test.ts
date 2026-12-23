@@ -36,7 +36,7 @@ afterEach(() => postgres.sql(database, "DELETE FROM appview.record; DELETE FROM 
 /** `dids` in the index, each with a card its PDS still has and one it deleted. */
 async function indexed(...dids: Did[]) {
   const writer = createIndexWriter(pool);
-  const { apply } = await writer.takeTurn();
+  const { apply } = await writer.takeTurn(async () => true);
   for (const did of dids)
     for (const rkey of [KEPT, GONE])
       await apply({
@@ -143,7 +143,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   const { asked, publicRepos } = pds({ away: [BEA] });
   const writer = await indexed(ADA, BEA, CAT);
   await (
-    await writer.takeTurn()
+    await writer.takeTurn(async () => true)
   ).apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {

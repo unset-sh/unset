@@ -64,7 +64,7 @@ beforeAll(async () => {
   onPostgres = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   levels = createProfileLevels(pool);
   changes = createPageChanges(pool);
-  index = await createIndexWriter(await postgres.connectAs(database, "indexer")).takeTurn();
+  index = await createIndexWriter(await postgres.connectAs(database, "indexer")).takeTurn(async () => true);
   losingLockPool = createPool({
     connection: await postgres.connectionAs(database, "backend"),
     service: LOSING,

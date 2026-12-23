@@ -198,6 +198,29 @@ test("a write that has not begun when the lock is lost is refused once another p
   await own.close();
 });
 
+test("a process that begins its turn only after it lost the lock takes nothing from the one that reads now", async () => {
+  const own = await postgres.connectAs(database, "indexer", 1);
+  const lines: [string, unknown][] = [];
+  const release = await hold(own);
+  const late = await start({ pool: own, log: { ...silent, warn: (...line) => void lines.push(line as never) } });
+  // It has the lock, and its turn waits for the one connection.
+  await until(() => late.reader.reading());
+  await Bun.sleep(100);
+  await cutLocks();
+  const now = await start({ waitMs: 60_000 });
+  await until(() => now.reader.reading() && tap.open() === 1);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  await release();
+  await until(() => lines.some(([event]) => event === "index.reader_failed"));
+  tap.write(DID, KEYS[1], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  expect([now.reader.reading(), now.reader.failing(), tap.connections()]).toEqual([true, 0, 1]);
+  expect(await stored()).toBe(KEYS.join(","));
+  await late.stop();
+  await own.close();
+});
+
 test("another process begins to read only once the write in hand of the one before has landed", async () => {
   const first = await start();
   await until(() => first.reader.reading() && tap.open() === 1);

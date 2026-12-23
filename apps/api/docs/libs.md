@@ -748,8 +748,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
   acknowledged comes again. Each reader begins a new turn (`appview.reader_turn`), and each write locks and checks that
   row in its own transaction, as a lease does for its work. So the next reader begins only once a write in hand has
-  landed, and a write of an earlier turn that comes later is refused. A process that is frozen but still connected keeps the
-  lock until it is killed.
+  landed, and a write of an earlier turn that comes later is refused. A turn is begun only from the one read while the
+  lock was still held, so a process that lost the lock meanwhile cannot end the turn of the one that has it now. A
+  process that is frozen but still connected keeps the lock until it is killed.
 - A connection is given up when Tap does not open it, or does not answer a ping, within 30 seconds: a frozen Tap keeps
   its connections open. The health check fails 3 minutes after Tap last answered or an event was last stored.
 - Nothing more is stored from a connection once it ended, since Tap sends what was not acknowledged again, in order. A
@@ -785,7 +786,7 @@ The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TA
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
   record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
   reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
-  100 rows in each transaction and waits for no lock past it.
+  100 rows in each transaction and waits for no connection or lock past it.
 
 ## Chat media bucket (`libs/media-bucket`)
 

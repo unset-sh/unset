@@ -143,7 +143,7 @@ async function world() {
   const index = async () => {
     const now = await repo.latestCommit(owner);
     if (!now.ok) throw new Error(now.failure);
-    const writer = await createIndexWriter(indexer).takeTurn();
+    const writer = await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true));
     const page = await repo.loadPage(owner);
     if (!page.ok) throw new Error(page.failure);
     const event = { id: 1, type: "record", did: owner, rev: now.rev ?? "" } as const;
@@ -171,7 +171,7 @@ async function world() {
     }
   };
   await (
-    await createIndexWriter(indexer).takeTurn()
+    await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true))
   ).apply({
     id: 1,
     type: "identity",
