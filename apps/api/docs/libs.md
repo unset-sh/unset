@@ -16,7 +16,7 @@ Only libs import outside libraries. Routes (`src/modules/`), their rules and the
 HTTP framework is the one exception: Elysia and its plugins stay in the controllers, schemas and server files the
 `sdk-home:elysia` rule names. Test tools such as fast-check stay in tests. `bun run boundaries` enforces both with the
 `outside-libraries-in-libs` rule. A port lives with the code that calls it, in a module's `contracts.ts`: the
-mail lib, for one, implements `SendMail` from `modules/confirmation/contracts.ts`.
+mail lib, for one, implements `SendMail` from `modules/security/confirmation/contracts.ts`.
 
 ## Shared clients, handed to features
 
@@ -524,7 +524,7 @@ flowchart TD
 - **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
   anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
   confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
-- **An account reported active again** is asked about at its own PDS every ten seconds (`server/jobs/account-checks.ts`).
+- **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
 the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.

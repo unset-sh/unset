@@ -9,7 +9,7 @@ import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 import {
   ActorParams,
   ActorText,

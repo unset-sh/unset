@@ -34,7 +34,7 @@ import {
 } from "./model.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type {
   OAuthClientMetadata,
   ServiceDidDocument as DidDocument,

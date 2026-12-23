@@ -1,8 +1,8 @@
 // The confirmation routes' request and response schemas.
 import { t } from "elysia";
-import { DOOR_STATE } from "../../domains/chat/ticket.ts";
-import { Problem } from "../../shared/http/problem.ts";
-import { closed } from "../../shared/http/schema.ts";
+import { DOOR_STATE } from "../../../domains/chat/ticket.ts";
+import { Problem } from "../../../shared/http/problem.ts";
+import { closed } from "../../../shared/http/schema.ts";
 import { MAIL_ADDRESS } from "./contracts.ts";
 
 export const MethodsBody = closed({

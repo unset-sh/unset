@@ -36,7 +36,7 @@ import type {
   PublicProfilesPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

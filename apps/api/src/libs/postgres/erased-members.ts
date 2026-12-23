@@ -2,7 +2,7 @@
 // by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them.
-import type { ErasedMembers, ErasureKind } from "../../domains/account/erasure.ts";
+import type { ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
 import { ENDED } from "../../shared/documents/narrowing.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { type LockPool, LockNamespace, withAdvisoryLock } from "./lock.ts";

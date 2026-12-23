@@ -1,7 +1,7 @@
 // A member's unset.sh user id from their DID, as backend_auth: the notification list is keyed by user id, and a
 // follow request names its recipient by DID only.
 import { and, count, eq } from "drizzle-orm";
-import type { AuthHeld } from "../../domains/account/export.ts";
+import type { AuthHeld } from "../../modules/account/export.ts";
 import type { AuthDatabase } from "./database.ts";
 import { PROVIDER_ID } from "./atproto-plugin.ts";
 import { account, oauthConsent, passkey, twoFactor, user } from "@unset-sh/db/auth-schema";

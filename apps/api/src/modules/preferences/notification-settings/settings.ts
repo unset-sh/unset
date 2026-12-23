@@ -2,9 +2,9 @@
 // space (packages/lexicons/lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
 // mute is a preference, so settings that cannot be read deliver as if nothing were muted.
 import { sh } from "@unset-sh/lexicons";
-import type { Did } from "../../shared/identity/index.ts";
-import type { StoreFailure } from "../../shared/store-failure.ts";
-import { isCommunityReason, type Notification } from "../../shared/notifications.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import type { StoreFailure } from "../../../shared/store-failure.ts";
+import { isCommunityReason, type Notification } from "../../../shared/notifications.ts";
 
 export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
 export const SETTINGS_KEY = "self";

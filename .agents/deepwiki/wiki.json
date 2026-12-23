@@ -250,9 +250,9 @@
       "files": [
         "apps/api/src/adapters/auth/passkeys.ts",
         "apps/api/src/adapters/auth/passkeys.test.ts",
-        "apps/api/src/modules/passkey/index.ts",
-        "apps/api/src/modules/passkey/model.ts",
-        "apps/api/src/modules/passkey/service.ts",
+        "apps/api/src/modules/security/passkey/index.ts",
+        "apps/api/src/modules/security/passkey/model.ts",
+        "apps/api/src/modules/security/passkey/service.ts",
         "apps/web/src/routes/(app)/settings/security/+page.server.ts",
         "apps/web/src/routes/(app)/settings/security/+page.svelte",
         "apps/web/src/routes/(app)/settings/security/policy.ts",

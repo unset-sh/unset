@@ -6,7 +6,7 @@ import { consentOf, isOperation } from "@unset-sh/plugin-contract";
 import type { Plugins } from "../../domains/plugins/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AuthorChanged,

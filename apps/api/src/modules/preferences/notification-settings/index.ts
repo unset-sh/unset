@@ -1,11 +1,11 @@
 // The caller's notification settings: which senders' notifications are shown and counted on the badge. Stored in
 // their private space; each route asks the authorizer about the caller's own account first.
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../shared/authz/index.ts";
-import { authz } from "../../shared/http/route-guards.ts";
-import { ALWAYS, problem } from "../../shared/http/problem.ts";
-import { unreachable } from "../../utils/unreachable.ts";
-import type { SessionsPort } from "../session/contracts.ts";
+import type { Authorizer } from "../../../shared/authz/index.ts";
+import { authz } from "../../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../../shared/http/problem.ts";
+import { unreachable } from "../../../utils/unreachable.ts";
+import type { SessionsPort } from "../../session/contracts.ts";
 import type { NotificationSettingsPort } from "./contracts.ts";
 import {
   SettingsBody,

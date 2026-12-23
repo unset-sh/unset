@@ -2,7 +2,7 @@
 // the readers are the real ones over a fake network.
 import { describe, expect, test } from "bun:test";
 import { P256Keypair } from "@atproto/crypto";
-import { spacesOf } from "../../domains/account/export.ts";
+import { spacesOf } from "../../modules/account/export.ts";
 import { endedInMemory } from "../../domains/graph/test-world.ts";
 import { createGraph, type GraphPorts } from "../../domains/graph/graph.ts";
 import type { Did } from "../../shared/identity/index.ts";
