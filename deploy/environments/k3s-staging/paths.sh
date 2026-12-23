@@ -14,6 +14,8 @@ from() {
   local app=$1 node=$2 pod namespace=unset program=$program
   local run=(bun --no-env-file -e)
   shift 2
+  # Without an address the probe would ask its own pod.
+  if [[ -z $2 ]]; then echo "no address"; return; fi
   if [[ $app == here ]]; then bun --no-env-file probe.ts "$@"; return; fi
   if [[ $app == control ]]; then
     pod=$(running unset-build network-control " | select(.status.hostIP == \"$node\")")
