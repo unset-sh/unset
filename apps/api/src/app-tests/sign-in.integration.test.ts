@@ -1454,14 +1454,21 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   });
 
+  // Nobody here agrees to the terms, which is what ends it.
+  afterEach(() => admin("DELETE FROM app.erased_member"));
   const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
   const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
 
-  test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
+  test("agreeing to the terms after signing in again forgets a finished erasure, so people search lists the member again", async () => {
     expect(await remove(await signIn(DID_C))).toEqual([204]);
     expect(await erasedRow()).toBe("1");
     const token = await signIn(DID_C);
-    expect(await erasedRow()).toBe("0");
+    expect(await erasedRow()).toBe("1");
+    const agreed = await call("PUT", "/me/legal", {
+      headers: bearer(token),
+      body: { terms: "2026-12-01", privacy: "2026-12-01" },
+    });
+    expect([agreed.status, await erasedRow()]).toEqual([204, "0"]);
     await signOutEverywhere(DID_C);
     expect(await whoami(token)).toBe(401);
   });
@@ -1708,7 +1715,7 @@ describe("deleting the account", () => {
     expect(await removing).toEqual([204]);
     expect(await whoami(await during)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(userId);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     expect(await retryErasures()).toBe(0);
     expect(await whoami(await during)).toBe(DID_C);
     await signOutEverywhere(DID_C);
@@ -1853,7 +1860,7 @@ describe("deleting the account", () => {
     expect(await whoami(back)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(old);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
   }, 20_000);
 
@@ -1905,10 +1912,12 @@ describe("deleting the account", () => {
   });
 
   test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
+    await signIn(DID_C);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "accountId" = '${DID_C}'`);
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at, attempts, kind) VALUES ('${DID_C}', now() - interval '2 days', now() + interval '20 hours', 5, 'abandoned')`,
     );
-    await erasedMembers.begin(DID_C, "abandoned");
+    expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
     expect(
       await admin(
         `SELECT next_at > now() + interval '19 hours', since < now() - interval '1 day' FROM app.erasure_pending WHERE did = '${DID_C}'`,
@@ -1938,7 +1947,7 @@ describe("deleting the account", () => {
     }
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
     await signIn(DID_C);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
   });
 

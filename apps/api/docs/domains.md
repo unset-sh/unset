@@ -587,13 +587,19 @@ Sign-ups abandoned before the terms were accepted (no agreement, created over 30
 queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in touches the atproto account's
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
-one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
+one may be a member from before the terms step. The sweep reads them first and asks again as it queues each (`app.sign_up_abandoned`), alone
+with the member's rows as the agreement is, so someone who agrees in between is not queued. Queuing a DID already queued changes nothing, so a failing
 erasure keeps its spacing between tries; a member's own deletion of a queued sign-up starts then. Agreeing to the terms (`PUT /me/legal`) takes the DID's
 erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
-A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
-only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
+A sign-in takes the DID's `app.erasure_pending` row off (`atproto-plugin.ts` `atprotoCallback`) only after it has
+recorded the member's facts; a failure there fails the sign-in and leaves the row. The `app.erased_member` row stays:
+someone back from a deletion is signed in, and still gone to everyone else and to every job, until they agree to the
+terms. Until then only their account is theirs, to agree, export or delete. A trigger on the agreement removes the row in the same
+transaction (`app.come_back`, migration `agreed_comes_back`), closes their page until its level is read again and takes a
+queued abandoned sign-up off the queue. Someone who never agrees is an abandoned sign-up like any other: the sweep
+clears them after 30 days, and the row stays.
+A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
 its lock allows fails and can be tried again. A deletion whose process died or lost the lock is still on record: a sign-in
@@ -607,7 +613,7 @@ turn is still held; without it the erasure stops there and leaves the user for t
 only while that erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
-the member is back and both rows go; no user at all means the erasure finished and the DID stays in
+the member is back and the erasure is off record; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
@@ -649,7 +655,7 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                                           | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.access_ended`                                                          | What the member asked for, not what others ended with them, nor a list being checked | Deleted, for both people                                               | Until the records on the data servers say the same                                                                | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                                         | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
-| `app.erased_member`                                                         | Not exported                                                                         | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
+| `app.erased_member`                                                         | Not exported                                                                         | Written: the DID alone                                                 | Deleted when they agree to the terms again                                                                        | Set by P05    |
 | `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                                             | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
 | `door.*` (chat door)                                                        | Not exported                                                                         | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
 | Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted                         | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |

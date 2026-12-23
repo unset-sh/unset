@@ -10,6 +10,9 @@ import type { Did } from "../../shared/identity/index.ts";
 /** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
 export type ErasureKind = "deletion" | "abandoned";
 
+/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
+export const ABANDONED_AFTER = "30 days";
+
 export type RetryOutcome = "done" | "returned" | "failed";
 
 /**
@@ -20,17 +23,21 @@ export type ErasedMembers = {
   /**
    * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
    * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
-   * One already queued as abandoned becomes a deletion that starts now. The sweep queuing one already queued changes
-   * nothing either, so a failing erasure keeps its spacing between tries.
+   * One already queued as abandoned becomes a deletion that starts now.
    */
-  begin(did: Did, kind?: ErasureKind): Promise<ErasureId>;
+  begin(did: Did): Promise<ErasureId>;
+  /**
+   * Queues `did` as an abandoned sign-up, if it still is one (ABANDONED_AFTER) in the moment it is queued: someone who
+   * agreed or signed in since the sweep read them stays. Answers whether it is queued.
+   */
+  queueAbandoned(did: Did): Promise<boolean>;
   /** Whether the member asked to be deleted and that is on record: until their user is gone, nobody signs in to it. */
   deleting(did: Did): Promise<boolean>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
    * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
-   * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
+   * forgets it and keeps the DID erased; "returned" forgets it too, the member being back, and leaves a DID already erased so until they agree to the terms; "failed" (or a throw) waits
    * longer before the next try. `held` aborts if either lock is lost, and `work` stops then. Answers
    * the outcome, or "skipped", also when another erasure, or none, is on record by then: nothing is changed.
    */
@@ -46,8 +53,9 @@ export type ErasedMembers = {
     }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;
   /**
-   * Forgets that `did` was erased: an abandoned sign-up signed in again, or someone `signedUp` as a new user after their
-   * old one was deleted. A deletion the member asked for is not forgotten by a sign-in on the old user.
+   * Takes `did`'s erasure off record: an abandoned sign-up signed in again, or someone `signedUp` as a new user after
+   * their old one was deleted. A deletion the member asked for is not taken off by a sign-in on the old user. A DID that
+   * was erased stays so to everyone else until its member agrees to the terms (migration agreed_comes_back).
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**

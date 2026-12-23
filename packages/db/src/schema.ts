@@ -201,7 +201,7 @@ export const chatSessionEnd = app.table("chat_session_end", {
 /**
  * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
  * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (modules/account
- * erasure.ts), and only until the account signs in again.
+ * erasure.ts), and only until its member signs up again and agrees to the terms (migration agreed_comes_back).
  */
 export const erasedMember = app.table("erased_member", {
   did: did().primaryKey(),

@@ -3,8 +3,12 @@
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them. Both locks stay held while the process is paused.
 import type { ErasureId } from "../../modules/account/contracts.ts";
-import type { ErasedMembers, ErasureKind, RetryOutcome } from "../../modules/account/erasure.ts";
-import { ENDED } from "../../shared/documents/narrowing.ts";
+import {
+  ABANDONED_AFTER,
+  type ErasedMembers,
+  type ErasureKind,
+  type RetryOutcome,
+} from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { holdAccounts } from "./access-ended.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
@@ -18,23 +22,12 @@ const BATCH = 500;
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
- * Forgets the erasure, unless one is still on record, and closes the page of the member who is back until its level is
- * read again: whatever was recorded for it, and any level read from it before now, is from before the erasure.
+ * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: only its time moves.
+ * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
-const comeBack = (tx: Pool, did: Did) => tx`
-  WITH back AS (
-    DELETE FROM app.erased_member
-     WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
-    RETURNING did),
-  -- Whoever was being let in before the erasure is not let in after it (access-ended.ts versions).
-  anew AS (
-    INSERT INTO app.page_narrowing (did, card, level, state, due_at)
-    SELECT did, ${ENDED}, 'public', 'finished', now() FROM back
-    ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid())
-  INSERT INTO app.profile_level (did, visibility, verified, read_at)
-  SELECT did, 'owner-only', false, clock_timestamp() FROM back
-  ON CONFLICT (did) DO UPDATE
-    SET visibility = excluded.visibility, verified = excluded.verified, read_at = excluded.read_at`;
+export const recordErased = (tx: Pool, did: Did) => tx`
+  INSERT INTO app.erased_member (did) VALUES (${did})
+  ON CONFLICT (did) DO UPDATE SET erased_at = now()`;
 
 type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
 
@@ -61,29 +54,41 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const ended = await tx<unknown[]>`
         DELETE FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure.id}::timestamptz RETURNING 1`;
       if (ended.length === 0) return false;
-      if (outcome === "returned") await comeBack(tx, did);
-      else {
-        await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
+      if (outcome === "done") {
+        await recordErased(tx, did);
         await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
       }
       return true;
     });
   return {
-    async begin(did, kind = "deletion") {
+    async begin(did) {
       const [row] = await pool.begin(async (tx) => {
         // A write allowed before this one lands first, and the erasure finds what it left; none lands after.
         await holdAccounts(tx, [did]);
         return await tx<{ id: ErasureId }[]>`
-        INSERT INTO app.erasure_pending AS held (did, next_at, kind)
-        VALUES (${did}, now() + ${FIRST_RETRY}::interval, ${kind})
-        ON CONFLICT (did) DO UPDATE
-          SET since = CASE WHEN EXCLUDED.kind = 'deletion' AND held.kind <> 'deletion' THEN now() ELSE held.since END,
-            next_at = CASE WHEN EXCLUDED.kind = 'deletion' THEN LEAST(held.next_at, EXCLUDED.next_at) ELSE held.next_at END,
-            kind = CASE WHEN EXCLUDED.kind = 'deletion' THEN 'deletion' ELSE held.kind END
-        RETURNING since::text AS id`;
+          INSERT INTO app.erasure_pending AS held (did, next_at, kind)
+          VALUES (${did}, now() + ${FIRST_RETRY}::interval, 'deletion')
+          ON CONFLICT (did) DO UPDATE
+            SET since = CASE WHEN held.kind = 'deletion' THEN held.since ELSE now() END,
+              next_at = LEAST(held.next_at, EXCLUDED.next_at), kind = 'deletion'
+          RETURNING since::text AS id`;
       });
       if (row === undefined) throw new Error("erasure not recorded");
       return row.id;
+    },
+    queueAbandoned(did) {
+      return pool.begin(async (tx) => {
+        await holdAccounts(tx, [did]);
+        // One already queued stays as it is, so a failing erasure keeps its spacing between tries.
+        const [row] = await tx<{ queued: boolean }[]>`
+          WITH still AS MATERIALIZED (SELECT app.sign_up_abandoned(${did}, ${ABANDONED_AFTER}::interval) AS abandoned),
+          added AS (
+            INSERT INTO app.erasure_pending (did, next_at, kind)
+            SELECT ${did}, now() + ${FIRST_RETRY}::interval, 'abandoned' FROM still WHERE abandoned
+            ON CONFLICT (did) DO NOTHING)
+          SELECT abandoned AS queued FROM still`;
+        return row?.queued === true;
+      });
     },
     async deleting(did) {
       const rows: unknown[] = await pool`
@@ -150,12 +155,9 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
     serialize: exclusive,
     returned(did, signedUp) {
       return exclusive(did, async () => {
-        await pool.begin(async (tx) => {
-          await tx`
-            DELETE FROM app.erasure_pending
-             WHERE did = ${did} AND (${signedUp} OR kind = 'abandoned')`;
-          await comeBack(tx, did);
-        });
+        await pool`
+          DELETE FROM app.erasure_pending
+           WHERE did = ${did} AND (${signedUp} OR kind = 'abandoned')`;
       });
     },
   };

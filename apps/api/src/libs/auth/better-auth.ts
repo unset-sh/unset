@@ -130,7 +130,7 @@ export type AuthOptions = {
    * it. Throws when a step did not finish; the user then stays, and the retry finishes it.
    */
   readonly erase: (userId: string) => Promise<void>;
-  /** Forgets that the DID's account was erased, at each sign-in (app.erased_member); a failure fails the sign-in. */
+  /** Takes an erasure the member came back from off record, at each sign-in; a failure fails the sign-in. */
   readonly returned: (did: Did, signedUp: boolean) => Promise<void>;
   /** Whether the DID's account is being deleted by its member, which refuses the sign-in. */
   readonly deleting: (did: Did) => Promise<boolean>;

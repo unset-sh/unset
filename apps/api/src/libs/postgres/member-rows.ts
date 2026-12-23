@@ -5,6 +5,7 @@
 // index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
+import { recordErased } from "./erased-members.ts";
 import type { MemberRows } from "../../modules/account/erasure.ts";
 import { holdAccounts } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
@@ -56,7 +57,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         // One not due yet may stand for a level still on its way to OpenFGA; the page job clears it when it is due.
         await tx`DELETE FROM appview.page_change WHERE did = ${member.did} AND due_at <= now()`;
         await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
-        await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
+        await recordErased(tx, member.did);
       });
     },
   };

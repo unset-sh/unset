@@ -49,8 +49,8 @@ test("the hourly pass clears what is left of members erased lately, and of nobod
   const plugins = {
     forget: async (did: Did) => {
       if (did === STUCK) {
-        // While the pass is at another member, this one signs in again.
-        if (!backInTime) await erased.returned(BACK, true);
+        // While the pass is at another member, this one signs up again and agrees to the terms.
+        if (!backInTime) await postgres.sql(database, `SELECT app.come_back('${BACK}')`);
         backInTime = true;
         throw new Error("the store is down for this one");
       }

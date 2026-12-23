@@ -14,7 +14,6 @@ import { startTestMembers } from "../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
-import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
@@ -107,11 +106,8 @@ const erase = async (did: Did) => {
   await eraseRows(pool, { did });
   await facts().forgetMember(did);
 };
-const comeBack = (did: Did) =>
-  createErasedMembers(pool, { pool: lockPool, log }, (_did, work) => work(new AbortController().signal)).returned(
-    did,
-    false,
-  );
+/** The member signs up again and agrees to the terms. */
+const comeBack = (did: Did) => sql(`SELECT app.come_back('${did}')`);
 
 /** As wiring/authz.ts wires them, with either store standing in for the real one. */
 const facts = (over: { levels?: Levels; openFga?: Partial<OpenFga> } = {}): AuthzFacts =>

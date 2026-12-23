@@ -78,6 +78,7 @@ async function onPostgres(): Promise<Implementation> {
       if (happened === "signed in") {
         await members.signIn(did);
         await erased.returned(did, true);
+        await postgres.sql(database, `SELECT app.come_back('${did}')`);
       } else if (happened === "erased") {
         await eraseRows(pool, { did });
         await levels.forgetMember(did);

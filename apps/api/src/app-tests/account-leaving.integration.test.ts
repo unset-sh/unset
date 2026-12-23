@@ -166,3 +166,100 @@ test("a deletion that was not killed leaves nothing, and no browser signed in", 
   expect([await api.signedInAs(asking), await api.signedInAs(other)]).toEqual([null, null]);
   expect(await namedIn(MEMBER)).toEqual([]);
 });
+
+describe("someone who deleted their account and signs in again", () => {
+  /** What everyone else, and each job, is told about the member. */
+  const standing = () => admin(`SELECT app.hold_account('${MEMBER}')`);
+  /** Neither signed up nor signed in for 31 days. */
+  const monthOld = () =>
+    admin(`UPDATE auth."user" SET "createdAt" = now() - interval '31 days';
+      UPDATE auth.account SET "updatedAt" = now() - interval '31 days'`);
+  async function returned() {
+    const api = await start();
+    expect(await api.deleteAccount(await signedIn(api, MEMBER))).toBe("ok");
+    return { api, token: await signedIn(api, MEMBER) };
+  }
+
+  test("stays gone to everyone else until they agree to the terms, though they are signed in", async () => {
+    const { api, token } = await returned();
+    expect([await api.signedInAs(token), await standing()]).toEqual([MEMBER, "gone"]);
+    expect(await api.signedInAs(await signedIn(api, MEMBER))).toBe(MEMBER);
+    expect(await standing()).toBe("gone");
+    expect(await api.agree(token)).toBe(true);
+    expect([await api.signedInAs(token), await standing()]).toEqual([MEMBER, "here"]);
+    // Whatever level was read before now is not theirs any more.
+    expect(await admin(`SELECT visibility, verified FROM app.profile_level WHERE did = '${MEMBER}'`)).toBe(
+      "owner-only|f",
+    );
+  });
+
+  test("an agreement that cannot open the account again is not recorded either", async () => {
+    const { api, token } = await returned();
+    await admin(`ALTER TABLE app.profile_level ADD CONSTRAINT refuses CHECK (verified)`);
+    await expect(api.agree(token)).rejects.toThrow();
+    expect(await admin(`SELECT "legalAcceptedAt" IS NULL FROM auth."user"`)).toBe("t");
+    expect(await standing()).toBe("gone");
+  });
+
+  test("and never agrees is deleted after 30 days, and stays gone", async () => {
+    const { api } = await returned();
+    await monthOld();
+    expect(await api.sweepSignUps()).toBe(1);
+    expect(await api.finishDeletions()).toBe(1);
+    expect([await namedIn(MEMBER), await standing()]).toEqual([[], "gone"]);
+  });
+
+  test("a sign-up whose clean-up began, and who agrees instead, is here again", async () => {
+    const { api, token } = await returned();
+    await monthOld();
+    expect(await api.sweepSignUps()).toBe(1);
+    expect(await api.agree(token)).toBe(true);
+    expect(await standing()).toBe("here");
+    expect(await api.finishDeletions()).toBe(0);
+    expect(await api.signedInAs(token)).toBe(MEMBER);
+  });
+
+  test("who agrees while the sweep is about to queue them is not queued, so nobody loses sight of them", async () => {
+    const { api } = await returned();
+    await monthOld();
+    const auth = await postgres.connectAs(database, "backend_auth");
+    try {
+      const [agreed, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const agreeing = auth.begin(async (tx) => {
+        await tx`UPDATE auth."user" SET "legalAcceptedAt" = now()`;
+        agreed.resolve();
+        await commit.promise;
+      });
+      await agreed.promise;
+      // It has read them as abandoned by now, and waits for the agreement to land.
+      const swept = api.sweepSignUps();
+      const waits = `SELECT count(*) > 0 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = '${database}'`;
+      while ((await admin(waits)) !== "t") await Bun.sleep(20);
+      commit.resolve();
+      await agreeing;
+      expect(await swept).toBe(0);
+      expect(await standing()).toBe("here");
+    } finally {
+      await auth.close();
+    }
+  });
+
+  test("is not let back in by the retry of an old erasure before they agree", async () => {
+    const { api, token } = await returned();
+    // Left by a copy that stopped before it could take the erasure off record; its start signed them out long ago.
+    await admin(`SET session_replication_role = replica;
+      INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${MEMBER}', now() - interval '1 hour', now())`);
+    expect(await api.finishDeletions()).toBe(0);
+    expect(await admin(`SELECT count(*) FROM app.erasure_pending`)).toBe("0");
+    expect([await api.signedInAs(token), await standing()]).toEqual([MEMBER, "gone"]);
+  });
+
+  test("a member who agrees to newer terms keeps their page as it is", async () => {
+    const api = await start();
+    const token = await signedIn(api, MEMBER);
+    await api.agree(token);
+    await admin(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${MEMBER}', 'public', true)`);
+    expect(await api.agree(token)).toBe(true);
+    expect(await admin(`SELECT visibility, verified FROM app.profile_level WHERE did = '${MEMBER}'`)).toBe("public|t");
+  });
+});

@@ -7,7 +7,7 @@ import { createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { createAccounts, createAuth, createAuthDatabase, createSessions } from "../libs/auth/index.ts";
-import { createErasureRetry, createUserErasure } from "../libs/auth/user-erasure.ts";
+import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
 import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
@@ -141,9 +141,13 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     },
     /** Who `token` is signed in as; null when its session is refused. */
     signedInAs: async (token: string) => (await sessions.current(headersOf(token)))?.did ?? null,
+    /** `token`'s member agrees to the terms. */
+    agree: (token: string) => sessions.acceptLegal(headersOf(token), { terms: "2026-12-01", privacy: "2026-12-01" }),
     signOut: (token: string) => sessions.signOut(headersOf(token)),
     /** Deletes the account of whoever holds `token`. */
     deleteAccount: (token: string) => accounts.delete(headersOf(token), undefined),
+    /** The sweep of sign-ups that never agreed to the terms. */
+    sweepSignUps: createSignUpSweep({ database: authDatabase, erased, sweptFrom: new Date(0) }),
     /** The pass over unfinished deletions, as if 16 minutes had passed. */
     finishDeletions: createErasureRetry({
       database: authDatabase,

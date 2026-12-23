@@ -166,7 +166,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
 
 test.each([
   ["keeps its lock deletes the member", false, "ok", "0|0"],
-  ["loses its lock part-way deletes nothing more", true, "failed", "1|1"],
+  ["loses its lock part-way deletes nothing more", true, "unfinished", "1|1"],
 ] as const)("an account deletion that %s", async (_what, loses, outcome, left) => {
   const pools = database(2);
   const member = members[loses ? 1 : 2] as Did;
@@ -275,7 +275,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
 
 test("a change to fewer people is not recorded by a save that slept after its last question", async () => {
   const pools = database(4);
-  const did = members[1] as Did;
+  const did = members[3] as Did;
   const { pageLease, narrowings } = wirePageCards(
     { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall: undefined, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,

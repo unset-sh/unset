@@ -538,6 +538,7 @@ beforeAll(async () => {
     await sql.run(`INSERT INTO app.erased_member (did) VALUES ('${back}')`);
     await facts.forgetMember(back);
     await erasures.returned(back, false);
+    await sql.run(`SELECT app.come_back('${back}')`);
     await fga.access.facts.recordProfileVisibility(back, level);
   }
   // Their PDS ended unset's grant with the account, so only their records can still show them.

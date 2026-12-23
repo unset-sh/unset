@@ -98,6 +98,7 @@ test.each([ACTOR, OTHER])(
     expect(await ended.admitting(admission(since))).toBe(null);
     const lock = { pool, log };
     await createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal)).returned(did, true);
+    await sql(`SELECT app.come_back('${did}')`);
     expect(await sql("SELECT count(*) FROM app.erased_member")).toBe("0");
     expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
     expect(await ended.admitting(admission(since))).toBe(null);
