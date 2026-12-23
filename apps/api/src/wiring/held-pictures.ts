@@ -32,20 +32,24 @@ export async function wireHeldPictures({
             accept: ["application/json"],
           }),
         });
-  // Without a list only test origins take uploads and show avatars, matched against an empty one.
+  // Without a list pictures are matched against an empty one, only where every account is a test account: config.ts
+  // refuses to start without one anywhere else, and a list with nothing in it is refused here.
+  const testAccounts = uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip");
   const text =
     config.PICTURE_HASH_LIST === undefined
-      ? uploadsAllowed(config.WEB_ORIGIN, config.PICTURE_CHECK === "skip")
+      ? testAccounts
         ? ""
         : undefined
       : await Bun.file(config.PICTURE_HASH_LIST).text();
+  const list = text === undefined ? undefined : parseHeldList(text);
+  if (list?.size === 0 && !testAccounts) throw new Error("picture hash list: no hash in it");
   const kept =
     valkey === undefined || text === undefined
       ? undefined
       : createScreenVerdicts(valkey, createHash("sha256").update(text).digest("hex").slice(0, 16));
   return {
     reports,
-    list: text === undefined ? undefined : parseHeldList(text),
+    list,
     verdicts:
       kept === undefined
         ? undefined

@@ -447,8 +447,8 @@ asks for the profile, the file and the check, so a removed or blocked avatar is 
 
 An avatar that matches the list is answered as no avatar, so the generated one shows, and unset reports the account to
 its Ozone as it does for an upload, once for each account and file. No evidence package is sealed: nobody sent the
-picture to unset, and the address unset has is the reader's, which is never recorded for this. Without a list no avatar
-from a file is shown; an empty list, on test origins, matches nothing and shows a WebP without the worker.
+picture to unset, and the address unset has is the reader's, which is never recorded for this. Where every
+account is a test account and there is no list, nothing can match, and a WebP is shown without the worker.
 
 ### The known-abuse screen
 
@@ -458,7 +458,9 @@ against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's na
 A picture without transparency has one hash. One with transparency has three, of its stored colours, on white and on
 black, and any of them can match, so it is judged as people see it on a light or a dark page. A faint picture is judged
 by the quality it has with its contrast stretched. A hash of quality under 50 after that matches nothing: the picture is
-close to one plain colour or a plain slope. No picture or hash leaves unset for this check. A picture reused from
+close to one plain colour or a plain slope. No picture or hash leaves unset for this check. The API
+does not start without a hash in the list, except where every account is a test account: on this machine, on `.test`
+hosts, and with `PICTURE_CHECK=skip`. A picture reused from
 the library is screened the same way; the worker only hashes it, and the stored file is kept as it is. Pictures are
 screened when they are added or reused, not again later: a published one is not looked at when the list or the hashing
 changes.
