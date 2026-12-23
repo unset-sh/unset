@@ -1,6 +1,7 @@
 // The API's plugin events (plugin-events.ts) as a process of its own, for plugin-events.integration.test.ts: its queue,
 // installations, permission decision and runner client are the real ones. The runner is the test's, so every process's
-// runs meet there. A line on its stdin, `<member>/<time>`, raises that member's event.
+// runs meet there. A line on its stdin, `<member>/<time>`, raises that member's event, and it writes RAISED once that is
+// in the queue or given up.
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Connection } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -17,6 +18,7 @@ import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { wirePluginEvents } from "./plugin-events.ts";
 import { pluginNotices } from "./plugin-notices.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 export type PluginAppOptions = {
   readonly postgres: Connection;
@@ -32,6 +34,7 @@ export type PluginAppOptions = {
 
 export const CHANGED = "sh.unset.plugin.event.profileChanged";
 export const READ = "sh.unset.plugin.storage.read";
+export const RAISED = "test.raised";
 export const AUTHOR = "did:web:unset.sh";
 export const NOTIFY = "sh.unset.plugin.notify";
 /** The plugins Core offers here; each run is sent under its package's id. */
@@ -43,7 +46,13 @@ if (import.meta.main) {
   const options = JSON.parse(process.env.APP ?? "") as PluginAppOptions;
   const write = (line: string) => process.stdout.write(line);
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
-  const pool = createPool({ connection: options.postgres, service: "plugin-app", max: 4, connectTimeoutS: 5 });
+  const pool = createPool({
+    connection: options.postgres,
+    service: "plugin-app",
+    max: 4,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const jobs = createJobs({
     valkey: options.valkey,
     log,
@@ -110,5 +119,6 @@ if (import.meta.main) {
   for await (const line of console) {
     const [member = "", at = ""] = line.split("/");
     events.raise(parseDid(member) as Did, CHANGED, new Date(at));
+    void events.raised().then(() => write(`${JSON.stringify({ event: RAISED })}\n`));
   }
 }

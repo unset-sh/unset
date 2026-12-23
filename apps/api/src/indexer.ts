@@ -15,7 +15,7 @@ const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_C
 const connection = connectionOf(config);
 await requireSchema(connection, log);
 const poolOf = (max: number) =>
-  createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
+  createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
 const [pool, lockPool] = [poolOf(config.PG_POOL_MAX), poolOf(1)];
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.

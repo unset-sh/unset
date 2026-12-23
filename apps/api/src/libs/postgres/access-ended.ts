@@ -82,15 +82,17 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
          ORDER BY asked_at`);
       return rows.map(closingOf);
     },
-    async begin({ actor, other, actions, askedAt, records = {} }) {
-      const { rows, kept, asked } = await db.transaction(async (tx) => {
+    async begin({ actor, other, actions, askedAt, records = {}, since }) {
+      const begun = await db.transaction(async (tx) => {
         await tx.execute(holdingAccounts([actor, other]));
+        if (since !== undefined && versionsIn(await standing(tx, actor, other)) !== since) return null;
         for (const action of actions) {
           await outdated(tx, actor, other, GIVES_UP[action].own);
           await outdated(tx, other, actor, GIVES_UP[action].theirs);
         }
         const gone = { actor: await isErased(tx, [actor]), other: await isErased(tx, [other]) };
         if (!gone.actor) await versionChanged(tx, actor);
+        const left = versionsIn(await standing(tx, actor, other));
         if (gone.actor || gone.other) {
           const unkept = (action: EndedAction): Ended => ({
             actor,
@@ -102,7 +104,7 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
             attempt: null,
             record: records[action],
           });
-          return { rows: actions.map(unkept), kept: false, asked: null };
+          return { rows: actions.map(unkept), kept: false, since: left, asked: null };
         }
         const rows: Ended[] = [];
         for (const action of actions) {
@@ -119,19 +121,20 @@ export function createAccessEnded(pool: Pool): AccessEnded & {
           rows.push(endedOf(row));
         }
         if (actions.some(closesTheirs)) await pageChanged(tx, other);
-        return { rows, kept: true, asked: await askAhead(tx, actor) };
+        return { rows, kept: true, since: left, asked: await askAhead(tx, actor) };
       });
+      if (begun === null) return null;
+      const { rows, asked, ...rest } = begun;
       return {
+        ...rest,
         ended: rows,
-        kept,
         finished: async () => {
           if (asked !== null) await due.finished(asked);
         },
       };
     },
     async versions(one, other) {
-      const { since, erased } = await standing(db, one, other);
-      return erased ? `${since} erased` : since;
+      return versionsIn(await standing(db, one, other));
     },
     async admitting({ owner, person, list, since, made }) {
       const action = ADMIT[list];
@@ -280,6 +283,9 @@ async function standing(
   if (row === undefined) throw new Error("standing not read");
   return row;
 }
+
+const versionsIn = ({ since, erased }: { readonly since: string; readonly erased: boolean }): string =>
+  erased ? `${since} erased` : since;
 
 /** Whether the account of any of `dids` is erased, or being erased. */
 export async function isErased(tx: Db | Tx, dids: readonly Did[]): Promise<boolean> {

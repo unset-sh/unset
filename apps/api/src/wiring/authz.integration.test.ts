@@ -32,6 +32,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
 import { leasedFacts, wirePageLease } from "./page-cards.ts";
 import { wirePageTry } from "./page-job.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 type Levels = ReturnType<typeof createProfileLevels>;
 
@@ -68,12 +69,14 @@ beforeAll(async () => {
     service: LOSING,
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   unreachable = createPool({
     connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   postgresGone = createProfileLevels(unreachable);
 }, 60_000);

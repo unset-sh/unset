@@ -12,6 +12,7 @@ import { createAuthDatabase } from "./database.ts";
 import { createLiveSessions } from "./live-sessions.ts";
 import type { LiveGrants } from "./grant-checks.ts";
 import { createSessionSweep } from "./session-sweep.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const lines: string[] = [];
 const log = createLogger({
@@ -46,6 +47,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   close = authDatabase.close;
   live = createLiveSessions(authDatabase);
@@ -221,6 +223,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
       connection: await postgres.connectionAs(grantsDatabase, "backend_auth"),
       max: 2,
       connectTimeoutS: 5,
+      log: silent,
     });
     backend = await postgres.connectAs(grantsDatabase, "backend");
   });

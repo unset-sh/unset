@@ -80,6 +80,45 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
     return left?.state !== "conflict" || (await ended.clear(left)) ? OK : fail("failed");
   }
 
+  type Begun = NonNullable<Awaited<ReturnType<typeof ended.begin>>>;
+  type Locked = (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>;
+
+  /**
+   * Records that `me` ends each of `actions` with `other`. Null when that failed, or either ended something after
+   * `since`, when given: what was asked for later holds then.
+   */
+  async function begin(actions: readonly EndedAction[], me: Did, other: Did, since?: string): Promise<Begun | null> {
+    const askedAt = now();
+    // Unread, only what is older than the ask counts as meant.
+    const see = async (action: EndedAction) =>
+      // ast-grep-ignore: no-silent-catch
+      [action, await finishers[action].see?.(me, other).catch(() => undefined)] as const;
+    const meant = await within(Promise.all(actions.map(see)), MEANT_PATIENCE_MS, []);
+    const ask = { actor: me, other, actions, askedAt, records: Object.fromEntries(meant) };
+    return ended.begin(since === undefined ? ask : { ...ask, since }).catch(() => null);
+  }
+
+  /** Finishes what `begin` recorded, within `locked`. */
+  async function complete(begun: Begun, me: Did, locked: Locked): Promise<Outcome<Removed>> {
+    const done = await locked(async () => {
+      let result: Outcome = OK;
+      for (const each of begun.ended) {
+        const held = begun.kept ? await standing(each) : each;
+        if (held?.version !== each.version) continue;
+        const done = begun.kept ? await finish(held) : await finishers[each.action].finish(held);
+        if (!done.ok) result = done;
+        if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
+      }
+      return result;
+    })(me);
+    // With no row nothing finishes it later.
+    if (!done.ok) return grantGone(done.failure) || !begun.kept ? done : { ok: true, value: { waiting: true } };
+    // The port logs its own failure; the visit then finds nothing left to do.
+    // ast-grep-ignore: no-silent-catch
+    await begun.finished().catch(() => undefined);
+    return { ok: true, value: { waiting: false } };
+  }
+
   /**
    * Ends each of `actions` between `me` and `other`: recorded first, all at once, which waits for no lock and for the
    * member's data server only a moment, to name what they mean, then finished within `locked`. When only that fails the
@@ -87,36 +126,12 @@ export function createRemovals({ ended, now }: Context, finishers: Readonly<Reco
    * graph job goes on with the rest.
    */
   const remove =
-    (actions: readonly EndedAction[], locked: (work: (me: Did) => Promise<Outcome>) => (me: Did) => Promise<Outcome>) =>
+    (actions: readonly EndedAction[], locked: Locked) =>
     async (me: Did, other: Did): Promise<Outcome<Removed>> => {
       if (me === other) return fail("self");
-      const askedAt = now();
-      // Unread, only what is older than the ask counts as meant.
-      const see = async (action: EndedAction) =>
-        // ast-grep-ignore: no-silent-catch
-        [action, await finishers[action].see?.(me, other).catch(() => undefined)] as const;
-      const meant = await within(Promise.all(actions.map(see)), MEANT_PATIENCE_MS, []);
-      const ask = { actor: me, other, actions, askedAt, records: Object.fromEntries(meant) };
-      const begun = await ended.begin(ask).catch(() => null);
-      if (begun === null) return fail("failed");
-      const done = await locked(async () => {
-        let result: Outcome = OK;
-        for (const each of begun.ended) {
-          const held = begun.kept ? await standing(each) : each;
-          if (held?.version !== each.version) continue;
-          const done = begun.kept ? await finish(held) : await finishers[each.action].finish(held);
-          if (!done.ok) result = done;
-          if (!done.ok && (done.failure === "pds_unreachable" || grantGone(done.failure))) break;
-        }
-        return result;
-      })(me);
-      // With no row nothing finishes it later.
-      if (!done.ok) return grantGone(done.failure) || !begun.kept ? done : { ok: true, value: { waiting: true } };
-      // The port logs its own failure; the visit then finds nothing left to do.
-      // ast-grep-ignore: no-silent-catch
-      await begun.finished().catch(() => undefined);
-      return { ok: true, value: { waiting: false } };
+      const begun = await begin(actions, me, other);
+      return begun === null ? fail("failed") : complete(begun, me, locked);
     };
 
-  return { finishAll, settleAll, finishFirst, remove };
+  return { finishAll, settleAll, finishFirst, begin, complete, remove };
 }

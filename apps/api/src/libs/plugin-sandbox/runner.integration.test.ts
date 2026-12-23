@@ -24,6 +24,7 @@ import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
 import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
+import { silent } from "../postgres/test-log.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {
@@ -121,6 +122,7 @@ beforeAll(async () => {
     service: "test",
     max: 1,
     connectTimeoutS: 1,
+    log: silent,
   });
   authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   store = createPluginInstallations(pool);

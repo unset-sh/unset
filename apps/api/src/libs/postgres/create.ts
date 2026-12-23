@@ -2,6 +2,7 @@
 import { ping } from "@unset-sh/db";
 import type { BackendConfig } from "../../config.ts";
 import { connectionOf } from "./config.ts";
+import type { Logger } from "../../shared/log/index.ts";
 import type { PostgresConfig } from "@unset-sh/server-kit";
 import { createPool, opensInFull, type Pool } from "./pool.ts";
 
@@ -12,10 +13,10 @@ type PoolConfig = PostgresConfig & Pick<BackendConfig, "PG_POOL_MAX" | "LOCK_POO
  * (docs/decisions/0026 says which does). Such work may wait on other servers and take another lock, so a lock taken
  * inside another never shares its pool.
  */
-export function createDatabase(config: PoolConfig) {
+export function createDatabase(config: PoolConfig, log: Pick<Logger, "warn">) {
   const connection = connectionOf(config);
   const pool = (service: string, max: number) =>
-    createPool({ connection, service, max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
+    createPool({ connection, service, max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const main = pool("backend", config.PG_POOL_MAX);
   const pools = {
     pool: main,

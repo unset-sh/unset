@@ -2,7 +2,7 @@
 // member who ended it away, with an answer already on its way, on another copy of the API, and whatever is asked in
 // between. Sessions, locks, permissions and what was ended are real, in Postgres. The members' data servers are in memory
 // (modules/graph/test-world.ts): each can go away, and one call to them can be held. Fails, never skips, without Postgres.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import { A as OWNER, B as READER, world } from "../modules/graph/test-world.ts";
 import type { Did } from "../shared/identity/index.ts";
@@ -11,11 +11,13 @@ import { MAIN_PAGE, PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
+import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
+import { silent as log } from "./test-member-grants.ts";
 import { removalApi } from "./test-removal-api.ts";
 
 type Audience = "followers" | "friends" | "chosen";
@@ -310,6 +312,29 @@ describe.each(ENDINGS)("$name", ({ audience, actor, letIn, end }) => {
     expect((await api.graph.reconcile(actor)).ok).toBe(true);
     await visits(api);
     expect(await api.shown()).toEqual([audience]);
+  });
+});
+
+describe("a member whose deletion began, and waits because a step of it failed", () => {
+  const forget = () => sql(`DELETE FROM app.erasure_pending WHERE did = '${OWNER}'`);
+  afterEach(forget);
+
+  test("is shown to nobody else, by any way to them, until they stay after all", async () => {
+    const api = copy();
+    await api.send(READER, "PUT", `/users/${OWNER}/follow`);
+    const seen = async () => ({
+      cards: await api.shown(),
+      picture: await api.picture(),
+      avatar: (await api.send(READER, "GET", `/users/${OWNER}/avatar`)).status,
+      identity: (await api.send(READER, "GET", `/users/${OWNER}/identity`)).status,
+    });
+    const open = { cards: ["followers"], picture: 200, avatar: 200, identity: 200 };
+    expect(await seen()).toEqual(open);
+    const never = () => Promise.reject(new Error("no retry here"));
+    await createErasedMembers(pool, { pool: lockPools[0] as Pool, log }, never).begin(OWNER);
+    expect(await seen()).toEqual({ cards: 404, picture: 404, avatar: 404, identity: 404 });
+    await forget();
+    expect(await seen()).toEqual(open);
   });
 });
 

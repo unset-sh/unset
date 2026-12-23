@@ -50,9 +50,9 @@
 !packages/lexicons/src/crop.ts
 !packages/server-kit/src/
 !packages/ui/src/
-apps/web/src/**/*.test.ts
-packages/avatar/src/**/*.test.ts
-packages/card-grid/src/**/*.test.ts
-packages/picture-metadata/src/**/*.test.ts
-packages/server-kit/src/**/*.test.ts
-packages/ui/src/**/*.test.ts
+# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
+**/*.test.ts
+**/*.check.ts
+**/*.fake.ts
+**/test-*.ts
+**/fake-*.ts

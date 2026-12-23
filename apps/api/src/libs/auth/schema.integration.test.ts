@@ -8,6 +8,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { placeholderEmail } from "./atproto-plugin.ts";
 import { createAuth, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -25,6 +26,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = authDatabase.close;
   // No request reaches the plugin here; only the options and the adapter are used.
@@ -207,6 +209,7 @@ describe("the session time zone", () => {
       connection: await postgres.connectionAs(tokyo, "backend_auth"),
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     });
     try {
       const [row] = (await other.db.$client`SELECT current_setting('timezone') AS zone,
