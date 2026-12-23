@@ -235,6 +235,8 @@ export function createIndexReader(options: IndexReaderOptions) {
   /** How many events Tap holds that the index has not, or `undefined` while another process reads or Tap does not say. */
   const waiting = async (): Promise<number | undefined> => {
     if (!reading) return undefined;
+    // The health answer leaves the number out; how long Tap has been silent is told beside it.
+    // ast-grep-ignore: no-silent-catch
     return repos.waiting(AbortSignal.timeout(options.waitingWithinMs ?? WAITING_WITHIN_MS)).catch(() => undefined);
   };
   /** For how many seconds Tap has not answered this process, or 0 while another reads. */
