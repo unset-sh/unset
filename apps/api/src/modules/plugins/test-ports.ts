@@ -54,10 +54,13 @@ export const neverOff: PluginSwitch = { read: () => Promise.resolve({ off: false
 
 /** Members' plugin spaces, where one of the changes built on one read is made, as the fence has it. */
 export function memorySpaces() {
-  const held = new Map<string, { fence: number; values: Map<string, unknown> }>();
+  /** `fence` is null in a space an erasure left before it deleted the values. */
+  const held = new Map<string, { fence: number | null; values: Map<string, unknown> }>();
   const at = (member: string, key: string) => `${member}/${key}`;
-  const copyOf = (space: { fence: number; values: Map<string, unknown> } | undefined) =>
-    space === undefined ? null : { fence: space.fence, values: new Map(space.values) };
+  const copyOf = (space: { fence: number | null; values: Map<string, unknown> } | undefined) =>
+    space === undefined || (space.fence === null && space.values.size === 0)
+      ? null
+      : { fence: space.fence, values: new Map(space.values) };
   const state = { away: false };
   const answer = async <T>(work: () => T): Promise<T> => {
     await Promise.resolve();
@@ -71,6 +74,7 @@ export function memorySpaces() {
     open: (member, key) =>
       answer(() => {
         const space = held.get(at(member, key)) ?? { fence: 0, values: new Map<string, unknown>() };
+        if (space.fence === null) throw new Error("not all deleted");
         held.set(at(member, key), space);
         return { fence: space.fence, values: new Map(space.values) };
       }),
@@ -79,11 +83,17 @@ export function memorySpaces() {
         const space = held.get(at(member, key));
         if (space === undefined) throw new Error("no such space");
         if (space.fence !== fence) return "superseded";
-        space.fence += 1;
+        space.fence = fence + 1;
         for (const change of changes)
           if (change.op === "delete") space.values.delete(change.rkey);
           else space.values.set(change.rkey, change.value);
         return "made";
+      }),
+    refence: (member, key) =>
+      answer(() => {
+        const space = held.get(at(member, key));
+        // No write under way names it.
+        if (space?.fence === null) space.fence = 1_000_000;
       }),
   };
   return { spaces, held, state };

@@ -9,6 +9,7 @@ import { asUser } from "../shared/identity/test-user.ts";
 import { createSpaceValues, type PluginDeletions, spaceKeyOf } from "../modules/plugins/space-values.ts";
 import { newAccount, pdsCall } from "../libs/atproto/accounts.check.ts";
 import { PLUGIN_SPACE } from "../libs/atproto/oauth/scopes.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPluginSpaces } from "../libs/atproto/pds/plugin-spaces.ts";
 import { context, spaceRecords } from "../libs/atproto/pds/space-client.ts";
 import { createMemberRecordsCleanup } from "../libs/atproto/pds/space-repo.ts";
@@ -19,6 +20,34 @@ const OTHER = { author: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", name: "notes" };
 const spaces = createPluginSpaces(pdsCall);
 const keyOf = (plugin: typeof NOTES) => spaceKeyOf(plugin) as string;
 const always = () => Promise.resolve(true);
+
+/** The erasure's own calls, cut off for good once the server has answered the first of its deletes. */
+async function interruptedErasure(did: Did) {
+  let deletes = 0;
+  const cut: typeof pdsCall = (ctx, member, op, options) =>
+    pdsCall(
+      ctx,
+      member,
+      (agent, client) =>
+        op(
+          agent,
+          memberClient(
+            {
+              fetchHandler: async (path, init) => {
+                if (deletes > 0) throw new Error("the process is gone");
+                const response = await client.agent.fetchHandler(path, init);
+                if (path.includes("com.atproto.space.applyWrites") && response.ok) deletes += 1;
+                return response;
+              },
+            },
+            member,
+          ),
+        ),
+      options,
+    );
+  const ended = await createMemberRecordsCleanup(cut, undefined, [PLUGIN_SPACE])(did);
+  return { ended, deletes };
+}
 
 function valuesOf() {
   const marked = new Set<string>();
@@ -94,4 +123,48 @@ test("deleting what unset saved empties the plugins' spaces too, once sign-in as
   expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
   expect(await values.kept(did)).toEqual([]);
   expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok" });
+}, 60_000);
+
+test("what an erasure that stopped half way left is exported, given to no plugin, and deleted by the next try", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  const under = await spaces.open(did, keyOf(NOTES));
+  const cut = await interruptedErasure(did);
+  expect(cut.deletes).toBe(1);
+  expect(cut.ended).not.toBe("ok");
+  expect(await recordsOf(did, keyOf(NOTES), sh.unset.fence.$type)).toMatchObject({ kind: "ok", value: [] });
+
+  // The export (kept) has it, and says that deleting it is unfinished.
+  const left = { key: keyOf(NOTES), plugin: NOTES, deleting: true, installed: false, values: { "k.k": { n: 1 } } };
+  expect(await values.kept(did)).toEqual([left]);
+  // The member adds the plugin again: it is asked to finish the deletion first, and nothing of it reaches the plugin.
+  expect(await values.state(did, NOTES)).toBe("deleting");
+  await expect(values.store.read(did, NOTES, "k")).rejects.toThrow("not all deleted");
+  await expect(values.store.write(did, NOTES, "new", { n: 2 }, always)).rejects.toThrow("not all deleted");
+  await expect(spaces.open(did, keyOf(NOTES))).rejects.toThrow("not all deleted");
+  expect(await values.kept(did)).toEqual([left]);
+  const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
+  expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
+
+  expect(await createMemberRecordsCleanup(pdsCall, undefined, [PLUGIN_SPACE])(did)).toBe("ok");
+  expect(await values.kept(did)).toEqual([]);
+  expect(await values.state(did, NOTES)).toBe("none");
+  expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+  expect(await values.store.read(did, NOTES, "k")).toBeUndefined();
+}, 60_000);
+
+test("a member who came back deletes what an interrupted erasure left themselves, and the plugin starts empty", async () => {
+  const { did } = await newAccount();
+  const values = valuesOf();
+  await values.store.write(did, NOTES, "k", { n: 1 }, always);
+  const under = await spaces.open(did, keyOf(NOTES));
+  await interruptedErasure(did);
+  expect(await values.delete(asUser(did), keyOf(NOTES))).toBe("deleted");
+  expect(values.marked.size).toBe(0);
+  expect(await values.kept(did)).toEqual([]);
+  const late = [{ op: "put", rkey: "k.late", value: {}, held: false }] as const;
+  expect(await spaces.change(did, keyOf(NOTES), under.fence, late)).toBe("superseded");
+  expect(await values.store.write(did, NOTES, "new", { n: 2 }, always)).toBe("ok");
+  expect((await values.kept(did)).map((kept) => kept.values)).toEqual([{ "k.new": { n: 2 } }]);
 }, 60_000);

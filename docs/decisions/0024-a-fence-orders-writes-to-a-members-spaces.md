@@ -39,7 +39,8 @@ spaces use the same functions.
 
 The space's revision is still compared just before each write, because an image or an app that ends no fence moves only
 that. Erasure deletes the fence before anything else, so a batch on its way is refused and brings nothing back. An
-export lists the two records with the others.
+erasure that stops there leaves records without a fence. In a plugin's space those are not taken for an empty space, and
+a new fence is made around them only to delete them. An export lists the two records with the others.
 
 **What a reader of an audience's space can learn.** They can list the two records. The bodies are empty and `first`
 never changes. The other key is a time: when the last batch was made. The space's own revision tells them that already.

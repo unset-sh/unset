@@ -179,6 +179,23 @@ describe("a deletion", () => {
     expect(await setUp.store.write(ME, NOTES, "k2", { n: 2 }, always)).toBe("ok");
   });
 
+  test("is what an erasure left unfinished, too: exported, no plugin's, and finished by the member", async () => {
+    const { store, held, kept, stateOf, endWrites, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    const space = held.get(`${ME}/${NOTES_KEY}`);
+    if (space === undefined) throw new Error("no space");
+    space.fence = null;
+    expect(await kept(ME)).toMatchObject([{ key: NOTES_KEY, deleting: true, values: { "k.k": { n: 1 } } }]);
+    expect(await stateOf(ME, NOTES)).toBe("deleting");
+    expect(await store.read(ME, NOTES, "k").catch(() => "threw")).toBe("threw");
+    expect(await store.write(ME, NOTES, "k2", { n: 2 }, always).catch(() => "threw")).toBe("threw");
+    await endWrites(ME, NOTES);
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect(await stateOf(ME, NOTES)).toBe("none");
+    expect(await store.write(ME, NOTES, "k2", { n: 2 }, always)).toBe("ok");
+    expect(await store.read(ME, NOTES, "k")).toBeUndefined();
+  });
+
   test("ends the fence of a space with nothing in it yet, so a first value under way does not arrive after it", async () => {
     const { spaces, delete: remove } = setup();
     const { fence } = await spaces.open(ME, NOTES_KEY);
