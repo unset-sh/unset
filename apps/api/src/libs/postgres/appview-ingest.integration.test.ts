@@ -6,6 +6,7 @@ import type { TapEvent } from "../tap/event.ts";
 import { createIndexWriter } from "./appview-ingest.ts";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { silent } from "./test-log.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
 const ODD = "did:plc:dddddddddddddddddddddddd";
@@ -40,6 +41,7 @@ beforeAll(async () => {
       service: "test",
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     }),
   };
 });

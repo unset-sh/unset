@@ -18,7 +18,7 @@ export type PoolOptions = {
   /** Runtime parameters set at connect, such as `search_path`. */
   readonly settings?: Readonly<Record<string, string>>;
   /** Told of each statement Postgres refuses, since its own log may leave them out. */
-  readonly log?: Pick<Logger, "warn">;
+  readonly log: Pick<Logger, "warn">;
 };
 
 export function createPool(options: PoolOptions): Pool {
@@ -32,7 +32,6 @@ export function createPool(options: PoolOptions): Pool {
     maxLifetime: 0,
     connection: { ...options.settings, application_name: options.service },
   });
-  if (log === undefined) return pool;
   return observed(pool, ({ sqlstate, constraint }) =>
     log.warn("database.refused", { sqlstate, ...(constraint === undefined ? {} : { constraint }) }),
   );

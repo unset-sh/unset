@@ -17,6 +17,7 @@ import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { wirePluginEvents } from "./plugin-events.ts";
 import { pluginNotices } from "./plugin-notices.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 export type PluginAppOptions = {
   readonly postgres: Connection;
@@ -43,7 +44,13 @@ if (import.meta.main) {
   const options = JSON.parse(process.env.APP ?? "") as PluginAppOptions;
   const write = (line: string) => process.stdout.write(line);
   const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
-  const pool = createPool({ connection: options.postgres, service: "plugin-app", max: 4, connectTimeoutS: 5 });
+  const pool = createPool({
+    connection: options.postgres,
+    service: "plugin-app",
+    max: 4,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const jobs = createJobs({
     valkey: options.valkey,
     log,

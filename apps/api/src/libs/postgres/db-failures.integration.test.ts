@@ -8,6 +8,7 @@ import { createAuthDatabase } from "../auth/database.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { untilAbort } from "./until-abort.ts";
+import { silent } from "./test-log.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -87,6 +88,7 @@ describe("a transaction", () => {
       service: "test",
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     });
     try {
       const error = await failureOf(
@@ -111,6 +113,7 @@ describe("a full pool", () => {
       connection: await postgres.connectionAs(database, "backend_auth"),
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     });
     const busy = compile(small, db.execute(sql`SELECT pg_sleep(30), 'fills-the-pool'`));
     const held = failureOf(Promise.resolve(busy));

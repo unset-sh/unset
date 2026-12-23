@@ -15,6 +15,7 @@ import type { Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
 import { createAgents, createAgentTokenSweep, createAuth, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const logged: string[] = [];
 const log = createLogger({
@@ -181,6 +182,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = authDatabase.close;
   sweep = createAgentTokenSweep(authDatabase);
@@ -210,6 +212,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 1,
     connectTimeoutS: 5,
+    log: silent,
   });
   await closedDatabase.close();
   agentsOnClosedDatabase = createAgents({

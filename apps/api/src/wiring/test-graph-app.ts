@@ -14,6 +14,7 @@ import { createJobs } from "../libs/valkey/jobs.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { wireGraphJob } from "./graph-job.ts";
 import { shiftClock } from "./test-process.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 export type GraphAppOptions = {
   readonly postgres: Connection;
@@ -72,12 +73,19 @@ if (import.meta.main) {
     env: "test",
     write: (line) => process.stdout.write(line),
   });
-  const pool = createPool({ connection: options.postgres, service: options.copy, max: 4, connectTimeoutS: 5 });
+  const pool = createPool({
+    connection: options.postgres,
+    service: options.copy,
+    max: 4,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   const locks = createPool({
     connection: options.postgres,
     service: `${options.copy}-lock`,
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   const ports: GraphPorts = { ...portsAt(options.hosts), ended: createAccessEnded(pool) };
   if (options.ask !== undefined) {

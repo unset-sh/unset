@@ -12,6 +12,7 @@ import { placeholderEmail } from "./atproto-plugin.ts";
 import type { AuthOptions } from "./better-auth.ts";
 import { createAuth, createAuthDatabase } from "./index.ts";
 import { parseAuthSecrets } from "./secrets.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const SINGLE = "s".repeat(48);
@@ -30,6 +31,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   closeAuth = database.close;
 });

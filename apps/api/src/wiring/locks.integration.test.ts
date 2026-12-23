@@ -23,6 +23,7 @@ import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePlugins } from "./plugins.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
@@ -176,6 +177,7 @@ test.each([
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
   try {
     const token = await signedIn.signIn(member);

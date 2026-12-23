@@ -7,6 +7,7 @@ import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { JWKS_GRACE_S, JWKS_ROTATION_S, type AuthOptions } from "./better-auth.ts";
 import { createAuth, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const log = createLogger({
   service: "backend",
@@ -27,6 +28,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
     connectTimeoutS: 5,
+    log: silent,
   });
 });
 

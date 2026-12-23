@@ -17,7 +17,7 @@ export type AuthDatabaseOptions = {
   readonly connection: Connection;
   readonly max: number;
   readonly connectTimeoutS: number;
-  readonly log?: Pick<Logger, "warn">;
+  readonly log: Pick<Logger, "warn">;
 };
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
@@ -26,7 +26,7 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     service: "backend-auth",
     max: options.max,
     connectTimeoutS: options.connectTimeoutS,
-    ...(options.log === undefined ? {} : { log: options.log }),
+    log: options.log,
     // UTC as well as the role's own setting (migration 20261130032811); a session left in another zone shifts decoded times.
     settings: { search_path: "auth", TimeZone: "UTC" },
   });
