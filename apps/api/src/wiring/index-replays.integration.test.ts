@@ -305,6 +305,6 @@ describe.each(READERS)("with $reader reading", ({ reader }) => {
     // Reading the whole index of an account, its first time too, is the comparison's, and a deletion is known by it alone.
     const whole = ["getLatestCommit", "listRecords", "getLatestCommit"];
     expect(asked.get(first)).toEqual(reader === "the API" ? whole : undefined);
-    expect(asked.get(late)).toEqual(reader === "the API" ? whole : ["getLatestCommit", "getLatestCommit", "getRecord"]);
+    expect(asked.get(late)).toEqual(reader === "the API" ? whole : ["getLatestCommit", "getRecord", "getLatestCommit"]);
   }, 60_000);
 });
