@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 import { load } from "./+page.server.ts";
-const { searchCapabilities, searchWeb, searchPreferences } = vi.hoisted(() => ({
+const { searchCapabilities, searchWeb, searchPreferences, consume } = vi.hoisted(() => ({
+  consume: vi.fn(),
   searchCapabilities: vi.fn(),
   searchWeb: vi.fn(),
   searchPreferences: vi.fn(),
@@ -11,8 +13,9 @@ vi.mock("#lib/server/search.ts", async (original) => ({
   searchWeb,
   searchPreferences,
 }));
-vi.mock("#lib/server/compose.ts", () => ({ services: vi.fn() }));
-vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", "") }));
+vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ limiter: { consume } }) }));
+// While it renders a page, SvelteKit's resolve() answers relative to the request (kit 3.5.3 runtime/app/paths/server.js).
+vi.mock("$app/paths", () => ({ resolve: (route: string) => route.replace("/(app)", ".") }));
 const filterCaps = {
   languages: ["en", "fr"],
   freshness: ["anytime", "day", "week", "month", "year"],
@@ -59,13 +62,17 @@ const event = (
 ) =>
   ({
     url: new URL("https://unset.example/search?" + query),
-    locals: { member: member ? { token: "synthetic-session" } : undefined, deadline: AbortSignal.timeout(5000) },
+    locals: {
+      member: member ? { token: "synthetic-session", did: "did:plc:member" } : undefined,
+      deadline: AbortSignal.timeout(5000),
+    },
     cookies: {},
   }) as Parameters<typeof load>[0];
 
 describe("search page load", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    consume.mockResolvedValue({ ok: true });
     searchPreferences.mockResolvedValue({
       ok: true,
       preferences: {
@@ -167,7 +174,7 @@ describe("search page load", () => {
   test("canonicalizes omitted options before search and preserves explicit zero", async () => {
     await expect(load(event("q=garden&safeSearch=0"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0&engines=brave",
+      location: "./search?q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     await load(event("q=garden&category=news&page=3&language=fr&freshness=month&safeSearch=0"));
@@ -210,7 +217,7 @@ describe("search page load", () => {
     });
     await expect(load(event("q=garden"))).rejects.toMatchObject({
       status: 307,
-      location: "/search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2&engines=brave",
+      location: "./search?q=garden&category=news&page=1&language=fr&freshness=month&safeSearch=2&engines=brave",
     });
     expect(searchWeb).not.toHaveBeenCalled();
     const explicit = await load(event("q=garden&category=web&page=1&language=default&freshness=anytime&safeSearch=0"));
@@ -279,6 +286,83 @@ describe("search page load", () => {
       filters: { engines: ["brave"] },
     });
     expect(searchWeb.mock.calls[0]?.[3]).toBe("!wikipedia :fr Paris");
+  });
+  describe("what a search asks upstream", () => {
+    const sources = Array.from({ length: 20 }, (_, i) => ({
+      ...filterCaps.engines[0],
+      name: `source${i}`,
+      defaultEnabled: i < 3,
+    }));
+    const base = "category=web&page=1&language=default&freshness=anytime&safeSearch=1";
+    const chosen = (count: number) =>
+      sources
+        .slice(0, count)
+        .map(({ name }) => `&engines=${name}`)
+        .join("");
+    const saved = (searchEnabledEngines: string[]) =>
+      searchPreferences.mockResolvedValue({
+        ok: true,
+        preferences: {
+          searchCategory: "web",
+          searchLanguage: "default",
+          searchFreshness: "anytime",
+          searchSafeSearch: 1,
+          searchEnabledEngines,
+          searchDisabledEngines: [],
+        },
+      });
+    beforeEach(() => {
+      searchCapabilities.mockResolvedValue({
+        ok: true,
+        ...filterCaps,
+        engines: sources,
+        categories: ["web"],
+        media: true,
+      });
+    });
+
+    test("counts every source against the member, then against the site", async () => {
+      await load(event(`q=garden&${base}`));
+      await load(event(`q=garden&${base}${chosen(12)}`));
+      expect(consume.mock.calls).toEqual([
+        ["searchSources", { did: "did:plc:member" }, 3],
+        ["searchSources", { ip: null }, 3],
+        ["searchSources", { did: "did:plc:member" }, 12],
+        ["searchSources", { ip: null }, 12],
+      ]);
+    });
+    test("counts a query that may name sources itself as the most one search asks", async () => {
+      for (const query of ["!images garden", "garden !go", "garden\u0085!go"])
+        await load(event(`q=${encodeURIComponent(query)}&${base}`));
+      expect(consume.mock.calls.map((call: unknown[]) => call[2])).toEqual([12, 12, 12, 12, 12, 12]);
+    });
+    test("asks nothing once the member's or the site's share is spent, and says to wait", async () => {
+      for (const spent of ["did", "ip"]) {
+        consume.mockImplementation(async (_policy: string, subject: object) =>
+          spent in subject ? { ok: false, retryAfterS: 9 } : { ok: true },
+        );
+        expect(await load(event(`q=garden&${base}`))).toMatchObject({
+          results: null,
+          error: messageOf("http.rate_limited"),
+        });
+      }
+      expect(searchWeb).not.toHaveBeenCalled();
+    });
+    test("refuses thirteen chosen sources with what to do, and counts nothing", async () => {
+      expect(await load(event(`q=garden&${base}${chosen(13)}`))).toMatchObject({
+        results: null,
+        filterError: expect.stringContaining("12") as unknown,
+      });
+      expect(searchWeb).not.toHaveBeenCalled();
+      expect(consume).not.toHaveBeenCalled();
+    });
+    test("a member who saved more than twelve still searches, with the first twelve", async () => {
+      saved(sources.map(({ name }) => name));
+      const found = await load(event(`q=garden&${base}`));
+      expect(found).toMatchObject({ filterError: null, error: null });
+      expect(found?.defaultEngines).toEqual(sources.slice(0, 12).map(({ name }) => name));
+      expect(searchWeb).toHaveBeenCalledOnce();
+    });
   });
   test("never_loads_a_picture_from_its_own_site_whatever_the_member_chose", async () => {
     searchCapabilities.mockResolvedValue({ ok: true, ...filterCaps, categories: ["images"], media: false });

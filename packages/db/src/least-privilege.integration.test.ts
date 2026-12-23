@@ -96,6 +96,31 @@ describe("the leases of running work", () => {
   });
 });
 
+describe("the hashes of pictures", () => {
+  const FILE = "decode(repeat('00', 32), 'hex')";
+  const USES = [
+    ["reads", "SELECT file, pdqs, seen_on FROM app.picture_hash"],
+    ["adds", `INSERT INTO app.picture_hash (file, pdqs) VALUES (${FILE}, '[]')`],
+    ["dates", "UPDATE app.picture_hash SET seen_on = CURRENT_DATE"],
+    ["clears", "DELETE FROM app.picture_hash"],
+  ] as const;
+
+  test.each(USES)("backend %s them", async (_what, statement) => {
+    expect(await answerTo("backend", statement)).toBe("allowed");
+  });
+
+  test.each(ROLES.filter((role) => role !== "backend").flatMap((role) => USES.map((use) => [role, ...use] as const)))(
+    "%s never %s them",
+    async (role, _what, statement) => {
+      expect(await answerTo(role, statement)).toBe("42501");
+    },
+  );
+
+  test("backend never changes one", async () => {
+    expect(await answerTo("backend", "UPDATE app.picture_hash SET pdqs = '[]'")).toBe("42501");
+  });
+});
+
 describe.each([
   ["that a member deleted their account", "DELETE FROM app.erased_member", []],
   ["what the index knows of an account", "DELETE FROM appview.account", ["backend"]],

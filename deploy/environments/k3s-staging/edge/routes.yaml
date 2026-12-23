@@ -58,6 +58,34 @@ http:
       rule: Host(`k3s.unset.sh`) && Path(`/oauth-client-metadata.json`) && Method(`GET`)
       middlewares: [request-id]
       service: web
+    # The key unset signs its own reports with, which Ozone reads there.
+    service-did:
+      entryPoints: [internal]
+      rule: Host(`k3s.unset.sh`) && Path(`/.well-known/did.json`) && Method(`GET`)
+      middlewares: [request-id]
+      service: web
+    # Moderators sign in here, and members' PDSs forward reports to this name.
+    ozone:
+      entryPoints: [websecure, internal]
+      rule: Host(`ozone.k3s.unset.ac`)
+      middlewares: [ozone-headers]
+      service: ozone
+    # The group host's protocol paths, and its console for the rest, as on staging (../../staging/traefik/groups.yaml).
+    group-host:
+      entryPoints: [websecure]
+      rule: Host(`groups.k3s.unset.ac`) && (PathPrefix(`/xrpc/`) || PathPrefix(`/oauth/`) || PathPrefix(`/.well-known/`) || PathPrefix(`/img/`))
+      middlewares: [pds-headers]
+      service: group-host
+    group-host-console:
+      entryPoints: [websecure]
+      rule: Host(`groups.k3s.unset.ac`)
+      middlewares: [pds-headers]
+      service: group-host-console
+    group-handles:
+      entryPoints: [websecure]
+      rule: HostRegexp(`^[a-z0-9-]+\.c\.k3s\.unset\.name$`)
+      middlewares: [pds-headers]
+      service: group-host
     # Without these the PDS confirms no registration, and nobody's inbox is read (apps/api/src/shared/ingestion/space-notify.ts).
     space-notify:
       entryPoints: [internal]
@@ -75,15 +103,28 @@ http:
       rateLimit: { average: 10, period: 1h, burst: 5, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
     images-per-address:
       rateLimit: { average: 600, period: 1m, burst: 200, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+    # Each node's edge counts alone, so this is a third of staging's (../../staging/traefik/pds.yaml): together they allow
+    # no more. Behind the others web counts for all nodes at once; behind this one nothing does.
     password-per-address:
-      rateLimit: { average: 6, period: 1m, burst: 20, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+      rateLimit: { average: 2, period: 1m, burst: 6, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
     pds-headers:
       headers:
         stsSeconds: 86400
         stsIncludeSubdomains: true
         contentTypeNosniff: true
         customResponseHeaders: { X-Powered-By: "" }
+    ozone-headers:
+      headers:
+        stsSeconds: 86400
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        frameDeny: true
+        customResponseHeaders: { X-Powered-By: "" }
   services:
     web: { loadBalancer: { servers: [{ url: "http://web.unset.svc.cluster.local:3000" }] } }
     pds: { loadBalancer: { servers: [{ url: "http://pds.unset.svc.cluster.local:2583" }] } }
+    ozone: { loadBalancer: { servers: [{ url: "http://ozone.unset.svc.cluster.local:3000" }] } }
+    group-host: { loadBalancer: { servers: [{ url: "http://group-host.unset.svc.cluster.local:2600" }] } }
+    group-host-console:
+      { loadBalancer: { servers: [{ url: "http://group-host-console.unset.svc.cluster.local:2601" }] } }
     plc: { loadBalancer: { servers: [{ url: "http://plc.unset.svc.cluster.local:2582" }] } }

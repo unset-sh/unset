@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Pins the source commit and seven image digests in the Coolify app, triggers its deploy and waits.
+# Pins the source commit and the image digests in the Coolify app, triggers its deploy and waits.
 # Inputs (env): COOLIFY_URL, COOLIFY_TOKEN, APP_UUID, SHA, API, WEB, CHAT_DOOR, SYNAPSE, IMAGE_WORKER, INDEXER, PERSONAS (digests as 64 hex, no prefix),
 # WEB_VERSION (the web image's _app/version.json version).
 set -euo pipefail
@@ -25,7 +25,7 @@ digests="$(jq -r 'if type != "array" then "unreadable" else [.[] | select((.is_p
 # Postgres decides permissions. A release that still has OpenFGA must not let that decide: it missed every change since it left.
 mode="$(jq -r '[.[] | select((.is_preview // false) | not) | select(.key == "AUTHZ_MODE") | .value // "unreadable"] | map(select(. != "" and . != "postgres")) | first // empty' <<<"$out")"
 [ -z "$mode" ] || { echo "::error::Coolify sets AUTHZ_MODE to $mode. Remove it: only Postgres may decide permissions (deploy/environments/staging/README.md)."; exit 1; }
-echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`." >> "$GITHUB_STEP_SUMMARY"
+echo "Rollback to what Coolify held before this deploy: run Deploy to Staging with \`ref=${previous:-unknown} ${digests:-}\`. That puts back the app only, not the database or Tap: read \"Going back to an older image\" in deploy/environments/staging/README.md first." >> "$GITHUB_STEP_SUMMARY"
 
 body="$(jq -n --arg c "$SHA" '{git_commit_sha:$c}')"
 api_call PATCH "/applications/$APP_UUID" "$body"

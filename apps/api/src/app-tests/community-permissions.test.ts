@@ -143,6 +143,7 @@ function app({ signedIn, viewer, admits }: Case) {
       communities: async () => ({ ok: true, community: { did: GROUP, handle: "riders.c.unset.test" } }),
       membership: createGroupMembership({
         ...options,
+        hosted: async () => ({ ok: true, handle: "riders.c.unset.test" }),
         asGroup: async () => ({ ok: false, failure: "forbidden" }),
         stillHeld: async () => true,
       }),

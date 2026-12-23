@@ -54,6 +54,17 @@ describe("buckets", () => {
     expect(limits.consume("login", { ip: ip("8.8.8.8") })).toEqual({ ok: true });
   });
 
+  test("a_costly_request_takes_its_cost_or_nothing", () => {
+    const { limits, advance } = limiter();
+    const ask = (cost: number) => limits.consume("login", { ip: ip("9.9.9.9") }, cost);
+    expect(ask(7)).toEqual({ ok: true });
+    expect(ask(4)).toEqual({ ok: false, retryAfterS: 6 });
+    expect(ask(3)).toEqual({ ok: true });
+    advance(6_000);
+    expect(ask(2).ok).toBe(false);
+    expect(ask(1)).toEqual({ ok: true });
+  });
+
   test("refill_after_time", () => {
     const { limits, advance } = limiter();
     for (let i = 0; i < 10; i += 1) limits.consume("login", { ip: ip("9.9.9.9") });

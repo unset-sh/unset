@@ -63,6 +63,9 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It waits for the member's other run.** A member has one run at a time, so when their change reaches two plugins, or their
+  page has a run going, the event is asked for again every second. That costs none of the five starts for about seven and
+  a half minutes, and other members' events run meanwhile.
 - **It waits for a copy of Core that has your package.** While a new image is rolled out, a copy without the approved
   package leaves the event for another, for seven and a half minutes at most, and then gives it up.
 - **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
@@ -369,7 +372,7 @@ is missing, an export of a member with a plugin fails and their deletion stays u
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
   calls per run, 1 run at a time per member, 2 of one plugin and 4 in all, 4 of a member's Core calls and 32 in all worked on at once in each API process, 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
-- **A run waits its turn, for a few seconds.** For the member's other run up to 3 s, then for a place at the runner up to
+- **A run waits its turn, for a few seconds.** For the member's other run up to 3 s when a page asked, then for a place at the runner up to
   4 s, first come first served; then it answers `unavailable`. A call past the member's 4 waits within its own 5 s. So one member,
   however slow their data server is, leaves a plugin to the others, but members who work together can still make them wait:
   two fill one plugin's places, four fill all of them.

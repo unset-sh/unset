@@ -4,7 +4,7 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { clientOf, type ValkeyClient } from "./client.ts";
 import type { DraftStore } from "../../modules/image/upload.ts";
-import { createDraftStore } from "./image-drafts.ts";
+import { createDraftStore, createScreenVerdicts } from "./image-drafts.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -81,4 +81,16 @@ describe("draft store", () => {
     expect(cached).toHaveLength(2 * 51);
     expect(cached.every((key) => /^image-draft(-size)?:/.test(key))).toBe(true);
   });
+});
+
+test("the screen's verdict on an avatar lasts thirty days, and only for the list that gave it", async () => {
+  const [file, list] = [crypto.randomUUID(), crypto.randomUUID()];
+  const verdicts = createScreenVerdicts(client, list);
+  expect(await verdicts.get(file)).toBeUndefined();
+  await verdicts.set(file, "refused");
+  expect(await verdicts.get(file)).toBe("refused");
+  expect(await createScreenVerdicts(client, crypto.randomUUID()).get(file)).toBeUndefined();
+  const left = Number(await client.send("TTL", [`picture-screen:${list}:${file}`]));
+  expect(left).toBeGreaterThan(29 * 86_400);
+  expect(left).toBeLessThanOrEqual(30 * 86_400);
 });

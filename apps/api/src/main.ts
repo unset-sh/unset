@@ -17,11 +17,13 @@ import { wireChatAccounts } from "./wiring/chat-accounts.ts";
 import { wireCommunities } from "./wiring/communities.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireHousekeeping } from "./wiring/housekeeping.ts";
+import { wireHeldPictures } from "./wiring/held-pictures.ts";
 import { wireImages } from "./wiring/images.ts";
 import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
+import { wirePagePictures } from "./wiring/page-pictures.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
 import { wirePublicIndex } from "./wiring/public-index.ts";
@@ -39,22 +41,33 @@ const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_C
 
 await requireSchema(connectionOf(config), log);
 const stores = await wireStores({ config, log });
-const images = wireImages(stores);
+const heldPictures = await wireHeldPictures(stores);
+const images = wireImages(stores, heldPictures);
 const chatAccounts = await wireChatAccounts(stores);
 const jobs = wireJobs(stores);
 const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
-const uploads = await wireUploads(stores, images);
+const uploads = wireUploads(stores, images, heldPictures);
 const communities = wireCommunities(stores, images, graph);
+const pagePictures = wirePagePictures(stores, images, communities.routes, jobs);
 const bookmarks = wireBookmarks(stores);
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
-const moderation = await wireModeration(stores, graph, uploads);
+const moderation = await wireModeration(stores, graph, heldPictures);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
 const publicIndex = wirePublicIndex(stores, jobs);
-const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, jobs);
+const housekeeping = wireHousekeeping(
+  stores,
+  uploads,
+  chatAccounts,
+  auth,
+  plugins,
+  communities,
+  heldPictures.sweepHashes,
+  jobs,
+);
 
 const clients = {
   db: stores.database,
@@ -68,6 +81,7 @@ const deps = {
   ...graph.routes,
   ...pages.routes,
   ...communities.routes,
+  ...pagePictures,
   ...plugins.routes,
   ...moderation.routes,
   ...chat.routes,

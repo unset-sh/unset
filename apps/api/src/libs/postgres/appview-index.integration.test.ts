@@ -4,6 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import type { Did } from "../../shared/identity/index.ts";
 import { createAppviewIndex } from "./appview-index.ts";
 import { createMembers } from "./members.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp" as Did;
@@ -207,6 +208,34 @@ describe("the AppView index", () => {
     }
     const handles = namesOf(pages, await index.people("audience", 20, []));
     expect(new Set(handles)).toEqual(new Set(["nopage.test", "nolevel.test", "public.test"]));
+  });
+
+  test("lists only people whose page someone else can open: a member's once its level is confirmed", async () => {
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
+         ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Leveled"}'),
+         ('${DID}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '{"visibility":"public"}')`,
+    );
+    const found = async () => (await index.people("leveled", 10, [])).length;
+    // Someone who never signed in here: their own record decides.
+    expect(await found()).toBe(1);
+    // A level left without the account it belonged to.
+    await postgres.sql(
+      database,
+      `INSERT INTO app.profile_level (did, visibility, verified, read_at) VALUES ('${DID}', 'public', true, now())`,
+    );
+    expect(await found()).toBe(0);
+    await signUp((text) => postgres.sql(database, text), DID);
+    expect(await found()).toBe(1);
+    // Copied from the index, and never confirmed by the record.
+    await postgres.sql(database, `UPDATE app.profile_level SET verified = false, read_at = DEFAULT`);
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `DELETE FROM app.profile_level`);
+    expect(await found()).toBe(0);
+    // A newcomer who saved a profile and no page yet has nothing to confirm.
+    await postgres.sql(database, `DELETE FROM appview.record WHERE collection = 'sh.unset.actor.page'`);
+    expect(await found()).toBe(1);
   });
 
   test("lists the newest profiles first by the createdAt they record, a future or malformed one last", async () => {

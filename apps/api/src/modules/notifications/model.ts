@@ -24,6 +24,8 @@ export const NotificationEntry = closed({
   place: t.Nullable(t.String({ minLength: 1, maxLength: 200 })),
   sentAt: t.String({ format: "date-time" }),
   seen: t.Boolean(),
+  /** Present when this browser asked for what the entry reports: it cannot dismiss it. */
+  own: t.Optional(t.Literal(true)),
 });
 
 /** One page, newest first. `cursor` is present when older entries exist; send it back as `?cursor=` for the next page. */

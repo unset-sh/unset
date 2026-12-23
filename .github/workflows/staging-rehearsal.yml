@@ -1,0 +1,167 @@
+name: staging-rehearsal
+
+# The move of staging to the release without OpenFGA, and the way back, rehearsed on throwaway runners with made-up data
+# (deploy/environments/staging/rehearsal/README.md). It reaches no staging machine and uses no secret of one. Start it by
+# hand, or on a pull request with the label `staging-rehearsal`: GitHub offers "Run workflow" only once this file is on
+# the default branch. The job summaries hold the times.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: false
+
+env:
+  OLD_COMMIT: af8d07d0d676c708e4275a7589f4624bec361a37 # what staging runs
+
+defaults:
+  run:
+    shell: bash # with pipefail, which the default shell lacks
+
+jobs:
+  # A browser signs in before, after, and after going back; chat stays readable throughout.
+  product:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'staging-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.OLD_COMMIT }}
+          path: old-release
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Put the old release beside this one, outside its build context
+        run: |
+          mv old-release "$RUNNER_TEMP/old-release"
+          mkdir -m 0700 "$RUNNER_TEMP/rehearsal"
+          echo "OLD_RELEASE=$RUNNER_TEMP/old-release" >> "$GITHUB_ENV"
+          echo "REHEARSAL_DIR=$RUNNER_TEMP/rehearsal" >> "$GITHUB_ENV"
+      - name: Install Chromium for Playwright
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium
+      - name: The old release, with its backup store
+        run: deploy/environments/staging/rehearsal/product.sh before
+      - name: Sign in, move, sign in, go back, sign in
+        working-directory: apps/web
+        run: bunx playwright test -c e2e/staging-move/playwright.config.ts --reporter=list
+      - name: Service logs on failure
+        if: failure()
+        run: docker ps -aq --filter label=com.docker.compose.project=chatbrowser | while read -r id; do docker inspect -f '== {{.Name}} {{.State.Status}}' "$id"; docker logs --tail 200 "$id" 2>&1; done > "$RUNNER_TEMP/product.log"
+      # Results, traces and logs of made-up accounts only; no secrets folder.
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: staging-rehearsal-product
+          path: |
+            .agents/artifacts/staging-move/results
+            ${{ runner.temp }}/product.log
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # Steps 7 to 15 on staging's own Compose file, then back.
+  stack:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'staging-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: read # the test PLC directory's image
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ env.OLD_COMMIT }}
+          path: old-release
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Put the old release beside this one, outside its build context
+        run: |
+          mv old-release "$RUNNER_TEMP/old-release"
+          mkdir -m 0700 "$RUNNER_TEMP/rehearsal"
+          echo "OLD_RELEASE=$RUNNER_TEMP/old-release" >> "$GITHUB_ENV"
+          echo "REHEARSAL_DIR=$RUNNER_TEMP/rehearsal" >> "$GITHUB_ENV"
+      - run: bun run generate # the lexicons' code, which the made-up members are written with
+      - name: Pull the test PLC directory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          docker login ghcr.io --username "$ACTOR" --password-stdin <<<"$GH_TOKEN" >/dev/null
+          grep -oE 'ghcr.io/unset-sh/staging/plc@sha256:[0-9a-f]{64}' "$OLD_RELEASE/deploy/environments/staging/compose.coolify.yaml" \
+            deploy/environments/staging/compose.coolify.yaml -h | sort -u | xargs -n 1 docker pull -q
+          docker logout ghcr.io >/dev/null
+      - name: Move, check, go back, check
+        run: deploy/environments/staging/rehearsal/stack.sh
+      - name: Containers and logs on failure
+        if: failure()
+        run: |
+          docker ps -a --format '{{.Names}} {{.Status}}'
+          docker ps -aq --filter label=com.docker.compose.project=unset-staging | while read -r id; do docker inspect -f '== {{.Name}} {{.State.Status}}' "$id"; docker logs --tail 60 "$id" 2>&1; done
+
+  # Every waiting migration at once on a filled database, small and large.
+  migrations:
+    if: github.event_name == 'workflow_dispatch' || github.event.label.name == 'staging-rehearsal'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+          no-cache: true # never restore a runner from a cache another run wrote
+          token: "" # an exact version needs no API call, so the action gets no token
+      - name: Bun is the exact version .bun-version names
+        env:
+          BUN_VERSION_FILE: .bun-version
+        run: test "$(bun --version)" = "$(cat "$BUN_VERSION_FILE")"
+      - run: bun install --frozen-lockfile
+      - name: Start Postgres
+        run: docker compose -p unset-migrations up -d --wait postgres
+      - name: Migrate 2,000 and then 20,000 members
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: |
+          for members in 2000 20000; do
+            MEMBERS=$members bun run check:staging-move | tee migrations.log
+            sed -n 's/^migrations: /- /p' migrations.log >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Stop Postgres and remove its volumes
+        if: always()
+        run: docker compose -p unset-migrations down -v

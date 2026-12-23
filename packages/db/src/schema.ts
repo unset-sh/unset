@@ -7,6 +7,7 @@ import {
   bytea,
   check,
   customType,
+  date,
   foreignKey,
   index,
   integer,
@@ -72,8 +73,8 @@ export const groupGrant = app.table(
 );
 
 /**
- * What is left to revoke of the `group_grant`s of members whose account was deleted (apps/api
- * libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
+ * What is left to revoke of the `group_grant`s of members who deleted their account or left the community, and of one
+ * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
  * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
  */
 export const groupGrantEnd = app.table(
@@ -115,9 +116,15 @@ export const notification = app.table(
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" })
       .notNull()
       .default(sql`now()`),
+    /** When a sign-in alert was marked seen for every session. Kept for rows that have it: nothing writes or reads it to list. */
     seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }),
-    /** The session whose action sent it, which neither sees nor dismisses it for its first day. */
+    /** The session whose action sent it, which does not see it for its first day and never dismisses it. */
     requesterSessionId: uuid("requester_session_id"),
+    /** The sessions that dismissed a notice about the account's security: it is gone for them and stays for the others. */
+    dismissedBy: uuid("dismissed_by")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
     /** False for a sender the member keeps off the badge: listed, never counted. */
     counted: boolean("counted").notNull().default(true),
   },
@@ -210,7 +217,7 @@ export const notificationSessionSeen = app.table("notification_session_seen", {
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
 });
 
-/** How far every browser of this member has marked ordinary entries seen. Sign-in alerts keep their own `seen_at`. */
+/** How far every browser of this member has marked entries seen. It does not count for a notice about the account's security. */
 export const notificationAccountSeen = app.table("notification_account_seen", {
   userId: uuid("user_id").primaryKey(),
   seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" }).notNull(),
@@ -376,6 +383,27 @@ export const workLease = app.table(
   (table) => [
     primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
     index("work_lease_expires").on(table.expiresAt),
+  ],
+);
+
+/**
+ * The PDQ hashes of picture files the known-abuse screen cleared (apps/api modules/image/found-pictures.ts), so that a
+ * file is hashed once and a new list is asked without its picture. `file` is its SHA-256; no account is named. A row goes
+ * a year after its picture was last looked at (`seen_on`).
+ */
+export const pictureHash = app.table(
+  "picture_hash",
+  {
+    file: bytea().primaryKey(),
+    pdqs: jsonb().notNull(),
+    seenOn: date("seen_on")
+      .notNull()
+      .default(sql`CURRENT_DATE`),
+  },
+  (table) => [
+    check("picture_hash_file", sql`length(${table.file}) = 32`),
+    check("picture_hash_pdqs", sql`jsonb_typeof(${table.pdqs}) = 'array'`),
+    index("picture_hash_seen").on(table.seenOn),
   ],
 );
 

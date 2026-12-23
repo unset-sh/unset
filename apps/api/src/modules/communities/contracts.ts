@@ -125,7 +125,7 @@ export type JoinedList = { readonly joined: readonly Joined[]; readonly more: bo
 
 export type MemberPage = { readonly members: readonly CommunityMember[]; readonly cursor?: string };
 
-/** The first thousand communities a member is in; `more` when they are in others too. */
+/** The first thousand communities a member is in; `more` when they are in others too, or one could not be checked now. */
 export type MemberCommunities = { readonly communities: readonly MemberCommunity[]; readonly more: boolean };
 
 /**

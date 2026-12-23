@@ -1,4 +1,7 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
+import { createHash } from "node:crypto";
+import type { CheckVerdicts } from "../modules/image/served.ts";
+import { parseHeldList } from "../modules/image/safety.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { DEFAULT_STYLE } from "../shared/documents/style.ts";
 import { didDocument, identityOver, plcAnswering } from "../libs/atproto/identity.fake.ts";
@@ -28,14 +31,17 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
       };
     },
   } as unknown as NetGuard;
-  const { privateImages } = wireImages({
-    config: { WEB_ORIGIN: "https://unset.example", OZONE_URL: "http://ozone:3000", OZONE_DID: OZONE } as never,
-    log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
-    guard,
-    identity: identityOver({ fetch: plcAnswering(() => undefined) }),
-    pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
-    valkey: undefined,
-  });
+  const { privateImages } = wireImages(
+    {
+      config: { WEB_ORIGIN: "https://unset.example", OZONE_URL: "http://ozone:3000", OZONE_DID: OZONE } as never,
+      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+      guard,
+      identity: identityOver({ fetch: plcAnswering(() => undefined) }),
+      pdsCall: (async () => ({ kind: "ok", value: { bytes: FILE, pixels: { width: 1, height: 1 } } })) as never,
+      valkey: undefined,
+    },
+    { list: undefined, reports: undefined, verdicts: undefined, hashes: undefined },
+  );
   const image = { image: { uri: `at://${OWNER}/sh.unset.embed.image/${RKEY}`, cid: VERSION }, alt: "" };
   const base = testDeps();
   const app = internalApi(
@@ -75,13 +81,33 @@ test("the owner sees their own private picture whatever the check says", async (
   expect(await picture(OWNER, "down")).toBe(200);
 });
 
-describe("an avatar in another format", () => {
+const LISTED = "a".repeat(32) + "5".repeat(32);
+/** The CID of a file as its bytes give it: CIDv1, raw, SHA-256, in base32 (https://atproto.com/specs/data-model). */
+function cidOf(bytes: Uint8Array): string {
+  const all = [1, 0x55, 0x12, 32, ...createHash("sha256").update(bytes).digest()];
+  const bits = all.map((byte) => byte.toString(2).padStart(8, "0")).join("");
+  const letters = bits.match(/.{1,5}/g) ?? [];
+  return `b${letters.map((five) => "abcdefghijklmnopqrstuvwxyz234567"[Number.parseInt(five.padEnd(5, "0"), 2)]).join("")}`;
+}
+
+describe("an avatar from the member's own server", () => {
   const PNG = new TextEncoder().encode("\x89PNG\r\n\x1a\nfake");
-  const PNG_CID = "bafkreihq2ouapkad4vx6yblobxr3mjbx3xn2mpvrnbhgbkjuegpkcf7zzq";
-  const WEBP = new TextEncoder().encode("RIFF\x04\x00\x00\x00WEBP");
-  /** What the network and the worker answer now, and how often the worker converted. */
-  const now = { avatar: true, labels: [] as string[], conversions: 0, busy: false, uploads: 0 };
-  beforeEach(() => void Object.assign(now, { avatar: true, labels: [], conversions: 0, busy: false, uploads: 0 }));
+  const chunk = (name: string) => `${name}\x06\x00\x00\x00pixels`;
+  const WEBP = new TextEncoder().encode(`RIFF\x12\x00\x00\x00WEBP${chunk("VP8L")}`);
+  const MADE = new TextEncoder().encode("RIFF\x04\x00\x00\x00WEBP");
+  /** What the network and the worker answer now, and what they were asked. */
+  const start = () => ({
+    file: PNG,
+    labels: [] as string[],
+    hash: "0".repeat(64),
+    conversions: 0,
+    uploads: 0,
+    busy: false,
+    reported: [] as unknown[],
+    filed: "filed" as "filed" | "unavailable",
+  });
+  const now: Omit<ReturnType<typeof start>, "file"> & { file: Uint8Array | undefined } = start();
+  beforeEach(() => void Object.assign(now, start()));
   const worker = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -93,10 +119,10 @@ describe("an avatar in another format", () => {
       const headers = {
         "image-width": "1",
         "image-height": "1",
-        "picture-pdq": "0".repeat(64),
-        "picture-pdq-quality": "0",
+        "picture-pdq": `${"0".repeat(64)} ${now.hash}`,
+        "picture-pdq-quality": "0 90",
       };
-      return new Response(WEBP, { headers });
+      return new Response(MADE, { headers });
     },
   });
   afterAll(() => worker.stop(true));
@@ -113,52 +139,118 @@ describe("an avatar in another format", () => {
         const cts = "2026-12-01T12:00:00.000Z";
         return json({ labels: now.labels.map((val) => ({ src: OZONE, uri: OWNER, val, cts })) });
       }
-      if (pathname.endsWith("getBlob")) return { status: 200, headers: { "content-type": "image/png" }, body: PNG };
-      const avatar = { $type: "blob", ref: { $link: PNG_CID }, mimeType: "image/png", size: PNG.length };
-      const value = { $type: "sh.unset.actor.profile", ...(now.avatar ? { avatar } : {}) };
+      const { file } = now;
+      if (pathname.endsWith("getBlob")) return { status: 200, headers: { "content-type": "image/png" }, body: file };
+      const avatar = file && {
+        $type: "blob",
+        ref: { $link: cidOf(file) },
+        mimeType: file === PNG ? "image/png" : "image/webp",
+        size: file.length,
+      };
+      const value = { $type: "sh.unset.actor.profile", ...(avatar ? { avatar } : {}) };
       return json({ uri: `at://${OWNER}/sh.unset.actor.profile/self`, cid: VERSION, value });
     },
   } as unknown as NetGuard;
-  const reader = () => {
-    const { libraryImages } = wireImages({
-      config: {
-        WEB_ORIGIN: "https://unset.example",
-        OZONE_URL: "http://ozone:3000",
-        OZONE_DID: OZONE,
-        IMAGE_WORKER_URL: `http://127.0.0.1:${worker.port}`,
-        IMAGE_WORKER_TIMEOUT_MS: 5_000,
-      } as never,
-      log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
-      guard: network,
-      identity: identityOver({ fetch: plcAnswering(() => didDocument(OWNER, "https://pds.test")) }),
-      pdsCall: () => Promise.reject(new Error("not used")),
-      valkey: undefined,
-    });
-    return () => libraryImages.readAvatar(OWNER, undefined);
-  };
+  /** Verdicts kept as the cache keeps them, for APIs that share it. */
+  function cache(): CheckVerdicts {
+    const kept = new Map<string, "clear" | "refused">();
+    return { get: async (key) => kept.get(key), set: async (key, verdict) => void kept.set(key, verdict) };
+  }
+  /** GET /users/<owner>/avatar as a visitor: its status, and the file when there is one. */
+  function reader({ list = LISTED, verdicts }: { list?: string | null; verdicts?: CheckVerdicts } = {}) {
+    const { libraryImages } = wireImages(
+      {
+        config: {
+          WEB_ORIGIN: "https://unset.example",
+          OZONE_URL: "http://ozone:3000",
+          OZONE_DID: OZONE,
+          IMAGE_WORKER_URL: `http://127.0.0.1:${worker.port}`,
+          IMAGE_WORKER_TIMEOUT_MS: 5_000,
+        } as never,
+        log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
+        guard: network,
+        identity: identityOver({ fetch: plcAnswering(() => didDocument(OWNER, "https://pds.test")) }),
+        pdsCall: () => Promise.reject(new Error("not used")),
+        valkey: undefined,
+      },
+      {
+        list: list === null ? undefined : parseHeldList(list),
+        reports: async (report) => (now.reported.push(report), now.filed),
+        verdicts,
+        hashes: undefined,
+      },
+    );
+    const none = { of: async () => [] };
+    const app = internalApi(
+      testDeps({ libraryImages, narrowings: none as never, sessions: { current: async () => null } }),
+    );
+    return async () => {
+      const answer = await app.handle(new Request(`http://backend/users/${OWNER}/avatar`));
+      return answer.ok ? new Uint8Array(await answer.arrayBuffer()) : answer.status;
+    };
+  }
 
-  test("is converted once for reads at the same time and after", async () => {
+  test("in another format is converted once for reads at the same time and after", async () => {
     const read = reader();
     const together = await Promise.all([read(), read(), read()]);
-    for (const answer of [...together, await read()]) expect(answer).toEqual({ ok: true, bytes: WEBP });
+    for (const answer of [...together, await read()]) expect(answer).toEqual(MADE);
     expect([now.conversions, now.uploads]).toEqual([1, 0]);
   });
 
   test("is gone as soon as its owner removes it or moderators label it", async () => {
     const read = reader();
-    expect((await read()).ok).toBe(true);
+    expect(await read()).toEqual(MADE);
     now.labels = ["!takedown"];
-    expect(await read()).toEqual({ ok: false, reason: "not_found" });
+    expect(await read()).toBe(404);
     now.labels = [];
-    now.avatar = false;
-    expect(await read()).toEqual({ ok: false, reason: "not_found" });
+    now.file = undefined;
+    expect(await read()).toBe(404);
   });
 
   test("is tried again after the worker was busy", async () => {
-    const read = reader();
-    now.busy = true;
-    expect(await read()).toEqual({ ok: false, reason: "unavailable" });
-    now.busy = false;
-    expect((await read()).ok).toBe(true);
+    for (const file of [PNG, WEBP]) {
+      const read = reader();
+      Object.assign(now, { file, busy: true });
+      expect(await read()).toBe(503);
+      now.busy = false;
+      expect(typeof (await read())).toBe("object");
+    }
+  });
+
+  test("that is WebP is shown as it is, once the worker's hashes of it match nothing", async () => {
+    now.file = WEBP;
+    const verdicts = cache();
+    expect(await reader({ verdicts })()).toEqual(WEBP);
+    expect(await reader({ verdicts })()).toEqual(WEBP);
+    expect([now.conversions, now.uploads]).toEqual([1, 0]);
+  });
+
+  test("on the known-abuse list is not shown in any format, and the moderators are told once", async () => {
+    for (const file of [PNG, WEBP]) {
+      Object.assign(now, start(), { file, hash: LISTED });
+      const verdicts = cache();
+      const read = reader({ verdicts });
+      expect(await Promise.all([read(), read()])).toEqual([404, 404]);
+      expect(await reader({ verdicts })()).toBe(404);
+      expect(now.reported).toEqual([
+        expect.objectContaining({ subject: { kind: "account", did: OWNER }, automated: true }),
+      ]);
+    }
+  });
+
+  test("on the list stays unseen when the moderators cannot be told, who are told at the next read", async () => {
+    Object.assign(now, { hash: LISTED, filed: "unavailable" });
+    const read = reader({ verdicts: cache() });
+    expect(await read()).toBe(404);
+    now.filed = "filed";
+    expect([await read(), await read()]).toEqual([404, 404]);
+    expect(now.reported).toHaveLength(2);
+  });
+
+  test("is shown nowhere without a list, and without the worker's work under an empty one", async () => {
+    now.file = WEBP;
+    expect(await reader({ list: null })()).toBe(503);
+    expect(await reader({ list: "" })()).toEqual(WEBP);
+    expect(now.conversions).toBe(0);
   });
 });

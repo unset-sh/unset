@@ -272,6 +272,7 @@ What a failure means is the caller's choice. A limit never counts an action for 
 | Plugin runs' places                   | The run is refused                                                                       |
 | Reports once                          | The report is sent, possibly twice                                                       |
 | Picture check verdicts                | Checks the picture again                                                                 |
+| Known-abuse screen verdicts           | Asks the list again, of the hashes in Postgres                                           |
 
 Web has its own client for rate limits (`apps/web/src/lib/server/valkey/buckets.ts`), which never waits for a connection
 and limits from process memory meanwhile.
@@ -289,12 +290,12 @@ it refuses by itself (the table above), and the health answer inside the contain
 For example, a plugin may send a member 10 notices an hour. The first at 10:05 starts the hour, the eleventh is
 refused, and at 11:05 the count is gone.
 
-| Limit                     | Window                              | Key                                                 |
-| ------------------------- | ----------------------------------- | --------------------------------------------------- |
-| New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Pictures sent for drafts  | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
-| Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
-| Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
+| Limit                     | Window                          | Key                                                 |
+| ------------------------- | ------------------------------- | --------------------------------------------------- |
+| New members' allowances   | The UTC day                     | `trust-day:<action>:<did>:<date>`                   |
+| Pictures sent for drafts  | The UTC day                     | `image-drafts-day:<did>:<date>`                     |
+| Agent calls               | An hour from the member's first | `agent-budget:<member>`                             |
+| Plugin notices, bookmarks | An hour from the plugin's first | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 
 - **A count always ends.** `INCREX` changes no expiry when it refuses, so a full count that lost its expiry would refuse
   for ever. A refusal therefore reads the time left and gives such a count one more window.
@@ -311,11 +312,12 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
 retries and shutdown; what a job does stays with its feature. [Housekeeping](#housekeeping-wiringcleanupts) is jobs too. Two delete old rows at start and hourly
 (`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
-run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
-their member's events ([below](#plugin-events)).
+run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), one runs plugins for
+their member's events ([below](#plugin-events)), and one screens pictures from other servers
+([domains.md](domains.md#pictures-and-uploads)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
-the exception: no row holds them.
+the exception: no row holds them. A picture's screening has none either: whoever views the picture next asks again.
 
 ```mermaid
 flowchart LR
@@ -470,8 +472,9 @@ What a sign-in beside the deletion of its account does is under [Account erasure
 
 unset's grants on communities (`libs/postgres/group-grants.ts`) follow the same rules in a smaller form. A renewal
 replaces only the grant it read, within the limits above, and deletes no other. Today nothing renews one: they are saved
-when a community is founded and revoked when the account is deleted. The save is tried for 4 s, because the community
-already exists by then, and is refused while the founder's account is being deleted.
+when a community is founded, and revoked when the member leaves the community or deletes the account. The save is tried
+for 4 s, because the community already exists by then, and is refused while the founder's account is being deleted. A
+grant that could not be saved is revoked at once, or by the same job as the others if the host does not answer.
 
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
@@ -483,18 +486,38 @@ Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with
 its `#atproto` key. For the signed-in member, unset:
 
-1. asks the member's PDS for service auth to the host, for `redeemAdmission` and for `provisionGroup`;
+1. asks the member's PDS for service auth to the host, for `redeemAdmission` and for `provisionGroup`, and reads the
+   host's metadata, so that all it needs is at hand before the next step;
 2. redeems its admission for them (`org.atgrp.internal.redeemAdmission`; a founder already is answered the same);
 3. calls `org.atgrp.internal.provisionGroup`, open to anyone who asks to join, as an OAuth client: the member's service
    auth names the founder, and the body carries unset's client assertion with a DPoP proof, as at the host's token
    endpoint. The answer holds a token response for the new group, kept as the member's grant on it;
 4. ends the founder status the admission gave (`org.atgrp.internal.removeFounder`, by unset's own service auth, which
-   the host takes from its operators), whatever step 3 did. A member founds only through unset and its checks, never by
-   calling `createGroup` on the host directly. Their groups stay.
+   the host takes from its operators), whatever step 3 did, and also when step 2 got no answer. A member founds through
+   unset and its checks, not by calling `createGroup` on the host directly. Their groups stay.
+
+The status is for the whole host, so between steps 2 and 4 the host also takes a `createGroup` of the member's own. If
+the host does not answer step 4, or the process stops before it, a job ends the status later (`community-founder-ends`,
+every five minutes): it asks the host for its founders (`org.atgrp.internal.listFounders`) and ends each that unset's
+own admission made more than two minutes ago. unset stores nothing for this, and leaves those an invite code or another
+operator admitted.
 
 The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
 name this host as its authorization server.
+
+## Whether a community is the host's (`libs/atproto/group-host/hosted.ts`)
+
+The host is the authority on its own groups, not on who anyone is. unset shows a DID as a community only when the DID's
+own document names the host as its data server, and its handle and DID name each other; the handle shown is that one, not
+the host's word. This holds for a community's page and everything under it, its pictures and avatar, the list anyone can
+find, and a member's own list. The shared identity resolver does the lookups and keeps them five minutes, so a new handle
+may take that long.
+
+While a lookup gets no answer the community is unavailable (`host_unreachable`), never "not found"; if only its handle
+cannot be asked for, the name it was last verified under is shown for up to an hour. A member's own list asks for ten at
+a time and waits three seconds in all. It leaves out what it could not check and says that it goes on (`more`), and fails
+only if nothing could be checked.
 
 ## Chat homeserver (`libs/chat-server`)
 

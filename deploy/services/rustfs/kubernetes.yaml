@@ -33,6 +33,7 @@ spec:
           runAsGroup: 10001,
           fsGroup: 10001,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: rustfs
@@ -101,6 +102,7 @@ spec:
           runAsGroup: 10001,
           fsGroup: 10001,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: account

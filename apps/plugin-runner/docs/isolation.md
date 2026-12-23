@@ -42,7 +42,8 @@ runner kills the process, waits for it to exit, and removes the folder, before i
 `MAX_RUNS` (4) runs at once and `MAX_PER_PLUGIN` (2) of one package. One more waits its turn,
 first come first served, for `PLACE_WAIT_MS` (4 s) at most and with at most `MAX_WAITING` (16) others, 8 of one package. Then it answers `unavailable`,
 which the plugin's own page receives and has to show the member. A member has one run at a time (`LIMITS.runsAtOnce`), fewer than a
-package has places, so nobody alone keeps a package from the others.
+package has places, so nobody alone keeps a package from the others. An event
+whose member has a run going is put back in its queue, where it holds neither a place nor a worker.
 
 On SIGTERM the runner takes no more runs, which answer `unavailable`, and lets those under way finish: 11 seconds, one
 more than a run may take. Then it ends what is left. The whole stop takes 15 seconds at most. Meanwhile `/health` answers

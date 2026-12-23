@@ -86,6 +86,13 @@ export const policies = definePolicies({
     { capacity: 300, refillPerSec: 5, scope: "global" },
     { capacity: 20, refillPerSec: 20 / 60, scope: "did" },
   ],
+  // What those searches ask upstream, each worth the sources it asks (MAX_SEARCH_SOURCES at most): 120 at once and 120 a
+  // minute for one member, which is 20 searches of the web's six usual sources or 10 of twelve. The site's 30 a second
+  // stay under Smokescreen's 50 requests a second (deploy/services/smokescreen), as some sources take two.
+  searchSources: [
+    { capacity: 300, refillPerSec: 30, scope: "global" },
+    { capacity: 120, refillPerSec: 120 / 60, scope: "did" },
+  ],
 });
 
 export type PolicyName = keyof typeof policies;

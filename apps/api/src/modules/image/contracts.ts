@@ -1,5 +1,6 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type { Pixels } from "../../shared/records/image.ts";
+import type { Pdq } from "./safety.ts";
 
 /** A library image's file, read from its owner's PDS (libs/atproto/public-image.ts). */
 export type LibraryImagesPort = {
@@ -43,5 +44,43 @@ export type CommunityImagesPort = (
   viewer: Did | undefined,
 ) => ReturnType<LibraryImagesPort["read"]>;
 
+/**
+ * A picture's file from its own server, as it may be shown: WebP without its metadata, and only once the known-abuse
+ * screen cleared it for `account` (found-pictures.ts). `not_found` for one it refused, `unavailable` for one it had no
+ * turn for.
+ */
+export type FoundPictureScreen = (
+  bytes: Uint8Array,
+  account: Did,
+) => Promise<
+  | { readonly ok: true; readonly bytes: Uint8Array }
+  | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "failed" }
+>;
+
 /** A community's avatar on unset's group host, and only when its CID is `cid` if given (group-host/group-avatar.ts). */
 export type CommunityAvatarsPort = (group: Did, cid: string | undefined) => ReturnType<LibraryImagesPort["read"]>;
+
+/**
+ * Where a card's picture was read: `owner`'s repo or personal space, or a tab of the community `owner`, as `viewer` may
+ * read it.
+ */
+export type PictureAt = { readonly owner: Did; readonly rkey: string; readonly cid: string } & (
+  { readonly store: "repo" | "space" } | { readonly store: "tab"; readonly viewer: Did | undefined }
+);
+
+/** `FoundPictureScreen` for a card's picture, which is screened later when it had no turn (page-pictures.ts). */
+export type PagePictureScreen = (bytes: Uint8Array, at: PictureAt) => ReturnType<FoundPictureScreen>;
+
+/** One screening counted for `account` this hour, which `giveBack` takes back, or whose share of the hour is used up. */
+export type ScreenCounts = {
+  readonly start: (account: string) => Promise<{ readonly giveBack: () => Promise<void> } | "account" | "all">;
+};
+
+/**
+ * The hashes of files the known-abuse screen cleared, by `fileKey` (found-pictures.ts), so that no file is hashed twice:
+ * they outlast the cache's verdicts, and a new list is asked of them.
+ */
+export type PictureHashes = {
+  readonly get: (file: string) => Promise<readonly Pdq[] | undefined>;
+  readonly keep: (file: string, pdqs: readonly Pdq[]) => Promise<void>;
+};
