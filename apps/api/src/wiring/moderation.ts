@@ -67,8 +67,13 @@ export async function wireModeration(
     config.MODERATION_SERVICE_DID === undefined
       ? undefined
       : createAccountReports(pdsCall, config.MODERATION_SERVICE_DID as Did, log);
+  // The current one, as Better Auth takes it; config refuses to start without either.
+  const authSecret = config.BETTER_AUTH_SECRETS?.reveal()[0]?.value ?? config.BETTER_AUTH_SECRET?.reveal();
+  if (authSecret === undefined) throw new Error("no auth secret");
   const onceReports =
-    reports === undefined || queueValkey === undefined ? reports : reportOnce(queueValkey, reports, REPORT_WINDOW_MS);
+    reports === undefined || queueValkey === undefined
+      ? reports
+      : reportOnce(queueValkey, reports, REPORT_WINDOW_MS, authSecret);
   // A report sent holds a new member's limits until a moderator decides; it never fails the report.
   const accountReports: typeof onceReports =
     onceReports === undefined

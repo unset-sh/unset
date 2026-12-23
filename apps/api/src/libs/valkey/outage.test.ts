@@ -84,7 +84,7 @@ test("no limit counts for free while Valkey is away or silent, a report still go
   const image = { webp: new Uint8Array([1, 2, 3]), width: 1, height: 1 };
   const [budget, notices] = [createAgentBudget(client, 1), createNoticeLimit(client, 1)];
   const drafts = createDraftStore({ cache: client, queue: client });
-  const report = reportOnce(client, async (did) => (sent.push(did), { ok: true }), 60_000);
+  const report = reportOnce(client, async (did) => (sent.push(did), { ok: true }), 60_000, "s".repeat(32));
   const limited = [
     () => budget(alice, "agent"),
     () => notices(alice, "Notes"),
@@ -138,7 +138,7 @@ async function twoServers() {
     counts: createDailyCounts(queue),
     budget: createAgentBudget(queue, 1),
     notices: createNoticeLimit(queue, 1),
-    report: reportOnce(queue, async (did) => (sent.push(did), { ok: true }), 60_000),
+    report: reportOnce(queue, async (did) => (sent.push(did), { ok: true }), 60_000, "s".repeat(32)),
   };
 }
 
