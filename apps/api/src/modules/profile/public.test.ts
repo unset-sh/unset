@@ -114,7 +114,8 @@ describe("GET /users/:actor/profile", () => {
     const open = card("3jzfcijpj2z2a");
     const closed = { ...card("3jzfcijpj2z2b"), visibility: "followers" };
     const none = await answer([open], { ok: true, cards: [] });
-    expect(none).toEqual([200, expect.stringContaining("Open")]);
+    expect(none[0]).toBe(200);
+    expect(none[1]).toContain("Open");
     expect(await answer([open, closed], { ok: true, cards: [{ kind: "text", text: "Closed" }] })).toEqual(none);
     expect(await answer([open, closed], { ok: false })).toEqual(none);
   });

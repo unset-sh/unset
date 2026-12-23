@@ -126,7 +126,7 @@ describe("a community's tabs", () => {
       else await both.promise;
       if (collection === failing) return new Response("", { status: 503 });
       const [rkey, value] = collection === PAGE_COLLECTION ? ["self", page] : ["3jzfcijpj2z2a", note("Welcome.")];
-      return Response.json({ records: [inSpace("public", GROUP, collection ?? "", rkey as string, value)] });
+      return Response.json({ records: [inSpace("public", GROUP, collection ?? "", rkey, value)] });
     };
     expect(await tabs(answers()).read(GROUP, { tab: "public" })).toMatchObject({
       ok: true,
