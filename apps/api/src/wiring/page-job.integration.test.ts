@@ -236,7 +236,9 @@ function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: Le
       },
       levelTimes,
     } as unknown as Parameters<typeof wirePageCards>[0],
-    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+    { libraryImages: { readStored: none }, privateImages: { read: none } } as unknown as Parameters<
+      typeof wirePageCards
+    >[1],
   );
 }
 
