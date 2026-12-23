@@ -21,6 +21,7 @@ import {
   createPlugins,
   createPluginsWhenOff,
   type InstallationStore,
+  type OneChange,
   type RunCall,
 } from "../modules/plugins/broker.ts";
 import { createConsentUpkeep } from "../modules/plugins/consents.ts";
@@ -30,9 +31,10 @@ import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
@@ -89,7 +91,7 @@ let levels: ReturnType<typeof createProfileLevels>;
 let publicPages: PublicPages;
 let plugins: ReturnType<typeof createPlugins>;
 /** Runs one change of a plugin at a time, as every API process does. */
-let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
+let oneChange: OneChange;
 /** What the confirmation of the caller answers: null for a fresh one. */
 let confirmation: "passkey_required" | null = null;
 /** The step of a removal that fails. */
@@ -189,7 +191,7 @@ beforeAll(async () => {
     return (await members.sessions.viewer(headers))?.userId ?? null;
   };
   const lockPool = await postgres.connectAs(database, "backend");
-  oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
+  oneChange = leaseOn({ pool: lockPool, log }, LockNamespace.pluginInstall);
   const consents = createPluginInstallations(lockPool);
   settle = (unread) =>
     createConsentUpkeep(
@@ -268,7 +270,7 @@ beforeAll(async () => {
         return await stored.version(...from);
       },
     },
-    serializeInstall: (key, work) => oneChange(key, work),
+    serializeInstall: oneChange,
     now: () => now(),
   });
   app = internalApi(
@@ -290,7 +292,7 @@ beforeAll(async () => {
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: authorizer.up,
       plugins: undefined,
-      pluginsWhenOff: createPluginsWhenOff({ store, serializeInstall: (key, work) => oneChange(key, work) }),
+      pluginsWhenOff: createPluginsWhenOff({ store }),
     }),
   );
   for (const did of [ME, OTHER]) tokens.set(did, await members.signIn(did));

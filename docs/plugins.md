@@ -231,7 +231,7 @@ it, nothing is requested from that site.
   nothing, and while that deletion fails it stays off. Core switches the plugin off, deletes, then switches it on. If
   Core stops between deleting and switching on, what the first author's plugin kept is gone and the plugin is off, still
   under the first author; adding it again finishes. Settings sends the author the member was shown, and Core records it
-  only if the plugin offered is still by that author, checked under the install lock. An installation that names no
+  only if the plugin offered is still by that author, checked in the installation's turn. An installation that names no
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
 - **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
   one write and is all or nothing. A run that waits for its place then does not start, and what one under way works out
@@ -264,7 +264,7 @@ member removes the plugin or their account ends. With it on:
   not arrive afterwards. While the member's data server cannot be reached the removal is not finished: the plugin is off,
   and Settings offers to try again. Settings > Plugins lists them with a button to delete them, for a plugin that is
   gone from the catalogue and with the runner off too. Adding the plugin again asks whether it gets them back.
-- A deletion is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
+- A deletion goes on for a minute at most, and is on record in `app.plugin_deletion` until nothing is left. Until then the plugin stores nothing and
   cannot be added, and Settings says that not all of it is deleted.
 - Deleting the account takes a space's fence before its values. When that stops in between, the values left count as a
   deletion that is unfinished: they are in the export, no plugin reads or adds to them, and the next try of the erasure

@@ -64,6 +64,14 @@ export const VALUE_WRITES_PER_HOUR = 100;
 const DELETES_PER_BATCH = 190;
 /** How often a deletion starts over because something was written meanwhile, or goes on with what one batch left. */
 const DELETION_TRIES = 100;
+/** How long one deletion goes on when nothing else ends it: past it, the member's data server is too slow to wait for. */
+const DELETION_MS = 60_000;
+
+/** Yes for `ms` from now. */
+const within = (ms: number) => {
+  const until = performance.now() + ms;
+  return () => Promise.resolve(performance.now() < until);
+};
 
 /** The options the member chose, which the plugin's own keys cannot name: those all start with `k.`. */
 const OPTIONS = "settings";
@@ -205,16 +213,22 @@ export function createSpaceValues<Fence>({ spaces, deletions, installations, cou
     /**
      * Deletes everything under one space key; `not_found` when the member has no such space. It is on record before the
      * first delete and until nothing is left, and no plugin writes there meanwhile, so one that stopped half way is
-     * finished by asking again. Throws then.
+     * finished by asking again. Throws then, and once `goOn` says no, asked before it begins and before each batch.
      */
-    delete: async (who: AccountUser, key: string): Promise<"deleted" | "not_found"> => {
+    delete: async (
+      who: AccountUser,
+      key: string,
+      goOn: () => Promise<boolean> = within(DELETION_MS),
+    ): Promise<"deleted" | "not_found"> => {
       const member = who.did;
       if ((await spaces.read(member, key)) === null) return "not_found";
+      if (!(await goOn())) throw new Error("plugin space: no longer to be deleted");
       await deletions.begin(who, key);
       let passed = false;
       for (let attempt = 0; attempt < DELETION_TRIES; attempt += 1) {
         const held = await spaces.read(member, key);
         if (held === null) throw new Error("plugin space: gone while its values were deleted");
+        if (!(await goOn())) throw new Error("plugin space: not deleted in time");
         if (held.fence === null) {
           await spaces.refence(member, key);
           continue;

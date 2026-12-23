@@ -130,7 +130,7 @@ afterAll(async () => {
 
 /** One copy of the API, with the packages in `approvedPlugins` as its image's. */
 async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
-  const [pool, ownStoreLockPool, outerLockPool] = await Promise.all([
+  const [pool, ownStoreLockPool, lockPool] = await Promise.all([
     postgres.connectAs(database, "backend"),
     postgres.connectAs(database, "backend"),
     postgres.connectAs(database, "backend"),
@@ -164,7 +164,7 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
     pool,
     pdsCall,
     ownStoreLockPool,
-    outerLockPool,
+    lockPool,
     queueValkey: valkey,
     authorizer,
     publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),

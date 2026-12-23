@@ -511,8 +511,8 @@ the resource. A write that waited its turn is checked again right before it is
 made, in the turn a removal's delete also takes; a notice is checked again right before it is delivered. A member with an erasure on record (`app.erasure_pending`) has no
 installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
 a lease of its own on Valkey, which expires with the longest run. Installing is one write, the record, which is in force at once. Installs and removals of one plugin for
-one member run one at a time, so that a removal never deletes what another tab has just installed. That lock comes from its own pool,
-apart from the plugin-data locks a removal takes inside it.
+one member run one at a time, so that a removal never deletes what another tab has just installed. They take turns by a lease of a minute at most, which holds no connection while the
+member's data server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A removal switches the plugin off before it waits for its turn.
 Removing switches the plugin off in the
 record, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
 installed but off, and removing again finishes the job.
@@ -626,7 +626,7 @@ A member who has a way to confirm must use it to delete. One who can no longer u
 signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for `DELETE_WINDOW_S` (seven days) after,
 and stays until the erasure begins, so a deletion that never began can be tried again. The start uses it up in the
 transaction that records the erasure (`app.take_deletion_request`), so a cancelled request begins nothing, even when the
-lock below was lost, and a cancel after the start answers `deletion_begun`. With `records=delete` the first step that
+lease below was lost, and a cancel after the start answers `deletion_begun`. With `records=delete` the first step that
 cannot be undone comes before the erasure, on the member's own server. So the request is marked as begun before it
 (`DeletionClaim.commit`), by one statement that a cancel's delete either precedes or finds done. From then on a cancel
 answers `deletion_begun` and the request does not lapse; when the records do not all go, the account is still there and
@@ -637,7 +637,7 @@ again and deletes the account within ten minutes, with `records=delete` or witho
 their records can be deleted only with their own sign-in, and only they can say whether those should still go. Asking sends
 `account_deletion_requested` to every session but the asking one, sessions signed in later included, and the asking
 session cannot hide it for 24 hours; with mail configured, it also goes to their security email, once: a warning the mail server refuses or never answers for is logged (`account.deletion_mail_failed`) and not sent again. When the notice cannot
-be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one advisory lock per member, `LockNamespace.deletionRequest`, held with keep-alive on its own `deletion-lock` pool for the whole deletion, records clear and erasure included, and around the cancel; a lock that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
+be stored the request is removed again and the call fails, so no request waits unannounced. Any session can cancel it, by its id: a page opened before a newer request leaves that one, and a notice that fails takes back only the request it was for. A cancel waits for a deletion already under way (one lease per member, `LockNamespace.deletionRequest`, held for the whole deletion, records clear and erasure included, and around the cancel; a lease that cannot be taken fails the call), so it never answers ok for a deletion it could not stop, and the security email is told again once the account is gone. Whoever
 holds the member's PDS sign-in can ask too, so the wait, the notice and the cancel are the guard. Changes to the ways to
 confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods`), so a member with none cannot get two
 first methods past the ten-minute sign-in at once.

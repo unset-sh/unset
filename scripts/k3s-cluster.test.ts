@@ -320,6 +320,11 @@ test.each([
   },
   { how: "a release that tells of an event once", live: "leases-wide-keys-page-look-inbox-choices", mark: undefined },
   {
+    how: "a release that installs plugins under leases",
+    live: "leases-wide-keys-page-look-inbox-choices-notice-events",
+    mark: undefined,
+  },
+  {
     how: "a rollback to one from before them",
     live: LOCKS,
     mark: unmarked,

@@ -1,6 +1,6 @@
 // Plugins' values in the member's own data server: what a plugin may still write after its permission or its values
 // went, whose value is whose, and that a list or a deletion never says it is complete when it is not.
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { type HeldInstallation, MAX_DATA_BYTES } from "./broker.ts";
@@ -202,6 +202,41 @@ describe("a deletion", () => {
     expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
     const late = await spaces.change(ME, NOTES_KEY, fence, [{ op: "put", rkey: "k.k", value: { n: 1 }, held: false }]);
     expect(late).toBe("superseded");
+  });
+
+  test("sends nothing more once it may not go on, and stays on record", async () => {
+    const { store, stateOf, held, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    const failed = (goOn: () => Promise<boolean>) =>
+      remove(asUser(ME), NOTES_KEY, goOn).catch((error: Error) => error.message);
+    expect(await failed(() => Promise.resolve(false))).toContain("no longer to be deleted");
+    expect(await stateOf(ME, NOTES)).toBe("kept");
+    const answers = [true, false];
+    expect(await failed(() => Promise.resolve(answers.shift() === true))).toContain("not deleted in time");
+    expect(await stateOf(ME, NOTES)).toBe("deleting");
+    expect(held.get(`${ME}/${NOTES_KEY}`)?.values.size).toBe(1);
+  });
+
+  test("ends after a minute on a data server that takes ten seconds and keeps refusing", async () => {
+    const { spaces, store, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    let [seconds, sent] = [0, 0];
+    const clock = spyOn(performance, "now").mockImplementation(() => seconds * 1000);
+    Object.assign(spaces, {
+      change: () => {
+        seconds += 10;
+        sent += 1;
+        return Promise.resolve("superseded");
+      },
+    });
+    try {
+      expect(await remove(asUser(ME), NOTES_KEY).catch((error: Error) => error.message)).toContain(
+        "not deleted in time",
+      );
+    } finally {
+      clock.mockRestore();
+    }
+    expect(sent).toBe(6);
   });
 
   test("takes every value, however many, and only that plugin's", async () => {
