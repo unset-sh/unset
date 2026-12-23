@@ -56,6 +56,7 @@
     "check:fence": "bun test ./apps/api/src/libs/atproto/space-fence.check.ts ./apps/api/src/libs/atproto/space-grant.check.ts ./apps/api/src/wiring/second-sign-in.check.ts ./apps/api/src/wiring/page-turns.check.ts",
     "check:pds-away": "bun test ./apps/api/src/wiring/pds-away.check.ts",
     "check:removals": "bun test ./apps/api/src/wiring/access-removal.check.ts",
+    "check:plugins": "bun test ./apps/api/src/wiring/plugin-life.check.ts",
     "check:communities": "bun test ./apps/api/src/wiring/community-rights.check.ts",
     "check:pds": "bun test ./deploy/environments/chatbrowser/space-copy.check.ts ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts ./apps/api/src/wiring/plugin-spaces.check.ts",
     "format": "bun fmt",

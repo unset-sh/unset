@@ -130,6 +130,9 @@ calls, so a fake that drifts from the real answer fails somewhere. `bun run chec
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
 ([spaces](protocol/spaces.md#running-the-check)).
+`bun run check:plugins` starts two PDS and a plugin runner of its own and takes the Hello plugin through its whole life:
+approved, added, used, told of an event, switched off, exported, removed, and its values deleted. It also shows that a
+job from before a change and a package with other bytes run nothing ([plugins](plugins.md)).
 `bun run check:communities` starts a group host of its own and shows where a person's rights in a community end
 ([communities](protocol/community.md#running-the-check)).
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from

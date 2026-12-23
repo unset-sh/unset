@@ -42,6 +42,8 @@ export function wirePlugins(
   bookmarks: Bookmarks,
   { communityMembership }: Communities,
   jobs: JobsWiring,
+  // Only a check says otherwise: that sign-in already asks for the spaces, and where another image's packages are.
+  { asksForSpaces = ASKS_FOR_PLUGIN_SPACES, approvedPlugins = APPROVED_PLUGINS } = {},
 ) {
   const {
     config,
@@ -86,7 +88,7 @@ export function wirePlugins(
   // exported and deleted.
   const valueLimit =
     queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, VALUE_WRITES_PER_HOUR, "plugin-values");
-  const spaceValues = ASKS_FOR_PLUGIN_SPACES
+  const spaceValues = asksForSpaces
     ? createSpaceValues({
         spaces: createPluginSpaces(pdsCall),
         deletions: createPluginDeletions(pool),
@@ -99,7 +101,7 @@ export function wirePlugins(
   // The bundle is in the image, so it is offered with no package store; plugins still need the store's RustFS for values.
   const offered =
     config.PLUGIN_SOURCE === "bundle"
-      ? readPluginBundle(APPROVED_PLUGINS, log)
+      ? readPluginBundle(approvedPlugins, log)
       : pluginStore && {
           catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
           packages: pluginStore,
