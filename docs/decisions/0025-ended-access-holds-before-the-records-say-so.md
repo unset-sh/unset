@@ -53,7 +53,10 @@ someone is being put on a list which has not been checked since.
   server is still to be told, not that it failed.
 - **It fails closed.** When the table cannot be read, nothing shared with fewer people is shown.
 
-The row is personal data about both. Erasing either account deletes it. The export names only what the member asked for,
+The row is personal data about both. Erasing the account of the member who asked deletes it. Erasing the other person's
+leaves what was taken from them: without it they could come back before the member's own lists have changed, and be let
+in. That row holds both DIDs, what was ended and when, and goes once the member's lists say it. What only puts someone
+on a list, or waits for the erased person's own records, goes with either account. The export names only what the member asked for,
 and nothing tells the other person that a row exists: to someone blocked, a new follow or request looks sent.
 
 ## Consequences

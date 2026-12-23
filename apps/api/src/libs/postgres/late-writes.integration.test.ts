@@ -61,6 +61,8 @@ type Write = {
   readonly write: (pool: Pool, userId: string) => Promise<unknown>;
   /** It may go on while the erasure is only on record: the member may still come back. */
   readonly whileGoing?: true;
+  /** Someone else's own choice about them, which their erasure leaves until it is done. */
+  readonly stays?: true;
 };
 const NARROWING: Ask = { card: "", level: "only-me", ownLevel: null, withPage: false, sourceCid: null };
 const seen = (pool: Pool, userId: string) =>
@@ -165,6 +167,7 @@ const WRITES: readonly Write[] = [
   {
     name: "a removal of them",
     into: "app.access_ended.other",
+    stays: true,
     write: (pool) =>
       createAccessEnded(pool).begin({ actor: OTHER, other: DID, actions: ["remove_follower"], askedAt: NOW }),
   },
@@ -237,7 +240,7 @@ describe.each(WRITES)("$name", (each) => {
     expect(await left(each, userId)).toBe(1);
   });
 
-  test("under way when their rows are deleted, goes with them", async () => {
+  test("under way when their rows are deleted, is not missed", async () => {
     const userId = await joined();
     await each.before?.(userId);
     let erased: Promise<unknown> | undefined;
@@ -247,7 +250,7 @@ describe.each(WRITES)("$name", (each) => {
       await settledOrWaiting(erased);
     });
     await erased;
-    expect(await left(each, userId)).toBe(0);
+    expect(await left(each, userId)).toBe(each.stays === true ? 1 : 0);
   });
 
   test("begun before their rows are gone for good, writes none", async () => {
