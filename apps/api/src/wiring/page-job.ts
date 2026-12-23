@@ -6,7 +6,7 @@ import { createEligibility } from "../libs/postgres/eligibility.ts";
 import { type PageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { JOB_WAIT_MS } from "../libs/postgres/work-lease.ts";
-import { type Did, parseDid } from "../shared/identity/index.ts";
+import { type Did, parseDid, workingFor } from "../shared/identity/index.ts";
 import { checkAccounts } from "../modules/account/account-checks.ts";
 import { reportPageTry, syncPage, tryPage } from "../modules/page/page-job.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";
@@ -165,7 +165,7 @@ export function wirePageJob(
           return reportLevels();
         default: {
           const did = parseDid(id);
-          if (did !== null) await page(did, signal);
+          if (did !== null) await workingFor({ did, userId: await stores.memberUser(did) }, () => page(did, signal));
         }
       }
     },
@@ -183,7 +183,7 @@ export function wirePageJob(
 }
 
 type PageJobStores = Parameters<typeof wirePageLease>[0] &
-  Pick<Stores, "pdsCall" | "guard" | "facts" | "accountChecks"> & {
+  Pick<Stores, "pdsCall" | "guard" | "facts" | "accountChecks" | "memberUser"> & {
     readonly identity: Pick<Stores["identity"], "pdsOf">;
   };
 export type PageJob = ReturnType<typeof wirePageJob>;

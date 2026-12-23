@@ -2,6 +2,7 @@
 // Raw SQL where an insert depends on another table.
 import { createDb } from "@unset-sh/db";
 import { and, eq, sql } from "drizzle-orm";
+import { askerOf } from "../../shared/identity/index.ts";
 import { pageUnpublished } from "@unset-sh/db/schema";
 import type { Unpublished } from "../../modules/page/copies.ts";
 import type { Pool } from "./pool.ts";
@@ -20,7 +21,7 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
       const [row] = await db.execute<{ version: string }>(sql`
         INSERT INTO app.page_unpublished (did)
         SELECT ${did}::text
-         WHERE app.hold_account(${did}) = 'here'
+         WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
         ON CONFLICT (did) DO UPDATE SET version = pg_catalog.gen_random_uuid(), since = now()
         RETURNING version`);
       if (row === undefined) throw new Error("page publication not recorded");

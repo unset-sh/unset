@@ -76,6 +76,7 @@ type Run = {
 function startRunner() {
   type Socket = Bun.ServerWebSocket<{ closed: boolean; answered: PromiseWithResolvers<unknown>; calls: number }>;
   const runs: Run[] = [];
+  const held = new Set<Socket>();
   let answer: object | undefined;
   const server = Bun.serve({
     port: 0,
@@ -93,14 +94,17 @@ function startRunner() {
           result: unknown;
         };
         if (message.type === "answer") return ws.data.answered.resolve(message.result);
-        const end = (outcome: object = { ok: true, value: null }) =>
-          void ws.send(JSON.stringify({ type: "outcome", outcome }));
+        const end = (outcome: object = { ok: true, value: null }) => {
+          held.delete(ws);
+          ws.send(JSON.stringify({ type: "outcome", outcome }));
+        };
         const call = (operation: string, input: object) => {
           ws.data.answered = Promise.withResolvers();
           ws.data.calls += 1;
           ws.send(JSON.stringify({ type: "call", id: ws.data.calls, operation, input }));
           return ws.data.answered.promise;
         };
+        held.add(ws);
         runs.push({
           plugin: message.plugin,
           input: message.input,
@@ -113,12 +117,14 @@ function startRunner() {
       },
       close(ws: Socket) {
         ws.data.closed = true;
+        held.delete(ws);
       },
     },
   });
   return {
     url: `http://127.0.0.1:${server.port}`,
     runs,
+    held: () => held.size,
     answerWith: (outcome: object | undefined) => {
       answer = outcome;
     },
@@ -144,12 +150,17 @@ let minute = 0;
 /** Another moment for each change. */
 const moment = () => new Date(Date.parse("2026-12-08T01:00:00.000Z") + 60_000 * minute++).toISOString();
 const runsAt = (at: string) => runner.runs.filter((run) => run.input.at === at);
-/** Raises an event after all the others and waits for its run, so whatever they were to do has begun or never will. */
+/**
+ * Raises an event after all the others and waits for its run, and then until the queue works on nothing but the runs
+ * the runner holds: whatever the others were to do has begun or never will.
+ */
 const settled = async (app: ReturnType<typeof start>) => {
   const at = moment();
   await store.save(asUser(CAROL), "feed", HELD);
   await app.raise(CAROL, at);
   await until(() => runsAt(at).length === 1);
+  const inState = async (state: string) => Number(await valkey.send("LLEN", [`${prefix}:plugin-event:${state}`]));
+  await until(async () => (await inState("wait")) === 0 && (await inState("active")) === runner.held());
 };
 /** Every value the queue holds, as text. */
 const queued = async () => {
@@ -171,6 +182,8 @@ test("a change runs each plugin that was granted it once, with the event and its
   const at = moment();
   await app.raise(ALICE, at);
   await app.raise(BOB, at);
+  // Runs start side by side, so a later event's may reach the runner first.
+  await until(() => runsAt(at).length > 0);
   await settled(app);
   expect(runsAt(at).map(({ plugin, input }) => ({ plugin, input }))).toEqual([
     { plugin: "notes", input: { $type: CHANGED, at } as never },

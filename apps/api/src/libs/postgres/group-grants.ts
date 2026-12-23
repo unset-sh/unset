@@ -3,6 +3,7 @@
 // library the get/set/del store it wants (`SimpleStore` keyed by the token set's `sub`, here the group's DID), bound
 // to the member who approved, so two members' grants on one group never meet.
 import { and, desc, eq, gt, inArray, min, sql } from "drizzle-orm";
+import { askerOf } from "../../shared/identity/index.ts";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
 import { type JweSealer, SealError } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
@@ -92,7 +93,7 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
             ? pool`
                   INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
                   SELECT ${key}, ${group}, ${member}, ${sealed}, ${jwe}, ${clientKid}, now()
-                   WHERE app.hold_account(${member}) = 'here'
+                   WHERE app.hold_account(${member}, ${askerOf(member)?.userId ?? null}::uuid) = 'here'
                   ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
                    WHERE group_grant.sealed = excluded.sealed`
             : compile<{ count: number }>(

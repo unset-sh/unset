@@ -289,8 +289,8 @@
           <div class="flex flex-col gap-1">
             <Label for="delete-records">Also delete what unset saved in your account</Label>
             <p class="m-0 text-sm text-muted-foreground">
-              Your page, cards, pictures, follows and friends, public and private. Your main account and what other apps
-              saved stay.
+              Your page, cards, pictures, follows and friends, public and private. A notice to someone you no longer
+              follow, or who no longer follows you, may stay. So do your main account and what other apps saved.
             </p>
           </div>
         </div>
@@ -342,7 +342,7 @@
       <AlertDialog.Title>Delete your unset account for good?</AlertDialog.Title>
       <AlertDialog.Description>
         {clearRecords
-          ? "Your unset account goes, and so does everything unset saved in your account: your page, cards and pictures. Nobody can bring them back."
+          ? "Your unset account goes, and so do your page, cards, pictures, follows and friends in your account. Nobody can bring them back."
           : "Your unset account goes. Your page, cards and pictures stay with your account provider."}
       </AlertDialog.Description>
     </AlertDialog.Header>

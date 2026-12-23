@@ -9,18 +9,22 @@ export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | 
 
 /**
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
- * deleted. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
+ * deleted. `records_refused`: the same, because this sign-in may not delete them, so trying again does not help. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
  * record and the member is signed out everywhere, but a step did not finish (modules/account/erasure.ts); the retry
  * finishes it without them.
  */
-export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "failed";
+export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "records_refused" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * `refused`: their PDS does not let this sign-in delete something.
  * It starts no further call once `stop` aborts.
  */
-export type MemberRecordsPort = (did: Did, stop?: AbortSignal) => Promise<"ok" | "session_ended" | "failed">;
+export type MemberRecordsPort = (
+  did: Did,
+  stop?: AbortSignal,
+) => Promise<"ok" | "session_ended" | "refused" | "failed">;
 
 export type AccountsPort = {
   /**
@@ -104,6 +108,7 @@ export const DELETION_LIST = {
   kept: {
     pdsAccount: "Your main account, handle and password, with your account provider",
     spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
+    notices: "Notices unset left there for people you no longer follow, or who no longer follow you",
   },
 } as const;
 

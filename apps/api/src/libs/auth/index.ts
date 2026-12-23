@@ -9,7 +9,7 @@ import {
   type EmailMember,
 } from "../../shared/identity/email.ts";
 import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
@@ -119,12 +119,13 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // request's Headers object. `disableCookieCache` keeps every read on the database, so a session ended elsewhere is
   // seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<Auth["api"]["getSession"]>>();
-  const get = (headers: Headers) => {
-    const known = reads.get(headers);
-    if (known !== undefined) return known;
-    const read = auth.api.getSession({ headers, query: { disableCookieCache: true } });
+  const get = async (headers: Headers) => {
+    const read = reads.get(headers) ?? auth.api.getSession({ headers, query: { disableCookieCache: true } });
     reads.set(headers, read);
-    return read;
+    const found = await read;
+    const viewer = found === null ? null : viewerOf(found);
+    if (viewer !== null) askedBy({ did: viewer.did, userId: viewer.userId });
+    return found;
   };
   const confirmation = createEmailConfirmation({
     ask: options.askEmail,

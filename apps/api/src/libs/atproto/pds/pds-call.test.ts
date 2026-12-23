@@ -9,6 +9,7 @@ import { createPdsCall, type PdsContext } from "./pds-call.ts";
 import { applyRecordWrites } from "./repo-record.ts";
 import { ensureSpace, putRecord } from "./space-client.ts";
 import { createMemberLists } from "./space-repo.ts";
+import { sessionOver } from "./test-session.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const HEAD = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
@@ -17,6 +18,7 @@ function harness(
   world: {
     restore?: () => Promise<{ fetchHandler(url: string, init?: RequestInit): Promise<Response> }>;
     token?: boolean;
+    sameAccount?: () => Promise<boolean>;
     fetch?: (url: string) => Promise<Response>;
   } = {},
 ) {
@@ -46,6 +48,7 @@ function harness(
       ended.push(did);
     },
     tokenSetRemains: async () => world.token !== false && ended.length === 0,
+    ...(world.sameAccount === undefined ? {} : { sameAccount: world.sameAccount }),
     log,
   });
   const ctx = (deadlineAt: number, deadline: AbortSignal = new AbortController().signal): PdsContext => ({
@@ -479,5 +482,55 @@ describe("a call in a space", () => {
     expect(sent.filter((method) => method === "putMembers")).toHaveLength(2);
     expect((await lists.remove(DID, friends, [BOB])).ok).toBe(false);
     expect(sent.filter((method) => method === "removeMembers")).toHaveLength(2);
+  });
+});
+
+describe("a call asked for by an account that was deleted, for a member who signed up again", () => {
+  const writes: string[] = [];
+  const restore = async () =>
+    sessionOver(async (at) => {
+      writes.push(at.pathname);
+      return Response.json({ uri: `at://${DID}/x.y.z/a`, cid: HEAD });
+    });
+  const put = (agent: { com: { atproto: { repo: { putRecord: (input: never) => Promise<unknown> } } } }) =>
+    agent.com.atproto.repo.putRecord({ repo: DID, collection: "x.y.z", rkey: "a", record: {} } as never);
+
+  test("sends nothing, reads included, and leaves the new account's sign-in", async () => {
+    writes.length = 0;
+    const { pdsCall, ended, ctx } = harness({ restore, sameAccount: async () => false });
+    for (const idempotent of [true, false])
+      expect(await pdsCall(ctx(far()), DID, put, { idempotent })).toEqual({ kind: "auth_dead" });
+    expect(writes).toEqual([]);
+    expect(ended).toEqual([]);
+  });
+
+  test("makes no further write once that has happened, on a client the request already had", async () => {
+    writes.length = 0;
+    let same = true;
+    const { pdsCall, ctx } = harness({ restore, sameAccount: async () => same });
+    const request = ctx(far());
+    expect((await pdsCall(request, DID, put, IDEMPOTENT)).kind).toBe("ok");
+    same = false;
+    expect(await pdsCall(request, DID, put, IDEMPOTENT)).toEqual({ kind: "auth_dead" });
+    same = true;
+    const between = await pdsCall(
+      request,
+      DID,
+      async (agent) => {
+        await put(agent);
+        same = false;
+        await put(agent);
+      },
+      IDEMPOTENT,
+    );
+    expect(between).toEqual({ kind: "auth_dead" });
+    expect(writes).toHaveLength(2);
+  });
+
+  test("sends nothing while nobody can say whose it is", async () => {
+    writes.length = 0;
+    const { pdsCall, ctx } = harness({ restore, sameAccount: () => Promise.reject(new Error("no database")) });
+    expect(await pdsCall(ctx(far()), DID, put, IDEMPOTENT)).toMatchObject({ code: "pds_unavailable" });
+    expect(writes).toEqual([]);
   });
 });

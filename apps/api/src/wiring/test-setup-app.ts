@@ -123,6 +123,7 @@ export async function startSetupApp(
       identity: { pdsOf: () => Promise.resolve(new URL(pds.url)) },
       facts,
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
     {
