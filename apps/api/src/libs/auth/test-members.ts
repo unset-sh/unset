@@ -11,6 +11,7 @@ import type { Grant } from "../atproto/oauth/grant.ts";
 import type { TestPostgres } from "../postgres/test-database.ts";
 import { createAccounts } from "./accounts.ts";
 import { createAuth, createAuthDatabase, createSessions, type Sessions } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 const SECRET = "s".repeat(48);
 
@@ -30,6 +31,7 @@ export async function startTestMembers(
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
   const auth = createAuth({

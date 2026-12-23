@@ -54,6 +54,9 @@ const EVENTS = [
   // reason and count, or holds migrations this release does not have.
   "database.schema_refused",
   "database.schema_ahead",
+  // A statement Postgres refused (libs/postgres/refusals.ts), by its SQLSTATE and the constraint it broke, also when the
+  // caller expected it or passed over it. Never the key or row.
+  "database.refused",
   // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
   // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
   "seal.rewrap_moved",

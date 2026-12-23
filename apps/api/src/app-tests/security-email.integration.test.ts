@@ -17,6 +17,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "./test-deps/index.ts";
+import { silent } from "../libs/postgres/test-log.ts";
 
 const SECRET = "s".repeat(48);
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -37,6 +38,7 @@ async function startApi(): Promise<Api> {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
+    log: silent,
   });
   const locks = await postgres.connectAs(database, "backend");
   closers.push(authDatabase.close, () => locks.close());

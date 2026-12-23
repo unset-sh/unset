@@ -755,8 +755,8 @@ signatures and structure, backfills a repo when it is added and resends each eve
   lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
   public and its `visibility` must apply.
 - An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
-  after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
-  SQLSTATE). Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
+  after it for that account alone; everyone else's events go on. The first failed try is logged (`index.store_failed`, with the
+  SQLSTATE), and the later ones as a `count` each minute. Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
   and again for as long as the event fails, however often Tap sends it.
 - Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
   transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there

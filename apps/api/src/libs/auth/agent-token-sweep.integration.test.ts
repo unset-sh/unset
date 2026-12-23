@@ -3,6 +3,7 @@
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAgentTokenSweep, createAuthDatabase } from "./index.ts";
+import { silent } from "../postgres/test-log.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -17,6 +18,7 @@ beforeAll(async () => {
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 1,
     connectTimeoutS: 5,
+    log: silent,
   });
   close = authDatabase.close;
   sweep = createAgentTokenSweep(authDatabase);

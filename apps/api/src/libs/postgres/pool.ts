@@ -2,7 +2,9 @@
 // environment variable. Queries go through Drizzle (packages/db `createDb`), which binds each value as a parameter; Bun
 // sends parameters as text, so a raw query casts where the column needs a type.
 import { SQL } from "bun";
+import { type Logger, warnSparingly } from "../../shared/log/index.ts";
 import type { Connection } from "./config.ts";
+import { observed } from "./refusals.ts";
 
 export type Pool = SQL;
 
@@ -15,10 +17,13 @@ export type PoolOptions = {
   readonly connectTimeoutS: number;
   /** Runtime parameters set at connect, such as `search_path`. */
   readonly settings?: Readonly<Record<string, string>>;
+  /** Told of each statement Postgres refuses, since its own log may leave them out. */
+  readonly log: Pick<Logger, "warn">;
 };
 
 export function createPool(options: PoolOptions): Pool {
-  return new SQL({
+  const warn = warnSparingly(options.log);
+  const pool = new SQL({
     adapter: "postgres",
     ...options.connection,
     max: options.max,
@@ -27,6 +32,9 @@ export function createPool(options: PoolOptions): Pool {
     maxLifetime: 0,
     connection: { ...options.settings, application_name: options.service },
   });
+  return observed(pool, ({ sqlstate, constraint }) =>
+    warn("database.refused", { sqlstate, ...(constraint === undefined ? {} : { constraint }) }),
+  );
 }
 
 /** Bun lets whoever was refused a connection wait for one of the pool's others, so only the time tells. */
