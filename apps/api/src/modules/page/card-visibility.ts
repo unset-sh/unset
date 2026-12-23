@@ -883,14 +883,13 @@ const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visi
  * the page job tries again; `moved` holds the changes to fewer people that are done. A card the member is still changing
  * to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
- * `mayOpen` is asked before anything goes to more people; `waiting` counts what it kept back. A route has asked for an
- * active member already.
+ * `mayOpen` is asked before anything goes to more people; `waiting` counts what it kept back.
  */
 export async function rehomeCards(
   moves: CardMoves,
   did: Did,
-  tried: ReadonlySet<string> = new Set(),
-  mayOpen: () => Promise<boolean> = () => Promise.resolve(true),
+  tried: ReadonlySet<string>,
+  mayOpen: () => Promise<boolean>,
 ): Promise<{ readonly unmoved: number; readonly moved: readonly Narrowing[]; readonly waiting: number }> {
   const { stores, narrowings } = moves;
   const page = await stores.public.loadPage(did);

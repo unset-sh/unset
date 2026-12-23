@@ -726,6 +726,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   });
   const narrowings: Narrowings = { ...levelTurns.narrowings, begin: lease.only(levelTurns.narrowings.begin) };
   const pages = createProfileVisibility({
+    active: async () => true,
     store: cardStores.public,
     facts: {
       readingNow: async () => NOW as ReadAt,

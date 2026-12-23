@@ -1,6 +1,6 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
 import { Elysia, status as answer, t } from "elysia";
-import { authz } from "../../shared/http/route-guards.ts";
+import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
@@ -542,7 +542,9 @@ export function plugin({
           const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
-            const { unmoved, moved } = await rehomeCards(moves, did);
+            const mayOpen = async () => (await isActiveMember(authorizer, session)) === "allow";
+            const { unmoved: stuck, moved, waiting } = await rehomeCards(moves, did, new Set(), mayOpen);
+            const unmoved = stuck + waiting;
             const published = await audiences.publish(did);
             const { narrowing } = result;
             if (published)
@@ -571,6 +573,9 @@ export function plugin({
               return status(401, problem(401, reason));
             case "scope_missing":
               return status(403, problem(403, reason));
+            // As for someone who was so when they asked.
+            case "inactive":
+              return status(403, problem(403, "forbidden"));
             case "conflict":
               return status(409, problem(409, reason));
             case "failed":

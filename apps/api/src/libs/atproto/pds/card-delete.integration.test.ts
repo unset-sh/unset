@@ -163,6 +163,7 @@ function member(credentials: Credentials = "gone") {
     held: () => true,
   };
   const pages = createProfileVisibility({
+    active: async () => true,
     store: theirs.repo,
     facts: { readingNow: async () => NOW as ReadAt, recordProfileVisibility: async () => undefined },
     narrowings,

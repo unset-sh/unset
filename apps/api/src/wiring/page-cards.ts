@@ -106,10 +106,12 @@ export function wirePageCards(
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
     pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };
   const now = () => new Date().toISOString();
+  const { active } = createInactiveAccounts(pool);
   const pages = createProfileVisibility({
     store: publicRepos === undefined ? pageCards.public : readWithoutGrant(pageCards.public, publicRepos),
     facts: leasedFacts(pageLease, facts),
     narrowings,
+    active,
     ...(publicProfiles === undefined ? {} : { shownLevel: (did, card) => publicProfiles.shownLevel(did, card) }),
     now,
   });
@@ -119,7 +121,6 @@ export function wirePageCards(
     chosen: guardedSpace(AUDIENCE_SPACES.chosen),
   };
   const unpublished = createPageUnpublished(pool);
-  const { active } = createInactiveAccounts(pool);
   /** The caller holds the page's lease, as for every function here. */
   const copies = recordedCopies({
     unpublished,

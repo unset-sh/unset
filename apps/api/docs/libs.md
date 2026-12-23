@@ -626,7 +626,8 @@ flowchart TD
   once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
 - **A member whose account is inactive** gets only what takes away: withdrawals, deletions and moves to fewer people. Before
   anything is opened to more people or published, the try asks whether the account is active
-  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
+  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. A choice of who sees the page
+  asks the same once it has the page's turn, and right before it writes a level for more people; one for fewer goes on. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
   counts leave the page out as above. When the account is active again the same statement queues the page
   (`libs/postgres/account-checks.ts`), and that try does the rest.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
