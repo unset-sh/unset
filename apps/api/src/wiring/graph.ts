@@ -9,9 +9,9 @@ import {
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
-import { createSpaceReader, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
+import { createSpaceReader, onePerCall, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
@@ -91,7 +91,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
           },
         }),
   };
-  const spaceReader = createSpaceReader(readerOptions);
+  const spaceReader = onePerCall(readerOptions);
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
