@@ -5,6 +5,7 @@
 //   PGHOST=... PGPORT=... bun run check:page-reads
 // It prints a line of JSON for each and starts and removes its own PDS containers. It fails, not skips, without Docker or that Postgres.
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { NO_BODY_BYTES } from "@unset-sh/server-kit";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
@@ -88,6 +89,7 @@ function startHost() {
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
+    maxRequestBodySize: NO_BODY_BYTES,
     fetch: async (request) => {
       const url = new URL(request.url);
       const method = url.pathname.slice("/xrpc/".length);

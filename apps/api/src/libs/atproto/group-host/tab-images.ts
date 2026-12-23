@@ -111,6 +111,8 @@ export function createTabImages(options: TabImagesOptions): TabImages {
   const fileOf = async (group: Did, { space, bearer, record }: Kept): Promise<Read> => {
     const blobAuth = await bearer(GET_SPACE_BLOB);
     if (!blobAuth.ok) return whyUnread(refused(blobAuth.failure));
+    // Not swallowed: a host that gives no answer is told to the caller as `unavailable`.
+    // ast-grep-ignore: no-silent-catch
     const file = await call(
       options.fileFetch,
       GET_SPACE_BLOB,
