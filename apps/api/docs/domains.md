@@ -24,7 +24,7 @@ read of Postgres (`libs/postgres/authorizer.ts`):
 - **A missing fact denies.** A read that fails or takes longer than half a second is `unavailable`.
 - **The page record on the member's PDS decides who sees a page.** The recorded level never opens more than it, and
   `app.page_narrowing` only removes access ([how a level is written and closed](../../../docs/trust-boundaries.md#who-decides-who-may-read-a-page)).
-- **Writing a level:** take the page's lock and ask `readingNow` before reading the page. Fewer people is recorded before
+- **Writing a level:** take the page's lease and ask `readingNow` before reading the page. Fewer people is recorded before
   the page record is written, more people after it.
 - **Whatever shows part of a page to someone other than its owner** asks `mayOpen` in `shared/authz/public-page.ts` first,
   a page for followers, friends or chosen people included. It also decides for people without an account here.
