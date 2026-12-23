@@ -71,7 +71,12 @@ export function startApp(options: AppOptions, write: (line: string) => void) {
     timeoutMs: 60_000,
     ...(attempts === undefined ? {} : { attempts }),
   });
-  return { ...jobs, enqueue };
+  const stop = async () => {
+    await jobs.stop();
+    // At once: a run that ignored its signal may still be asking.
+    await sql.close({ timeout: 0 });
+  };
+  return { ...jobs, enqueue, stop };
 }
 
 if (import.meta.main) {

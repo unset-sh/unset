@@ -37,6 +37,8 @@ afterAll(async () => {
 afterEach(async () => {
   for (const end of ends.splice(0).toReversed()) await end();
   await wipe();
+  // An app that kept its connections would leave none for the last tests of this file: Postgres has 100 by default.
+  await until(async () => (await connected()) === 0);
 }, 30_000);
 
 /** A database and queue keys of the test's own. */
@@ -53,6 +55,12 @@ async function setUp() {
   };
   prefix = `jobs-test-${crypto.randomUUID()}`;
 }
+
+/** The connections the test's apps have to its database. */
+const connected = async () =>
+  Number(
+    await query(`SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND usename = 'migrator'`),
+  );
 
 /** Every key the queue has, gone, as after a lost volume. */
 const wipe = () => wipeQueue(valkey, prefix);
