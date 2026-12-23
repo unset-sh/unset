@@ -136,6 +136,7 @@ export function createGraph(ports: GraphPorts) {
     };
   // A block ends the member's own follow and friendship too, each finished as when they end only that.
   const shutOut = removing("block", "unfollow", "end_friendship");
+  const lift = lettingIn("block", graph.unblock);
   const pick = lettingIn("remove_chosen", graph.choose);
   const asks = {
     follow: lettingIn("unfollow", publishing(graph.ask)),
@@ -192,7 +193,20 @@ export function createGraph(ports: GraphPorts) {
       if (!left.ok) return left;
       return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
     }),
-    unblock: lettingIn("block", graph.unblock),
+    /**
+     * Lifts a block. First it is finished, whoever made it: what it ends would come back with the next visit. The block
+     * stays when that does not work.
+     */
+    unblock: async (me: Did, other: Did): Promise<Outcome> => {
+      const left = await locked(graph.unfinished)(me, other);
+      if (!left.ok) return left;
+      if (left.value) {
+        const over = await shutOut(me, other);
+        if (!over.ok) return over;
+        if (over.value.waiting) return fail("pds_unreachable");
+      }
+      return lift(me, other);
+    },
     mute: locked(graph.mute),
     chosen: locked(graph.chosen),
     /** Adds `other` to the people the member picked (`on`), once an earlier removal is finished, or takes them off. */

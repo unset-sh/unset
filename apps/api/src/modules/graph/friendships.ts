@@ -3,7 +3,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
-import { answersAll, DONE, type Finished, friendEndedBy, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
+import { DONE, type Finished, friendEndedBy, isAnswered, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
 import {
   ANSWER,
   DECLINED,
@@ -242,7 +242,9 @@ export function createFriendships({
       (record) => field(record.value, "subject") === other && field(record.value, "kind") === "friend-accepted",
     );
     if (record === undefined && !accepting) return OK;
-    const current = record ?? accepting?.value;
+    // An acceptance begun after the last friendship ended is of a newer one.
+    const over = record === undefined || field(record, "state") === "ended";
+    const current = over ? (accepting?.value ?? record) : record;
     const requestId = idOf(current);
     const existing = jobs.value.find(
       (record) =>
@@ -283,8 +285,7 @@ export function createFriendships({
     if (!answered.ok) return mine;
     if (
       answered.value !== null &&
-      (sameAttempt(answered.value.value, theirs) ||
-        answersAll(answered.value.value, field(incoming.value, "createdAt"))) &&
+      isAnswered(answered.value.value, incoming.value, now()) &&
       String(field(answered.value.value, "createdAt")) < String(field(current, "createdAt"))
     )
       return mine;
@@ -432,7 +433,8 @@ export function createFriendships({
     if (!sent.ok) return sent;
     // One from before a block they lifted stays hidden, so it is not announced either.
     const answer = pending ? await own.get(other, ANSWER, `friend:${me}`) : null;
-    if (answer?.ok !== true || !answersAll(answer.value?.value, createdAt)) await tell(other, "friend_request", me);
+    if (answer?.ok !== true || !isAnswered(answer.value?.value, { requestId, createdAt }, now()))
+      await tell(other, "friend_request", me);
     return { ok: true, value: "pending" };
   }
 
@@ -523,7 +525,7 @@ export function createFriendships({
     const prior = await own.get(me, ANSWER, `friend:${other}`);
     if (!prior.ok) return fail(prior.failure);
     const priorValue = prior.value?.value;
-    const already = (incomingId !== undefined && idOf(priorValue) === incomingId) || answersAll(priorValue, at);
+    const already = isAnswered(priorValue, incoming.value, now());
     if (already && field(priorValue, "answer") !== (approved ? "approved" : "denied")) return fail("failed");
     const requestId =
       field(current, "state") === "pending" && incomingId !== undefined && idOf(current) !== undefined

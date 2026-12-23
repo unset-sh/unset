@@ -48,7 +48,7 @@ someone is being put on a list which has not been checked since.
 - **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
   telling them. The list is right by then, and the row still ends on what the records say.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded
-  together. An unblock removes the block and brings nothing back.
+  together. An unblock first finishes the block, another app's too, then removes it and brings nothing back.
 - **Losing the grant keeps it.** The member is asked to sign in again as for any other write, and the row is finished once they have.
 - **The member is told what is true.** When their data server does not answer, unset says that it holds and that the
   server is still to be told, not that it failed.

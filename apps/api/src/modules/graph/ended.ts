@@ -39,13 +39,29 @@ export const madeSince = (at: unknown, askedAt: string): boolean =>
   typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
 
 /**
- * Whether the member's `answer` to someone covers everything they asked until then, so what they sent at `sentAt` too: it
- * names no request. Lifting a block leaves one, as nothing from before that comes back.
+ * Whether the member's `answer` to someone answers `request` of theirs: it names it, or it answers all they asked `until`
+ * then, as lifting a block does. Without ids on either side their times decide.
  */
-export const answersAll = (answer: unknown, sentAt: unknown): boolean => {
-  const at = field(answer, "createdAt");
-  return typeof at === "string" && idOf(answer) === undefined && typeof sentAt === "string" && !madeSince(sentAt, at);
+const answersIt = (answer: unknown, request: unknown): boolean => {
+  const [id, named] = [idOf(request), idOf(answer)];
+  if (id !== undefined && id === named) return true;
+  const until = field(answer, "until") ?? (id === undefined && named === undefined ? field(answer, "createdAt") : null);
+  const at = field(request, "createdAt");
+  return typeof until === "string" && typeof at === "string" && !madeSince(at, until);
 };
+
+/**
+ * Whether `request`, dated after `now` by a clock that is ahead, may be from before the block that `answer` lifted: its
+ * server was away then, so the answer could not name it. Whoever reads it first names it (`settleInbox`).
+ */
+export const unnamed = (answer: unknown, request: unknown, now: string): boolean =>
+  typeof field(answer, "until") === "string" &&
+  idOf(answer) === undefined &&
+  idOf(request) !== undefined &&
+  madeSince(field(request, "createdAt"), now);
+
+export const isAnswered = (answer: unknown, request: unknown, now: string): boolean =>
+  answersIt(answer, request) || unnamed(answer, request, now);
 
 /**
  * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`

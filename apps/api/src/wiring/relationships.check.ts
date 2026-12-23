@@ -9,7 +9,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { spaceOf } from "../modules/graph/graph.ts";
-import { DELIVERY, FRIEND, FOLLOW, FRIEND_REQUEST, INBOX, NOTICE } from "../modules/graph/types.ts";
+import { BLOCK, DELIVERY, FRIEND, FOLLOW, FRIEND_REQUEST, INBOX, NOTICE } from "../modules/graph/types.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { removalApi } from "./test-removal-api.ts";
 import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
@@ -263,6 +263,21 @@ test("what someone did while blocked lets them in nowhere after the unblock, unt
   }
   expect(await p.inbox(p.ana)).toMatchObject({ requests: [{ did: p.ben }] });
   expect((await p.state()).ana).toEqual({ ...NONE, followers: true });
+}, 300_000);
+
+test("lifting a block another app made ends the friendship and the follow first, before any visit saw the block", async () => {
+  const p = await pair();
+  await befriend(p);
+  await p.set(p.ana, "follow");
+  await p.set(p.ben, "follow");
+  await visits(p);
+  const both = { follow: "accepted", friend: "accepted", followers: true, friends: true };
+  expect(await p.state()).toEqual({ ana: both, ben: both });
+  const block = { $type: BLOCK, subject: p.ben, createdAt: new Date().toISOString() };
+  expect((await p.ports.own.put(p.ana, BLOCK, p.ben, block)).ok).toBe(true);
+  expect((await p.set(p.ana, "block", false)).body).toEqual({ on: false });
+  await visits(p);
+  expect(await p.state()).toEqual({ ana: NONE, ben: NONE });
 }, 300_000);
 
 test("a friend whose place on the list failed gets it on the next visit, and not after a block", async () => {

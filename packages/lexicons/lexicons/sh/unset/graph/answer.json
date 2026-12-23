@@ -35,7 +35,12 @@
           "requestId": {
             "type": "string",
             "maxLength": 128,
-            "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback when the request omits requestId. An answer that omits it covers every request made up to its createdAt: lifting a block leaves one."
+            "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback when the request omits requestId."
+          },
+          "until": {
+            "type": "string",
+            "format": "datetime",
+            "description": "Everything the subject asked for up to this time is answered too, whatever its identity. Lifting a block leaves such an answer, so that nothing from before comes back."
           }
         }
       }

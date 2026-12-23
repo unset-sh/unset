@@ -5,7 +5,7 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
-import { answersAll, ofAttempt } from "./ended.ts";
+import { isAnswered, ofAttempt, unnamed } from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -403,10 +403,12 @@ export function createInbox(
         const answered = await own.get(me, ANSWER, `friend:${writer}`);
         if (!answered.ok) return fail(answered.failure);
         const requestId = idOf(request.value);
-        const handled =
-          (requestId !== undefined && requestId === idOf(answered.value?.value)) ||
-          answersAll(answered.value?.value, sentAt);
-        if (!handled) asked = { createdAt: sentAt, requestId };
+        const [answer, today] = [answered.value?.value, now()];
+        if (!isAnswered(answer, request.value, today)) asked = { createdAt: sentAt, requestId };
+        else if (unnamed(answer, request.value, today)) {
+          const named = await own.put(me, ANSWER, `friend:${writer}`, { ...(answer as object), requestId });
+          if (!named.ok) return fail(named.failure);
+        }
       }
       for (const record of newest(left)) {
         const kind = field(record.value, "kind");
