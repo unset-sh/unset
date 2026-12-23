@@ -25,7 +25,7 @@ const HELLO: Manifest = {
   name: "hello",
   version: "1.0.0",
   author: "did:web:unset.sh",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Hello",
   description: "Greets you.",
   operations: ["sh.unset.plugin.profile.read"],

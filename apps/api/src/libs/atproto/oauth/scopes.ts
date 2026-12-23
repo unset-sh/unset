@@ -56,9 +56,8 @@ export const PRIVATE_SPACE = "sh.unset.space.private";
 export const PLUGIN_SPACE = "sh.unset.space.plugin";
 
 /**
- * Lets the API make plugin spaces and read and write values in them, and nothing else. SCOPE does not ask for it yet, so
- * plugins' values stay with unset (config PLUGIN_VALUES). Adding it there is all that turns it on for sign-ins, exports
- * and erasures; members signed in before that have to sign in again.
+ * Lets the API make plugin spaces and read and write values in them, and nothing else. Optional: a member signed in
+ * before it was asked for keeps their session, and plugins store nothing for them until they sign in again.
  */
 export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?manage=create&collection=${sh.unset.plugin.value.$type}&collection=${sh.unset.fence.$type}`;
 
@@ -147,6 +146,7 @@ export const SCOPE = [
   GRAPH_DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
+  PLUGIN_SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
   ...GROUP_FOUNDING_SCOPES,

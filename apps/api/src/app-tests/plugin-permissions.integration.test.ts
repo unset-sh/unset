@@ -71,7 +71,7 @@ const manifest = (name: string): Manifest => ({
   name,
   version: "1.0.0",
   author: offeredBy,
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: name,
   description: "A test plugin.",
   operations: [...asked],

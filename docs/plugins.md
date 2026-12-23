@@ -5,7 +5,8 @@ Settings > Plugins and agree to each operation it asks for; adding one, or grant
 it's them (passkey or code). The worked example below is a "profile log" plugin; the sample that ships in the repo is
 `packages/plugins/hello`.
 
-This page describes Core 2, which stays until N47 ([what changes, and when](current-status.md#rules-that-are-changing)).
+This page describes Core 3. The package store and the bucket it replaced are still in the code until the end of N47
+([what changes, and when](current-status.md#rules-that-are-changing)).
 No event comes by the clock: Core runs a plugin because its member did something, or opened its page.
 
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
@@ -18,7 +19,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
   "name": "profile-log",
   "version": "0.1.0",
   "author": "did:web:example.com",
-  "core": "^2.0.0",
+  "core": "^3.0.0",
   "title": "Profile log",
   "description": "Tells you when your profile was changed, and remembers when that last was.",
   "operations": [
@@ -33,7 +34,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID that fits a record key, so a `did:web` names no port; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID that fits a record key, so a `did:web` names no port; `core` is a semver range that must take in `CORE_VERSION` (3.0.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
@@ -125,7 +126,7 @@ time in storage, read it on each run and write it back after notifying. The samp
 storage, and sends a notice or bookmarks its page on request. Its one option has it send a notice when the member's
 profile has changed.
 
-A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+A notice may say more than its text:
 
 ```ts
 await core.call("sh.unset.plugin.notify", {
@@ -140,7 +141,7 @@ await core.call("sh.unset.plugin.notify", {
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
 
-A plugin may save to the member's bookmarks (Core 2.4.0, so ask for `"core": "^2.4.0"`): any record by its at://
+A plugin may save to the member's bookmarks: any record by its at://
 address with a DID, or a place in its own page by `href` (the same shape as a notice's):
 
 ```ts
@@ -240,9 +241,10 @@ it, nothing is requested from that site.
 
 ## Values in the member's own data server
 
-`PLUGIN_VALUES=space` keeps what plugins store with the member instead of in unset's bucket. It is off, and the API
-refuses to start with it, because sign-in does not ask for the permission yet (`PLUGIN_SPACES_SCOPE` in
-`apps/api/src/libs/atproto/oauth/scopes.ts`). Values already in the bucket are not moved, and
+`PLUGIN_VALUES=space` keeps what plugins store with the member instead of in unset's bucket; both staging
+environments set it. Sign-in asks for the permission (`PLUGIN_SPACES_SCOPE` in
+`apps/api/src/libs/atproto/oauth/scopes.ts`); a member who signed in before it did has to sign in again before a plugin
+can store anything for them. Values already in the bucket are not moved, and
 plugins no longer see them; while the API has its key to the bucket they stay in the member's export, and go when the
 member removes the plugin or their account ends. With it on:
 
@@ -300,9 +302,8 @@ While the switch cannot be read, calls answer `unavailable`.
 ## Approved packages in the image
 
 The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
-author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; the
-K3s staging sets it, the Compose staging does not. The package store stays until the plugin release has passed, and is then
-removed. A package that differs from its line in the list in any byte, or that the list does not name,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; both staging
+environments set it. A package that differs from its line in the list in any byte, or that the list does not name,
 is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
 `publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
 agree, and when a new plugin's files are missing from the image.

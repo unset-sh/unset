@@ -53,7 +53,7 @@ const caller = parsed({
   name: "caller",
   version: "1.0.0",
   author: "did:web:unset.sh",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Caller",
   description: "Makes the calls it is told to.",
   operations: OPERATION_NAMES.filter((name) => name !== "sh.unset.plugin.settings.read"),

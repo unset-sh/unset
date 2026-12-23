@@ -345,8 +345,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_SOURCE: oneOf(["store", "bundle"], { default: "store" }),
   /**
    * Where what plugins store is kept: `bucket` is unset's own store (PLUGIN_DATA_*), `space` the member's own data
-   * server. `space` needs Valkey, which counts the writes, and sign-in asking for the plugin spaces, which it does not
-   * yet (libs/atproto/oauth/scopes.ts); until then it refuses to start.
+   * server. `space` needs Valkey, which counts the writes, and sign-in asking for the plugin spaces, as it does
+   * (libs/atproto/oauth/scopes.ts).
    */
   PLUGIN_VALUES: withRule(oneOf(["bucket", "space"], { default: "bucket" }), pluginValuesHold),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),

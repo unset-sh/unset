@@ -6,7 +6,7 @@ const valid: Manifest = {
   name: "notes",
   version: "1.2.3",
   author: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Notes",
   description: "Keeps notes.",
   operations: ["sh.unset.plugin.profile.read"],
@@ -35,7 +35,7 @@ test("a manifest names an exact version, its author, the Core it runs on, known 
 });
 
 test("the core range takes in this Core's version", () => {
-  for (const core of ["2", "^2.0.0", ">=2.0.0 <3.0.0", "2.x"])
+  for (const core of ["3", "^3.0.0", ">=3.0.0 <4.0.0", "3.x"])
     expect(parseManifest({ ...valid, core })).toEqual({ ...valid, core });
 });
 
@@ -63,7 +63,7 @@ test("a refusal says what the field must be", () => {
 test("a field Core does not read is refused by name", () => {
   expect(parseManifest({ ...valid, operation: ["sh.unset.plugin.notify"] })).toEqual({
     refused: "operation",
-    why: 'Core 2.4.0 reads no manifest field "operation".',
+    why: 'Core 3.0.0 reads no manifest field "operation".',
   });
 });
 

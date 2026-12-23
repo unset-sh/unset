@@ -1,6 +1,5 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
-import { ASKS_FOR_PLUGIN_SPACES } from "./libs/atproto/oauth/scopes.ts";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -345,13 +344,12 @@ describe("plugin settings", () => {
     expect(startsWithout(...PLUGINS)).toBe(true);
   });
 
-  test("plugins' values stay in unset's store: the member's own server is refused until sign-in asks for it", () => {
+  test("plugins' values go to the member's own server only with Valkey, which counts the writes", () => {
     const rules = backendConfig.rules.filter((rule) => rule.key === "PLUGIN_VALUES");
     const starts = (config: object) => rules.every((rule) => rule.holds(config as never));
     expect(starts({ PLUGIN_VALUES: "bucket" })).toBe(true);
-    expect(starts({ PLUGIN_VALUES: "space", VALKEY_URL: "redis://valkey" })).toBe(ASKS_FOR_PLUGIN_SPACES);
+    expect(starts({ PLUGIN_VALUES: "space", VALKEY_URL: "redis://valkey" })).toBe(true);
     expect(starts({ PLUGIN_VALUES: "space" })).toBe(false);
-    expect(ASKS_FOR_PLUGIN_SPACES).toBe(false);
   });
 
   test("the runner without the store or its key, half a key and a key without the store are refused", () => {
