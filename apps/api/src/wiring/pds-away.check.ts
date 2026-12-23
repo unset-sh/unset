@@ -222,7 +222,7 @@ async function world() {
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,
-      queued: { facts, repair: () => Promise.resolve() },
+      facts,
       accountChecks: createAccountChecks(pool),
     } as never,
     images as never,
