@@ -141,6 +141,32 @@ export const notification = app.table(
 );
 
 /**
+ * An event a member was told of, or would have been had they not hidden its sender or had it not been taken back. The
+ * same event delivered again is no second notice, also once its entry is dismissed. Kept as long as an entry is.
+ */
+export const notificationEvent = app.table(
+  "notification_event",
+  {
+    userId: uuid("user_id").notNull(),
+    /** A digest of the reason and the sender's own key for the event. */
+    event: text("event").notNull(),
+    reason: text("reason").notNull(),
+    /** The member or community it is about, as its entry has it. */
+    about: did("about"),
+    /** The entry that stands for it, which may be dismissed since; null when none was stored. */
+    notificationId: uuid("notification_id"),
+    withdrawn: boolean("withdrawn").notNull().default(false),
+    handledAt: timestamp("handled_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.event] }),
+    check("notification_event_digest", sql`length(${table.event}) = 43`),
+  ],
+);
+
+/**
  * Which senders a member hides or keeps off the bell, as last read from the record in their private space, so a notice is
  * listed by it without asking their server. `choices` is null until it was read once: what the member hides is then not
  * known. Keyed as the inbox is, by Better Auth's user id.

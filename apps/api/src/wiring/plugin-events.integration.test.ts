@@ -361,6 +361,29 @@ test("an event asked for again after the queue forgot it runs again, and its not
   expect(await inbox(ALICE)).toEqual(["one", "two", "three", "of the next event"]);
 }, 60_000);
 
+test("an event run again brings back no notice the member dismissed, whether or not the plugin gave it a key", async () => {
+  await postgres.sql(database, "DELETE FROM app.notification; DELETE FROM app.notification_event");
+  await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });
+  const app = start({ users, keepDoneMs: 1_000 });
+  const at = moment();
+  await app.raise(ALICE, at);
+  await until(() => runsAt(at).length === 1);
+  await runsAt(at)[0]?.notify({ text: "one" });
+  await runsAt(at)[0]?.notify({ text: "two", dedupeKey: "daily" });
+  runsAt(at)[0]?.end();
+  expect(await inbox(ALICE)).toEqual(["one", "two"]);
+  await postgres.sql(database, "DELETE FROM app.notification");
+  await until(async () => (await queued()).includes(at));
+  await until(async () => !(await queued()).includes(at));
+  await app.raise(ALICE, at);
+  await until(() => runsAt(at).length === 2);
+  expect(await runsAt(at)[1]?.notify({ text: "one" })).toMatchObject({ ok: true });
+  expect(await runsAt(at)[1]?.notify({ text: "two", dedupeKey: "daily" })).toMatchObject({ ok: true });
+  expect(await runsAt(at)[1]?.notify({ text: "three" })).toMatchObject({ ok: true });
+  runsAt(at)[1]?.end();
+  expect(await inbox(ALICE)).toEqual(["three"]);
+}, 60_000);
+
 test("a process killed after its plugin's notice was sent leaves the event to another, which sends it no second time", async () => {
   await postgres.sql(database, "DELETE FROM app.notification");
   await store.save(asUser(ALICE), "notes", { ...HELD, operations: [CHANGED, NOTIFY] });

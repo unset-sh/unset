@@ -1,7 +1,15 @@
 // What `backend` keeps about one member, read for their data export (modules/account/export.ts): the same tables
 // erasure deletes (member-rows.ts), less the AppView's copy of their public records, which their PDS holds.
 import { createDb } from "@unset-sh/db";
-import { accessEnded, chatAccount, discoverability, groupGrant, memberTrust, notification } from "@unset-sh/db/schema";
+import {
+  accessEnded,
+  chatAccount,
+  discoverability,
+  groupGrant,
+  memberTrust,
+  notification,
+  notificationEvent,
+} from "@unset-sh/db/schema";
 import { and, desc, eq, notLike, sql } from "drizzle-orm";
 import type { AppHeld } from "../../modules/account/export.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -14,7 +22,7 @@ const asked = (did: Did) => and(eq(accessEnded.actor, did), notLike(accessEnded.
 export function createMemberExport(pool: Pool) {
   const db = createDb(pool);
   return async (userId: string, did: Did): Promise<AppHeld> => {
-    const [notifications, held, search, trust, chat, groups, removals] = await Promise.all([
+    const [notifications, notificationEvents, held, search, trust, chat, groups, removals] = await Promise.all([
       db
         .select({
           reason: notification.reason,
@@ -27,6 +35,11 @@ export function createMemberExport(pool: Pool) {
         .from(notification)
         .where(eq(notification.userId, userId))
         .orderBy(desc(notification.createdAt)),
+      db
+        .select({ reason: notificationEvent.reason, handledAt: notificationEvent.handledAt })
+        .from(notificationEvent)
+        .where(eq(notificationEvent.userId, userId))
+        .orderBy(desc(notificationEvent.handledAt)),
       createNotificationChoices(pool).of(userId),
       db
         .select({
@@ -64,6 +77,7 @@ export function createMemberExport(pool: Pool) {
     ]);
     return {
       notifications,
+      notificationEvents,
       notificationSettings: [...new Set([...(held.settings?.keys() ?? []), ...held.muted])].map((sender) => ({
         sender,
         show: !held.muted.includes(sender) && held.settings?.get(sender)?.show !== false,

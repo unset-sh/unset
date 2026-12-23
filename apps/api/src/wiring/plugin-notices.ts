@@ -34,7 +34,8 @@ export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticeP
             return;
           }
           // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-          if (!wanted) {
+          // One for an event still goes to the store, which hides it and notes the event as told.
+          if (!wanted && notification.sourceKey === undefined) {
             outcome = "sent";
             return;
           }
@@ -55,12 +56,9 @@ export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticeP
         plugin: plugin.name,
         ...(notice.href === undefined ? {} : { place: notice.href }),
         // Keys are the plugin's own: another plugin's same key names another entry.
-        // Without one, an event's notice is kept under its place in the event, so running the event again adds none.
-        ...(notice.dedupeKey !== undefined
-          ? { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }
-          : once !== undefined
-            ? { dedupeKey: `event/${plugin.name}/${once}`, once: true }
-            : {}),
+        ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
+        // Its place in the event, so running the event again tells the member nothing twice.
+        ...(once === undefined ? {} : { sourceKey: `${plugin.name}/${once}` }),
       },
     );
     if (!sent.ok) throw new Error("plugin notice refused");

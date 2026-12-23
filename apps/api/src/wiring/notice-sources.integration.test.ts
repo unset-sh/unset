@@ -14,6 +14,7 @@ import type { Did, Handle } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { communityTell } from "./communities.ts";
 import { graphNotices } from "./graph.ts";
+import { memberNotices } from "./member-notices.ts";
 import { pluginNotices } from "./plugin-notices.ts";
 
 const [ME, ASKER, OTHER, GROUP] = ["a", "b", "c", "g"].map((letter) => `did:plc:${letter.repeat(24)}` as Did) as [
@@ -31,6 +32,8 @@ let pool: Pool;
 let viewer: NotificationViewer;
 /** Runs between the look at the settings and the write. */
 let meanwhile: () => Promise<void>;
+/** What the look at the settings answers. */
+let wanted: boolean;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
@@ -43,6 +46,7 @@ beforeEach(async () => {
   const [userId = ""] = await signUp((text) => postgres.sql(database, text), ME, ASKER, OTHER);
   viewer = { userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
   meanwhile = async () => {};
+  wanted = true;
   await nothingHidden(pool)(viewer);
 });
 
@@ -51,7 +55,7 @@ function senders() {
   const memberUser = async () => viewer.userId;
   const wants = async () => {
     await meanwhile();
-    return true;
+    return wanted;
   };
   const { tell, untell } = graphNotices({
     log,
@@ -67,12 +71,12 @@ function senders() {
     forget: async () => {},
   });
   const notify = pluginNotices({ memberUser, wants, limit: async () => true, store: permitted(store) });
-  const plugin = (text: string, dedupeKey?: string) =>
+  const plugin = (text: string, dedupeKey?: string, once?: string) =>
     notify(
       ME,
       { name: "hello", title: "Hello" },
       { text, ...(dedupeKey === undefined ? {} : { dedupeKey }) },
-      { allowed: async () => true, version: "1" },
+      { allowed: async () => true, version: "1", ...(once === undefined ? {} : { once }) },
     );
   return { store, tell, untell, community, plugin };
 }
@@ -172,6 +176,73 @@ describe("a request taken back", () => {
     await tell(ME, "friend_request", ASKER);
     await untell(ME, "friend_request", ASKER);
     expect(await reasons()).toEqual(["new_follower"]);
+  });
+});
+
+describe("an event sent with its key", () => {
+  test("is told of once, however long after, and stays dismissed", async () => {
+    const { tell } = senders();
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
+    await later(25);
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
+    expect(await reasons()).toEqual(["new_follower"]);
+    await dismissAll();
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
+    expect(await reasons()).toEqual([]);
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/2#cid");
+    expect(await reasons()).toEqual(["new_follower"]);
+  });
+
+  test("withdrawn late leaves the next request by the same member", async () => {
+    const { tell, untell } = senders();
+    await tell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
+    await untell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
+    await tell(ME, "friend_request", ASKER, "at://asker/ask/2#cid");
+    await untell(ME, "friend_request", ASKER, "at://asker/ask/1#cid");
+    expect(await reasons()).toEqual(["friend_request"]);
+    expect(await unseen()).toBe(1);
+  });
+
+  test("no event has, for its form, is refused aloud and leaves nothing", async () => {
+    const told = memberNotices({
+      memberUser: async () => viewer.userId,
+      settings: { wants: async () => true },
+      store: senders().store,
+    });
+    const spaced = told(ME, { reason: "new_follower", about: ASKER, sourceKey: "with a space" });
+    expect(
+      await spaced.then(
+        () => "told",
+        () => "refused",
+      ),
+    ).toBe("refused");
+    expect(await reasons()).toEqual([]);
+  });
+
+  test("of a hidden plugin stays away once it is shown, under a key of the plugin's own too", async () => {
+    const { plugin } = senders();
+    const choices = createNotificationChoices(pool);
+    wanted = false;
+    await choices.saved(viewer.userId, new Map([["plugin:hello", { show: false, badge: true }]]), []);
+    expect(await plugin("one", undefined, "event/1")).toBe("sent");
+    expect(await plugin("two", "daily", "event/2")).toBe("sent");
+    wanted = true;
+    await choices.saved(viewer.userId, new Map(), []);
+    expect(await plugin("one", undefined, "event/1")).toBe("sent");
+    expect(await plugin("two", "daily", "event/2")).toBe("sent");
+    expect(await list()).toEqual({ entries: [], unseen: 0 });
+  });
+
+  test("while its sender was hidden stays away once they are shown", async () => {
+    const { tell } = senders();
+    wanted = false;
+    const choices = createNotificationChoices(pool);
+    await choices.saved(viewer.userId, new Map([["people", { show: false, badge: true }]]), []);
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
+    wanted = true;
+    await choices.saved(viewer.userId, new Map(), []);
+    await tell(ME, "new_follower", ASKER, "at://asker/follow/1#cid");
+    expect(await list()).toEqual({ entries: [], unseen: 0 });
   });
 });
 

@@ -133,6 +133,7 @@ You can download your messages from the chat page (Download my messages). Your b
 | Plugin data                                                        | Until you remove the plugin or delete your unset.sh account                      |
 | Sealed sign-in tokens                                              | Until your last session ends or you delete your account                          |
 | Notifications                                                      | 30 days                                                                          |
+| Which events you were notified of, so none is repeated             | 30 days                                                                          |
 | Which senders' notifications you hide or keep off the bell         | Until you delete your unset.sh account                                           |
 | Chat account                                                       | Until you delete your unset.sh account                                           |
 | Chat sessions                                                      | 24 hours from sign-in                                                            |
@@ -177,3 +178,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-22: Added the short-lived note that work on your account is under way, such as saving your page. Not reviewed by a lawyer.
 - 2026-12-22: Added our copy of which notifications you hide, which we keep so that they stay hidden while your server is away. Not reviewed by a lawyer.
 - 2026-12-23: Added what we keep after you delete your account when someone had removed or blocked you and their sign-in server has not taken it yet. Not reviewed by a lawyer.
+- 2026-12-23: Added the 30-day note of which events you were notified of, so that none is repeated. Not reviewed by a lawyer.

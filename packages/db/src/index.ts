@@ -11,6 +11,7 @@ export {
   notification,
   notificationAccountSeen,
   notificationChoices,
+  notificationEvent,
   notificationSessionSeen,
   oauthSession,
   oauthState,

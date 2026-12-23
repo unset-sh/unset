@@ -78,6 +78,12 @@ export type Notification = {
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
   /**
+   * The event itself: the same each time it is delivered, and no other event's, such as a record's address and CID or a
+   * host's request id. The member is told of it once in KEEP_DAYS, whatever they did with the entry. Only a digest of
+   * it is kept. 1 to 1024 printable ASCII, no spaces.
+   */
+  readonly sourceKey?: string;
+  /**
    * Only a browser signed in before the entry was sent may see or open it, so the new sign-in cannot clear the alert
    * elsewhere.
    */
@@ -88,11 +94,9 @@ export type Notification = {
   readonly text?: string;
   /**
    * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
-   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it, unless `once` is true.
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
    */
   readonly plugin?: string;
-  /** With `plugin` and `dedupeKey` only: an entry sent before under the key stays as it is, and this one is dropped. */
-  readonly once?: boolean;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
   /** The community a community's entry is about, which its page is opened by: a name can become another's. */
@@ -152,6 +156,9 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
     return { ok: false, error: "notification_invalid" };
   }
   if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (!fits(notification.sourceKey, 1024)) {
     return { ok: false, error: "notification_invalid" };
   }
   if (

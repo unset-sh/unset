@@ -93,6 +93,27 @@ registration lasts as long as its sync credential; the host's first notice after
 as a change, and the next read registers again. Without `SPACE_NOTIFY_KEY`, a change made in another app is read within
 the hour.
 
+## One event, one notice
+
+An event can be delivered more than once: a job runs again, or a record is read again. A sender that can name the event
+gives its notice a `sourceKey`, the same each time and no other event's, such as `<record address>#<CID>`. The member is
+then told of it once, whatever they did with the entry. `app.notification_event` keeps a digest of the key for 30 days.
+
+| The event                                        | What the member sees                                                       |
+| ------------------------------------------------ | -------------------------------------------------------------------------- |
+| Arrives again: seen, dismissed or a day later    | Nothing new                                                                |
+| Arrives while its sender is hidden               | Nothing, also once the sender is shown again                               |
+| Is another one from the same person within a day | The day's entry stands for both                                            |
+| Is taken back                                    | Its entry goes, unless the entry stands for another event that still holds |
+| Is taken back before it arrives                  | Nothing, also when it arrives later                                        |
+| Is a plugin's, over the plugin's hourly limit    | Nothing yet; it was not told, so it is when it comes again                 |
+
+A plugin's notice for an event is known by its place among that run's notices, so running the event again repeats none.
+Its own `dedupeKey` still replaces an earlier entry when a new event says something new.
+
+A notice without a `sourceKey` keeps only the limits: one entry a day for each person or community, and taking it back
+takes every entry of that kind by that person. Follows, friend requests and community notices are sent that way today.
+
 ## Routes
 
 | Route                             | Needs                            | Does                                                                                                                                            |

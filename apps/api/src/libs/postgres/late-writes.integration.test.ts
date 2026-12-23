@@ -122,6 +122,18 @@ const WRITES: readonly Write[] = [
     before: noticeOf,
     write: seen,
   },
+  {
+    name: "an event the member was told of",
+    into: "app.notification_event.user_id",
+    write: (pool, userId) =>
+      createNotificationStore(pool).insert(userId, { reason: "new_follower", about: OTHER, sourceKey: "a" }, undefined),
+  },
+  {
+    name: "an event taken back",
+    into: "app.notification_event.about",
+    write: async (pool) =>
+      createNotificationStore(pool).retract((await signUp(admin, OTHER))[0] ?? "", "friend_request", DID, [], "a"),
+  },
   { name: "what the account has seen", into: "app.notification_account_seen.user_id", before: noticeOf, write: seen },
   ...(
     [
