@@ -28,6 +28,7 @@ configMapGenerator:
   - { name: web, envs: [web.env] }
   - { name: pds, envs: [pds.env] }
   - { name: ozone, envs: [ozone.env] }
+  - { name: group-host, envs: [group-host.env] }
   - name: tap
     literals:
       - TAP_DATABASE_URL=sqlite:///data/tap.db

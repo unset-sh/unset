@@ -222,7 +222,7 @@ phase config
 stop_other member-locks locks
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
-  statefulset/tap deployment/indexer deployment/ozone
+  statefulset/tap deployment/indexer deployment/ozone statefulset/group-host deployment/group-host-console
 # A copy that is replaced still finishes its requests, which a rollout does not wait for. OpenFGA goes after the last one.
 # Its database, its role and its values in `material` stay (README, Take OpenFGA away).
 if [[ -n $leaving ]]; then

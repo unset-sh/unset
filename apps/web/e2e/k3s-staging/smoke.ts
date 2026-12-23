@@ -46,7 +46,9 @@ async function openBrowser(): Promise<Browser> {
     NODE,
     kubectl("get", "configmap", "public-keys", "-o", "jsonpath={.data.edge-ca\\.crt}"),
   );
-  const names = ["k3s.unset.sh", "k3s.unset.ac", "*.k3s.unset.name"].map((name) => `MAP ${name} ${NODE}`);
+  const names = ["k3s.unset.sh", "k3s.unset.ac", "*.k3s.unset.name", "groups.k3s.unset.ac"].map(
+    (name) => `MAP ${name} ${NODE}`,
+  );
   return chromium.launch({
     ...(process.env["BROWSER"] === undefined ? {} : { executablePath: process.env["BROWSER"] }),
     args: [`--host-resolver-rules=${names.join(", ")}`, `--ignore-certificate-errors-spki-list=${key}`],
@@ -230,6 +232,16 @@ try {
   await report(visitor, session["did"] ?? "");
   expect(reporters(session["did"] ?? "")).toEqual([UNSET, UNSET]);
   done("a member's report and a visitor's reached the moderators");
+
+  // It runs; founding a community waits for public names (README, Before the names are public).
+  const groups = await (await browser.newContext()).newPage();
+  await groups.goto("https://groups.k3s.unset.ac/");
+  const discovery = await groups.evaluate(async () => {
+    const response = await fetch("/.well-known/oauth-authorization-server");
+    return (await response.json()) as { issuer: string };
+  });
+  expect(discovery.issuer).toBe("https://groups.k3s.unset.ac");
+  done("the group host and its console answer at their own name");
 
   // The package comes from the object store, runs in the plugin runner, and reads the profile back through the API.
   await again.goto(`${WEB}/settings/plugins`);

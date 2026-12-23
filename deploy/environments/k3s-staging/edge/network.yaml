@@ -57,6 +57,22 @@ spec:
             podSelector: { matchLabels: { app: plc } },
           },
         ]
+    - ports: [{ port: 2600 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: group-host } },
+          },
+        ]
+    - ports: [{ port: 2601 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset } },
+            podSelector: { matchLabels: { app: group-host-console } },
+          },
+        ]
     - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
       to:
         [

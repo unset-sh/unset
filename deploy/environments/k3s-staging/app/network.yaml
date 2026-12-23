@@ -9,6 +9,7 @@
 #   web-edge     the edge alone to web
 #   pds-api      api, pds, tap and ozone to the edge's internal listener
 #   moderation   api, pds and the edge to ozone, and ozone to pds and plc
+#   groups       the edge to group-host and its console, the console to group-host, and that to plc
 #   egress       none
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -153,6 +154,68 @@ spec:
   egress:
     - ports: [{ port: 5432 }]
       to: [{ podSelector: { matchLabels: { cnpg.io/cluster: postgres } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+# It reads members' PDSs and the site at public addresses only, by a guard of its own, so communities wait for the day
+# the names have some (public-egress.yaml).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: group-host
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: group-host } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2600 }]
+      from: [{ podSelector: { matchLabels: { app: group-host-console } } }]
+    - ports: [{ port: 2600 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 2582 }]
+      to: [{ podSelector: { matchLabels: { app: plc } } }]
+    - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
+      to:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } },
+            podSelector: { matchLabels: { k8s-app: kube-dns } },
+          },
+        ]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: group-host-console
+  labels: { unset.sh/phase: config }
+spec:
+  podSelector: { matchLabels: { app: group-host-console } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - ports: [{ port: 2601 }]
+      from:
+        [
+          {
+            namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: unset-edge } },
+            podSelector: { matchLabels: { app: traefik } },
+          },
+        ]
+  egress:
+    - ports: [{ port: 2600 }]
+      to: [{ podSelector: { matchLabels: { app: group-host } } }]
     - ports: [{ port: 53, protocol: UDP }, { port: 53 }]
       to:
         [
@@ -316,6 +379,7 @@ spec:
         - podSelector: { matchLabels: { app: api } }
         - podSelector: { matchLabels: { app: tap } }
         - podSelector: { matchLabels: { app: ozone } }
+        - podSelector: { matchLabels: { app: group-host } }
     - ports: [{ port: 2582 }]
       from:
         [

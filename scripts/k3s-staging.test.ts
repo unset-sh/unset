@@ -1,6 +1,7 @@
 // The K3s environment's manifests (deploy/environments/k3s-staging) keep Compose's hardening and networks. They are
 // read as files, because CI has no kubectl to render them; the app namespace's `restricted` policy and network-test.sh
 // check the running pods.
+import { BlockList } from "node:net";
 import { expect, test } from "bun:test";
 import { Glob, YAML } from "bun";
 
@@ -21,7 +22,7 @@ type Pod = {
 };
 type Manifest = {
   kind: string;
-  metadata: { name: string };
+  metadata: { name: string; namespace?: string };
   spec: {
     replicas?: number;
     ingress?: Rule[];
@@ -127,6 +128,33 @@ test("the network is closed unless a rule opens it, and no rule opens it to ever
       metadata.name,
     ).toBe(true);
   }
+});
+
+test("the way to the internet waits for its day, and opens no private address", async () => {
+  const [rule, ...others] = await read("deploy/environments/k3s-staging/public-egress.yaml");
+  expect(others).toEqual([]);
+  // Applied by hand only: no phase, no list of resources and no script names it but the one that tests it.
+  expect(rule?.metadata).toEqual({ name: "public-egress", namespace: "unset" });
+  const scripts = [...new Glob("deploy/environments/k3s-staging/{*.sh,app/*.yaml,edge/*.yaml}").scanSync(root)];
+  for (const path of scripts)
+    expect(await Bun.file(root + path).text(), path).not.toMatch(/apply.*public-egress|- .*public-egress\.yaml/);
+  const [way, ...more] = rule?.spec.egress ?? [];
+  expect(more).toEqual([]);
+  expect(way?.ports).toEqual([{ port: 443 }]);
+  const [to] = way?.to as { ipBlock: { cidr: string; except: string[] } }[];
+  const closed = new BlockList();
+  for (const range of to?.ipBlock.except ?? []) {
+    const [net = "", bits] = range.split("/");
+    closed.addSubnet(net, Number(bits));
+  }
+  // The edges of each range a home network, the cluster (10.42 and 10.43) or a cloud's metadata can have.
+  for (const address of [
+    ...["10.0.0.0", "10.42.0.1", "10.43.0.1", "10.255.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0"],
+    ...["192.168.255.255", "100.64.0.0", "100.127.255.255", "169.254.169.254", "127.0.0.1", "0.0.0.0", "224.0.0.1"],
+  ])
+    expect(closed.check(address), address).toBe(true);
+  for (const address of ["1.1.1.1", "172.15.255.255", "172.32.0.0", "100.63.255.255", "192.167.255.255"])
+    expect(closed.check(address), address).toBe(false);
 });
 
 test("while OpenFGA leaves, only the API reaches it and only it is let into Postgres beside the rest", async () => {

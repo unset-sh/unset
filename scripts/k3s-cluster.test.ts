@@ -146,6 +146,7 @@ const SCRIPTS = [
   "compare-openfga.sh",
   "secrets.sh",
   "network-test.sh",
+  "public-egress-test.sh",
   "exposure-test.sh",
   "postgres-log-test.sh",
 ];

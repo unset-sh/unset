@@ -70,6 +70,22 @@ http:
       rule: Host(`ozone.k3s.unset.ac`)
       middlewares: [ozone-headers]
       service: ozone
+    # The group host's protocol paths, and its console for the rest, as on staging (../../staging/traefik/groups.yaml).
+    group-host:
+      entryPoints: [websecure]
+      rule: Host(`groups.k3s.unset.ac`) && (PathPrefix(`/xrpc/`) || PathPrefix(`/oauth/`) || PathPrefix(`/.well-known/`) || PathPrefix(`/img/`))
+      middlewares: [pds-headers]
+      service: group-host
+    group-host-console:
+      entryPoints: [websecure]
+      rule: Host(`groups.k3s.unset.ac`)
+      middlewares: [pds-headers]
+      service: group-host-console
+    group-handles:
+      entryPoints: [websecure]
+      rule: HostRegexp(`^[a-z0-9-]+\.c\.k3s\.unset\.name$`)
+      middlewares: [pds-headers]
+      service: group-host
     # Without these the PDS confirms no registration, and nobody's inbox is read (apps/api/src/shared/ingestion/space-notify.ts).
     space-notify:
       entryPoints: [internal]
@@ -108,4 +124,7 @@ http:
     web: { loadBalancer: { servers: [{ url: "http://web.unset.svc.cluster.local:3000" }] } }
     pds: { loadBalancer: { servers: [{ url: "http://pds.unset.svc.cluster.local:2583" }] } }
     ozone: { loadBalancer: { servers: [{ url: "http://ozone.unset.svc.cluster.local:3000" }] } }
+    group-host: { loadBalancer: { servers: [{ url: "http://group-host.unset.svc.cluster.local:2600" }] } }
+    group-host-console:
+      { loadBalancer: { servers: [{ url: "http://group-host-console.unset.svc.cluster.local:2601" }] } }
     plc: { loadBalancer: { servers: [{ url: "http://plc.unset.svc.cluster.local:2582" }] } }

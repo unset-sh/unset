@@ -9,8 +9,10 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse, the group host, search, the simulated testers, and mail to the outside.
+- **Left out:** chat, Synapse, search, the simulated testers, and mail to the outside.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
+- **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
+  told of it until [the names have some](#before-the-names-are-public).
 - **No backup outside the cluster.** Losing the cluster loses its data.
 - **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
 
@@ -39,6 +41,9 @@ flowchart LR
   api -->|reports, labels on pictures| ozone[Ozone]
   edge -->|moderators sign in, reports from PDSs| ozone
   ozone --> ozonedb[(Ozone Postgres)]
+  edge -->|protocol paths, community handles| groups[Group host]
+  edge -->|other paths| console[Group host console]
+  console --> groups
 ```
 
 The second shows what runs without a request, and how identity is resolved.
@@ -54,6 +59,7 @@ flowchart LR
   edge -->|changes in spaces, cluster only| web[Web x2]
   plc --> plcdb[(PLC Postgres)]
   ozone[Ozone] -->|account documents| plc
+  groups[Group host] -->|registers communities| plc
   ozone -->|takedowns, repositories| pds
   ozone -->|unset's own identity, cluster only| edge
   api[API x2] -->|account documents| plc
@@ -103,19 +109,20 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 
 ## Files
 
-| File                                      | What it is                                                                                     |
-| ----------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| `app/`, `edge/`                           | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
-| `cluster-dns.yaml`                        | The environment's names, for the cluster's own pods                                            |
-| `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
-| `secrets.sh`                              | Makes the missing secrets, by way of a private temporary folder on your machine                |
-| `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
-| `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
-| `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
-| `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
-| `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
-| `postgres-log-test.sh`                    | Shows that slow and refused statements stay out of the database logs                           |
-| `local/`                                  | Not in Git: the cluster's identity, the releases and the rendered manifests                    |
+| File                                          | What it is                                                                                         |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `app/`, `edge/`                               | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml`     |
+| `cluster-dns.yaml`                            | The environment's names, for the cluster's own pods                                                |
+| `builder/`, `images.sh`                       | Builds the images of a commit inside the cluster and serves them there                             |
+| `secrets.sh`                                  | Makes the missing secrets, by way of a private temporary folder on your machine                    |
+| `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
+| `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
+| `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
+| `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
+| `public-egress.yaml`, `public-egress-test.sh` | Not applied: a way to the internet for four services, and the check of it                          |
+| `exposure-test.sh`                            | Shows which of the nodes' ports answer from where it runs                                          |
+| `postgres-log-test.sh`                        | Shows that slow and refused statements stay out of the database logs                               |
+| `local/`                                      | Not in Git: the cluster's identity, the releases and the rendered manifests                        |
 
 ## Before you start
 
@@ -242,13 +249,13 @@ at most; older files are in `/var/log/pods` on the node. A backup of a node's sy
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
 the PDS until it shows on the page. It also sends the one picture on staging's list of known abuse, which is synthetic, and
-a report as a member and as a visitor, and asks Ozone whether each arrived. It leaves the member, a second account and
+a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers. It leaves the member, a second account and
 three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
 
 ## Open it
 
-None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac`, `ozone.k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
+None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac`, `ozone.k3s.unset.ac`, `groups.k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
 on the client, and give it the environment's CA:
 
 ```sh
@@ -258,6 +265,32 @@ curl --cacert local/edge-ca.crt --resolve k3s.unset.sh:443:<a node> https://k3s.
 
 The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops in Mailpit:
 `./cluster.sh kubectl -n unset port-forward deploy/mailpit 8025`.
+
+## Before the names are public
+
+Today no pod can open a connection to the internet, and communities do not work: the group host accepts public addresses and
+publicly trusted certificates only, for the site's documents and members' PDSs alike, and has no setting for others. On
+the day this environment gets public names and certificates, and only if the owner has agreed to the first step:
+
+1. Read `public-egress.yaml` and apply it by hand: `./cluster.sh kubectl apply -f public-egress.yaml`. It opens https to public
+   addresses for the API, the PDS, Ozone and the group host, the services that have it on Compose, and to no private one.
+2. Prove it: `./public-egress-test.sh <router>:<port> <another machine>:<port> <the network's own public address>:<port>`. If
+   a line says `WRONG`, take the rule away again: `./cluster.sh kubectl -n unset delete networkpolicy public-egress`.
+3. Remove `PDS_DISABLE_SSRF_PROTECTION` and `OZONE_DEV_MODE`: with a way out, the network rules no longer stand in for them.
+4. Set `GROUP_HOST_URL=https://groups.k3s.unset.ac` in `app/api.env`, or the name it has by then, and deploy.
+5. Before anyone else is let in, go through this list with made-up members. Stop at the first that fails.
+
+| #   | Do this                                                            | Expect                                                                               |
+| --- | ------------------------------------------------------------------ | ------------------------------------------------------------------------------------ |
+| 1   | Member A founds a community                                        | It gets a handle under the community domain, and A is its admin                      |
+| 2   | Open that handle's `/.well-known/atproto-did`                      | The community's DID, also from outside the network                                   |
+| 3   | A tries to found another straight at the group host, without unset | Refused: only unset admits founders                                                  |
+| 4   | Member B joins an open community, then leaves                      | B is in the member list, then not                                                    |
+| 5   | B asks to join one that admits by request, and A lets B in         | B reads nothing for members before, and does after                                   |
+| 6   | A adds a card and a picture to the community's page and saves      | A visitor sees both, and the picture loads                                           |
+| 7   | A makes a tab for members only                                     | B sees it; a visitor and a member of another community do not, by its address either |
+| 8   | A removes B, and B reloads the open tab                            | B reads nothing of it on the next request                                            |
+| 9   | Restart `statefulset/group-host` and open the page again           | The page, its members and its picture are as before                                  |
 
 ## Differences from Compose
 
