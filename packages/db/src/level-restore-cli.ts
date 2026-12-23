@@ -27,6 +27,9 @@ export const holdLevels = async (restored: SQL, newest: SQL): Promise<{ readonly
               FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
              WHERE NOT EXISTS (SELECT 1 FROM app.account_leaving g WHERE g.did = m.did)) AS page
      WHERE level <> 'public'`) as { rows: unknown }[];
+  const known = (await newest`
+    SELECT coalesce(jsonb_agg(did), '[]') AS rows
+      FROM (SELECT did FROM app.member UNION SELECT did FROM app.account_leaving) AS each`) as { rows: unknown }[];
   return await restored.begin(async (tx) => {
     await tx`
       INSERT INTO app.page_narrowing AS held
@@ -43,6 +46,15 @@ export const holdLevels = async (restored: SQL, newest: SQL): Promise<{ readonly
       ON CONFLICT (did, card) DO UPDATE
         SET level = excluded.level, own_level = NULL, state = 'conflict', version = pg_catalog.gen_random_uuid()
         WHERE held.state = 'finished'`;
+    // Whom `newest` never knew, as on a new server, is held by the level the backup has for them.
+    await tx`
+      INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+      SELECT m.did, '', CASE WHEN l.verified THEN l.visibility ELSE 'owner-only' END, 'conflict', now()
+        FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+       WHERE (l.verified AND l.visibility = 'public') IS NOT TRUE
+         AND NOT EXISTS (SELECT 1 FROM app.account_leaving g WHERE g.did = m.did)
+         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(${known[0]?.rows}::jsonb) AS k(did) WHERE k.did = m.did)
+      ON CONFLICT (did, card) DO NOTHING`;
     await tx`UPDATE app.profile_level SET verified = false WHERE verified`;
     const [held] = (await tx`
       SELECT count(*)::int AS pages FROM app.page_narrowing WHERE card = '' AND state <> 'finished'`) as {

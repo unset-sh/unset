@@ -71,6 +71,13 @@ test("what a member closed since keeps its older versions hidden, and what they 
   ]);
 });
 
+test("a member the newer database never knew keeps the restored level, as on a new server", async () => {
+  await replaced.admin.unsafe(`DELETE FROM app.profile_level; DELETE FROM auth."user"`);
+  await restored.admin.unsafe(`UPDATE app.profile_level SET visibility = 'signed-in' WHERE did = '${CLOSED}'`);
+  expect(await holdLevels(restored.admin, replaced.admin)).toEqual({ pages: 1 });
+  expect(await held()).toEqual([{ did: CLOSED, card: "", level: "signed-in", state: "conflict", rev: null }]);
+});
+
 test("with no other database, the restored one's own levels hold, as the PDS may be of an earlier moment", async () => {
   await restored.admin.unsafe(`UPDATE app.profile_level SET visibility = 'signed-in' WHERE did = '${CLOSED}'`);
   expect(await holdLevels(restored.admin, restored.admin)).toEqual({ pages: 1 });
