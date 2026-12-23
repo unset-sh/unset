@@ -221,7 +221,9 @@ it, nothing is requested from that site.
 - **Consent that lapses.** At startup and once an hour the API settles every consent with the plugins Core approved
   (`apps/api/src/modules/plugins/consents.ts`). An operation the plugin stopped asking for leaves the consent, so a later
   version that asks again is given it only by the member. A plugin that is no longer approved is marked: when it comes
-  back it is off until the member adds it again, and what it stored is kept for it. While a package cannot be read
+  back it is off until the member adds it again, and what it stored is kept for it. Where either takes storing away, the
+  same pass has the member's data server refuse what the plugin was still storing. A server that is away is told at a later
+  pass, for a day at most (`plugin_installation.writes_ending`); no write lasts that long. While a package cannot be read
   nothing is marked. After a restored backup every installation is marked the same way and every plugin is switched
   off for everyone (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since,
   or an approval withdrawn since. That holds for a plugin the backup knows nothing of as well: the restore

@@ -196,7 +196,14 @@ export function wirePlugins(
   return {
     plugins,
     /** Settles members' consents with the plugins Core offers; undefined where none are named. */
-    settleConsents: offered && createConsentUpkeep(() => offered.catalog.approved(), pluginInstallations),
+    settleConsents:
+      offered &&
+      createConsentUpkeep(
+        () => offered.catalog.approved(),
+        pluginInstallations,
+        // Where sign-in asks for no plugin space, nothing was written to one.
+        async (did, plugin) => spaceValues?.endWrites(did, plugin),
+      ),
     /** What plugins stored, whether or not they can run. */
     storedValues: createStoredValues({
       store: pluginInstallations,

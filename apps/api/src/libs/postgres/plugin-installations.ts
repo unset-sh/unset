@@ -8,8 +8,12 @@ import { pluginInstallation } from "@unset-sh/db/schema";
 import { isOperation } from "@unset-sh/plugin-contract";
 import type { HeldInstallations, InstallationState, InstallationStore } from "../../modules/plugins/broker.ts";
 import type { ConsentStore } from "../../modules/plugins/contracts.ts";
+import { parseDid } from "../../shared/identity/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
+
+/** What a plugin needs to store values, as the JSON array that `@>` looks for. */
+const STORING = sql`'["sh.unset.plugin.storage.write"]'::jsonb`;
 
 type Row = { plugin: string; enabled: boolean; operations: string[]; author: string | null; ask_again: boolean };
 
@@ -105,6 +109,7 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
         UPDATE app.plugin_installation AS held
            SET operations = (SELECT coalesce(jsonb_agg(operation), '[]') FROM jsonb_array_elements(held.operations) AS operation
                               WHERE ${asked}::text::jsonb @> operation),
+               writes_ending = writes_ending OR (operations @> ${STORING} AND NOT ${asked}::text::jsonb @> ${STORING}),
                updated_at = now()
          WHERE plugin = ${name} AND author = ${author} AND NOT ${asked}::text::jsonb @> operations
         RETURNING 1`);
@@ -114,12 +119,38 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
       signal?.throwIfAborted();
       const list = JSON.stringify(approved.map(({ author, name }) => ({ author, name })));
       const changed = await db.execute(sql`
-        UPDATE app.plugin_installation AS held SET ask_again = true, updated_at = now()
+        UPDATE app.plugin_installation AS held
+           SET ask_again = true, writes_ending = writes_ending OR (operations @> ${STORING} AND author IS NOT NULL),
+               updated_at = now()
          WHERE NOT ask_again AND NOT EXISTS (
            SELECT 1 FROM jsonb_to_recordset(${list}::text::jsonb) AS approved(author text, name text)
             WHERE approved.author = held.author AND approved.name = held.plugin)
         RETURNING 1`);
       return changed.length;
+    },
+    async writesToEnd(signal) {
+      signal?.throwIfAborted();
+      const rows = await db.execute<{ did: string; author: string; name: string; version: string }>(sql`
+        SELECT did, author, plugin AS name, extract(epoch FROM updated_at)::text AS version FROM app.plugin_installation
+         WHERE writes_ending AND author IS NOT NULL AND updated_at > now() - interval '1 day'
+         ORDER BY updated_at, did, plugin`);
+      return rows.flatMap(({ did, ...row }) => {
+        const member = parseDid(did);
+        return member === null ? [] : [{ did: member, ...row }];
+      });
+    },
+    // The time stays: it is the version, and a run that still may would lose its installation with it.
+    async writesEnded({ did, name, version }) {
+      await db
+        .update(pluginInstallation)
+        .set({ writesEnding: false })
+        .where(
+          and(
+            eq(pluginInstallation.did, did),
+            eq(pluginInstallation.plugin, name),
+            sql`extract(epoch FROM ${pluginInstallation.updatedAt})::text = ${version}`,
+          ),
+        );
     },
   };
 }
