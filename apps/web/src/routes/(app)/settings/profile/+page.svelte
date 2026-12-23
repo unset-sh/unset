@@ -94,6 +94,7 @@
       {/if}
       <form
         method="POST"
+        autocomplete="off"
         action={asOpened("")}
         id="profile-form"
         bind:this={profileForm}
@@ -115,7 +116,7 @@
               value={form?.values?.displayName ?? opened.current?.displayName ?? ""}
               maxlength={PROFILE_LIMITS.displayName.units}
               {@attach field === "displayName" ? focus : undefined}
-              autocomplete="nickname"
+              autocomplete="off"
               aria-invalid={nameError !== null ? true : undefined}
               aria-describedby={nameError !== null ? "name-hint name-error" : "name-hint"}
             />

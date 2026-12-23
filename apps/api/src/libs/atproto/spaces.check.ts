@@ -16,7 +16,7 @@ import {
 } from "./pds/space-repo.ts";
 import { newAccount as newTestAccount, identity, pdsCall } from "./accounts.check.ts";
 import { createSpaceReader } from "./space-reader.ts";
-import { context, findSpace, type Json, SPACE_POLICIES, type SpaceType, xrpc } from "./pds/space-client.ts";
+import { applyWrites, context, createSpace, findSpace, SPACE_POLICIES, type SpaceType } from "./pds/space-client.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
 const NOTE = "sh.unset.test.note";
@@ -25,7 +25,7 @@ const newAccount = async (): Promise<Did> => (await newTestAccount()).did;
 const own = createPrivateRecords(pdsCall);
 const lists = createMemberLists(pdsCall, { warn: () => undefined });
 const foreign = createForeignSpaceWrites(pdsCall);
-/** A new reader each time: the reader holds a space credential for ten seconds, and a check must not ride on it. */
+/** A new reader each time, as each request has: a reader keeps the credential the host gave it. */
 const reader = () => createSpaceReader({ pdsCall, fetch: (input, init) => fetch(input, init), identity });
 const note = (text: string) => ({ $type: NOTE, text, createdAt: new Date().toISOString() });
 
@@ -48,10 +48,7 @@ test("the private space refuses a whole batch that deletes a record that is gone
     pdsCall(
       context(),
       owner,
-      async (agent) =>
-        xrpc(agent, "com.atproto.space.applyWrites", {
-          body: { space: await findSpace(agent, owner), repo: owner, writes },
-        }),
+      async (_agent, client) => applyWrites(client, (await findSpace(client, owner)) ?? "", writes),
       { idempotent: false },
     );
   const write = (op: string, rkey: string, text?: string) => ({
@@ -115,22 +112,25 @@ test("the inbox takes a record from anyone, lists its writers to the owner only,
 }, 60_000);
 
 const PRIVATE = "sh.unset.space.private";
-const create = (did: Did, type: SpaceType, key: Json) =>
+const create = (did: Did, type: SpaceType, key: { readonly skey?: string }) =>
   pdsCall(
     context(),
     did,
-    (agent) =>
-      xrpc(agent, "com.atproto.space.createSpace", { body: { spaceType: type, ...key, policy: SPACE_POLICIES[type] } }),
+    (_agent, client) => createSpace(client, { spaceType: type, ...key, policy: SPACE_POLICIES[type] }),
     { idempotent: false },
   );
 const spacesOf = async (did: Did, spaceType: SpaceType) => {
   const listed = await pdsCall(
     context(),
     did,
-    (agent) => xrpc(agent, "com.atproto.space.listSpaces", { query: { spaceType, spaceDid: did } }),
+    async (agent) => {
+      const query = new URLSearchParams({ spaceType, spaceDid: did });
+      const answer = await agent.fetchHandler(`/xrpc/com.atproto.space.listSpaces?${query.toString()}`, {});
+      return (await answer.json()) as { spaces: { space: string }[] };
+    },
     { idempotent: true },
   );
-  return listed.kind === "ok" ? (listed.value.spaces as { space: string }[]).map(({ space }) => space) : listed;
+  return listed.kind === "ok" ? listed.value.spaces.map(({ space }) => space) : listed;
 };
 
 test("first writes at once share one space, and a create that comes late makes no second one", async () => {

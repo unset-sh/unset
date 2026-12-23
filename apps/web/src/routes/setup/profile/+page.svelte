@@ -50,7 +50,7 @@
       <AvatarPicker chosen={data.profile.avatar !== undefined} version={data.profile.cid} />
     </div>
   {/if}
-  <form method="POST" action={asOpened("")} id="profile-form" oninput={() => (edited = true)}>
+  <form method="POST" autocomplete="off" action={asOpened("")} id="profile-form" oninput={() => (edited = true)}>
     <input type="hidden" name="displayNameWas" value={opened.current?.displayName ?? ""} />
     <input type="hidden" name="descriptionWas" value={opened.current?.description ?? ""} />
     {#if opened.current !== null && opened.current.cid !== null}
@@ -68,7 +68,7 @@
           value={form?.values?.displayName ?? opened.current?.displayName ?? ""}
           maxlength={PROFILE_LIMITS.displayName.units}
           {@attach nameError !== null ? focus : undefined}
-          autocomplete="nickname"
+          autocomplete="off"
           aria-invalid={nameError !== null ? true : undefined}
           aria-describedby={nameError !== null ? "name-error" : undefined}
         />

@@ -60,7 +60,7 @@
     {/if}
     <div class="flex flex-wrap items-center gap-2">
       {#if choice !== "never"}
-        <form method="POST" action={asOpened(outsideAction(page.url.search))} onsubmit={load}>
+        <form method="POST" autocomplete="off" action={asOpened(outsideAction(page.url.search))} onsubmit={load}>
           <input type="hidden" name="address" value={address} />
           <Button type="submit">Load</Button>
         </form>
