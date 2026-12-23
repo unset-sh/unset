@@ -21,6 +21,11 @@ describe("route policy table", () => {
     expect(policyOf("/(app)/nowhere")).toBeUndefined();
   });
 
+  test("a page that runs SvelteKit's client reads the session, so its data is refused to another member's window", () => {
+    const open = Object.entries(ROUTES).filter(([, policy]) => policy.group === "app" && !("session" in policy));
+    expect(open).toEqual([]);
+  });
+
   test("a member's post names whose window it came from, except where the wrong account changes nothing that matters", () => {
     const exempt = {
       "/": "keeps the theme in this browser alone",

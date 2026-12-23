@@ -20,7 +20,7 @@ import { startTestPostgres, type TestPostgres } from "../postgres/test-database.
 import { agentOf, newAccount } from "./accounts.check.ts";
 import { createCardRepo } from "./pds/card-repo.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
-import { context, findSpace, xrpc } from "./pds/space-client.ts";
+import { applyWrites, context, findSpace } from "./pds/space-client.ts";
 import { createMemberRecordsCleanup, createSpaceCardRepo, spaceWrite } from "./pds/space-repo.ts";
 import { memberClient } from "./pds/repo-client.ts";
 
@@ -183,16 +183,13 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     },
     stores,
     audiences,
-    space: () => findSpace(agent, did),
+    space: () => findSpace(memberClient(agent, did), did),
     erase: () => createMemberRecordsCleanup(pdsCall)(did),
     olderImage: (writes: Writes) =>
       pdsCall(
         context(),
         did,
-        async (each: Agent) =>
-          xrpc(each, SPACE_BATCH, {
-            body: { space: await findSpace(each, did), repo: did, writes: writes.map(spaceWrite) },
-          }),
+        async (_agent, each) => applyWrites(each, (await findSpace(each, did)) ?? "", writes.map(spaceWrite)),
         { idempotent: false },
       ),
   };

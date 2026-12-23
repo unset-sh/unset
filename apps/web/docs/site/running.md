@@ -369,13 +369,20 @@ Each form or upload that publishes, deletes, or changes who sees or may do somet
 was drawn for (`src/lib/shell/opened-for.ts` `asOpened`), and its route's policy says `openedFor`. The gate compares the
 two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a missing name
 with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. A window keeps the member it was
-opened for as long as its document lives (`openFor`, called by the root layout): the page's data may be read again after
-the switch, for the new member, while a form still holds the first one's words. Every sign-in and sign-out loads a new
+opened for as long as its document lives (`openFor`, called by the root layout). Every sign-in and sign-out loads a new
 document. Signing in to the page's own account again lets the same window save. The terms are agreed to only by the
 member they were shown to. A form drawn for a visitor, such as a report, names nobody and is refused once somebody
 signed in; one drawn for a member and sent after they signed out goes to `/login`, never on as a visitor's. A new route
 that takes a member's post must set `openedFor`, or be listed with its reason in `src/lib/server/http/routes.test.ts`.
 This guards against a mix-up, not an attack: backend still authorises every operation by the session.
+
+The same holds for what a window's scripts read. SvelteKit reads a page's data again while the page stays open, so the
+root's client wraps `window.fetch` (`src/lib/shell/window-reads.svelte.ts`) and every read says whom the window was
+opened for (`x-opened-for`: a DID, or `visitor`). The gate answers 409 `account.changed` when another member is signed
+in, before anything of theirs is read. A refused read of the page on screen leaves its data and typed words as they are,
+and a notice above the page asks for a reload; it goes once the window's own member is signed in again. A link followed
+then opens a new document, which is the new member's. A window left open since before this check sends no header and is
+let through.
 
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
