@@ -1,13 +1,16 @@
 // The profile page rendered in the DOM. A failed follow, friend, block or mute
 // is written into the status line that is always on the page, so a screen reader reads it out; a region inserted
 // already filled often is not.
-import { render, screen } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
-vi.mock("$app/state", () => ({
-  page: { url: new URL("https://unset.test/@ada.example.com") },
-}));
+const state = vi.hoisted(() => ({ url: new URL("https://unset.test/@ada.example.com") }));
+vi.mock("$app/state", () => ({ page: state }));
+afterEach(() => {
+  state.url = new URL("https://unset.test/@ada.example.com");
+  vi.unstubAllGlobals();
+});
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const data = {
@@ -83,4 +86,25 @@ test("only the owner reads how many of their cards could not be shown", () => {
   expect(shown({ own: true, leftOut: 1 })).toContain("1 card isn't shown here");
   expect(shown({ own: true, leftOut: 0 })).not.toMatch(notice);
   expect(shown({ own: false, leftOut: 2 })).not.toMatch(notice);
+});
+
+test("Share gives the plain profile address, also on a page opened from a bookmark of a protected card", async () => {
+  state.url = new URL("https://unset.test/@ada.example.com?bookmark=3lzy2ji4nxx2k#card-3lzz");
+  const shared: unknown[] = [];
+  vi.stubGlobal("navigator", { share: (what: unknown) => (shared.push(what), Promise.resolve()) });
+  render(Page, { props: { data, form: null } as unknown as Props });
+  await fireEvent.click(await screen.findByRole("button", { name: "Share Ada's page" }));
+  expect(shared).toEqual([{ title: "Ada", url: "https://unset.test/@ada.example.com" }]);
+});
+
+test("the page's bookmark button saves the address the page is read at now, a shared one in its space", () => {
+  const address = `at:space/${DID}/sh.unset.space.friends/self/${DID}/sh.unset.actor.page/self`;
+  const bookmarks = { [address]: { saved: false, key: "3lzy2ji4nxx2k", records: [] } };
+  const { container } = render(Page, {
+    props: { data: { ...data, pageAddress: address, bookmarks }, form: null } as unknown as Props,
+  });
+  expect(screen.getByRole("button", { name: "Bookmark Ada" })).toBeInTheDocument();
+  expect(container.querySelector<HTMLInputElement>('form[action*="/bookmark"] input[name=subject]')?.value).toBe(
+    address,
+  );
 });

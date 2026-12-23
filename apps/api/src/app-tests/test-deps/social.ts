@@ -56,8 +56,8 @@ export const socialDefaults = {
   },
   bookmarks: {
     list: unused("bookmarks.list"),
-    find: unused("bookmarks.find"),
-    add: unused("bookmarks.add"),
-    remove: unused("bookmarks.remove"),
+    matching: unused("bookmarks.matching"),
+    save: unused("bookmarks.save"),
+    unsave: unused("bookmarks.unsave"),
   },
 } satisfies Partial<InternalApiDeps>;

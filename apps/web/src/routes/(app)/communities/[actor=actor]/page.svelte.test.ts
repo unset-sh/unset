@@ -29,6 +29,7 @@ const page = (community: object, more: object = {}) =>
         editing: null,
         editProblem: null,
         standing: null,
+        bookmark: null,
         members: null,
         membersNext: null,
         membersEarlier: false,
@@ -276,7 +277,10 @@ test("cards not saved on one tab are not in the editor of another tab, or of ano
     await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
     const data = { cards: [], tabProblem: null, self: null, editProblem: null, members: null, problem: null };
-    await view.rerender({ data: { ...data, standing, shell: { signedIn: true }, ...elsewhere }, form: null } as never);
+    await view.rerender({
+      data: { bookmark: null, ...data, standing, shell: { signedIn: true }, ...elsewhere },
+      form: null,
+    } as never);
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.queryByText("Unsaved changes.")).toBeNull();
     view.unmount();
@@ -298,7 +302,7 @@ test("a tab's editor still sends as the admin who opened it once another one has
     await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
     await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
     Object.assign(state, { data: { openedFor: ben } });
-    await view.rerender({ data: { ...data, ...rest, self: ben, editing }, form: null } as never);
+    await view.rerender({ data: { bookmark: null, ...data, ...rest, self: ben, editing }, form: null } as never);
     expect(screen.getAllByRole("article")).toHaveLength(2);
     expect(named(view.container.querySelector('form[action*="/save"]'))).toBe(ada);
     view.unmount();

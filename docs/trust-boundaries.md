@@ -68,7 +68,7 @@ readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-
 **What one view asks members' servers.** For a public or signed-in page, in this order: whether the owner blocked the
 viewer; the viewer's own side of the two relationships, once the page may be shown; the audience spaces, side by side;
 and last the owner's private page. That page decides which copies show, so a card another app removed or kept to fewer
-people while the copies were read is not shown. Which spaces are asked follows from the viewer, not from the cards, so
+people while the copies were read is not shown, and one that shows comes with the address it has now. Which spaces are asked follows from the viewer, not from the cards, so
 how long the answer takes does not tell someone that there are cards kept from them: the followers' and friends' spaces
 when the viewer's own side says so, and the space of the people chosen every time, as only the owner's side knows who is
 in it. A viewer the owner blocked is answered as a visitor, after fewer calls. One who measures closely could tell; that

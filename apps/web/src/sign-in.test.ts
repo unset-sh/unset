@@ -161,8 +161,10 @@ const freshState = () => ({
   peopleAsked: [] as string[],
   /** The member's bookmarks: the page or card each names, by its key. */
   bookmarks: new Map<string, string>(),
-  /** Set to refuse a new bookmark as a full list, or to fail every bookmark route. */
-  bookmarksRefuse: null as "bookmarks_full" | "failed" | null,
+  /** Set to refuse a new bookmark as a full list, to answer before the save has landed, or to fail every bookmark route. */
+  /** Saves still on their way to the member's PDS. */
+  lateBookmarks: [] as [string, string][],
+  bookmarksRefuse: null as "bookmarks_full" | "late" | "failed" | null,
   /** The member's friendship with OTHER. */
   friend: "none" as "none" | "pending" | "accepted",
   /** The bytes of each picture `POST /me/images` took, and the drafts kept as pictures. */
@@ -356,21 +358,25 @@ function answer(
   if (method === "GET" && path === "/me/bookmarks") {
     const owner = query.get("owner");
     const subject = query.get("subject");
-    const data = [...state.bookmarks].flatMap(([key, saved]) => {
-      if (subject !== null) return saved === subject ? [{ key, subject: saved }] : [];
-      const card = /^at:\/\/([^/]+)\/sh\.unset\.card\/(.+)$/.exec(saved);
-      return card?.[1] === owner ? [{ key, subject: saved, rkey: card?.[2] }] : [];
-    });
+    const data = [...state.bookmarks]
+      .filter(([, saved]) => (subject === null ? saved.includes(`/${owner}/`) : saved === subject))
+      .map(([key, saved]) => ({ key, subject: saved, records: [{ key, version: `v-${key}` }] }));
     return json(200, { data });
   }
   if (method === "POST" && path === "/me/bookmarks") {
-    if (state.bookmarksRefuse !== null) return problem(409, state.bookmarksRefuse);
-    const key = String(state.bookmarks.size + 1).padStart(32, "k");
-    state.bookmarks.set(key, body.subject ?? "");
-    return json(201, { key });
+    if (state.bookmarksRefuse === "bookmarks_full") return problem(409, state.bookmarksRefuse);
+    const { key = "", subject = "" } = body as { key?: string; subject?: string };
+    if (state.bookmarksRefuse === "late") {
+      state.lateBookmarks.push([key, subject]);
+      return problem(503, "pds_unreachable");
+    }
+    state.bookmarks.set(key, subject);
+    const records = [{ key, version: `v-${key}` }];
+    return json(200, { key, subject, createdAt: "2026-12-09T00:00:00.000Z", records });
   }
-  if (method === "DELETE" && path.startsWith("/me/bookmarks/")) {
-    state.bookmarks.delete(path.slice("/me/bookmarks/".length));
+  if (method === "POST" && path === "/me/bookmarks/removals") {
+    for (const { key, version } of (body as unknown as { records: { key: string; version: string }[] }).records)
+      if (version === `v-${key}`) state.bookmarks.delete(key);
     return { status: 204, body: undefined, type: "" };
   }
   if (method === "POST" && path === "/me/images") {
@@ -754,6 +760,18 @@ describe("bookmarks with no script", () => {
     button(await documentOf(browser, PAGE), SAVE_PAGE);
   });
 
+  test("a removal sent again after the page was saved again leaves the new bookmark", async () => {
+    const browser = await signedIn();
+    const save = async () => press(browser, PAGE, button(await documentOf(browser, PAGE), SAVE_PAGE));
+    await save();
+    const drop = button(await documentOf(browser, PAGE), DROP_PAGE);
+    await press(browser, PAGE, drop);
+    await save();
+    const [kept] = state.bookmarks.keys();
+    await press(browser, PAGE, drop);
+    expect([...state.bookmarks.keys()]).toEqual([kept]);
+  });
+
   test("a card saved from the page shows as saved on that card only", async () => {
     state.otherCards = [CARD, { ...CARD, rkey: "3jzfcijpj2z2b", text: "Other words." }];
     const browser = await signedIn();
@@ -774,6 +792,33 @@ describe("bookmarks with no script", () => {
     expect(refused.status).toBe(409);
     expect(parsed(refused).body.textContent).toContain(messageOf("bookmarks.full"));
     expect(state.bookmarks.size).toBe(0);
+  });
+
+  test("a save sent again while the first is still on its way stays one bookmark", async () => {
+    const browser = await signedIn();
+    state.bookmarksRefuse = "late";
+    const refused = await press(browser, PAGE, button(await documentOf(browser, PAGE), SAVE_PAGE));
+    expect(refused.status).toBe(503);
+    state.bookmarksRefuse = null;
+    expect((await press(browser, PAGE, button(parsed(refused), SAVE_PAGE))).status).toBe(200);
+    for (const [key, subject] of state.lateBookmarks.splice(0)) state.bookmarks.set(key, subject);
+    expect(state.bookmarks.size).toBe(1);
+  });
+
+  test("a card shared with the member is saved by its shared address, and opening it once it is not says so", async () => {
+    const address = `at:space/${OTHER}/sh.unset.space.friends/self/${OTHER}/sh.unset.card/3jzfcijpj2z2c`;
+    state.otherCards = [{ kind: "text", surface: "filled", text: "For friends.", address }];
+    const browser = await signedIn();
+    const [save] = buttons(await documentOf(browser, PAGE), /^Bookmark .*card/i);
+    await press(browser, PAGE, save as HTMLButtonElement);
+    expect([...state.bookmarks.values()]).toEqual([address]);
+    const open = `${PAGE}?bookmark=${[...state.bookmarks.keys()][0]}`;
+    const gone = "What you bookmarked isn't available.";
+    expect((await documentOf(browser, open)).body.textContent).not.toContain(gone);
+    state.otherCards = [];
+    expect((await documentOf(browser, open)).body.textContent).toContain(gone);
+    state.bookmarksRefuse = "failed";
+    expect((await documentOf(browser, open)).body.textContent).toContain("Your bookmarks could not be reached");
   });
 
   test("bookmarks that cannot be read leave the page drawn without the button", async () => {

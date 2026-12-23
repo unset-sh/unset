@@ -4,14 +4,24 @@ import { expect, test } from "bun:test";
 import type { Did } from "../../../shared/identity/index.ts";
 import { asOneView } from "../../../shared/one-view.ts";
 import { createPdsCall } from "./pds-call.ts";
-import { createPrivateRecords } from "./space-repo.ts";
+import { createPrivatePages, createPrivateRecords } from "./space-repo.ts";
 
 const [ONE, TWO] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"] as [Did, Did];
 const FOLLOW = "sh.unset.graph.follow";
-const space = (did: string) => `at:space/${did}/sh.unset.space.private/self`;
+const PAGE = "sh.unset.actor.page";
+const space = (did: string, key = "self") => `at:space/${did}/sh.unset.space.private/${key}`;
 
 /** Members' servers, each with a space holding a record of any key, and what was asked of them for whom. */
-function servers({ hasSpace = () => true, signedIn = () => true }: Record<string, () => boolean> = {}) {
+function servers({
+  hasSpace = () => true,
+  signedIn = () => true,
+  pages,
+}: {
+  hasSpace?: () => boolean;
+  signedIn?: () => boolean;
+  /** The page record in each space there is, by the space's key; instead of `hasSpace`. */
+  pages?: Map<string, object>;
+} = {}) {
   const asked: string[] = [];
   let status = 200;
   const never = () => undefined;
@@ -28,15 +38,20 @@ function servers({ hasSpace = () => true, signedIn = () => true }: Record<string
             asked.push(`${did} ${method}`);
             await Bun.sleep(0);
             if (status !== 200) return Response.json({ error: "InvalidRequest" }, { status });
+            if (method === "listSpaces" && pages !== undefined)
+              return Response.json({ spaces: [...pages.keys()].map((key) => ({ space: space(did, key) })) });
             if (method === "listSpaces")
               return Response.json({
                 spaces: hasSpace() ? [{ space: url.searchParams.get("spaceDid") && space(did) }] : [],
               });
             const [collection, rkey] = [url.searchParams.get("collection"), url.searchParams.get("rkey")];
+            const page = pages?.get(url.searchParams.get("space")?.split("/").at(-1) ?? "");
+            if (pages !== undefined && page === undefined)
+              return Response.json({ error: "RecordNotFound" }, { status: 400 });
             return Response.json({
               uri: `${space(did)}/${did}/${collection}/${rkey}`,
               cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
-              value: { $type: collection, of: did },
+              value: page ?? { $type: collection, of: did },
             });
           },
         };
@@ -50,6 +65,8 @@ function servers({ hasSpace = () => true, signedIn = () => true }: Record<string
   const own = createPrivateRecords(pdsCall);
   return {
     asked,
+    listed: async (did: Did) =>
+      (await createPrivatePages(pdsCall).read(did, () => false)).listed?.map(({ rkey }) => rkey),
     read: (did: Did, rkey: string) => own.get(did, FOLLOW, rkey),
     answer: (next: number) => {
       status = next;
@@ -89,6 +106,29 @@ test("a space made during the view is found", async () => {
     expect(await pds.read(ONE, "a")).toMatchObject({ ok: true, value: { value: { of: ONE } } });
   });
 });
+
+// A deleted space takes its records with it, and reading one answers RecordNotFound, also at an address remembered from
+// before (@atproto/pds 0.6.0: dist/actor-store/space/transactor.js deleteSpace, dist/api/com/atproto/space/getRecord.js).
+// One made anew under the same key has the same address. While both are there, the remembered one is read as it is now.
+test.each([
+  ["not made again", []],
+  ["made again", [["self", { $type: PAGE, cards: [] }]]],
+  ["made again under another key", [["3lzy2ji4nxx2k", { $type: PAGE, cards: [] }]]],
+] as const)(
+  "a private page whose space is deleted during the view, and %s, names no card from before",
+  async (_, made) => {
+    const card = { uri: `at://${ONE}/sh.unset.card/3lzy2ji4nxx2k`, visibility: "friends" };
+    const pages = new Map<string, object>([["self", { $type: PAGE, cards: [card] }]]);
+    const pds = servers({ pages });
+    await asOneView(async () => {
+      expect(await pds.listed(ONE)).toEqual(["3lzy2ji4nxx2k"]);
+      pages.clear();
+      for (const [key, page] of made) pages.set(key, page);
+      expect(await pds.listed(ONE)).toEqual([]);
+    });
+    expect(times(pds.asked, `${ONE} listSpaces`)).toBe(1);
+  },
+);
 
 test("one read that fails leaves the others to ask for themselves", async () => {
   const pds = servers();
