@@ -30,6 +30,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     at: at !== null && PLACE.test(at) ? at : null,
     settings: options.ok ? options.settings : null,
     values: options.ok ? options.values : {},
+    version: options.ok ? options.version : "",
     notAllowed: notAllowed(plugin),
   };
 };
@@ -38,6 +39,9 @@ export const actions = {
   settings: async ({ params, request, locals, cookies }) => {
     const member = memberOf(locals);
     const form = await request.formData();
+    // The installation the form was drawn for: the one there now may be another author's.
+    const version = single(form, "version") ?? "";
+    if (version === "") return fail(409, { settingsError: messageOf("plugins.settings_changed") });
     const read = await services().accounts.pluginSettings(member.token, params.name, locals.deadline);
     if (!read.ok)
       return fail(ERROR_CODES[refusalCode(read, cookies)].status, {
@@ -47,7 +51,13 @@ export const actions = {
     const values = Object.fromEntries(
       read.settings.map((s) => [s.key, s.kind === "toggle" ? form.has(s.key) : (single(form, s.key) ?? "")]),
     );
-    const saved = await services().accounts.savePluginSettings(member.token, params.name, values, locals.deadline);
+    const saved = await services().accounts.savePluginSettings(
+      member.token,
+      params.name,
+      version,
+      values,
+      locals.deadline,
+    );
     if (!saved.ok) {
       const code = refusalCode(saved, cookies);
       return fail(ERROR_CODES[code].status, { settingsError: messageOf(code) });

@@ -1,27 +1,28 @@
 // The plugin boundary end to end: the API's plugins domain, package catalog and runner client, the plugin runner
-// (apps/plugin-runner) as its own process running workerd isolates, and a real OpenFGA server with packages/authz's
-// model (FGA_URL, FGA_KEY). The installation record and the package store are Maps here; libs/postgres and
-// libs/plugin-store test the real ones, and apps/plugin-runner tests each isolate's limits. Fails, never skips,
-// without OpenFGA.
+// (apps/plugin-runner) as its own process running workerd isolates, and Postgres (PGHOST, PGUSER), which holds the
+// installations and decides. The package store is a Map here; libs/plugin-store tests the real one, and
+// apps/plugin-runner tests each isolate's limits. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   type CoreOperations,
   createPlugins,
-  type InstallationState,
   type InstallationStore,
   type PluginRunner,
 } from "../../modules/plugins/broker.ts";
-import { Secret } from "@unset-sh/server-kit";
-import { heldAs } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
-import { createOpenFgaAuthz } from "../openfga/index.ts";
+import { startTestMembers } from "../auth/test-members.ts";
+import { createPostgresAuthorizer, createProfileLevels } from "../postgres/authorizer.ts";
+import { createPluginInstallations } from "../postgres/plugin-installations.ts";
+import { createPool, type Pool } from "../postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
+import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { startTestRunner, type TestRunner } from "./test-runner.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {
@@ -31,10 +32,6 @@ const noBookmarks = {
   clearBookmarkPlaces: async () => {},
 };
 
-const url = process.env.FGA_URL ?? "http://127.0.0.1:8080";
-const key = process.env.FGA_KEY ?? "local-only-openfga-key";
-const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
-const WRITE_MODEL = join(import.meta.dirname, "../../../../../packages/authz/src/openfga/write-model.ts");
 const FIXTURES = join(import.meta.dirname, "../../../../plugin-runner/src/fixtures");
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -42,29 +39,15 @@ const BOB = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const CAROL = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => {} });
-let access: ReturnType<typeof createOpenFgaAuthz>;
+let postgres: TestPostgres;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let unreachable: Pool;
+let authorizer: ReturnType<typeof createPostgresAuthorizer>;
+let store: InstallationStore;
 const files = new Map<string, string>();
 const packages = { file: async (hash: string) => files.get(hash) ?? null };
 let catalogIds: string[] = [];
-/** A port the system has just handed out and nothing holds, for the runner, which takes its port from LISTEN_PORT. */
-const freePort = () => {
-  const probe = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response() });
-  const free = probe.port;
-  if (free === undefined) throw new Error("no free port");
-  void probe.stop(true);
-  return free;
-};
-let port = 0;
-let runnerProcess: ReturnType<typeof Bun.spawn> | undefined;
-let runnerTmp = "";
-const records = new Map<string, InstallationState>();
-const store: InstallationStore = {
-  list: async (did) =>
-    new Map([...records].filter(([k]) => k.startsWith(`${did}/`)).map(([k, v]) => [k.split("/")[1] ?? "", v])),
-  get: async (did, plugin) => heldAs(records.get(`${did}/${plugin}`)),
-  save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
-  remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
-};
+let runnerProcess: TestRunner | undefined;
 const plainCore: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
   notify: async () => "sent",
@@ -89,24 +72,24 @@ const storePackage = async (fixture: string): Promise<string> => {
 
 /** The runner's client, with every answer to a plugin's call held to the method's output lexicon. */
 const checkedRunner = (timeoutMs: number): PluginRunner => {
-  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs });
+  const runner = createPluginRunner({ url: runnerProcess?.url ?? "", timeoutMs });
   return {
     timeoutMs,
     run: (plugin, module, input, call) => runner.run(plugin, module, input, lexiconCheckedCall(call)),
   };
 };
 
-const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
+const plugins = (deciding = authorizer) =>
   createPlugins({
     catalog: createPluginCatalog(packages, catalogIds, log),
     packages,
     store,
-    projection: access.plugins,
-    runner: checkedRunner(timeoutMs),
-    authorizer: authorizer(),
+    runner: checkedRunner(10_000),
+    authorizer: deciding,
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
+    data: memoryData(new Map()),
   });
 
 const readProfile = (did?: string) => ({
@@ -116,66 +99,38 @@ const readProfile = (did?: string) => ({
 const denied = { ok: false, error: "denied" } as const;
 
 beforeAll(async () => {
-  const created = await fetch(`${url}/stores`, {
-    method: "POST",
-    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
-    body: JSON.stringify({ name: `plugin-test-${crypto.randomUUID()}` }),
+  postgres = await startTestPostgres();
+  const database = await postgres.migratedDatabase();
+  members = await startTestMembers(postgres, database, "https://unset.test");
+  const pool = await postgres.connectAs(database, "backend");
+  unreachable = createPool({
+    connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
+    service: "test",
+    max: 1,
+    connectTimeoutS: 1,
   });
-  const { id: storeId } = (await created.json()) as { id: string };
-  const written = Bun.spawnSync(["bun", WRITE_MODEL], {
-    env: { PATH: process.env.PATH ?? "", FGA_URL: url, FGA_STORE_ID: storeId, FGA_KEY: key },
-  });
-  if (written.exitCode !== 0) throw new Error(`write-model failed: ${written.stderr.toString()}`);
-  access = createOpenFgaAuthz({
-    url,
-    storeId,
-    modelId: written.stdout.toString().trim(),
-    key: new Secret(key),
-    timeoutMs: 2_000,
-    log,
-  });
-  for (const did of [ALICE, BOB, CAROL]) {
-    await access.facts.recordProfileOwner(did);
-    await access.facts.recordAccountOwner(did);
-  }
-  await access.facts.recordProfileVisibility(BOB, "public");
-  await access.facts.recordProfileVisibility(CAROL, "owner-only");
+  authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
+  store = createPluginInstallations(pool);
+  for (const did of [ALICE, BOB, CAROL]) await members.signIn(did);
+  const levels = createProfileLevels(pool);
+  await levels.record(BOB, "public", await levels.readingNow());
+  await levels.record(CAROL, "owner-only", await levels.readingNow());
 
-  port = freePort();
-  runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
-  runnerProcess = Bun.spawn(["bun", RUNNER], {
-    env: {
-      PATH: process.env.PATH ?? "",
-      TMPDIR: runnerTmp,
-      UNSET_ENV: "test",
-      UNSET_SERVICE: "plugin-runner",
-      UNSET_COMMIT: "a".repeat(40),
-      LISTEN_PORT: String(port),
-    },
-    stdout: "ignore",
-  });
-  for (let tries = 0; ; tries += 1) {
-    if ((await fetch(`http://127.0.0.1:${port}/health`).catch(() => null))?.ok === true) break;
-    if (tries > 50) throw new Error("the plugin runner did not start");
-    await Bun.sleep(100);
-  }
+  runnerProcess = await startTestRunner();
   catalogIds = [await storePackage("driver")];
 }, 120_000);
 
 afterAll(async () => {
-  runnerProcess?.kill("SIGTERM");
-  expect(await runnerProcess?.exited).toBe(0);
-  const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
-    .stdout.toString()
-    .trim();
-  await rm(runnerTmp, { recursive: true, force: true });
-  expect(left).toBe("");
+  const stopped = await runnerProcess?.stop();
+  await unreachable?.close();
+  await members?.close();
+  await postgres?.stop();
+  expect(stopped).toEqual({ exitCode: 0, left: "" });
 });
 
 beforeEach(async () => {
-  records.clear();
   core = plainCore;
-  for (const did of [ALICE, BOB, CAROL]) await access.plugins.project(did, "driver", null);
+  for (const did of [ALICE, BOB, CAROL]) await store.remove(did, "driver");
 });
 
 describe("the plugin boundary", () => {
@@ -239,32 +194,36 @@ describe("the plugin boundary", () => {
     });
   });
 
-  test("record and projection must both allow: either one revoked stops the next call of a running plugin", async () => {
+  test("a plugin that loses its grant, or is switched off or removed, while it runs has its next call refused", async () => {
     const p = plugins();
-    const calls = [readProfile(BOB), readProfile(BOB)];
+    const calls = [readProfile(BOB), readProfile(BOB), readProfile(BOB)];
     const runWith = async (after: () => Promise<void>) => {
       await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
       let reads = 0;
       core = {
         ...core,
         readProfile: async (_member, profile) => {
-          if ((reads += 1) === 1) await after();
+          if ((reads += 1) === 2) await after();
           return { did: profile };
         },
       };
       return p.invoke(ALICE, "driver", { calls });
     };
-    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied] };
+    const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied, denied] };
     // The member takes the grant back.
     expect(await runWith(async () => void (await p.install(ALICE, "driver", [], "did:web:unset.sh", true)))).toEqual(
       firstOnly,
     );
-    // The record is disabled while OpenFGA still says yes.
-    expect(await runWith(async () => void records.set(`${ALICE}/driver`, { enabled: false, operations: [] }))).toEqual(
-      firstOnly,
-    );
-    // OpenFGA says no while the record still says yes.
-    expect(await runWith(() => access.plugins.project(ALICE, "driver", null))).toEqual(firstOnly);
+    // It is switched off with its grant kept.
+    expect(
+      await runWith(() =>
+        store.save(ALICE, "driver", {
+          enabled: false,
+          operations: ["sh.unset.plugin.profile.read"],
+          author: "did:web:unset.sh",
+        }),
+      ),
+    ).toEqual(firstOnly);
     // Removed while running.
     expect(await runWith(async () => void (await p.remove(ALICE, "driver")))).toEqual(firstOnly);
     expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
@@ -272,15 +231,8 @@ describe("the plugin boundary", () => {
 
   test("an unavailable authorizer refuses every call", async () => {
     await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
-    const down = createOpenFgaAuthz({
-      url: "http://127.0.0.1:1",
-      storeId: "01JAAAAAAAAAAAAAAAAAAAAAAA",
-      modelId: "01JAAAAAAAAAAAAAAAAAAAAAAA",
-      key: new Secret(key),
-      timeoutMs: 200,
-      log,
-    });
-    expect(await plugins(10_000, () => down.authorizer).invoke(ALICE, "driver", { calls: [readProfile()] })).toEqual({
+    const down = createPostgresAuthorizer({ pool: unreachable, log });
+    expect(await plugins(down).invoke(ALICE, "driver", { calls: [readProfile()] })).toEqual({
       ok: true,
       value: [{ ok: false, error: "unavailable" }],
     });

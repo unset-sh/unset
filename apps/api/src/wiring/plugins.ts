@@ -39,7 +39,6 @@ export function wirePlugins(
     queueValkey,
     authorizer,
     publicPages,
-    pluginProjection,
     publicProfiles,
     identity,
   } = stores;
@@ -70,14 +69,13 @@ export function wirePlugins(
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
           catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
           log,
           packages: pluginStore,
           store: pluginInstallations,
-          projection: pluginProjection,
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -89,7 +87,7 @@ export function wirePlugins(
             return read?.ok !== true || read.value.blocked;
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
-          ...(pluginData === undefined ? {} : { data: pluginData }),
+          data: pluginData,
           // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
           serialize: (key, work) =>
             withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
@@ -99,7 +97,6 @@ export function wirePlugins(
             }),
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;

@@ -36,7 +36,6 @@ serve(
   { api: 0, probe: 0 },
   undefined,
   grants.finishRenewals,
-  undefined,
   STOP_WITHIN_MS,
 );
 const saved = await grants.sessionStore.get(did);

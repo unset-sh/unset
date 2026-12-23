@@ -145,9 +145,6 @@ beforeAll(async () => {
     ...database,
     ...{ UNSET_SERVICE: "backend", WEB_ORIGIN: "http://127.0.0.1:5173", PG_USER: "backend", PG_POOL_MAX: "10" },
     ...{ PG_AUTH_USER: "backend_auth", PG_AUTH_PASSWORD_FILE: "/pki/password" },
-    // Postgres decides who may do what; OpenFGA is not there.
-    ...{ OPENFGA_URL: "http://127.0.0.1:9", OPENFGA_KEY_FILE: "/pki/password" },
-    ...{ OPENFGA_STORE_ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV", OPENFGA_MODEL_ID: "01ARZ3NDEKTSV4RRFFQ69G5FAV" },
     ...{ BETTER_AUTH_SECRETS_FILE: "/pki/auth-secrets", SEAL_KEYRING_FILE: "/pki/keyring" },
     ...{ VALKEY_URL: "redis://127.0.0.1:6379", VALKEY_PASSWORD_FILE: "/pki/password" },
     ...{ VALKEY_QUEUE_URL: "redis://127.0.0.1:6379", VALKEY_QUEUE_PASSWORD_FILE: "/pki/password" },

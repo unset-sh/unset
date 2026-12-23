@@ -3,18 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts",
-    "./openfga": "./src/openfga/index.ts",
     "./visibility": "./src/visibility.ts"
   },
   "scripts": {
-    "check": "tsc -p .",
-    "write-model": "bun src/openfga/write-model.ts"
-  },
-  "dependencies": {
-    "@openfga/sdk": "catalog:",
-    "@openfga/syntax-transformer": "0.2.2",
-    "@unset-sh/plugin-contract": "workspace:*"
+    "check": "tsc -p ."
   },
   "devDependencies": {
     "@types/bun": "catalog:",

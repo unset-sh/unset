@@ -26,19 +26,6 @@ create() {
 }
 random() { openssl rand -hex 32; }
 create postgres-password random
-create openfga-db-password random
-create openfga-key random
-# OpenFGA reads both from /etc/openfga/config.yaml (deploy/services/openfga/compose.yaml).
-openfga_config() {
-  cat <<YAML
-datastore:
-  uri: postgres://openfga:$(cat secrets/openfga-db-password)@postgres:5432/openfga?sslmode=disable
-authn:
-  preshared:
-    keys: [$(cat secrets/openfga-key)]
-YAML
-}
-create openfga-config.yaml openfga_config
 
 create valkey-password random
 # Both Valkeys read their password and memory cap from this config file (deploy/services/valkey/compose.yaml), which
@@ -100,7 +87,7 @@ create ozone-admin-password random
 create ozone-db-password random
 
 # unset.cc chat (deploy/services/matrix). Synapse's signing key is "ed25519 <key id> <seed>",
-# the seed 32 random bytes as unpadded Base64; its database password reaches it inside a config file, as OpenFGA's does.
+# the seed 32 random bytes as unpadded Base64; its database password reaches it inside a config file.
 create synapse-signing-key bash -c 'printf "ed25519 a_local %s\n" "$(openssl rand 32 | base64 | tr -d =)"'
 create synapse-macaroon-secret-key random
 create synapse-form-secret random

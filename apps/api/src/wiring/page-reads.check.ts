@@ -261,7 +261,7 @@ async function world() {
     narrowings: createPageNarrowings(pool),
   });
   const authorizer = createPostgresAuthorizer({ pool, log });
-  const publicPages = createPublicPages({ authorizer, standings: createStandings(pool), recorded: authorizer });
+  const publicPages = createPublicPages({ authorizer, standings: createStandings(pool) });
   const libraryImages = createPublicImages({ fetch: loopbackFetch, fileFetch: loopbackFetch, identity: { pdsOf } });
   const membership = createGroupMembership({
     ...community,

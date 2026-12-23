@@ -24,11 +24,11 @@ read-only.
 
 ## How it is shaped
 
-This is today's shape. The folders, OpenFGA and hourly cleanup change step by step, and each stays until its row lands
+This is today's shape. The folders and hourly cleanup change step by step, and each stays until its row lands
 ([what changes, and when](https://github.com/unset-sh/unset/blob/staging/docs/current-status.md#rules-that-are-changing)).
 
 `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and passes it in. Domain code depends on ports it defines. Postgres,
-OpenFGA, Better Auth and AT Protocol stay in `src/libs/`.
+Better Auth and AT Protocol stay in `src/libs/`.
 
 HTTP is Elysia, one feature to a folder under `src/modules/`: the controller, its schemas, and the port it calls.
 `src/app.ts` mounts those groups. A refusal is a problem document on every route, including a body

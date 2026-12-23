@@ -318,6 +318,14 @@ export function createPrivateImages(pdsCall: PdsCall) {
   };
 }
 
+/** Finds the member's personal space or makes it, before anything is written to it. */
+export const createPrivateSpace =
+  (pdsCall: PdsCall) =>
+  async (did: Did): Promise<{ ok: true } | { ok: false; failure: StoreFailure }> => {
+    const result = await pdsCall(context(), did, (_agent, client) => ensureSpace(client, did), { idempotent: true });
+    return result.kind === "ok" ? { ok: true } : { ok: false, failure: failureOf(result) };
+  };
+
 /**
  * One record under a fixed key in the member's personal space (their preferences), read and written with their own
  * grant; the space is created on the first write.

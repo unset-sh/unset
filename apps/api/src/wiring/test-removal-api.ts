@@ -48,7 +48,7 @@ export function removalApi(options: RemovalApiOptions) {
     testDeps({
       sessions: { current: (headers) => sessions.current(headers) },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles: createPublicProfiles(
         online({
           index: createAppviewIndex(pool),

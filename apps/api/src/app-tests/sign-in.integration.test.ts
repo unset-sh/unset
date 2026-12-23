@@ -87,11 +87,11 @@ const ended: Did[] = [];
 let lockDown = false;
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
 let grantDown = false;
-/** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
-const owners: Did[] = [];
-const accountOwners: Did[] = [];
-let engineDown = false;
-/** Holds an erasure at its last step, in the authorization engine. */
+/** The erasure's last step, on the member's permissions, fails. */
+let factsDown = false;
+/** Sign-in cannot record that the member is back. */
+let returnDown = false;
+/** Holds an erasure at its last step. */
 let beforeForgetting: () => Promise<void> = async () => undefined;
 /** What ending the grants on a member's communities does, midway through an erasure. */
 let endingGroups: () => Promise<void> = async () => undefined;
@@ -104,25 +104,13 @@ let sessionEnds: ReturnType<typeof createSessionEnds>;
 let pdsEmail: EmailAnswer = "unknown_scope";
 let emailAsks = 0;
 const facts = {
-  async recordProfileOwner(did: Did) {
-    if (engineDown) throw new Error("openfga down");
-    owners.push(did);
-  },
-  async recordAccountOwner(did: Did) {
-    if (engineDown) throw new Error("openfga down");
-    accountOwners.push(did);
-    engineKnows.add(did);
-  },
   async forgetMember(did: Did) {
     await beforeForgetting();
-    if (engineDown) throw new Error("openfga down");
+    if (factsDown) throw new Error("postgres down");
     forgotten.push(did);
-    engineKnows.delete(did);
   },
 };
-/** Whose facts the authorization engine holds now. */
-const engineKnows = new Set<Did>();
-/** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
+/** The members whose permissions were cleared, and the chat accounts the stand-in homeserver deactivated. */
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
@@ -248,12 +236,14 @@ beforeAll(async () => {
     secret: new Secret(AUTH_SECRET),
     webOrigin: WEB_ORIGIN,
     grant,
-    facts,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
-    // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
-    // authorization engine stand in.
+    // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the last step,
+    // on the member's permissions (libs/postgres/authorizer.integration.test.ts), stand in.
     erase: (userId) => eraseUser(userId, signInLock.lost()),
-    returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    returned: async (did, signedUp) => {
+      if (returnDown) throw new Error("postgres down");
+      await erasedMembers.returned(did, signedUp);
+    },
     drawChatAccount: async (did) => {
       if (chatConfigured)
         await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
@@ -284,7 +274,7 @@ beforeAll(async () => {
   app = createServer(
     {
       ...testDeps({
-        // Who may manage an account is OpenFGA's to decide (packages/authz tests it); here every member may.
+        // Who may manage an account is the authorizer's to decide (profile-permissions.integration.test.ts); here all may.
         authorizer: { may: async () => "allow" },
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
@@ -295,6 +285,7 @@ beforeAll(async () => {
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
+        mailFailed: () => undefined,
         alone: (_userId, work) => work(),
       }),
       clearRecords: async (did) => {
@@ -351,9 +342,10 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   await postgres.empty(database);
-  for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
+  for (const list of [ended, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
   grantDown = false;
-  engineDown = false;
+  factsDown = false;
+  returnDown = false;
   beforeForgetting = async () => undefined;
   endingGroups = async () => undefined;
   doorDown = false;
@@ -1413,13 +1405,13 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([401, "no_session"]);
   });
 
-  test("when the authorizer cannot retract the facts the member is signed out; signing in again lets them finish", async () => {
+  test("when their permissions cannot be cleared the member is signed out; signing in again lets them finish", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    engineDown = true;
+    factsDown = true;
     expect(await remove(token)).toEqual([503, "failed"]);
-    engineDown = false;
+    factsDown = false;
     // The grant ended with every session on it; the user stays until a try completes.
     expect(await whoami(token)).toBe(401);
     expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
@@ -1442,20 +1434,20 @@ describe("deleting the account", () => {
     expect(await whoami(token)).toBe(401);
   });
 
-  test("an erasure stopped at the facts is finished by the hourly retry, which deletes the user", async () => {
+  test("an erasure stopped at its last step is finished by the hourly retry, which deletes the user", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    engineDown = true;
+    factsDown = true;
     expect(await remove(token)).toEqual([503, "failed"]);
-    engineDown = false;
+    factsDown = false;
     expect(await erasedRow()).toBe("1");
     const soon = createErasureRetry({ database: authDatabaseOf(), eraseUser, erased: erasedMembers, log });
     expect(await soon()).toBe(0);
     expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
-    engineDown = true;
+    factsDown = true;
     expect(await retryErasures()).toBe(0);
-    engineDown = false;
+    factsDown = false;
     expect(await retryErasures()).toBe(0);
     expect(await retryIn(2 * 60)()).toBe(1);
     expect(forgotten).toEqual([DID_C]);
@@ -1486,9 +1478,9 @@ describe("deleting the account", () => {
   test("finished erasures leave the queue, so one stopped later is still reached", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    engineDown = true;
+    factsDown = true;
     expect(await remove(token)).toEqual([503, "failed"]);
-    engineDown = false;
+    factsDown = false;
     const done = Array.from(
       { length: 25 },
       (_, i) => `did:plc:${"a".repeat(22)}${String.fromCharCode(97 + Math.floor(i / 5))}${(i % 5) + 2}`,
@@ -1616,11 +1608,11 @@ describe("deleting the account", () => {
       UPDATE auth."user" SET "createdAt" = now() - interval '31 days', "legalAcceptedAt" = NULL WHERE id = '${userId}';
       UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "userId" = '${userId}';
       INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '2 hours', now() - interval '1 hour', 'abandoned');`);
-    engineDown = true;
+    factsDown = true;
     try {
       expect(await retryErasures()).toBe(0);
     } finally {
-      engineDown = false;
+      factsDown = false;
     }
     expect(
       await admin(`SELECT kind, since < now() - interval '1 hour' FROM app.erasure_pending WHERE did = '${DID_C}'`),
@@ -1702,7 +1694,7 @@ describe("deleting the account", () => {
       const userId = await userIdOf(DID_C);
       clearing = async () => outcome;
       expect(await remove(token, "?records=delete")).toEqual([status, code]);
-      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "0"]);
       await signOutEverywhere(DID_C);
     });
 
@@ -1747,7 +1739,7 @@ describe("deleting the account", () => {
         return "ok";
       };
       expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
-      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "0"]);
       clearing = async () => "ok";
       expect(await remove(token, "?records=delete")).toEqual([204]);
       expect(await userIdOf(DID_C)).toBe("");
@@ -1766,10 +1758,10 @@ describe("deleting the account", () => {
     const userId = await userIdOf(DID_C);
     endingGroups = cutLocks;
     expect(await remove(token)).toEqual([503, "failed"]);
-    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
+    expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "1"]);
     endingGroups = async () => undefined;
     expect(await retryErasures()).toBe(1);
-    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
+    expect([await userIdOf(DID_C), forgotten, await erasedRow()]).toEqual(["", [DID_C], "1"]);
   });
 
   test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
@@ -1810,7 +1802,6 @@ describe("deleting the account", () => {
     await second;
     expect(await whoami(await again)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(old);
-    expect(engineKnows.has(DID_C)).toBe(true);
     await signOutEverywhere(DID_C);
   });
 
@@ -1861,18 +1852,18 @@ describe("deleting the account", () => {
     await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
   });
 
-  test("a sign-in the authorization engine cannot record leaves the erasure queued and the member unlisted", async () => {
+  test("a sign-in whose return cannot be recorded leaves the erasure queued and the member unlisted", async () => {
     await admin(`
       INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour');
       INSERT INTO app.erased_member (did) VALUES ('${DID_C}');`);
-    engineDown = true;
+    returnDown = true;
     try {
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
         body: { query: `code=c&state=s&sub=${DID_C}`, nonce: NONCE },
       });
       expect(response.status).toBe(502);
     } finally {
-      engineDown = false;
+      returnDown = false;
     }
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
     await signIn(DID_C);
@@ -1905,10 +1896,10 @@ describe("deleting the account", () => {
     chatDown = true;
     expect(await remove(token)).toEqual([503, "failed"]);
     chatDown = false;
-    engineDown = true;
+    factsDown = true;
     expect(await remove(token)).toEqual([503, "failed"]);
     expect(await retryErasures()).toBe(0);
-    engineDown = false;
+    factsDown = false;
     const logged = lines.slice(from);
     const retried = logged.filter((line) => line.includes("account.erasure_retry_failed"));
     expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
@@ -2042,19 +2033,32 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a sign-in records the member as their profile's and account's owner before it makes a session", async () => {
-    owners.length = 0;
-    accountOwners.length = 0;
-    await signIn(DID_B);
-    expect(owners).toEqual([DID_B]);
-    expect(accountOwners).toEqual([DID_B]);
+  test("a member owns their profile and account before their session exists", async () => {
+    // Postgres itself refuses a session for anyone app.member, which every decision asks, does not have yet.
+    await admin(`
+      CREATE FUNCTION public.owner_first() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM app.member WHERE did = NEW.did) THEN RAISE EXCEPTION 'no owner yet'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER owner_first BEFORE INSERT ON auth.session FOR EACH ROW EXECUTE FUNCTION public.owner_first()`);
+    try {
+      const token = await signIn("did:plc:dddddddddddddddddddddddd" as Did);
+      expect(await whoami(token)).toBe("did:plc:dddddddddddddddddddddddd");
+      // The check itself holds: a session for somebody with no account is refused.
+      const early = admin(`
+        INSERT INTO auth.session ("expiresAt", token, "updatedAt", "userId", did)
+          SELECT now() + interval '1 day', 'early', now(), id, 'did:plc:hhhhhhhhhhhhhhhhhhhhhhhh' FROM auth."user"`);
+      await expect(early).rejects.toThrow("no owner yet");
+    } finally {
+      await admin("DROP TRIGGER owner_first ON auth.session; DROP FUNCTION public.owner_first()");
+    }
   });
 
-  test("a sign-in the authorization engine cannot record makes no session, and its grant ends", async () => {
+  test("a sign-in whose return cannot be recorded makes no session, and its grant ends", async () => {
     const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
     const before = await admin("SELECT count(*) FROM auth.session");
     ended.length = 0;
-    engineDown = true;
+    returnDown = true;
     try {
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
         body: { query: `code=c&state=s&sub=${fresh}`, nonce: NONCE },
@@ -2065,7 +2069,7 @@ describe("sign-in and session", () => {
       expect(await oauthSessionExists(backend, fresh)).toBe(false);
       expect(ended).toEqual([fresh]);
     } finally {
-      engineDown = false;
+      returnDown = false;
     }
     await signIn(DID_B);
   });

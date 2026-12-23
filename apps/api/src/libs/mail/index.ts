@@ -36,6 +36,16 @@ export function parseSmtpUrl(raw: string, devCatcher = false): MailServer | null
   }
 }
 
+/**
+ * Whether an error of nodemailer's proves that nothing was sent: the server replied with a refusal (`responseCode`), or
+ * no connection was made. Any other error can come after the message went out (nodemailer 10.6.11,
+ * dist/esm/smtp-connection/index.js: a connection lost while waiting for the last reply is `ECONNECTION`, `CONN`).
+ */
+function nothingSent(error: unknown): boolean {
+  const { responseCode, syscall, code } = error as { responseCode?: number; syscall?: string; code?: string };
+  return responseCode !== undefined || syscall === "connect" || code === "EDNS";
+}
+
 export function createSmtpMailer(options: {
   readonly server: MailServer;
   readonly from: string;
@@ -72,8 +82,8 @@ export function createSmtpMailer(options: {
         signal: deadline,
       });
       return info.accepted.length > 0 && info.rejected.length === 0 ? "sent" : "failed";
-    } catch {
-      return "failed";
+    } catch (error) {
+      return nothingSent(error) ? "failed" : "unanswered";
     }
   };
 }

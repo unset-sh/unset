@@ -43,6 +43,8 @@ A member has one space of each type, with the key `self`. A private space made b
 A picture is given to others only through a card they are shown, and read from the store that card is in: the public repo,
 or the owner's private space ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A protected card's picture is never looked for in public.
 
+Someone's first profile is published only once their private space is there: a server or a sign-in that cannot make it leaves them without a profile, and saving again goes on from there.
+
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
 
 ## The behaviour Unset depends on

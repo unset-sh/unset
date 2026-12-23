@@ -12,7 +12,7 @@
   "scripts": {
     "build": "bun run --filter '@unset-sh/plugin-sdk...' compile",
     "compile": "rm -rf dist && tsc -p tsconfig.build.json && bun ../../scripts/stage-package.ts",
-    "pack:check": "bun run build && cd dist && bun pm pack --dry-run",
+    "pack:check": "bun run build && bun test ./packed.check.ts --randomize",
     "check": "tsc -p . && bun test --randomize --coverage --coverage-reporter=text --coverage-reporter=lcov"
   },
   "devDependencies": {

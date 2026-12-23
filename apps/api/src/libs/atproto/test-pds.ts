@@ -97,6 +97,14 @@ function memoryPds() {
           return get(shelf(repo), repo, query);
         case "com.atproto.repo.listRecords":
           return list(shelf(repo), repo, query);
+        case "com.atproto.repo.putRecord": {
+          const [on, path] = [shelf(repo), `${String(body.collection)}/${String(body.rkey)}`];
+          const stored = on.records.has(path) ? await recordCid(on.records.get(path)) : null;
+          if (body.swapRecord !== undefined && body.swapRecord !== stored) return refused("InvalidSwap");
+          on.records.set(path, body.record);
+          on.head += 1;
+          return Response.json({ uri: `${repo}/${path}`, cid: await recordCid(body.record) });
+        }
         case "com.atproto.repo.applyWrites":
           if (body.swapCommit !== (await recordCid({ head: shelf(repo).head }))) return refused("InvalidSwap");
           return apply(shelf(repo), repo, body.writes as Write[]);
@@ -149,6 +157,8 @@ export async function startTestPds() {
   const pds = real === undefined ? memoryPds() : await realPds(real);
   let hold: Hold | undefined;
   let down = false;
+  const refusals = new Map<string, () => Response>();
+  const calls: string[] = [];
   const batches: { readonly type: string; readonly status: number }[] = [];
   const gate = Bun.serve({
     port: 0,
@@ -167,6 +177,9 @@ export async function startTestPds() {
           ...(body === undefined ? {} : { body }),
         });
       const method = url.pathname.slice("/xrpc/".length);
+      calls.push(method);
+      const refusal = refusals.get(method);
+      if (refusal !== undefined) return refusal();
       const isBatch = method.endsWith(".applyWrites");
       const type = /sh\.unset\.space\.\w+/.exec(isBatch ? (body ?? "") : "")?.[0] ?? "repo";
       const here = hold?.what === (isBatch ? type : method) ? hold : undefined;
@@ -192,6 +205,11 @@ export async function startTestPds() {
     setDown: (now: boolean) => {
       down = now;
     },
+    /** Every method that was called, in order. */
+    calls,
+    /** Refuses each call of `method` with this error before it reaches the PDS, until `allow`. */
+    refuse: (method: string, error: string, status = 400) => void refusals.set(method, () => refused(error, status)),
+    allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or
      * once it has landed there.
