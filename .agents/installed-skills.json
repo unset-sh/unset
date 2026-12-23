@@ -8376,8 +8376,8 @@
       "source": "unset-custom",
       "source_path": "references/review-lenses.md",
       "type": "file",
-      "sha256": "f637f9dfe90c7043e9a6c9befca7262d1272b354314073d65e620051f076cb06",
-      "bytes": 6420
+      "sha256": "1bd54f760251f74bbf8643b941340c1ff7bae88341a8b5ba8c211a37ac6d3e9d",
+      "bytes": 6395
     },
     {
       "path": ".agents/vendor/mattpocock--skills/LICENSE",

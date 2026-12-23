@@ -1,6 +1,6 @@
 // A member's standing as a new account (migration 20261210004955_member_trust), as `backend`. Every statement names one
 // member's DID.
-// Raw SQL for the insert that answers with the row already there.
+// Raw SQL for the writes, which ask about the account in the same statement.
 import { createDb } from "@unset-sh/db";
 import { eq, sql } from "drizzle-orm";
 import { memberTrust } from "@unset-sh/db/schema";
@@ -34,17 +34,19 @@ export function createTrustStore(pool: Pool): TrustPorts["store"] {
       // A conflict waits for the other first sight, locks its row and returns it, so both answer the one kept.
       const [kept] = await db.execute<Row>(sql`
         INSERT INTO app.member_trust (did, state, lifts_at, checked_at)
-        VALUES (${did}, ${row.state}, ${row.liftsAt}, ${row.checkedAt})
+        SELECT ${did}::text, ${row.state}::text, ${row.liftsAt}::timestamptz, ${row.checkedAt}::timestamptz
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET state = app.member_trust.state
         RETURNING state, lifts_at, checked_at`);
       return kept === undefined ? row : rowOf(kept);
     },
     async put(did, row) {
-      const now = { state: row.state, liftsAt: row.liftsAt, checkedAt: row.checkedAt, updatedAt: sql`now()` };
-      await db
-        .insert(memberTrust)
-        .values({ did, ...now })
-        .onConflictDoUpdate({ target: memberTrust.did, set: now });
+      await db.execute(sql`
+        INSERT INTO app.member_trust (did, state, lifts_at, checked_at, updated_at)
+        SELECT ${did}::text, ${row.state}::text, ${row.liftsAt}::timestamptz, ${row.checkedAt}::timestamptz, now()
+         WHERE app.hold_account(${did}) = 'here'
+        ON CONFLICT (did) DO UPDATE SET state = excluded.state, lifts_at = excluded.lifts_at,
+          checked_at = excluded.checked_at, updated_at = excluded.updated_at`);
     },
   };
 }

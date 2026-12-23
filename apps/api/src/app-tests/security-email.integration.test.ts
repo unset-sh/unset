@@ -50,6 +50,7 @@ async function startApi(): Promise<Api> {
     grant: {} as Grant,
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });

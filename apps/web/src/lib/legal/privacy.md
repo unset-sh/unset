@@ -1,5 +1,5 @@
 ---
-version: 2026-12-22
+version: 2026-12-23
 ---
 
 # Who we are
@@ -150,7 +150,7 @@ Server logs and request logs hold no IP address or account identifier, and are k
 
 Under Settings › Account you can download a copy of your public records, and a copy of everything unset.sh itself keeps about you, including your sign-ins and the IP address each came from. Secrets such as sign-in tokens and your authenticator secret are left out of it. Before each download of that copy we ask you to confirm it's you, with a passkey or a code, so someone holding only your signed-in browser cannot take it. If you have no way to confirm yet, you need to have signed in within the last ten minutes instead. You can ask for a copy of the information we hold, for a correction, or for erasure. Raise it with us first, at {{privacyContact}}. You can complain to the [Office of the Privacy Commissioner of Canada](https://www.priv.gc.ca/en/report-a-concern/) and to [Quebec's Commission d'accès à l'information](https://www.cai.gouv.qc.ca/english/).
 
-You can delete your unset.sh account yourself under Settings › Account. It takes effect at once: we delete what is listed above, including our copy of your public records, so people search and Explore stop listing you and we stop showing your page, and every plugin's data for you; we end our access to your AT Protocol account and to communities through it, and close your chat account. We keep no saved copy of your pictures; a picture you uploaded but never saved expires within a day. Your AT Protocol account stays on your sign-in server. When you delete your unset.sh account you can choose to also delete what unset.sh saved in it (your page, cards, pictures, follows and friends, public and private); we delete those records first, and if that does not finish we delete nothing and you can try again. Otherwise your records stay on your sign-in server until you delete them there; what other apps saved always stays.
+You can delete your unset.sh account yourself under Settings › Account. It takes effect at once: we delete what is listed above, including our copy of your public records, so people search and Explore stop listing you and we stop showing your page, and every plugin's data for you; we end our access to your AT Protocol account and to communities through it, and close your chat account. If someone removed or blocked you and their sign-in server has not taken that yet, we keep that note, with your account identifier, until it has or they delete their account, so that coming back does not let you in again. We keep no saved copy of your pictures; a picture you uploaded but never saved expires within a day. Your AT Protocol account stays on your sign-in server. When you delete your unset.sh account you can choose to also delete what unset.sh saved in it (your page, cards, pictures, follows and friends, public and private); we delete those records first, and if that does not finish we delete nothing and you can try again. Otherwise your records stay on your sign-in server until you delete them there; what other apps saved always stays.
 
 # Federation
 
@@ -174,3 +174,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-14: Downloading everything unset.sh keeps about you now asks you to confirm it's you each time. Not reviewed by a lawyer.
 - 2026-12-14: Added the error reports your browser sends when a page fails. Not reviewed by a lawyer.
 - 2026-12-22: Added the short-lived note that work on your account is under way, such as saving your page. Not reviewed by a lawyer.
+- 2026-12-23: Added what we keep after you delete your account when someone had removed or blocked you and their sign-in server has not taken it yet. Not reviewed by a lawyer.

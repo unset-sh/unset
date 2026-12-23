@@ -18,6 +18,7 @@ import {
 import {
   FOLLOW,
   FOLLOW_REQUEST,
+  DELIVERY,
   INBOX,
   NOTICE,
   OK,
@@ -137,14 +138,21 @@ export function createFollows({
     return { ok: true, value: "accepted" };
   }
 
-  /** `key` names the notice, so sending it again changes nothing. */
-  const notify = (
+  /**
+   * `key` names the notice, so sending it again changes nothing. The delivery kept first outlives it: once the follow
+   * is gone, nothing else says whose inbox to clear when the member deletes what unset saved (../account/erasure.ts).
+   */
+  const notify = async (
     from: Did,
     to: Did,
     kind: "follow-ended" | "follower-removed",
     createdAt = now(),
     key = ports.newKey(),
-  ) => foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt });
+  ) => {
+    const kept = await own.put(from, DELIVERY, key, { $type: DELIVERY, subject: to, kind, createdAt });
+    if (!kept.ok) return kept;
+    return foreign.put(from, spaceOf(to, INBOX), NOTICE, key, { $type: NOTICE, subject: to, kind, createdAt });
+  };
 
   /** The member's side of a relationship with `other`: none once either ended it, before the record is gone. */
   async function side(me: Did, other: Did, kind: Kind): Promise<Outcome<State>> {

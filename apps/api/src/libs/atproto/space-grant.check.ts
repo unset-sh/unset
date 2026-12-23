@@ -9,8 +9,9 @@ import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { newAccount, type TestAccount } from "./accounts.check.ts";
+import { agentOf, newAccount, type TestAccount } from "./accounts.check.ts";
 import { agree, issuer, toPds } from "./browser-sign-in.check.ts";
 import { didDocument } from "./identity.fake.ts";
 import { createOAuthClient, runtimeImplementation, type SavedSession, type SavedState } from "./oauth/oauth-client.ts";
@@ -20,7 +21,14 @@ import { createCardRepo } from "./pds/card-repo.ts";
 import { createPdsCall } from "./pds/pds-call.ts";
 import { readPublicBlob, readPublicRecord } from "./pds/public-record.ts";
 import { type PdsCall, saveRecord } from "./pds/repo-record.ts";
-import { createMemberRecordsCleanup, createSpaceCardRepo } from "./pds/space-repo.ts";
+import {
+  createForeignSpaceWrites,
+  createMemberLists,
+  createMemberRecordsCleanup,
+  createPrivateRecords,
+  createSpaceCardRepo,
+} from "./pds/space-repo.ts";
+import { context } from "./pds/space-client.ts";
 
 const REDIRECT = "http://127.0.0.1:8080/auth/callback";
 const KEY = "3jzfcijpj2z2a";
@@ -44,12 +52,12 @@ const memory = <V>() => {
 
 /** A member signed in with a grant for `scope`, and what the log heard. */
 async function signedIn(scope: string) {
-  let held: { reached: () => void; delivery: Promise<void> } | undefined;
+  let held: { method: string; reached: () => void; delivery: Promise<void> } | undefined;
   const statuses: number[] = [];
-  /** The network under the OAuth client: it keeps the next batch, its token already on it, until `deliver`. */
+  /** The network under the OAuth client: it keeps the next write of a kind, its token already on it, until `deliver`. */
   const network = async (input: string | URL | Request, init?: RequestInit) => {
     const url = input instanceof Request ? input.url : String(input);
-    if (held === undefined || !url.includes("/xrpc/com.atproto.space.applyWrites")) return toPds(input, init);
+    if (held === undefined || !url.includes(`/xrpc/com.atproto.space.${held.method}`)) return toPds(input, init);
     const here = held;
     held = undefined;
     here.reached();
@@ -120,9 +128,9 @@ async function signedIn(scope: string) {
     unfenced: () => unfenced,
     cleanUp: () => createMemberRecordsCleanup(pdsCall)(did),
     revoke: () => client.revoke(did),
-    hold() {
+    hold(method: "applyWrites" | "putRecord" = "applyWrites") {
       const [reached, delivery] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-      held = { reached: reached.resolve, delivery: delivery.promise };
+      held = { method, reached: reached.resolve, delivery: delivery.promise };
       return { sent: reached.promise, deliver: () => delivery.resolve() };
     },
   };
@@ -275,4 +283,229 @@ describe("a member's very first batch that arrives after their account's clean-u
     expect(saved.ok).toBe(true);
     expect(await keysOf(m.space(PRIVATE_SPACE), m.did, CARD_COLLECTION)).toEqual([KEY]);
   }, 60_000);
+});
+
+describe("deleting what a member wrote, with the grant a sign-in gives", () => {
+  const SLOW = 240_000;
+  const quiet = () => undefined;
+  const silent: Logger = { info: quiet, warn: quiet, error: quiet, logError: quiet };
+  const AT = "2026-12-22T12:00:00.000Z";
+  const INBOX = "sh.unset.space.inbox";
+  const inboxOf = (did: Did) => `at:space/${did}/${INBOX}/self`;
+  const FOLLOW = "sh.unset.graph.follow";
+  const FRIEND = "sh.unset.graph.friend";
+  const ANSWER = "sh.unset.graph.answer";
+  const DELIVERY = "sh.unset.graph.delivery";
+  const BLOCK = "sh.unset.graph.block";
+  const MUTE = "sh.unset.graph.mute";
+  const NOTICE = "sh.unset.graph.notice";
+  const REQUEST = "sh.unset.graph.followRequest";
+
+  /** What the member's repo in `space` holds, read with their password, which may read everything of theirs. */
+  async function held(did: Did, space: string): Promise<string[]> {
+    const query = new URLSearchParams({ space, repo: did, limit: "100" });
+    const answer = await agentOf(did).fetchHandler(`/xrpc/com.atproto.space.listRecords?${query.toString()}`, {
+      method: "GET",
+    });
+    const body = (await answer.json()) as { records?: { collection: string; rkey: string }[]; error?: string };
+    if (body.error === "RepoNotFound") return [];
+    if (body.records === undefined) throw new Error(body.error);
+    return body.records.map(({ collection, rkey }) => `${collection}/${rkey}`).sort();
+  }
+  /** A write for the test's own sake, sent again when a busy PDS took too long. */
+  const sent = async (write: () => Promise<{ readonly ok: boolean; readonly failure?: unknown }>) => {
+    let answer = await write();
+    for (let tries = 1; tries < 5 && answer.failure === "pds_unreachable"; tries += 1) answer = await write();
+    expect(answer).toMatchObject({ ok: true });
+  };
+
+  /** `failed` may be tried again, as a member would; a busy PDS costs a try. */
+  const cleaned = async (m: Awaited<ReturnType<typeof signedIn>>) => {
+    let outcome = await m.cleanUp();
+    for (let tries = 1; tries < 5 && outcome === "failed"; tries += 1) outcome = await m.cleanUp();
+    return outcome;
+  };
+
+  /** A member with a relationship of each kind, each to someone else, whose inbox holds a request and two notices. */
+  async function withFriends(someone: () => Promise<Did>) {
+    const m = await signedIn(SCOPE);
+    const [own, foreign] = [createPrivateRecords(m.pdsCall), createForeignSpaceWrites(m.pdsCall)];
+    const lists = createMemberLists(m.pdsCall, silent);
+    const others: Did[] = [];
+    const other = async () => {
+      const did = await someone();
+      others.push(did);
+      return did;
+    };
+    for (const collection of [FOLLOW, FRIEND, BLOCK, MUTE]) {
+      const subject = await other();
+      await sent(() => own.put(m.did, collection, subject, { $type: collection, subject, createdAt: AT }));
+    }
+    const answered = await other();
+    await sent(() => own.put(m.did, ANSWER, `follow:${answered}`, { $type: ANSWER, subject: answered, createdAt: AT }));
+    const subject = await other();
+    const delivery = { $type: DELIVERY, subject, kind: "friend-ended", createdAt: AT };
+    await sent(() => own.put(m.did, DELIVERY, KEY, delivery));
+    await sent(() => lists.ensure(m.did, INBOX));
+    for (const type of ["sh.unset.space.followers", "sh.unset.space.friends", "sh.unset.space.chosen"] as const) {
+      const listed = await other();
+      await sent(() => lists.add(m.did, type, [listed]));
+    }
+    const barred = await other();
+    await sent(() => lists.bar(m.did, [barred]));
+    for (const did of others) {
+      const inbox = inboxOf(did);
+      await sent(() => foreign.put(m.did, inbox, REQUEST, "self", { $type: REQUEST, subject: did, createdAt: AT }));
+      for (const [key, kind] of [
+        ["3jzfcijpj2z2b", "follow-ended"],
+        ["3jzfcijpj2z2c", "follower-removed"],
+      ] as const)
+        await sent(() => foreign.put(m.did, inbox, NOTICE, key, { $type: NOTICE, subject: did, kind, createdAt: AT }));
+      expect(await held(m.did, inbox)).toHaveLength(3);
+    }
+    return { m, others };
+  }
+  const left = async ({ m, others }: Awaited<ReturnType<typeof withFriends>>) => {
+    const spaces = [...TYPES.map((type) => `at:space/${m.did}/${type}/self`), ...others.map((did) => inboxOf(did))];
+    return (await Promise.all(spaces.map((space) => held(m.did, space)))).flat();
+  };
+
+  test(
+    "takes it out of the inbox of everyone they dealt with, whatever the relationship",
+    async () => {
+      const world = await withFriends(async () => (await newAccount()).did);
+      expect(await cleaned(world.m)).toBe("ok");
+      expect(await left(world)).toEqual([]);
+      expect(world.m.logged).not.toContain("pds.scope_missing");
+    },
+    SLOW,
+  );
+
+  test(
+    "needs nothing of the other person's server: they may be gone",
+    async () => {
+      // Nobody's directory knows them, so their server cannot even be found.
+      const letters = "abcdefghijklmnopqrstuvwxyz234567";
+      const gone = () =>
+        Promise.resolve(
+          `did:plc:${[...crypto.getRandomValues(new Uint8Array(24))].map((n) => letters[n % 32]).join("")}` as Did,
+        );
+      const world = await withFriends(gone);
+      expect(await cleaned(world.m)).toBe("ok");
+      expect(await left(world)).toEqual([]);
+    },
+    SLOW,
+  );
+
+  test(
+    "says so when their server refuses, which trying again does not change",
+    async () => {
+      const withoutDelete = SCOPE.replaceAll(/space:sh\.unset\.space\.inbox\?\S*authority=\*\S*/g, (scope) =>
+        scope.replace("&action=delete", ""),
+      );
+      expect(withoutDelete).not.toBe(SCOPE);
+      const m = await signedIn(withoutDelete);
+      const { did: other } = await newAccount();
+      const record = { $type: FOLLOW, subject: other, createdAt: AT };
+      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      const request = { $type: REQUEST, subject: other, createdAt: AT };
+      const inbox = inboxOf(other);
+      await sent(() => createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, REQUEST, "self", request));
+      expect(await cleaned(m)).toBe("refused");
+      expect(await held(m.did, inbox)).toEqual([`${REQUEST}/self`]);
+    },
+    SLOW,
+  );
+
+  type Case = {
+    own?: string;
+    key?: (did: Did) => string;
+    list?: "sh.unset.space.friends" | "sh.unset.space.followers" | "sh.unset.space.chosen";
+    barred?: true;
+    sends?: string;
+  };
+  test.each<[string, Case]>([
+    ["only has a follower", { list: "sh.unset.space.followers" }],
+    ["let in a follower who asked", { list: "sh.unset.space.followers", own: ANSWER, key: (did) => `follow:${did}` }],
+    ["follows someone", { own: FOLLOW }],
+    ["asked to follow someone", { own: FOLLOW, sends: REQUEST }],
+    ["asked to be friends", { own: FRIEND, sends: "sh.unset.graph.friendRequest" }],
+    ["has a friend", { own: FRIEND, list: "sh.unset.space.friends", sends: NOTICE }],
+    ["chose someone", { list: "sh.unset.space.chosen" }],
+    ["blocked someone", { own: BLOCK, barred: true }],
+    ["muted someone", { own: MUTE }],
+  ])(
+    "a member who %s",
+    async (_who, { own, key = (did) => did, list, barred, sends }) => {
+      const m = await signedIn(SCOPE);
+      const { did: other } = await newAccount();
+      const lists = createMemberLists(m.pdsCall, silent);
+      const about = { subject: other, createdAt: AT };
+      if (own !== undefined) {
+        const record = { $type: own, ...about };
+        await sent(() => createPrivateRecords(m.pdsCall).put(m.did, own, key(other), record));
+      }
+      if (list !== undefined) await sent(() => lists.add(m.did, list, [other]));
+      if (barred) {
+        await sent(() => lists.ensure(m.did, INBOX));
+        await sent(() => lists.bar(m.did, [other]));
+      }
+      const inbox = inboxOf(other);
+      if (sends !== undefined) {
+        const record = { $type: sends, ...about, kind: "friend-accepted", requestId: KEY };
+        await sent(() => createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, sends, "self", record));
+      }
+      expect(await cleaned(m)).toBe("ok");
+      expect(await left({ m, others: [other] })).toEqual([]);
+    },
+    60_000,
+  );
+
+  test(
+    "a notice still under way is refused once the grant is revoked, and lands before that",
+    async () => {
+      for (const revokedFirst of [true, false]) {
+        const m = await signedIn(SCOPE);
+        const { did: other } = await newAccount();
+        const inbox = inboxOf(other);
+        const follow = { $type: FOLLOW, subject: other, createdAt: AT };
+        await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, follow));
+        const late = m.hold("putRecord");
+        const notice = { $type: NOTICE, subject: other, kind: "follow-ended", createdAt: AT };
+        const writing = createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, NOTICE, KEY, notice);
+        await late.sent;
+        expect(await cleaned(m)).toBe("ok");
+        if (revokedFirst) await m.revoke();
+        late.deliver();
+        await writing;
+        expect(m.statuses[0]).toBe(revokedFirst ? 401 : 200);
+        expect(await held(m.did, inbox)).toEqual(revokedFirst ? [] : [`${NOTICE}/${KEY}`]);
+      }
+    },
+    SLOW,
+  );
+
+  test(
+    "a sign-in cannot ask whose inboxes it wrote to, so a notice to someone nobody names any more stays",
+    async () => {
+      const m = await signedIn(SCOPE);
+      const { did: other } = await newAccount();
+      const inbox = inboxOf(other);
+      const notice = { $type: NOTICE, subject: other, kind: "follow-ended", createdAt: AT };
+      await sent(() => createForeignSpaceWrites(m.pdsCall).put(m.did, inbox, NOTICE, KEY, notice));
+      const path = `/xrpc/com.atproto.space.listSpaces?spaceType=${INBOX}`;
+      const asked = await m.pdsCall(context(), m.did, (agent) => agent.fetchHandler(path, { method: "GET" }), {
+        idempotent: true,
+      });
+      expect(asked.kind === "ok" ? asked.value.status : asked.kind).toBe(403);
+      // The PDS knows: a sign-in with the whole account may ask.
+      const whole = await agentOf(m.did).fetchHandler(path, { method: "GET" });
+      expect(((await whole.json()) as { spaces: { space: string }[] }).spaces.map(({ space }) => space)).toEqual([
+        inbox,
+      ]);
+      expect(await cleaned(m)).toBe("ok");
+      expect(await held(m.did, inbox)).toEqual([`${NOTICE}/${KEY}`]);
+    },
+    SLOW,
+  );
 });

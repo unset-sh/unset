@@ -3,7 +3,8 @@
 // repo for as long as the PDS honours its refresh token. Each run ends the grant of every DID whose sessions have all
 // expired, through the same `endIfLast` a last sign-out uses (it recounts under the account's lock, so a sign-in that
 // lands meanwhile keeps its grant), then deletes the expired rows of DIDs that still have a live session. A DID whose
-// grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so the next run still finds it.
+// grant is not ended yet (past the per-run cap, or a run cut short) keeps its rows, so a later run still finds it. Each run
+// takes its share by chance, so those whose server never answers cannot keep the others waiting.
 // A grant no session names is ended the same way: a refused sign-in whose cleanup failed, or a process that stopped
 // between storing the grant and making the session, leaves one that no sign-out would ever reach.
 // A live session's sign-in address is cleared 30 days after the sign-in.
@@ -25,6 +26,13 @@ const GRANTS_PER_RUN = 50;
 /** Longer than a sign-in takes from storing its grant to making its session. */
 const NO_SESSION_AFTER_S = 60 * 60;
 
+/** `rows` in an order of chance. */
+const shuffled = <T>(rows: readonly T[]): T[] =>
+  rows
+    .map((row) => ({ row, at: Math.random() }))
+    .toSorted((a, b) => a.at - b.at)
+    .map(({ row }) => row);
+
 export function createSessionSweep(
   database: AuthDatabase,
   grant: Pick<Grant, "endIfLast">,
@@ -45,7 +53,7 @@ export function createSessionSweep(
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const other = alias(session, "other");
     const stale = await db
-      .selectDistinct({ did: session.did })
+      .select({ did: session.did })
       .from(session)
       .where(
         notExists(
@@ -55,10 +63,12 @@ export function createSessionSweep(
             .where(and(eq(other.did, session.did), gt(other.expiresAt, live))),
         ),
       )
+      .groupBy(session.did)
+      .orderBy(sql`random()`)
       .limit(GRANTS_PER_RUN);
     let ended = 0;
     const failed: unknown[] = [];
-    for (const row of [...stale, ...(await unnamed())].slice(0, GRANTS_PER_RUN)) {
+    for (const row of shuffled([...stale, ...(await unnamed())]).slice(0, GRANTS_PER_RUN)) {
       if (signal.aborted) break;
       const did = parseDid(row.did);
       if (did === null) continue;

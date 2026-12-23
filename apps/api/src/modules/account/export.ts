@@ -203,6 +203,11 @@ export async function exportMember(
     ports.chatServer(did).catch(() => undefined),
   ]);
   if (auth === null) return "no_session";
+  // Gathering takes a while, and the start of a deletion ends the session, so both are asked again last. The answer
+  // is one body, not a stream: a deletion comes before all of it or after all of it.
+  if ((await ports.userOf(did)) !== userId) return "no_session";
+  const still = await ports.sessions(headers);
+  if (!still.ok) return still.reason;
   const { passkeys, agentConsents, ...account } = auth;
   return {
     account: { did, ...account },

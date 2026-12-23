@@ -6,7 +6,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:te
 import type { Connection } from "@unset-sh/server-kit";
 import { createGraph, type Graph } from "../modules/graph/graph.ts";
 import { A, B, C, inboxOf, world } from "../modules/graph/test-world.ts";
-import type { Did } from "../shared/identity/index.ts";
+import { askerOf, type Did } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
 import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
@@ -443,12 +443,16 @@ test("a host that stays away wears nothing out, and the ending is delivered once
   await endUndelivered();
   hosts.setDown(true);
   const app = start("only");
-  const tries = () => app.logged("graph.sync_failed").filter(({ attempt }) => Number(attempt) >= 10);
-  await until(async () => {
+  /** The failures in a row, written as a visit ends; 0 while one is under way. */
+  const failures = () => sql(`SELECT attempts FROM app.graph_due WHERE did = '${A}'`).then(Number);
+  // Each visit has ended before the next is due, so none is left that ends in an hour's wait once the host is back.
+  for (let before = 0; before < 10; before = await failures()) {
     await makeDue();
-    await app.prompt(A);
-    return tries().length > 0;
-  }, 60_000);
+    await until(async () => {
+      await app.prompt(A);
+      return (await failures()) > before;
+    });
+  }
   expect(await queued(A)).toBe(true);
   hosts.setDown(false);
   // A try that began while the host was away may still end, and put the next one off.
@@ -606,6 +610,9 @@ test("a process told to stop leaves a member it was visiting to the next", async
   await delivered();
 }, 60_000);
 
+/** Alice's account now. */
+let account = "her first";
+
 /** Alice's spaces at a PDS that answers the look for one only when told to, through the adapters and the client. */
 function pausedPds() {
   const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -626,6 +633,7 @@ function pausedPds() {
     attempt: (use) => use(),
     endSessions: async () => undefined,
     tokenSetRemains: async () => true,
+    sameAccount: async (did) => askerOf(did)?.userId === account,
     log,
   });
   return { pdsCall, writes, reached: reached.promise, release: go.resolve };
@@ -643,49 +651,54 @@ const happenings: [string, boolean, Happens][] = [
   ["her erasure begins", false, () => beginErasure(A)],
   ["the process is told to stop", false, ({ stop }) => stop()],
 ];
+const cases = pauses.flatMap(([doing, pds]) =>
+  happenings.map(([what, admits, happens]) => [`${doing} when ${what}`, admits, pds, happens] as const),
+);
+const signsUpAgain = () => void (account = "her second");
 
-test.each(
-  pauses.flatMap(([doing, pds]) =>
-    happenings.map(([what, admits, happens]) => [`${doing} when ${what}`, admits, pds, happens] as const),
-  ),
-)("a visit %s: whether it goes on to admit anyone is %p", async (_what, admits, pds, happens) => {
-  await accepted();
-  const { pdsCall, writes, reached, release } = await pds();
-  let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
-  let held = true;
-  const stopping = new AbortController();
-  wireGraphJob(
-    {
-      log,
-      pool,
-      graphDue: due,
-      notified: true,
-      ports: (lease) => ({
-        ...hosts.world.ports,
-        members: {
-          ...hosts.world.ports.members,
-          add: async (...asked) => {
-            const added = await memberSpaces(underLease(pdsCall, lease), log).members.add(...asked);
-            // The list is read back from the world, which has to have what this PDS took.
-            if (added.ok) await hosts.world.ports.members.add(...asked);
-            return added;
+test.each([...cases, ["looks for the member's list when she signs up again", false, pausedPds, signsUpAgain] as const])(
+  "a visit %s: whether it goes on to admit anyone is %p",
+  async (_what, admits, pds, happens) => {
+    await accepted();
+    account = "her first";
+    const { pdsCall, writes, reached, release } = await pds();
+    let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+    let held = true;
+    const stopping = new AbortController();
+    wireGraphJob(
+      {
+        log,
+        pool,
+        graphDue: due,
+        notified: true,
+        ports: (lease) => ({
+          ...hosts.world.ports,
+          members: {
+            ...hosts.world.ports.members,
+            add: async (...asked) => {
+              const added = await memberSpaces(underLease(pdsCall, lease), log).members.add(...asked);
+              // The list is read back from the world, which has to have what this PDS took.
+              if (added.ok) await hosts.world.ports.members.add(...asked);
+              return added;
+            },
           },
-        },
-      }),
-      hold: (_did, work) => work(async () => held),
-      pdsOf: async () => new URL("https://pds.example"),
-    },
-    {
-      start: (job: { run: typeof run }) => {
-        ({ run } = job);
-        return { enqueue: async () => undefined };
+        }),
+        hold: (_did, work) => work(async () => held),
+        memberUser: async () => account,
+        pdsOf: async () => new URL("https://pds.example"),
       },
-    } as never,
-  );
-  const visit = run?.(A, stopping.signal);
-  await reached;
-  await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
-  release();
-  await visit;
-  expect(writes).toEqual(admits ? ["com.atproto.memberspace.putMembers"] : []);
-});
+      {
+        start: (job: { run: typeof run }) => {
+          ({ run } = job);
+          return { enqueue: async () => undefined };
+        },
+      } as never,
+    );
+    const visit = run?.(A, stopping.signal);
+    await reached;
+    await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
+    release();
+    await visit;
+    expect(writes).toEqual(admits ? ["com.atproto.memberspace.putMembers"] : []);
+  },
+);

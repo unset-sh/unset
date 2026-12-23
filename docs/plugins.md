@@ -296,6 +296,10 @@ Only the operator publishes plugins. The operator's hash allowlist, `PLUGIN_PACK
 `apps/api/src/libs/plugin-store/catalog.ts`, is the model until outside authors exist. There is no submission or
 review flow, and manifest signing waits for outside authors.
 
+To switch plugins off, unset `PLUGIN_RUNNER_URL` and leave the other `PLUGIN_*` settings. A member's data export and the
+end of their account still read and delete what plugins stored, through the same store and key. Where the store or the key
+is missing, an export of a member with a plugin fails and their deletion stays unfinished until it is back.
+
 ## Known limits
 
 - **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no

@@ -28,13 +28,16 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-/** A database migrated up to and including `last`, and how `migrator` connects to it. */
+/**
+ * A database migrated up to and including `last`, and how `migrator` connects to it. It also gets the view today's
+ * `createStandings`, which this test looks through, reads; the reset itself does not use it.
+ */
 async function databaseAt(last: string) {
   const dir = mkdtempSync(join(tmpdir(), "migrations-"));
   folders.push(dir);
   cpSync(MIGRATIONS.dir, dir, {
     recursive: true,
-    filter: (path) => !/^\d{14}_/.test(basename(path)) || basename(path) <= last,
+    filter: (path) => !/^\d{14}_/.test(basename(path)) || basename(path) <= last || path.includes("_account_leaving"),
   });
   const name = await postgres.migratedDatabase(dir);
   const connection = {
