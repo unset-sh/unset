@@ -189,9 +189,9 @@ describe("cumulative audience reads", () => {
       { ok: false, reason: "unavailable" },
     ] as const) {
       const w = world({ page: "allow", follow: "accepted", close: true, listed: [["followers", FOLLOWER]] });
-      const others = w.deps.audiencePages.read;
+      const others = { ...w.deps.audiencePages };
       w.deps.audiencePages.read = (viewer, owner, audience, keep) =>
-        audience === "followers" ? Promise.resolve(read) : others(viewer, owner, audience, keep);
+        audience === "followers" ? Promise.resolve(read) : others.read(viewer, owner, audience, keep);
       expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
     }
   });
