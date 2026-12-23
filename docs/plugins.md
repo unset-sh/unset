@@ -284,8 +284,11 @@ member removes the plugin or their account ends. With it on:
 ## Approving a plugin, and switching it off for everyone
 
 The database login `plugin_operator` can add these rows and nothing else. Its password is in the file
-`pg_plugin_operator_password`, given to the migration. To take the login away again, remove that file and run the
-migration: the login then has no password. A session already open stays open.
+`pg_plugin_operator_password`, given to the migration. An empty file says that nobody logs in with it, as every environment
+here does today: to take the login away again, empty the file and run the migration. A session already open stays open. When
+a run has set a password and a later one finds no file, that run stops with `password_file_missing` and changes no password, so
+a mount somebody forgot neither switches the login off nor leaves an old password on. Set it only through that file: a
+password given by hand is not known to the migration, which takes it away.
 
 Two commands, run with that login, or with `PG_USER=migrator` where it has no password:
 

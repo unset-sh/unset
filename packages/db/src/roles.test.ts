@@ -234,7 +234,7 @@ describe("role passwords against Postgres", () => {
     const before = await kept();
     expect(before).toContain(`${named("backend")}|everywhere|statement_timeout=2s`);
     // The optional one has no password then, and loses its own settings all the same.
-    rmSync(join(secrets, "pg_plugin_operator_password"));
+    writeFileSync(join(secrets, "pg_plugin_operator_password"), "");
     for (const name of [named("indexer"), named("plugin_operator")])
       await pg.sql(
         database,
@@ -266,23 +266,43 @@ describe("role passwords against Postgres", () => {
     }
   });
 
-  test("a_role_whose_password_a_deployment_leaves_out_has_none_and_nobody_logs_in_with_it", async () => {
+  test("an_optional_password_goes_only_when_its_file_says_so_by_being_empty", async () => {
     const passwords = newPasswords(secrets, roster);
     const operator = named("plugin_operator");
-    const sync = () => syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster });
-    expect((await sync()).ok).toBe(true);
+    const file = join(secrets, "pg_plugin_operator_password");
+    const others = ["backend", "backend_auth", "door", "indexer"].map(named);
+    const sync = (roles = roster) =>
+      syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster: roles });
+    const hasNone = async () =>
+      (await pg.sql("postgres", `SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = '${operator}'`)) === "t";
+    expect(await sync()).toEqual({ ok: true, roles: [...others, operator] });
     expect(await holds(operator, passwords[operator] as string)).toBe(true);
-    rmSync(join(secrets, "pg_plugin_operator_password"));
-    expect(await sync()).toEqual({ ok: true, roles: ["backend", "backend_auth", "door", "indexer"].map(named) });
-    const stored = await pg.sql("postgres", `SELECT rolpassword IS NULL FROM pg_authid WHERE rolname = '${operator}'`);
-    expect(stored).toBe("t");
+    // A file that is gone may be a mistake: nothing changes, for any role.
+    rmSync(file);
+    const kept = passwords[named("backend")] as string;
+    writeFileSync(join(secrets, "pg_backend_password"), `${randomPassword()}\n`);
+    expect(await sync()).toEqual({ ok: false, reason: "password_file_missing", role: operator });
+    expect(await sync()).toEqual({ ok: false, reason: "password_file_missing", role: operator });
+    expect(await holds(operator, passwords[operator] as string)).toBe(true);
+    expect(await holds(named("backend"), kept)).toBe(true);
+    for (const empty of ["", "\n"]) {
+      writeFileSync(file, `${passwords[operator]}\n`);
+      expect((await sync()).ok).toBe(true);
+      writeFileSync(file, empty);
+      expect(await sync()).toEqual({ ok: true, roles: others });
+      expect(await hasNone()).toBe(true);
+    }
+    // Switched off, it needs no file again.
+    rmSync(file);
+    expect(await sync()).toEqual({ ok: true, roles: others });
     // Not made yet, it has none to take away.
     const later = roster.map((role) => (role.name === operator ? { ...role, name: "nobody_here" } : role));
-    expect((await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster: later })).ok).toBe(true);
+    expect((await sync(later)).ok).toBe(true);
     rmSync(join(secrets, "pg_indexer_password"));
-    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets, roster })).toMatchObject({
-      ok: false,
-    });
+    expect(await sync()).toMatchObject({ ok: false });
+    // Empty is an answer for an optional one only.
+    writeFileSync(join(secrets, "pg_indexer_password"), "");
+    expect(await sync()).toMatchObject({ ok: false, reason: "secret_unreadable", role: named("indexer") });
   });
 
   test("the_server_stores_a_scram_verifier_never_the_password", async () => {

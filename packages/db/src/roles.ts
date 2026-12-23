@@ -5,7 +5,7 @@
 // `unsafe`, built only from a checked role name and a checked verifier. Rotation: change the secret file and run
 // migrate again. It logs nothing; no result or error carries a password.
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { SQL } from "bun";
 import { sqlstateOf } from "./db.ts";
@@ -24,7 +24,10 @@ const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[
 export type RosterEntry = {
   readonly name: string;
   readonly passwordFrom: string;
-  /** A deployment may leave its password out: the role then has none, and nobody logs in with it. */
+  /**
+   * A deployment may do without its password: nobody logs in with the role then. An empty file takes a password away; a
+   * file that is not there does only where no run has set one.
+   */
   readonly optional?: true;
   /** What the role's sessions start with, as its migration set it. A login can change its own, so each run sets them again. */
   readonly settings?: Readonly<Record<string, string>>;
@@ -53,7 +56,13 @@ export type PasswordSyncResult =
   | { readonly ok: true; readonly roles: readonly string[] }
   | {
       readonly ok: false;
-      readonly reason: "roster_invalid" | "secret_unreadable" | "secret_not_ascii" | "role_absent" | "database";
+      readonly reason:
+        | "roster_invalid"
+        | "secret_unreadable"
+        | "secret_not_ascii"
+        | "role_absent"
+        | "password_file_missing"
+        | "database";
       /** The roster role at fault, when there is one. */
       readonly role?: string;
       readonly sqlstate?: string;
@@ -88,12 +97,18 @@ export function alterRolePasswordSql(role: string, verifier: string): string {
  * other: the second fails with XX000, "tuple concurrently updated". The migrations' lock is not enough, as Postgres keeps
  * advisory locks for each database and roles for the whole server, and it goes with its connection while this one may
  * still be at work. COMMENT needs no more rights than ALTER ROLE and holds the role until commit (PostgreSQL 18,
- * src/backend/commands/comment.c CommentObject); it takes away a comment on the role, which nothing here writes.
+ * src/backend/commands/comment.c CommentObject); it takes away a comment on the role, such as PASSWORD_NOTE.
  */
 function lockRoleSql(role: string): string {
   if (!ROLE_NAME.test(role)) throw new Error("refused: not a role name");
   return `COMMENT ON ROLE "${role}" IS NULL`;
 }
+
+/**
+ * The comment on an optional role whose password a run has set. Only the superuser can see whether a role has one
+ * (pg_authid), so a later run knows it by this. A role cannot change its own comment.
+ */
+const PASSWORD_NOTE = "The migration command set its password";
 
 /** Takes away every setting a role has, for the whole server and for one database, and gives it the roster's. */
 async function resetSettings(tx: SQL, role: string, settings: Readonly<Record<string, string>>): Promise<void> {
@@ -119,6 +134,12 @@ async function letIn(tx: SQL, roles: readonly string[]): Promise<void> {
   await tx.unsafe(`GRANT CONNECT ON DATABASE ${database?.name} TO ${roles.map((role) => `"${role}"`).join(", ")}`);
 }
 
+/** What a deployment says about an optional password. One newline is an empty file too, as an editor leaves it. */
+function fileState(path: string): "absent" | "empty" | "filled" {
+  if (!existsSync(path)) return "absent";
+  return readFileSync(path, "utf8").trim() === "" ? "empty" : "filled";
+}
+
 /** Reads every password file first, through the reader the services use (`secretFile`), so both see the same bytes. */
 function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, Secret> | PasswordSyncResult {
   const passwords = new Map<string, Secret>();
@@ -140,15 +161,18 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
 }
 
 /**
- * Sets every roster password and the settings beside it, and takes the password from an optional role whose file is not
- * there, all or none: the roster is checked, every file read and every role found before the first ALTER ROLE, and the
+ * Sets every roster password and the settings beside it, and takes the password from an optional role whose file is
+ * empty, all or none: the roster is checked, every file read and every role found before the first ALTER ROLE, and the
  * statements run in one transaction, which also lets the roster, and nobody else by default, into the database. A second run at the same moment waits for this one.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
   const roster = options.roster ?? ROSTER;
   const invalid = roster.find((r) => !ROLE_NAME.test(r.name) || !PASSWORD_FILE.test(r.passwordFrom));
   if (invalid) return { ok: false, reason: "roster_invalid", role: invalid.name };
-  const roles = roster.filter((r) => r.optional !== true || existsSync(join(options.secretsDir, r.passwordFrom)));
+  const optional = new Map(
+    roster.filter((r) => r.optional).map((r) => [r.name, fileState(join(options.secretsDir, r.passwordFrom))]),
+  );
+  const roles = roster.filter((r) => (optional.get(r.name) ?? "filled") === "filled");
   const passwords = readPasswords(roles, options.secretsDir);
   if (!(passwords instanceof Map)) return passwords;
   const without = roster.filter((r) => !roles.includes(r)).map((r) => r.name);
@@ -162,15 +186,25 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
       const present = new Set(found.map((row) => row.rolname));
       const absent = names.find((name) => !present.has(name));
       if (absent) return { ok: false, reason: "role_absent", role: absent };
-      // In one order everywhere, so two runs with other rosters never wait for each other in a circle.
+      // In one order everywhere, so two runs with other rosters never wait for each other in a circle. The optional ones
+      // come last: their comments are read once no other run is at work, and the lock takes them away.
       const emptied = without.filter((name) => present.has(name));
-      for (const name of [...names, ...emptied].toSorted()) await tx.unsafe(lockRoleSql(name));
+      const all = [...names, ...emptied].toSorted();
+      for (const name of all.filter((role) => !optional.has(role))) await tx.unsafe(lockRoleSql(name));
+      const noted = await tx<{ name: string }[]>`
+        SELECT rolname AS name FROM pg_catalog.pg_roles
+         WHERE rolname IN ${tx(roster.map((role) => role.name))}
+           AND pg_catalog.shobj_description(oid, 'pg_authid') = ${PASSWORD_NOTE}`;
+      const missing = noted.find(({ name }) => optional.get(name) === "absent");
+      if (missing) return { ok: false, reason: "password_file_missing", role: missing.name };
+      for (const name of all.filter((role) => optional.has(role))) await tx.unsafe(lockRoleSql(name));
       for (const { name, settings = {} } of roster) if (present.has(name)) await resetSettings(tx, name, settings);
       await letIn(tx, [...names, ...emptied]);
-      // A file that is gone takes its password with it. Sessions already open stay.
+      // Sessions already open stay.
       for (const name of emptied) await tx.unsafe(`ALTER ROLE "${name}" PASSWORD NULL`);
       for (const name of names) {
         await tx.unsafe(alterRolePasswordSql(name, scramVerifier((passwords.get(name) as Secret).reveal())));
+        if (optional.has(name)) await tx.unsafe(`COMMENT ON ROLE "${name}" IS '${PASSWORD_NOTE}'`);
       }
       return { ok: true, roles: names };
     });

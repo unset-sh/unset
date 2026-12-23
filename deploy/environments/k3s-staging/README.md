@@ -383,6 +383,11 @@ one out first, and restart the edge after the deployment:
 
 ## Approve a plugin, or switch it off
 
+Nobody logs in as `plugin_operator` here: `secrets.sh` gives the migration an empty `pg_plugin_operator_password`, and the
+commands below run as `migrator`. To give that login a password, put one of at least 16 characters under that name in
+`material` (namespace `unset-keys`) and run `deploy.sh`; empty it there again to take it away
+([why empty and not gone](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone)).
+
 The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
 database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
 its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
