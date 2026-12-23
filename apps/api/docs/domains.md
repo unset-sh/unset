@@ -484,19 +484,22 @@ by the quality it has with its contrast stretched. A hash of quality under 50 af
 close to one plain colour or a plain slope. No picture or hash leaves unset for this check. The API
 does not start without a hash in the list, except where every account is a test account: on this machine, on `.test`
 hosts, and with `PICTURE_CHECK=skip`. A picture reused from
-the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
+the library is screened the same way, and the stored file is kept as it is. The worker takes in no WebP only to hash it:
+one that is reused, or read back from its server, is converted once more, and its hashes are those of that version.
 
-The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs/postgres/picture-hashes.ts`), so that no
-file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then they
-are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. A row is read
-as strictly as the worker's own answer, one to three hashes with a quality each; one that is anything else is deleted and
-the picture is hashed again. They are what the worker answered, not a verdict: the verdict on an account's file
-is only a copy in Valkey, for 30 days and for one list. When that is gone, or the list is a new one, the API asks the
-list of the kept hashes, without the worker. So a new list is asked of every picture before it is next shown, and those
-it does not have show without a gap. A picture nobody looks at is not asked about, as the table does not say whose it is.
-A row goes a year after its picture was last looked at; the picture is then screened as a new one. When the worker's
-hashing changes, a migration must empty the table. `SCREEN_VERSION` (`libs/valkey/image-drafts.ts`) goes up then, and
-also when the hashes are read or matched in another way, so that no verdict given before counts.
+The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs/postgres/picture-hashes.ts`), so that
+no file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then
+they are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. The save
+reads them together with the draft, so a cache that goes away meanwhile loses none; a process that ends right after the
+save may, and the picture is hashed when it is first read. A row is read as strictly as the worker's own answer, one to
+three hashes with a quality each; one that is anything else is deleted and the picture is hashed again. They are what
+the worker answered, not a verdict: the verdict on an account's file is only a copy in Valkey, for 30 days and for one
+list. When that is gone, or the list is a new one, the API asks the list of the kept hashes, without the worker. So a
+new list is asked of every picture before it is next shown, and those it does not have show without a gap. A picture
+nobody looks at is not asked about, as the table does not say whose it is. A row goes a year after its picture was last
+looked at; the picture is then screened as a new one. When the worker's hashing changes, a migration must empty the
+table. `SCREEN_VERSION` (`libs/valkey/image-drafts.ts`) goes up then, and also when the hashes are read or matched in
+another way, so that no verdict given before counts.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
 seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the

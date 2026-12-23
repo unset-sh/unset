@@ -44,19 +44,24 @@ export function createDraftStore(
       return { ok: true, draft: { keep, giveBack: () => uncountOne(queue, day) } };
     },
     async take(did, id) {
-      const [webp, size] = await Promise.all([cache.getBuffer(file(did, id)), cache.get(pixels(did, id))]);
+      const [webp, size, hashes] = await Promise.all([
+        cache.getBuffer(file(did, id)),
+        cache.get(pixels(did, id)),
+        cache.get(hashed(did, id)),
+      ]);
       const match = size === null ? null : /^([1-9][0-9]{0,4})x([1-9][0-9]{0,4})$/.exec(size);
       if (webp === null || match === null) return undefined;
-      return { webp, width: Number(match[1]), height: Number(match[2]) };
-    },
-    async hashes(did, id) {
-      const value = await cache.get(hashed(did, id));
-      if (value === null) return undefined;
-      const { file, pdqs } = JSON.parse(value) as FileHashes;
-      const read = pictureHashes(pdqs);
-      return read === undefined ? undefined : { file, pdqs: read };
+      return { webp, width: Number(match[1]), height: Number(match[2]), hashes: hashesOf(hashes) };
     },
   };
+}
+
+/** A draft's hashes as `keep` wrote them, or undefined when they are gone or no answer of the worker. */
+function hashesOf(value: string | null): FileHashes | undefined {
+  if (value === null) return undefined;
+  const { file, pdqs } = JSON.parse(value) as FileHashes;
+  const read = pictureHashes(pdqs);
+  return read === undefined ? undefined : { file, pdqs: read };
 }
 
 /** How long a picture check's verdict is kept: a week, so a file is checked again after the check's lists change. */

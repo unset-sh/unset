@@ -35,15 +35,16 @@ describe("draft store", () => {
     const owner = member();
     const kept = await put(store, owner);
     if (!kept.ok) throw new Error("not kept");
-    expect(await store.take(owner, kept.id)).toEqual(image);
+    expect(await store.take(owner, kept.id)).toEqual({ ...image, hashes: HASHES });
     expect(await store.take(member(), kept.id)).toBeUndefined();
     expect(await store.take(owner, crypto.randomUUID())).toBeUndefined();
-    expect(await store.hashes(owner, kept.id)).toEqual(HASHES);
-    expect(await store.hashes(member(), kept.id)).toBeUndefined();
-    expect(await store.hashes(owner, crypto.randomUUID())).toBeUndefined();
-    const left = Number(await client.send("TTL", [`image-draft-hashes:${owner}:${kept.id}`]));
+    const hashes = `image-draft-hashes:${owner}:${kept.id}`;
+    const left = Number(await client.send("TTL", [hashes]));
     expect(left).toBeGreaterThan(0);
     expect(left).toBeLessThanOrEqual(86_400);
+    // The cache may drop them alone: the draft can still be saved.
+    await client.send("DEL", [hashes]);
+    expect(await store.take(owner, kept.id)).toEqual({ ...image, hashes: undefined });
   });
 
   test("counts_a_picture_that_never_became_a_draft_unless_it_is_given_back", async () => {
