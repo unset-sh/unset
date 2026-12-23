@@ -205,8 +205,11 @@ The log can still hold a value when a Postgres process crashes: the server logs 
 up to its first 1,024 bytes. Treat these logs as private, and replace a role's password if a crash was logged while it was
 being set.
 
-No log here has an age limit. The kubelet keeps a container's last files by size
-(https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines stay for months.
+Kubernetes gives a log no age limit: the kubelet starts a new file at a size only
+(https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines would stay for months.
+Each node therefore needs a daily job, which the role `container_logs` of the playbook that sets up the nodes installs. It
+starts a new file for every running container and deletes those closed 29 days ago or more. `kubectl logs` then shows a day
+at most; older files are in `/var/log/pods` on the node. A backup of a node's system disk keeps its logs for longer.
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
