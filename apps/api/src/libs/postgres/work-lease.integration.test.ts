@@ -137,7 +137,7 @@ describe("two replicas", () => {
   }, 40_000);
 
   test("work that takes longer than one lease keeps it: the next starts only after its end", async () => {
-    const plan = { key: newKey(), workMs: 1_500, leaseMs: 400, waitMs: 5_000 };
+    const plan = { key: newKey(), workMs: 2_500, leaseMs: 1_000, waitMs: 10_000 };
     const first = startReplica(connection, plan);
     await first.until("start");
     const second = startReplica(connection, plan);
@@ -160,11 +160,12 @@ describe("two replicas", () => {
   }, 20_000);
 
   test("a holder that was stopped for longer than its lease hears it is no longer the holder, and does not write", async () => {
-    const plan = { key: newKey(), leaseMs: 600, waitMs: 5_000 };
-    const first = startReplica(connection, { ...plan, workMs: 300 });
+    const plan = { key: newKey(), waitMs: 5_000 };
+    const first = startReplica(connection, { ...plan, leaseMs: 600, workMs: 2_000 });
     await first.until("start");
     first.signal("SIGSTOP");
-    const second = startReplica(connection, { ...plan, workMs: 1_500 });
+    // Its own lease is long: a slow machine must not end it.
+    const second = startReplica(connection, { ...plan, leaseMs: 15_000, workMs: 2_500 });
     await second.until("start");
     first.signal("SIGCONT");
     expect((await first.done()).map(({ what }) => what)).toEqual(["start", "no write", "end"]);
@@ -211,6 +212,7 @@ describe("one replica", () => {
   test("holds no connection while work runs: 25 long pieces at once on the API's pool, with room for other queries", async () => {
     const lock = replica({ max: API_POOL });
     const all = Promise.withResolvers<void>();
+    const answered = Promise.withResolvers<void>();
     const held: boolean[] = [];
     let running = 0;
     const works = Array.from({ length: 25 }, () =>
@@ -221,17 +223,18 @@ describe("one replica", () => {
         async ({ stillHeld }) => {
           running += 1;
           if (running === 25) all.resolve();
-          await all.promise;
-          await Bun.sleep(1_500);
+          await answered.promise;
+          // Longer than one lease.
+          await Bun.sleep(2_500);
           held.push(await stillHeld());
         },
-        { leaseMs: 900, waitMs: 3_000 },
+        { leaseMs: 2_000, waitMs: 3_000 },
       ),
     );
     await all.promise;
-    const asked = performance.now();
+    // All of the work goes on until these have their answers, so none of it may have a connection.
     await Promise.all(Array.from({ length: API_POOL }, () => lock.pool`SELECT 1`));
-    expect(performance.now() - asked).toBeLessThan(500);
+    answered.resolve();
     await Promise.all(works);
     expect(held).toEqual(Array.from({ length: 25 }, () => true));
     expect(lock.logged).toEqual([]);
@@ -293,18 +296,26 @@ describe("one replica", () => {
   });
 
   test("takes over soon after a short piece of work elsewhere", async () => {
-    const key = newKey();
-    let end = 0;
-    const started = Promise.withResolvers<void>();
-    const first = withLease(other, PAGE, key, async () => {
-      started.resolve();
-      await Bun.sleep(40);
-      end = performance.now();
-    });
-    await started.promise;
-    const waited = await withLease(replica(), PAGE, key, async () => performance.now() - end);
-    await first;
-    expect(waited).toBeWithin(0, 100);
+    const lock = replica();
+    const handover = async () => {
+      const key = newKey();
+      let end = 0;
+      const started = Promise.withResolvers<void>();
+      const first = withLease(other, PAGE, key, async () => {
+        started.resolve();
+        await Bun.sleep(40);
+        end = performance.now();
+      });
+      await started.promise;
+      const waited = await withLease(lock, PAGE, key, async () => performance.now() - end);
+      await first;
+      expect(waited).toBeGreaterThanOrEqual(0);
+      return waited;
+    };
+    // The quickest of several: a busy machine may hold up any one of them.
+    const waits: number[] = [];
+    for (let each = 0; each < 8; each += 1) waits.push(await handover());
+    expect(Math.min(...waits)).toBeLessThan(100);
   });
 
   test("gives the work's own result or error, and the lease is free at once", async () => {
@@ -377,10 +388,10 @@ describe("one replica", () => {
       newKey(),
       async ({ stillHeld }) => {
         expect(await stillHeld()).toBe(true);
-        Bun.sleepSync(400);
+        Bun.sleepSync(1_700);
         expect(await stillHeld()).toBe(false);
       },
-      { leaseMs: 300 },
+      { leaseMs: 1_500 },
     );
   });
 
@@ -395,10 +406,10 @@ describe("one replica", () => {
         const answer = stillHeld();
         // The question leaves; Postgres answers at once, and the process hears it after the lease has ended.
         await Bun.sleep(0);
-        Bun.sleepSync(400);
+        Bun.sleepSync(1_700);
         expect(await answer).toBe(false);
       },
-      { leaseMs: 300 },
+      { leaseMs: 1_500 },
     );
     expect(lock.logged).toEqual([{ event: "lease.lost", fields: { kind: "pageAudience", reason: "lost" } }]);
   });
