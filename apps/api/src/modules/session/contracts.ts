@@ -58,6 +58,7 @@ export const COMPLETE_FAILURES = [
   "expired",
   "state_mismatch",
   "account_mismatch",
+  "deleting",
   "pds_unreachable",
   "failed",
   "scope_missing",

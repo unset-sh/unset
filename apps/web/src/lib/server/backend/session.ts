@@ -36,6 +36,7 @@ const COMPLETE = {
   expired: "login.expired",
   state_mismatch: "login.state_mismatch",
   account_mismatch: "login.account_mismatch",
+  deleting: "login.deleting",
   pds_unreachable: "login.pds_unreachable",
   failed: "login.failed",
   scope_missing: "login.scope_insufficient",

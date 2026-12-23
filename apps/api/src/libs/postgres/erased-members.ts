@@ -6,13 +6,12 @@ import type { ErasureId } from "../../modules/account/contracts.ts";
 import type { ErasedMembers, ErasureKind, RetryOutcome } from "../../modules/account/erasure.ts";
 import { ENDED } from "../../shared/documents/narrowing.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { holdAccounts } from "./access-ended.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
 /** How long after it began an erasure may still be running in its request, so the retry leaves it. */
 const FIRST_RETRY = "15 minutes";
-/** A deletion this young may still be running in its request (user-erasure.ts allows it 20 seconds). */
-const RUNNING = "1 minute";
 /** Members `again` reads at a time. */
 const BATCH = 500;
 /** A failed retry waits an hour, doubling to a day. */
@@ -71,16 +70,25 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
     });
   return {
     async begin(did, kind = "deletion") {
-      const [row] = (await pool`
+      const [row] = await pool.begin(async (tx) => {
+        // A write allowed before this one lands first, and the erasure finds what it left; none lands after.
+        await holdAccounts(tx, [did]);
+        return await tx<{ id: ErasureId }[]>`
         INSERT INTO app.erasure_pending AS held (did, next_at, kind)
         VALUES (${did}, now() + ${FIRST_RETRY}::interval, ${kind})
         ON CONFLICT (did) DO UPDATE
-          SET since = CASE WHEN EXCLUDED.kind = 'deletion' THEN now() ELSE held.since END,
+          SET since = CASE WHEN EXCLUDED.kind = 'deletion' AND held.kind <> 'deletion' THEN now() ELSE held.since END,
             next_at = CASE WHEN EXCLUDED.kind = 'deletion' THEN LEAST(held.next_at, EXCLUDED.next_at) ELSE held.next_at END,
             kind = CASE WHEN EXCLUDED.kind = 'deletion' THEN 'deletion' ELSE held.kind END
-        RETURNING since::text AS id`) as { id: ErasureId }[];
+        RETURNING since::text AS id`;
+      });
       if (row === undefined) throw new Error("erasure not recorded");
       return row.id;
+    },
+    async deleting(did) {
+      const rows: unknown[] = await pool`
+        SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`;
+      return rows.length > 0;
     },
     async due(at, limit) {
       const rows = (await pool`
@@ -145,7 +153,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         await pool.begin(async (tx) => {
           await tx`
             DELETE FROM app.erasure_pending
-             WHERE did = ${did} AND (${signedUp} OR NOT (kind = 'deletion' AND since > now() - ${RUNNING}::interval))`;
+             WHERE did = ${did} AND (${signedUp} OR kind = 'abandoned')`;
           await comeBack(tx, did);
         });
       });

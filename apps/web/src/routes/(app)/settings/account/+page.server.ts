@@ -16,6 +16,8 @@ import type { Actions, PageServerLoad } from "./$types";
 
 /** Where a deleted account lands: the signed-out page, told to say the account is gone. */
 const DELETED_PATH = "/signed-out?deleted=1";
+/** The same page, for a deletion that goes on after the member left. */
+const DELETING_PATH = "/signed-out?deleted=soon";
 
 /** The member's account as the page shows it, or the refusal's code. */
 async function accountOf(member: Member, locals: App.Locals, cookies: Cookies): Promise<ShownAccount | ErrorCode> {
@@ -109,6 +111,6 @@ export const actions = {
     dropCookie(cookies, "session");
     dropCookie(cookies, "nonce");
     dropCookie(cookies, "target");
-    redirect(303, DELETED_PATH);
+    redirect(303, deleted.finished ? DELETED_PATH : DELETING_PATH);
   },
 } satisfies Actions;

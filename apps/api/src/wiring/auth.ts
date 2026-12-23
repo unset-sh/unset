@@ -106,6 +106,7 @@ export function wireAuth(
     facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    deleting: (did) => erasedMembers.deleting(did),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
     drawChatAccount: async (did) => chatAccountMaker?.draw(did),
     clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {

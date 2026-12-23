@@ -110,6 +110,7 @@ describe("deleting the caller's account", () => {
   test("each outcome is its answer, and the session's headers reach Better Auth", async () => {
     for (const [outcome, status, code] of [
       ["ok", 204, undefined],
+      ["unfinished", 202, undefined],
       ["no_session", 401, "no_session"],
       ["records_failed", 503, "records_failed"],
       ["failed", 503, "failed"],
@@ -131,7 +132,8 @@ describe("deleting the caller's account", () => {
       const response = await remove(app, { authorization: "Bearer t.s" });
       expect(seen).toEqual(["Bearer t.s"]);
       expect(response.status).toBe(status);
-      if (code === undefined) expect(await response.text()).toBe("");
+      if (outcome === "unfinished") expect(await response.json()).toEqual({ finished: false });
+      else if (code === undefined) expect(await response.text()).toBe("");
       else {
         expect(response.headers.get("content-type")).toBe("application/problem+json");
         expect(((await problemOf(response)) as { code: string }).code).toBe(code);

@@ -119,6 +119,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erased.returned(did, signedUp),
+    deleting: (did) => erased.deleting(did),
     clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
     log,
   });

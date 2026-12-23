@@ -551,9 +551,8 @@ confirm run under a per-member advisory lock (`LockNamespace.confirmationMethods
 first methods past the ten-minute sign-in at once.
 
 No step spans the systems, so each step is safe to repeat and an erasure that fails part-way is run again from the
-start. The order keeps that retry open as long as possible: chat, what plugins stored and the application rows first,
-which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
-the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
+start. Chat, what plugins stored and the application rows go first, then the AT Protocol grant, and the authorization
+facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
 deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
 `app.erased_member`.
@@ -572,9 +571,12 @@ stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour).
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
-the member. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
-answer others as if they were gone, and people search and the index leave them out. They keep what they need to finish
-the deletion, or to sign in and stay. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+the member. The write that records a member's own deletion also deletes every session and every agent's tokens and
+consents of theirs (a trigger, migration `deletion_start`), in one transaction: from then on no browser or agent acts as
+them, exports included, and a browser that signs out finds its session gone. When a later step does not finish,
+`DELETE /me/account` answers 202 and the retry does the rest without them. The start is recorded once: asking again does
+not move it. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
+answer others as if they were gone, and people search and the index leave them out. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished
@@ -586,7 +588,7 @@ queued for the same retry by an hourly sweep (`createSignUpSweep`). Each sign-in
 `updatedAt`, which outlives the session that sign-out or the session sweep deletes, so it is the last sign-in the sweep
 reads. Only users created from 2026-12-15 are swept: the agreement column came with no backfill, so an older user without
 one may be a member from before the terms step. The sweep queuing a DID already queued changes nothing, so a failing
-erasure keeps its spacing between tries; a member's own deletion restarts it. Agreeing to the terms (`PUT /me/legal`) takes the DID's
+erasure keeps its spacing between tries; a member's own deletion of a queued sign-up starts then. Agreeing to the terms (`PUT /me/legal`) takes the DID's
 erasure lock, so it never races a retry that rechecks and erases an abandoned sign-up.
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
@@ -594,9 +596,9 @@ only after it has recorded the member's facts, so people search lists them again
 leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
-its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
-sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
-later. A sign-up after the old user is gone forgets the erasure at once.
+its lock allows fails and can be tried again. A deletion whose process died or lost the lock is still on record: a sign-in
+is refused (`deleting`), its new grant ended, until the retry has deleted the old user. Only an abandoned sign-up comes
+back to the user it had. A sign-up after the old user is gone forgets the erasure at once.
 Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
 a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
 process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the

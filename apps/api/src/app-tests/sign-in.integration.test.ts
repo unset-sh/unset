@@ -265,6 +265,7 @@ beforeAll(async () => {
       await beforeUserGoes();
     },
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    deleting: (did) => erasedMembers.deleting(did),
     drawChatAccount: async (did) => {
       if (chatConfigured)
         await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
@@ -401,6 +402,14 @@ async function signIn(did: Did, userAgent?: string, address?: string): Promise<s
   const { sessionToken } = (await response.json()) as { sessionToken: string };
   tokens.push(sessionToken);
   return sessionToken;
+}
+
+/** The status and reason a sign-in for `did` is refused with. */
+async function refusedSignIn(did: Did): Promise<unknown[]> {
+  const response = await call("POST", "/auth/sign-in/atproto/callback", {
+    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+  });
+  return [response.status, ((await response.json()) as { code?: unknown }).code];
 }
 
 const whoami = async (token: string) => {
@@ -1293,7 +1302,7 @@ describe("deleting the account", () => {
   const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
   const remove = async (token: string, search = "") => {
     const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
-    return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+    return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
   };
   /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
   const rowsOf = async (userId: string) =>
@@ -1387,7 +1396,7 @@ describe("deleting the account", () => {
     ended.length = 0;
   });
 
-  test("a chat account the homeserver cannot deactivate stops it, and the next try finishes the job", async () => {
+  test("a chat account the homeserver cannot deactivate stops it, and the retry finishes the job", async () => {
     const laptop = await signIn(DID_C);
     const phone = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
@@ -1399,13 +1408,14 @@ describe("deleting the account", () => {
       UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}';
     `);
     chatDown = true;
-    expect(await remove(phone)).toEqual([503, "failed"]);
-    chatDown = false;
-    expect(await whoami(laptop)).toBe(DID_C);
-    expect(await rowsOf(userId)).toBe("1|1|1|1");
-
     ended.length = 0;
-    expect(await remove(phone)).toEqual([204]);
+    expect(await remove(phone)).toEqual([202]);
+    chatDown = false;
+    // It has begun: no browser is signed in, so what each had seen went too, and nothing else is deleted yet.
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+    expect(await rowsOf(userId)).toBe("1|1|0|1");
+
+    expect(await retryErasures()).toBe(1);
     expect(deactivated).toEqual([LOCAL]);
     expect(ended).toEqual([DID_C]);
     expect(forgotten).toEqual([DID_C]);
@@ -1425,21 +1435,23 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([401, "no_session"]);
   });
 
-  test("when the authorizer cannot retract the facts the member is signed out; signing in again lets them finish", async () => {
+  test("when the authorizer cannot retract the facts nobody signs in to the account until the retry has deleted it", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     engineDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     engineDown = false;
-    // The grant ended with every session on it; the user stays until a try completes.
     expect(await whoami(token)).toBe(401);
-    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
-    const again = await signIn(DID_C);
     expect(await userIdOf(DID_C)).toBe(userId);
-    expect(await remove(again)).toEqual([204]);
+    expect(await refusedSignIn(DID_C)).toEqual([400, "deleting"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await retryErasures()).toBe(1);
     expect(forgotten).toEqual([DID_C]);
-    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await userIdOf(DID_C)).toBe("");
+    await signIn(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(userId);
+    await signOutEverywhere(DID_C);
   });
 
   const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
@@ -1459,7 +1471,7 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     engineDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     engineDown = false;
     expect(await erasedRow()).toBe("1");
     const soon = createErasureRetry({ database: authDatabaseOf(), eraseUser, erased: erasedMembers, log });
@@ -1485,8 +1497,10 @@ describe("deleting the account", () => {
   test("the retry never erases a member who signed up again after a finished erasure", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
+    // Left by a copy that died before it could forget the erasure; what its start signed out is long gone.
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `SET session_replication_role = replica;
+       INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
     );
     expect(await retryErasures()).toBe(0);
     expect(await whoami(token)).toBe(DID_C);
@@ -1499,7 +1513,7 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     engineDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     engineDown = false;
     const done = Array.from(
       { length: 25 },
@@ -1564,7 +1578,7 @@ describe("deleting the account", () => {
 
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
     );
     const order: string[] = [];
     let signedIn: Promise<void> | undefined;
@@ -1579,7 +1593,7 @@ describe("deleting the account", () => {
     expect(order).toEqual(["retry", "returned"]);
     expect(await pendingRow(DID_C)).toBe("0");
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
     );
     await erasedMembers.returned(DID_C, false);
     expect(await erasedMembers.retry(DID_C, new Date(), async () => "done")).toBe("skipped");
@@ -1773,25 +1787,25 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     endingGroups = async () => void (await cutLocks());
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
     endingGroups = async () => undefined;
     expect(await retryErasures()).toBe(1);
     expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
   });
 
-  test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
+  test("a sign-in is refused beside a deletion that lost its lock at its last step, and leaves no credentials", async () => {
     const token = await signIn(DID_C);
-    let since = "";
+    let since: unknown;
     beforeForgetting = async () => {
       await cutLocks();
-      since = await signIn(DID_C);
+      since = await refusedSignIn(DID_C);
     };
-    expect(await remove(token)).toEqual([503, "failed"]);
-    expect(await whoami(since)).toBe(DID_C);
+    expect(await remove(token)).toEqual([202]);
+    expect(since).toEqual([400, "deleting"]);
     beforeForgetting = async () => undefined;
     expect(await retryErasures()).toBe(1);
-    expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
+    expect(await userIdOf(DID_C)).toBe("");
     expect(await oauthSessionExists(backend, DID_C)).toBe(false);
     // The sign-in waits until the deletion notices its loss, up to a third of the lock's 15 seconds.
   }, 20_000);
@@ -1848,7 +1862,7 @@ describe("deleting the account", () => {
     async (outcome) => {
       const row = () => admin("SELECT since, next_at, attempts, kind FROM app.erasure_pending");
       await admin(
-        `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+        `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
       );
       let asked = "";
       const ended = await erasedMembers.retry(DID_C, new Date(), async ({ id }) => {
@@ -1911,7 +1925,7 @@ describe("deleting the account", () => {
 
   test("a sign-in the authorization engine cannot record leaves the erasure queued and the member unlisted", async () => {
     await admin(`
-      INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour');
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour', 'abandoned');
       INSERT INTO app.erased_member (did) VALUES ('${DID_C}');`);
     engineDown = true;
     try {
@@ -1951,17 +1965,16 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     await admin(`UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}'`);
     chatDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     chatDown = false;
     engineDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
     expect(await retryErasures()).toBe(0);
     engineDown = false;
     const logged = lines.slice(from);
     const retried = logged.filter((line) => line.includes("account.erasure_retry_failed"));
     expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
     const incomplete = logged.filter((line) => line.includes("account.erase_incomplete"));
-    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat"]);
     for (const line of [...incomplete, ...retried]) {
       expect(line).not.toContain(DID_C);
       expect(line).not.toContain(LOCAL);

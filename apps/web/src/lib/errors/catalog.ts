@@ -30,6 +30,7 @@ export const ERROR_CODES = {
   "login.consent_denied": { status: 403, public: true },
   "login.scope_insufficient": { status: 403, public: true },
   "login.account_mismatch": { status: 403, public: true },
+  "login.deleting": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */

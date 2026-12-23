@@ -9,10 +9,11 @@ export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | 
 
 /**
  * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
- * deleted. `failed`: a step of the erasure did not finish (modules/account/erasure.ts); nothing that remains is lost by
- * trying again.
+ * deleted. `failed`: the erasure could not be put on record, and nothing on unset.sh was deleted. `unfinished`: it is on
+ * record and the member is signed out everywhere, but a step did not finish (modules/account/erasure.ts); the retry
+ * finishes it without them.
  */
-export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
+export type DeleteOutcome = "ok" | "unfinished" | "no_session" | "records_failed" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included

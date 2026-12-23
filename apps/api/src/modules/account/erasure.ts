@@ -13,16 +13,19 @@ export type ErasureKind = "deletion" | "abandoned";
 export type RetryOutcome = "done" | "returned" | "failed";
 
 /**
- * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
- * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
+ * Erasures not yet confirmed finished. One is recorded before its first step and stays until the retry finds the
+ * member's user gone, or the member is back (`returned`); a retry and a sign-in for one DID never run at once.
  */
 export type ErasedMembers = {
   /**
-   * Records that `did`'s erasure began. A member's own deletion starts it again now and stays a deletion; the sweep
-   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries. Answers which
-   * erasure is on record now.
+   * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
+   * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
+   * One already queued as abandoned becomes a deletion that starts now. The sweep queuing one already queued changes
+   * nothing either, so a failing erasure keeps its spacing between tries.
    */
   begin(did: Did, kind?: ErasureKind): Promise<ErasureId>;
+  /** Whether the member asked to be deleted and that is on record: until their user is gone, nobody signs in to it. */
+  deleting(did: Did): Promise<boolean>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
@@ -43,10 +46,8 @@ export type ErasedMembers = {
     }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;
   /**
-   * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
-   * deletion that began under a minute ago may still be running in its request, whose erasure takes at most 20 seconds,
-   * so a sign-in on the old user leaves it: a member who signs in within that minute of a deletion that then stalls is
-   * still erased by the retry about 15 minutes later.
+   * Forgets that `did` was erased: an abandoned sign-up signed in again, or someone `signedUp` as a new user after their
+   * old one was deleted. A deletion the member asked for is not forgotten by a sign-in on the old user.
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**

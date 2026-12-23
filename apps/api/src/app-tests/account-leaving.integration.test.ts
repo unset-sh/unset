@@ -140,8 +140,6 @@ describe.each(STEPS)("a deletion killed after the step %s", (step) => {
   test("refuses a sign-in until it is finished, and then makes a new account", async () => {
     const { api } = await killedAfter(step);
     const old = await userOf(MEMBER);
-    // Past the minute in which the request itself may still be running.
-    await admin(`UPDATE app.erasure_pending SET since = since - interval '2 minutes'`);
     expect(await api.signIn(MEMBER)).toBeNull();
     expect(await api.finishDeletions()).toBe(1);
     expect(await api.signedInAs(await signedIn(api, MEMBER))).toBe(MEMBER);

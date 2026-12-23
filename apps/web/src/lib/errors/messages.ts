@@ -31,6 +31,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "login.consent_denied": "Sign-in was cancelled at the account's server.",
   "login.scope_insufficient": "Your account provider did not grant what unset needs. Try again and allow access.",
   "login.account_mismatch": "You signed in as a different account than the one you typed. Try again.",
+  "login.deleting":
+    "This unset account is still being deleted. You can sign in to start a new one once that has finished.",
   "login.session_ended": "That sign-in ended. Sign in again.",
   "logout.failed": "Could not sign you out, try again.",
   "email.unavailable": "Your account provider did not answer just now. Try again in a minute.",
@@ -177,8 +179,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "account.no_request": "There is no deletion request to cancel.",
   "account.records_failed":
     "Not everything unset saved in your account could be deleted. Your unset account is still here. Try again.",
-  "account.delete_failed":
-    "Your account could not be fully deleted just now. Try again. If you are signed out, sign in and try again.",
+  "account.delete_failed": "Your account could not be deleted just now. Try again.",
   "export.sign_in_again": "To download your data, sign out and sign in again, then download it straight away.",
   "export.forbidden": "Your account is not allowed to download its data.",
   "export.passkey_required": "Confirm it's you, then download your data again.",

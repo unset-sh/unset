@@ -192,6 +192,7 @@ beforeAll(async () => {
     facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async (input) => {
       lookedUp.push(input instanceof Request ? input.url : String(input));
       return new Response(null, { status: 404 });

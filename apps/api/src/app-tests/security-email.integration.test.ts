@@ -43,6 +43,7 @@ beforeAll(async () => {
     facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log: createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined }),
   });

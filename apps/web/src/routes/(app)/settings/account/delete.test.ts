@@ -10,7 +10,7 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const TOKEN = "s".repeat(32);
 
 let profile: Awaited<ReturnType<Accounts["profile"]>>;
-let deleted: { ok: true } | Refusal;
+let deleted: { ok: true; finished: boolean } | Refusal;
 const calls: string[] = [];
 
 vi.mock("#lib/server/compose.ts", () => ({
@@ -53,7 +53,7 @@ async function run(confirm: string, records?: "delete") {
 beforeEach(() => {
   calls.length = 0;
   profile = { ok: true, profile: { did: DID, cid: "cid", handle: "alice.example.com" } };
-  deleted = { ok: true };
+  deleted = { ok: true, finished: true };
 });
 
 describe("deleting the account", () => {
@@ -63,6 +63,13 @@ describe("deleting the account", () => {
     expect(isRedirect(outcome) && [outcome.status, outcome.location]).toEqual([303, "/signed-out?deleted=1"]);
     expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
     expect(headers).toEqual({ "clear-site-data": '"cache", "storage"' });
+  });
+
+  test("one that goes on without the member signs this browser out too, and says so", async () => {
+    deleted = { ok: true, finished: false };
+    const { outcome, dropped } = await run("alice.example.com");
+    expect(isRedirect(outcome) && outcome.location).toBe("/signed-out?deleted=soon");
+    expect(dropped).toEqual(["__Host-sid", "__Host-oauth_nonce", "__Host-login_target"]);
   });
 
   test("asked to, it deletes what unset saved on the member's PDS too", async () => {

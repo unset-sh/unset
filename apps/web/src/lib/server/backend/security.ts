@@ -303,7 +303,7 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
           query: records ? { records: "delete" } : {},
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
-        return { ok: true };
+        return { ok: true, finished: result.status !== 202 };
       }),
 
     deletionState: (token, deadline) =>
