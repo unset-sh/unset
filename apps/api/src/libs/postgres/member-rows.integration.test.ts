@@ -172,6 +172,7 @@ describe("member rows", () => {
       "app.erased_member.did": "what erasure keeps, so people search stops listing the DID",
       "app.member.did": "a view of auth.account, whose rows Better Auth deletes with the user",
       "app.erasure_pending.did": "erasure's own record until the retry confirms it finished",
+      "app.erasure_pending.user_id": "erasure's own record until the retry confirms it finished",
       "app.group_grant.group_did": "names a community, not a member",
       "auth.account.userId": "Better Auth's, cascaded when the user is deleted",
       "auth.oauthAccessToken.userId": "Better Auth's, cascaded when the user is deleted",

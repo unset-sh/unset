@@ -73,8 +73,12 @@ test("every job queue has a line, and every line's queue exists", async () => {
   const queues: string[] = [];
   for (const { file, text } of await sources("wiring")) {
     const names = [...text.matchAll(/\bjobs\??\.start\(\{\s*name: "([a-z-]+)"/g)].map((match) => match[1] ?? "");
-    expect({ file, starts: names.length }).toEqual({ file, starts: [...text.matchAll(/\bjobs\??\.start\(/g)].length });
-    queues.push(...names);
+    // cleanup.ts starts each sweep's job under the name its caller gives.
+    const given = [...text.matchAll(/\bjobs\??\.start\(\{\s*name,/g)].length;
+    expect({ file, given }).toEqual({ file, given: file === "cleanup.ts" ? 1 : 0 });
+    const starts = [...text.matchAll(/\bjobs\??\.start\(/g)].length;
+    expect({ file, starts: names.length + given }).toEqual({ file, starts });
+    queues.push(...names, ...[...text.matchAll(/\bname: "([a-z-]+)",\s*cron: /g)].map((match) => match[1] ?? ""));
   }
   expect(named("Jobs").toSorted()).toEqual(queues.toSorted());
 });

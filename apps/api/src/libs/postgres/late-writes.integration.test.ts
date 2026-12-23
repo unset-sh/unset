@@ -340,6 +340,7 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
     "app.erased_member.did": "what erasure keeps",
     "app.erasure_pending.did": "erasure's own record",
+    "app.erasure_pending.user_id": "erasure's own record",
     "app.group_grant.group_did": "names a community, not a member",
     "app.notification.about": "written with the notification, which asks for both members",
     "app.oauth_session.did":
