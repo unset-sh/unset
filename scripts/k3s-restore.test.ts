@@ -309,15 +309,15 @@ describe("a restore", () => {
     expect(state().ids["LEXICONS"] ?? null).toBeNull();
   });
 
-  test.each([["start", "r1"], ["start-lost", "r1"], ["back"], ["open"]])(
+  test.each(["start r1", "start-lost r1", "back", "open"])(
     "reads nothing before it has the lock (%s)",
-    async (...args) => {
+    async (command) => {
       await restore(["start", "r0"]);
       change((cluster) => {
         cluster.lock = true;
         cluster.calls = [];
       });
-      expect((await restore(args)).err).toContain("A deployment or a restore runs");
+      expect((await restore(command.split(" "))).err).toContain("A deployment or a restore runs");
       expect(state().calls).toHaveLength(1);
       expect(state().lock).toBe(true);
     },

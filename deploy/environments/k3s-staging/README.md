@@ -292,7 +292,7 @@ indexer, the certificates of web and the image worker, or the backup, whose own 
 
 Each night at 03:00 UTC, with the images and rules of [Compose's backup](../staging/backup/README.md): restic, encrypted,
 into a store of its own. At 04:30 the night's four snapshots are named together as one **set**, if all four were saved
-within an hour of each other. 7 daily and 4 weekly sets are kept, and the store is checked. That Job fails, and stays to
+within an hour of each other, that night. 7 daily and 4 weekly sets are kept, and the store is checked. That Job fails, and stays to
 be seen, when the newest set is older than 26 hours or the store's volume is 70% full.
 
 | Saved                                      | Holds                                                               |
@@ -327,7 +327,7 @@ last six weeks: their DIDs and nothing else. A restore takes that list once more
 everything that writes has stopped, and queues each of them for deletion again before the API starts. The edge stays
 closed until the last of them is deleted. A list says how many it holds, so an empty one is not a missing one. **The hourly
 run is off (`suspend: true`) until Alex decides.** It is for a database that is lost: then no last list can be taken, and
-who left since the newest list comes back.
+who left since the newest list comes back. A list goes back six weeks, so an older set is refused.
 
 Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
 
@@ -340,22 +340,44 @@ until deletions, sessions and rights are settled, and whatever fails or cannot b
    closes the edge, stops everything that writes, waits for running backups, takes the last list of deleted accounts, and
    loads the set into new databases and volumes beside the old ones. Only when every row count matches does it switch.
 2. `./deploy.sh <commit>`. It starts everything on what was restored. The edge stays closed.
-3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left and
-   [the health look](#look-for-what-needs-someone) finds nothing. When it says what is still wrong, wait or put that right, and run it again.
+3. `./restore.sh open`. It opens the edge once no deletion is due, no earlier session is left, the API's keys open every
+   sealed value and [the health look](#look-for-what-needs-someone) was once without a finding. When it says what is still
+   wrong, wait or put that right, and run it again. **From the moment it opens there is no way back.**
 4. When you are sure, delete what was replaced. `open` prints the names. **It still holds members who have left since.**
 
 - **It broke off while loading:** nothing was switched. Start again with another name.
 - **It broke off after "Switches":** run the same `start` again.
-- **You want the old state back,** at any time before `open`: `./restore.sh back`, then steps 2 and 3.
+- **You want the old state back,** at any time before `open` has passed its checks: `./restore.sh back`, then steps 2 and 3.
+- **It broke off while opening:** run `open` again. Nothing else is allowed then, since members may be back.
+- **It says "a restore is under way":** each step allows only some commands ([`restore-state.sh`](restore-state.sh)).
+  `deploy.sh` asks there too. An older commit's own `deploy.sh` does not, so do not run one during a restore.
+- **It says that the keys do not open everything:** put the keys of the backup's day into `seal_keyring` beside today's, deploy,
+  and run `open` again. If they are gone, `RESTORE_WITHOUT_KEYS=yes ./restore.sh open`: what stays closed is lost.
 - **It says that a deployment or a restore runs,** after one was cut off: delete the ConfigMap `deploy-lock` as it says.
-- **The last list cannot be taken,** because the database is lost: `RESTORE_WITHOUT_LAST_LIST=yes ./restore.sh start r2`. It uses
-  the newest list that is younger than the backup, or none, and says which. Who left after that comes back,
-  and [who closed their page since](#restore-from-the-backup) has it open again.
-- **On a new cluster** deploy first, so that there is something to restore beside.
+- **The database is lost:** `./restore.sh start-lost r1` in place of `start`. Only you can say so: a new, empty database looks
+  whole too. It asks what stands there now for nothing, and takes the newest list that is younger than the backup and names
+  somebody, or none, and says which. Who left after that comes back, and who closed their page since has it open again.
+- **On a new cluster** deploy first, so that there is something to restore beside, and then `start-lost`.
 
-What it ends, because the backup may hold one that was ended since: every sign-in, open confirmation, stored sign-in at a
+Use the same checkout and the same `local/` as the last deployment: `restore.sh` applies the manifests that one wrote there.
+Nobody starts a backup by hand until the edge is open.
+
+What it ends, because the backup may hold one that was ended since: every sign-in and every one under way, open confirmation, stored sign-in at a
 PDS and agent's consent in the app; every session, app's grant and app password on the PDS and the group host; every
-plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again. Tap reads the PDS afresh.
+plugin, until it is [approved again](#approve-a-plugin-or-switch-it-off). Members sign in again, with the same account, passkeys and second factor. The app
+still tells each server that the sign-ins it gave are over, for a day.
+
+**Search is thin at first.** The public index is emptied of what the network can say again, so that nobody is shown who was
+suspended or closed since; who was closed at the backup stays so. Tap then reads every account afresh. Until it has, people
+search finds only whom it has read, and counts and lists are short. A member's page opens as soon as its own record was read.
+How long that takes depends on the number of accounts and was not measured on a real site. Tap is through when the
+indexer's health answer says `"indexWaiting":0` and keeps saying it (only the copy that reads says it):
+
+```sh
+./cluster.sh kubectl -n unset exec deployment/indexer -- bun -e 'console.log(await (await fetch("http://127.0.0.1:8081/health")).text())'
+```
+
+The edge may open before that.
 
 **Who sees a page.** The PDS comes back with each page at the level it had at the backup. The database that is replaced
 still knows what members chose since, so every page that is not public there, or not confirmed yet, stays closed until its
@@ -363,7 +385,11 @@ member chooses again,
 and a card they closed in the app since stays hidden in its older versions. Every other page is shown only once its record
 has been read again. **If that database is lost, those choices are lost with it:** a page that was public at the backup is
 public again. Tell all members before you open the edge, by e-mail or wherever they can read it: "We had to restore a backup of <time>. What
-you changed since is gone. Please look at who can see your profile and each card, before anything else."
+you changed since is gone. Please look at who can see your profile and each card, before anything else. If you let search
+engines or AI search show your page, please choose that again."
+
+**Search engines and AI search** get only the pages that were open to them both at the backup and in the database that is
+replaced. If that is lost, it is off for everybody.
 
 **What it cannot settle.** These are as they were at the backup, and nobody can tell from it what changed since:
 
@@ -388,6 +414,8 @@ you changed since is gone. Please look at who can see your profile and each card
   protect little; only a store with versions of its own would.
 - A failed Job is seen by whoever looks. Nothing sends it anywhere.
 - The four targets are copied one after the other, not in one moment.
+- Whoever can write to the store can write a set or a list: neither is signed.
+- The levels of a page that no database knows are read from its record, which on another PDS may be older than the member thinks.
 
 #### What has been tried
 
