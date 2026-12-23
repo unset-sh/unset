@@ -115,7 +115,10 @@ describe("the viewer's bookmarks of someone's page", () => {
     { kind: "text", text: "Signed in" },
   ];
   const saved = (...subjects: string[]) =>
-    bookmarks.mockResolvedValue({ ok: true, bookmarks: subjects.map((subject) => ({ key: KEY, subject })) });
+    bookmarks.mockResolvedValue({
+      ok: true,
+      bookmarks: subjects.map((subject) => ({ key: KEY, subject, records: [{ key: KEY, version: "v1" }] })),
+    });
 
   beforeEach(() => {
     bookmarks.mockReset();
@@ -167,6 +170,17 @@ describe("the viewer's bookmarks of someone's page", () => {
     expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(false);
     page([], { restricted: true });
     expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(true);
+  });
+
+  test("a shared page's button is for its address in the space, not for the public one", async () => {
+    const address = `at:space/${BEA}/sh.unset.space.friends/self/${BEA}/sh.unset.actor.page/self`;
+    saved(address);
+    page([], { address });
+    const read = await visit(ADA);
+    expect(read.bookmarks).toEqual({ [address]: expect.objectContaining({ saved: true }) as unknown });
+    expect(read).toMatchObject({ pageAddress: address });
+    saved(PAGE);
+    expect((await visit(ADA)).bookmarks?.[address]).toMatchObject({ saved: false });
   });
 
   test("opening one while their bookmarks cannot be read says that, not that it is gone", async () => {

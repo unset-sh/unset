@@ -18,7 +18,7 @@
   import CardReportMenu from "#lib/report/card-report-menu.svelte";
   import { reportHref, reportItems } from "#lib/report/subjects.ts";
   import BookmarkButton from "#lib/bookmarks/bookmark-button.svelte";
-  import { cardAnchor, cardSubject, pageSubject } from "#lib/bookmarks/subject.ts";
+  import { cardAnchor, cardSubject } from "#lib/bookmarks/subject.ts";
   import IconButton from "#lib/components/icon-button.svelte";
   import { Badge } from "@unset-sh/ui/components/ui/badge/index.js";
   import { messageHref } from "#lib/shell/dock.ts";
@@ -92,11 +92,12 @@
           label="Report {data.name}"
         />
       {/if}
-      {@const bookmark = data.bookmarks?.[pageSubject(data.profile.did)]}
+      {@const bookmark = data.bookmarks?.[data.pageAddress]}
       {#if bookmark !== undefined && !blocked}
-        <BookmarkButton subject={pageSubject(data.profile.did)} {bookmark} name={data.name} />
+        <BookmarkButton subject={data.pageAddress} {bookmark} name={data.name} />
       {/if}
-      <ShareButton url={page.url.href} name={data.name} />
+      <!-- The page alone: this visit's address can hold the viewer's bookmark key and a card shared with few. -->
+      <ShareButton url="{page.url.origin}{page.url.pathname}" name={data.name} />
     {/snippet}
   </ProfileHeader>
   {#if blocked}

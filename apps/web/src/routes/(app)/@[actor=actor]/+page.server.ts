@@ -49,6 +49,8 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const deadline = extrasDeadline(locals.deadline);
   const own = !others;
   const cards = read.cards.flatMap((card) => cardSubject(read.profile.did, card) ?? []);
+  // As the viewer reads the page now: in its owner's space when it is shared, so its bookmark means that copy.
+  const pageAddress = read.address ?? pageSubject(read.profile.did);
   // A bookmark opened from the member's list, by its key: the address says too much for a link.
   const opening = url.searchParams.get("bookmark");
   const [relations, choices, bookmarks] = await Promise.all([
@@ -64,7 +66,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
       : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
     own && opening === null
       ? null
-      : pageBookmarksOf(member, read.profile.did, [pageSubject(read.profile.did), ...cards], opening, deadline),
+      : pageBookmarksOf(member, read.profile.did, [pageAddress, ...cards], opening, deadline),
   ]);
   // Exactly the address that was saved, so one moved to other readers, or made public, is gone like a deleted one.
   const blocked = relations?.ok === true && relations.blocked;
@@ -82,6 +84,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     /** How many of the member's own cards could not be shown; the API says it to them alone. */
     leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
+    pageAddress,
     /** The viewer's bookmark buttons for this page and its cards, by what each saves; null shows none. */
     bookmarks: own ? null : (bookmarks?.states ?? null),
     /** The member opened a bookmark, and their bookmarks could not be read to say what it names. */
