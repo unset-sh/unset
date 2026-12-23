@@ -1,7 +1,7 @@
 // The staging reset's command (deploy/environments/staging/reset/reset.sh): what it refuses, that counting is the
 // default, and the order in which it deletes. Docker is a stub on PATH that writes down what it was asked; the parts
 // themselves are tested where their database and PDS are (packages/db/src/staging-reset.integration.test.ts,
-// reset/spaces.check.ts).
+// apps/api/src/libs/atproto/staging-reset-spaces.check.ts).
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";

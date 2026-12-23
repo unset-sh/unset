@@ -1,11 +1,12 @@
-// The PDS part of the staging reset, on a real PDS: what it takes from an account and what it leaves. Run from the root:
-//   bun run with:pds bun test ./deploy/environments/staging/reset/spaces.check.ts
+// The PDS part of the staging reset (deploy/environments/staging/reset/spaces.ts), on a real PDS: what it takes from an account and what it leaves. Run from the root:
+//   bun run check:staging-reset
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { newAccount, pdsCall } from "../../../../apps/api/src/libs/atproto/accounts.check.ts";
-import { applyWrites, context, createSpace } from "../../../../apps/api/src/libs/atproto/pds/space-client.ts";
-import type { Did } from "../../../../apps/api/src/shared/identity/index.ts";
+import { newAccount, pdsCall } from "./accounts.check.ts";
+import { applyWrites, context, createSpace } from "./pds/space-client.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
+const SPACES = join(import.meta.dir, "../../../../../deploy/environments/staging/reset/spaces.ts");
 const container = process.env.PDS_CONTAINER;
 if (container === undefined) throw new Error("run it with `bun run with:pds`");
 const PRIVATE = "sh.unset.space.private";
@@ -26,7 +27,7 @@ async function docker(args: readonly string[], stdin = "") {
   return { code, says: out + error };
 }
 const reset = async (args: readonly string[], members: readonly string[]) => {
-  await docker(["cp", join(import.meta.dir, "spaces.ts"), `${container}:/app/reset-spaces.ts`]);
+  await docker(["cp", SPACES, `${container}:/app/reset-spaces.ts`]);
   return docker(["exec", "-i", container, "node", "reset-spaces.ts", ...args], members.join("\n"));
 };
 

@@ -1,9 +1,9 @@
-// Twenty made-up members for stack.sh: their accounts and unset spaces on the rehearsal's PDS (SPACES_PDS, SPACES_PLC,
+// Twenty made-up members for deploy/environments/staging/rehearsal/stack.sh: their accounts and unset spaces on the rehearsal's PDS (SPACES_PDS, SPACES_PLC,
 // SPACES_HANDLE_DOMAIN, SPACES_ADMIN_PASSWORD), and on stdout the SQL for their rows in the old release's database.
 import { createHash, randomUUID } from "node:crypto";
-import { newAccount, pdsCall } from "../../../../apps/api/src/libs/atproto/accounts.check.ts";
-import type { PdsOperation } from "../../../../apps/api/src/libs/atproto/pds/repo-record.ts";
-import { applyWrites, context, createSpace } from "../../../../apps/api/src/libs/atproto/pds/space-client.ts";
+import { newAccount, pdsCall } from "./accounts.check.ts";
+import type { PdsOperation } from "./pds/repo-record.ts";
+import { applyWrites, context, createSpace } from "./pds/space-client.ts";
 
 const OWN = { $type: "com.atproto.personalspace.policy" } as const;
 const SHARED = { $type: "com.atproto.memberspace.policy", publicWrite: true } as const;

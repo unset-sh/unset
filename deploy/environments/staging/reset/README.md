@@ -62,4 +62,4 @@ server keep the spaces there, which this cannot reach.
 
 - `scripts/staging-reset.test.ts`: what both commands refuse, and the order.
 - `packages/db/src/staging-reset.integration.test.ts`: the database part on the old schema.
-- `bun run with:pds bun test ./deploy/environments/staging/reset/spaces.check.ts`: the spaces, on a real PDS. By hand.
+- `bun run check:staging-reset`: the spaces, on a real PDS. By hand.

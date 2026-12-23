@@ -82,7 +82,7 @@ bring_up_old() {
 fill() {
   SPACES_PDS=http://$(address pds pds):2583 SPACES_PLC=http://$(address plc-directory plc):2582 \
     SPACES_HANDLE_DOMAIN=.rehearsal.test SPACES_ADMIN_PASSWORD=$(cat "$work/secrets/pds-admin-password") \
-    bun "$staging/rehearsal/members.ts" > "$work/members.sql"
+    bun "$root/apps/api/src/libs/atproto/rehearsal-members.check.ts" > "$work/members.sql"
   in_unset < "$work/members.sql"
   is "the queue takes a value" "$(queue SET rehearsal kept)" OK
 }
