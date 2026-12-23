@@ -5,7 +5,8 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
 import type { LeftAdmission, Ended } from "./contracts.ts";
-import { isAnswered, ofAttempt, unnamed } from "./ended.ts";
+import { type Ref, refOf } from "./handshake.ts";
+import { isAnswered, nameOf, ofAttempt, unnamed } from "./ended.ts";
 import type { Acceptance, Friendships } from "./friendships.ts";
 import {
   ANSWER,
@@ -13,9 +14,7 @@ import {
   DELIVERY,
   FOLLOW,
   FRIEND,
-  FRIEND_REQUEST,
   INBOX,
-  NOTICE,
   NOTICE_KINDS,
   OK,
   UNREAD,
@@ -89,7 +88,7 @@ export type Fetched = {
 
 /** The fields the inbox uses, so a record's other content is not held while the rest is read. */
 function used(value: unknown): Readonly<Record<string, unknown>> {
-  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId"];
+  const fields = ["subject", "kind", "createdAt", "requestId", "peerRequestId", "portable", "ref", "cid"];
   return Object.fromEntries(fields.map((name) => [name, field(value, name)]));
 }
 const usedOf = (read: Read): Read => (read.ok ? { ok: true, value: used(read.value) } : read);
@@ -127,20 +126,24 @@ function readPlace(text: string | undefined): Place {
 /** The notices that only take away. */
 const ENDINGS: ReadonlySet<unknown> = new Set(["friend-ended", "follow-ended", "follower-removed", DECLINED]);
 
-/** Of `fetched` only what takes away; the rest stays in the inbox for a later visit. */
+/** Of `fetched` only what takes away: no request either. The rest stays in the inbox for a later visit. */
 export const endingsIn = (fetched: Fetched): Fetched => ({
   ...fetched,
   batches: fetched.batches.map((batch) => ({
     ...batch,
     writers: batch.writers.map((left) => ({
       ...left,
+      request: { ok: false, reason: "not_found" },
       notices: left.notices.filter(({ value }) => ENDINGS.has(field(value, "kind"))),
     })),
   })),
 });
 
-/** The notices of one writer worth applying, in the order they were left but endings first. */
-function newest<T extends Stored>(records: readonly T[]): T[] {
+/**
+ * The notices of one writer worth applying, in the order they were left but endings first: the newest few of each kind,
+ * and the newest of each that names one of `attempts`, so that no number of others keeps it from being read.
+ */
+function newest<T extends Stored>(records: readonly T[], attempts: ReadonlySet<string>): T[] {
   const at = ({ value }: T) => String(field(value, "createdAt"));
   const latestFirst = [...records].sort((a, b) => (at(a) < at(b) ? 1 : -1));
   const kept = new Set(
@@ -148,6 +151,13 @@ function newest<T extends Stored>(records: readonly T[]): T[] {
       latestFirst.filter(({ value }) => field(value, "kind") === kind).slice(0, NOTICES_OF_A_KIND),
     ),
   );
+  for (const kind of NOTICE_KINDS)
+    for (const attempt of attempts) {
+      const naming = latestFirst.find(
+        ({ value }) => field(value, "kind") === kind && [idOf(value), field(value, "peerRequestId")].includes(attempt),
+      );
+      if (naming !== undefined) kept.add(naming);
+    }
   return endingsFirst(records.filter((record) => kept.has(record)));
 }
 
@@ -159,6 +169,8 @@ export type Visit = Outcome<string | null> & { readonly place?: string; readonly
 
 /** What `reconcile` sent before it reads the inbox. */
 type Sent = {
+  /** Whether the host of the member's account serves it; the visit only takes away while it does not. */
+  readonly active: boolean;
   readonly space: string;
   /** Whom the member still waits on, and with which request. */
   readonly waiting: readonly { readonly other: Did; readonly request: string }[];
@@ -167,11 +179,24 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, visit, ended, blocked: hasBlocked, followers: followersOf, watch, admit }: Context,
+  {
+    own,
+    members,
+    now,
+    reader,
+    visit,
+    ended,
+    blocked: hasBlocked,
+    followers: followersOf,
+    watch,
+    admit,
+    handshake,
+  }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
   const { hidden } = blocks;
+  const { readNotices, readRequest } = handshake;
   const { applyFriend, deliver, endBlocked, sendRequest } = friendships;
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
@@ -186,7 +211,15 @@ export function createInbox(
     at: string,
     requestId?: string,
     peerRequestId?: string,
-  ): Promise<Outcome<boolean | "later">> {
+    ref?: Ref,
+  ): Promise<Outcome<boolean | "later" | "quiet">> {
+    if (ref !== undefined && requestId !== undefined && (kind === "friend-accepted" || kind === "friend-ended")) {
+      const notice = await friendships.noticeOf(me, from, kind, requestId, ref);
+      if (!notice.ok) return notice;
+      if (notice.value === null) return { ok: true, value: false };
+      const applied = await applyFriend(me, from, notice.value.kind, at, notice.value.requestId, requestId, [ref]);
+      return applied.ok && applied.value && notice.value.kind === DECLINED ? { ok: true, value: "quiet" } : applied;
+    }
     if (kind === "friend-accepted" || kind === "friend-ended" || kind === DECLINED) {
       return applyFriend(me, from, kind, at, requestId, peerRequestId);
     }
@@ -320,6 +353,16 @@ export function createInbox(
     return made.ok ? { ok: true, value: spaceOf(me, INBOX) } : fail(made.failure);
   }
 
+  /**
+   * The `newest` of what `writer` left. Of the records other apps read there is one for each request there ever was, and a
+   * no to any of them is of one kind, so where there are more than a few it matters which the member's side stands on.
+   */
+  async function worthApplying(me: Did, writer: Did, left: readonly Stored[]): Promise<Outcome<readonly Stored[]>> {
+    if (!handshake.portable || left.length <= NOTICES_OF_A_KIND) return { ok: true, value: newest(left, new Set()) };
+    const attempts = await friendships.attemptsWith(me, writer);
+    return attempts.ok ? { ok: true, value: newest(left, attempts.value) } : attempts;
+  }
+
   /** What `writer` left in `space`. A host that fails, or takes longer than `patience`, costs only its own writer. */
   async function readWriter(
     from: SpaceReading,
@@ -331,8 +374,8 @@ export function createInbox(
     const share = writerShare();
     const unreadable = { ok: false as const, reason: "unavailable" as const };
     const ask = async () => {
-      const request = await from.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
-      const left = await from.list(me, space, writer, NOTICE, share).catch(() => unreadable);
+      const request = await readRequest(from, me, writer, share).catch(() => unreadable);
+      const left = await readNotices(from, me, writer, share).catch(() => unreadable);
       return {
         writer,
         // One of the notices may withdraw the request, so it waits until they can be read.
@@ -422,11 +465,16 @@ export function createInbox(
         const [answer, today] = [answered.value?.value, now()];
         if (!isAnswered(answer, request.value, today)) asked = { createdAt: sentAt, requestId };
         else if (unnamed(answer, request.value, today)) {
-          const named = await own.put(me, ANSWER, `friend:${writer}`, { ...(answer as object), requestId });
+          const named = await own.put(me, ANSWER, `friend:${writer}`, {
+            ...(answer as object),
+            requestId: nameOf(request.value),
+          });
           if (!named.ok) return fail(named.failure);
         }
       }
-      for (const record of newest(left)) {
+      const worth = await worthApplying(me, writer, left);
+      if (!worth.ok) return worth;
+      for (const record of worth.value) {
         const kind = field(record.value, "kind");
         const createdAt = field(record.value, "createdAt");
         if (field(record.value, "subject") !== me || typeof createdAt !== "string") continue;
@@ -439,11 +487,17 @@ export function createInbox(
           typeof field(record.value, "peerRequestId") === "string"
             ? String(field(record.value, "peerRequestId"))
             : undefined,
+          field(record.value, "portable") === true ? refOf(record.value) : undefined,
         );
         if (!applied.ok) return applied;
         if (applied.value === "later") later = true;
         if (applied.value !== true || muted.has(writer) || kind === DECLINED) continue;
         notices.push({ did: writer, kind: kind as NoticeKind, createdAt });
+      }
+      if (request.ok && !withdrawn(left, me, idOf(request.value))) {
+        const carried = await friendships.carryResponse(me, writer, request.value);
+        if (!carried.ok) return carried;
+        if (carried.value) return OK;
       }
       if (asked === undefined || withdrawn(left, me, asked.requestId)) return OK;
       const held = await own.get(me, FRIEND, writer);
@@ -538,7 +592,7 @@ export function createInbox(
     if (!active)
       return {
         ok: true,
-        value: { space: spaceOf(me, INBOX), waiting: [], delivered: unfinished.length > 0, pending },
+        value: { active, space: spaceOf(me, INBOX), waiting: [], delivered: unfinished.length > 0, pending },
       };
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
@@ -556,7 +610,7 @@ export function createInbox(
     }
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    return { ok: true, value: { space: space.value, waiting, delivered: unfinished.length > 0, pending } };
+    return { ok: true, value: { active, space: space.value, waiting, delivered: unfinished.length > 0, pending } };
   }
 
   /**
@@ -622,8 +676,11 @@ export function createInbox(
     if (!accepted.ok) return accepted;
     const mended = await friendships.mendFriends(me);
     if (!mended.ok) return mended;
+    const carried = sent.active ? await friendships.carryOver(me) : { ok: true as const, value: false };
+    if (!carried.ok) return carried;
     if (sent.pending || later) return fail("pds_unreachable");
-    if (sent.delivered || repaired.value || accepted.value || mended.value) return { ok: true, value: null };
+    if (sent.delivered || repaired.value || accepted.value || mended.value || carried.value)
+      return { ok: true, value: null };
     if (unread) return { ok: true, value: UNREAD };
     const seen = [...settled.value.requests, ...settled.value.notices].map(
       (item) => `${item.did}:${item.kind}:${item.createdAt}`,
@@ -639,7 +696,7 @@ export function createInbox(
     const blocked = await hasBlocked(me, other);
     if (!blocked.ok) return fail(blocked.failure);
     if (blocked.value) return { ok: true, value: [] };
-    const asked = reader.list(me, spaceOf(me, INBOX), other, NOTICE, writerShare());
+    const asked = readNotices(reader, me, other, writerShare());
     const left = await within(asked, patience, { ok: false, reason: "unavailable" });
     if (left.ok) return { ok: true, value: left.records };
     return left.reason === "unavailable" ? fail("pds_unreachable") : { ok: true, value: [] };
@@ -655,7 +712,9 @@ export function createInbox(
     if (blocked.value) return OK;
     // An ended follow changes the member's followers, not this side, and takes a read of `other`'s own records to apply.
     const mine = notices.filter(({ value }) => field(value, "kind") !== "follow-ended");
-    for (const record of newest(mine)) {
+    const worth = await worthApplying(me, other, mine);
+    if (!worth.ok) return worth;
+    for (const record of worth.value) {
       const createdAt = field(record.value, "createdAt");
       if (field(record.value, "subject") === me && typeof createdAt === "string") {
         const applied = await apply(
@@ -667,6 +726,7 @@ export function createInbox(
           typeof field(record.value, "peerRequestId") === "string"
             ? String(field(record.value, "peerRequestId"))
             : undefined,
+          field(record.value, "portable") === true ? refOf(record.value) : undefined,
         );
         if (!applied.ok) return applied;
       }

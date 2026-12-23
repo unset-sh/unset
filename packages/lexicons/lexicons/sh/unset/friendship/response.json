@@ -1,0 +1,33 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.friendship.response",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "What the writer says to one sh.unset.friendship.request, left in the other person's inbox space (sh.unset.space.inbox). The key is the request's own. Two people are friends while a request and an accepted response to exactly that request exist and neither has declined it. The person asked accepts or declines; the asker withdraws, or ends the friendship, with a declined response that names their own request. An acceptance is only created, never written over a declined one, so a late retry brings nothing back. One that names no request the reader knows is ignored.",
+      "record": {
+        "type": "object",
+        "required": ["request", "status", "createdAt"],
+        "properties": {
+          "request": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef",
+            "description": "The request, by its address in the inbox it was left in and its version."
+          },
+          "status": {
+            "type": "string",
+            "maxLength": 32,
+            "knownValues": ["accepted", "declined"],
+            "description": "`declined`: no, or no longer. An unknown value lets nobody in and ends nothing."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the writer said so. For display; it orders nothing."
+          }
+        }
+      }
+    }
+  }
+}

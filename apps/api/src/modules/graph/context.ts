@@ -4,6 +4,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { TakenBack } from "../../shared/notifications.ts";
 import type { AdmittingList } from "./contracts.ts";
 import { blockEnded, lostFollowers } from "./ended.ts";
+import { createHandshake } from "./handshake.ts";
 import {
   BLOCK,
   fail,
@@ -11,6 +12,8 @@ import {
   MUTE,
   NOTICE,
   OK,
+  REQUEST,
+  RESPONSE,
   TELL_REASONS,
   type GraphPorts,
   type Outcome,
@@ -23,6 +26,8 @@ const lex = sh.unset.graph;
 const INBOX_LEXICONS: Readonly<Record<string, { $safeParse(value: unknown): { success: boolean } }>> = {
   [FRIEND_REQUEST]: lex.friendRequest,
   [NOTICE]: lex.notice,
+  [REQUEST]: sh.unset.friendship.request,
+  [RESPONSE]: sh.unset.friendship.response,
 };
 
 /** Whether an inbox record keeps its lexicon. Anyone writes the inbox, so a record that does not is read as absent. */
@@ -67,6 +72,7 @@ export type Context = {
   readonly ended: GraphPorts["ended"];
   readonly now: () => string;
   readonly reader: SpaceReading;
+  readonly handshake: ReturnType<typeof createHandshake>;
   /** A reader for one run that reads many records in one space. */
   readonly visit: () => SpaceReading;
   readonly tell: (to: Did, reason: TellReason, about: Did, event: string | undefined) => Promise<void>;
@@ -168,6 +174,7 @@ export function createContext(ports: GraphPorts): Context {
     ended,
     now,
     reader,
+    handshake: createHandshake(ports),
     visit: () => (visit === undefined ? reader : lexicalReader(visit())),
     tell,
     untell,

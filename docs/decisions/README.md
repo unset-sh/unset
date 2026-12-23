@@ -36,6 +36,7 @@ line names it. New records for this repository go only in this folder.
 | [0030](0030-a-card-keeps-the-store-it-came-from.md)               | A card keeps the store it came from                               |
 | [0031](0031-the-inbox-reads-what-a-member-hides-from-postgres.md) | The inbox reads what a member hides from Postgres                 |
 | [0032](0032-a-look-is-part-of-its-page.md)                        | A look is part of its page                                        |
+| [0034](0034-friendships-other-apps-can-read.md)                   | A friendship is a request and a response any app can read         |
 
 ## Rules at a glance
 
@@ -94,6 +95,8 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
 - 0031: the inbox lists and counts by the member's notification choices as last read, kept in Postgres; hiding a sender
   holds there first, and choices never read hold notices back.
 - 0032: a member's look is part of their page's record; the earlier record of its own is read only while the page has none.
+- 0034: a friendship is a request and a response that names it, each in its writer's repo in the other's inbox; a refusal
+  wins and a missing record ends nothing. Off until accepted.
 - 0035: a member's private choices are one record with optional sections, `sh.unset.preferences`; every save takes the
   record's one lock and says only what it changes.
 

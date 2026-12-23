@@ -474,7 +474,7 @@ describe("erasing what a member wrote", () => {
     const kept = new Map<string, string[]>([[`${OWN} sh.unset.graph.follow`, [...follows]]]);
     for (const did of PEOPLE) kept.set(noticesTo(did), ["n1"]);
     for (const [at, rkeys] of Object.entries(more)) kept.set(at, [...rkeys]);
-    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[] };
+    const world = { calls: Number.POSITIVE_INFINITY, asked: 0, inboxes: [] as string[], listed: [] as string[] };
     let { meanwhile } = behaviour;
     const page = (at: string, query: URLSearchParams) => {
       const all = (kept.get(at) ?? []).toSorted();
@@ -529,6 +529,7 @@ describe("erasing what a member wrote", () => {
         }
         case "space.listRecords": {
           const at = `${query.get("space")} ${query.get("collection")}`;
+          world.listed.push(at);
           const { rkeys, ...rest } = page(at, query);
           const deep = behaviour.deep?.(at) === true;
           const value = (rkey: string, index: number) => ({
@@ -646,6 +647,25 @@ describe("erasing what a member wrote", () => {
     expect(await createMemberRecordsCleanup(readable.pdsCall)(ME)).toBe("ok");
     expect(readable.left()).toBe(all - 2);
   });
+
+  // docs/decisions/0034: their place is another person's inbox, which is emptied whole.
+  test.each(["sh.unset.friendship.request", "sh.unset.friendship.response"])(
+    "deletes %s from the inboxes of others, and never asks the member's own spaces for it",
+    async (collection) => {
+      const [other = ""] = PEOPLE;
+      const { world, pdsCall, left } = store(
+        {},
+        {
+          ...full250,
+          [`at:space/${other}/sh.unset.space.inbox/self ${collection}`]: keys(2),
+        },
+      );
+      expect(await createMemberRecordsCleanup(pdsCall)(ME)).toBe("ok");
+      expect(left()).toBe(0);
+      expect(world.listed).toContain(`${OWN} sh.unset.graph.notice`);
+      expect(world.listed.filter((at) => at.endsWith(collection))).toEqual([]);
+    },
+  );
 
   test("lists again after a delete whose answer was lost", async () => {
     const { pdsCall, left } = store({ loses: true }, full250);

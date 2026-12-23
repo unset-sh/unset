@@ -47,6 +47,15 @@
             "type": "string",
             "maxLength": 128,
             "description": "The original incoming request identity being answered. Persist the answer under this identity before applying grants or delivering the notice; requestId may instead be the canonical identity of crossing requests."
+          },
+          "requests": {
+            "type": "array",
+            "maxLength": 2,
+            "items": {
+              "type": "ref",
+              "ref": "com.atproto.repo.strongRef"
+            },
+            "description": "The sh.unset.friendship.request records it answers or ends."
           }
         }
       }

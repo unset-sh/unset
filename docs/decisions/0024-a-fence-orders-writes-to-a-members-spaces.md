@@ -53,7 +53,8 @@ never changes. The other key is a time: when the last batch was made. The space'
 - **A sign-in from before the fence.** Its permission names the space's collections one by one, so it may not write this
   one. The host refuses the batch and writes nothing, and the same writes go again without the fence. The member keeps
   their page with the protection they had before, until they sign in again. Each such batch logs `pds.space_unfenced`,
-  with no field, so nobody is named. We do not ask members to sign in again for this.
+  with no field, so nobody is named. We do not ask members to sign in again for this. Their relationship records fall back
+  the same way, so for them a write that is already on its way can still land after a newer block.
 
   **The fallback is temporary.** It goes with the staging reset that ends every sign-in there. Before it is removed:
   every running API and worker image asks for the fence, every sign-in from before that has ended, and the log has shown
