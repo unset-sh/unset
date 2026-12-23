@@ -33,10 +33,12 @@ export const load: PageServerLoad = async ({ url, request, locals, cookies }) =>
   if (list !== null && newest !== undefined && (site === "none" || site === "same-origin")) {
     const marked = await services().accounts.markNotificationsSeen(member.token, locals.deadline, newest.id);
     if (!marked.ok) refusalCode(marked, cookies);
-    else bell = bellOf({ ...list, entries: list.entries.map((entry) => ({ ...entry, seen: true })), count: 0 });
+    // What waits was not shown, so the bell keeps its count until it is.
+    else if (!list.heldBack)
+      bell = bellOf({ ...list, entries: list.entries.map((entry) => ({ ...entry, seen: true })), count: 0 });
   }
   return {
-    inbox: list === null ? null : { entries: list.entries, more: list.more, error: null },
+    inbox: list === null ? null : { entries: list.entries, more: list.more, heldBack: list.heldBack, error: null },
     ...(bell === undefined ? {} : { bell }),
     requests: requests?.ok
       ? requests.inbox.requests.map((each) =>

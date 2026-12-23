@@ -13,6 +13,8 @@ export type NotificationList = {
   readonly entries: readonly NotificationView[];
   readonly count: number;
   readonly more: boolean;
+  /** Some are held back: which senders the member hides could not be read yet. */
+  readonly heldBack: boolean;
 };
 
 export type Bell =
@@ -21,6 +23,7 @@ export type Bell =
       readonly entries: readonly NotificationView[];
       readonly count: number;
       readonly more: boolean;
+      readonly heldBack: boolean;
     }
   | { readonly state: "unavailable" };
 
@@ -49,6 +52,7 @@ export async function notificationsOf(
     }),
     count: read.list.count,
     more: read.list.more,
+    heldBack: read.list.heldBack,
   };
 }
 
@@ -60,4 +64,5 @@ export const bellOf = (list: NotificationList | null): Bell =>
         entries: list.entries.slice(0, BELL_LIMIT),
         count: list.count,
         more: list.more || list.entries.length > BELL_LIMIT,
+        heldBack: list.heldBack,
       };

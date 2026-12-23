@@ -37,6 +37,8 @@ export const ERROR_CODES = {
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
   "email.unavailable": { status: 503, public: true },
   "prefs.invalid": { status: 400, public: true },
+  /** The same choice was changed elsewhere while this one was saved (PATCH /me/preferences `conflict`). */
+  "prefs.conflict": { status: 409, public: true },
   "profile.invalid": { status: 400, public: true },
   "profile.too_long": { status: 400, public: true },
   "profile.name_reserved": { status: 400, public: true },
@@ -198,6 +200,7 @@ export const ERROR_CODES = {
   "notifications.forbidden": { status: 403, public: true },
   "notifications.unavailable": { status: 503, public: true },
   "notifications.settings_conflict": { status: 409, public: true },
+  "notifications.settings_full": { status: 422, public: true },
   "notifications.renew_sign_in": { status: 403, public: true },
   // Web search (SearXNG through the API).
   "search.unavailable": { status: 503, public: true },

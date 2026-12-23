@@ -92,7 +92,7 @@ if (import.meta.main) {
         memberUser: (did) => Promise.resolve(options.users?.[did] ?? null),
         store: createNotificationStore(pool),
         limit: () => Promise.resolve(true),
-        choose: () => Promise.resolve({ show: true, badge: true }),
+        wants: () => Promise.resolve(true),
       }),
       saveBookmark: nothing,
     },

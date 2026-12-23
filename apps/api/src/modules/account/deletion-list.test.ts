@@ -18,6 +18,7 @@ const ERASED_BY = {
     "passkeys",
     "agentConsents",
     "notifications",
+    "notificationSettings",
     "searchAndAi",
     "newMemberLimits",
     "removals",

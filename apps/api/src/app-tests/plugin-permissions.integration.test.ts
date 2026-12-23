@@ -25,6 +25,7 @@ import {
 } from "../modules/plugins/broker.ts";
 import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
@@ -233,9 +234,9 @@ beforeAll(async () => {
           },
         },
         limit: async () => true,
-        choose: async () => {
+        wants: async () => {
           await beforeNotice();
-          return { show: true, badge: true };
+          return true;
         },
       }),
       saveBookmark: async () => "saved",
@@ -265,6 +266,7 @@ beforeAll(async () => {
         notifications,
         (headers) => members.sessions.viewer(headers),
         async () => ({ status: "invalid" }),
+        nothingHidden(pool),
       ),
     }),
   );

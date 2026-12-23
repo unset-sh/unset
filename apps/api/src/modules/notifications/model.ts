@@ -31,6 +31,8 @@ export const NotificationList = closed({
   data: t.Array(NotificationEntry),
   count: t.Integer({ minimum: 0, maximum: 10 }),
   cursor: t.Optional(t.String({ format: "uuid" })),
+  /** Present when entries wait unlisted because the caller's notification settings could not be read yet. */
+  waiting: t.Optional(t.Literal(true)),
 });
 
 export const NotificationQuery = t.Object({

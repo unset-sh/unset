@@ -12,6 +12,7 @@ export const HELD = {
   passkeys: { source: "unset", kept: UNTIL_DELETED },
   agentConsents: { source: "unset", kept: UNTIL_DELETED },
   notifications: { source: "unset", kept: "30 days" },
+  notificationSettings: { source: "unset", kept: UNTIL_DELETED },
   searchAndAi: { source: "unset", kept: "Until you turn them all off or delete your account" },
   newMemberLimits: { source: "unset", kept: UNTIL_DELETED },
   chat: { source: "unset", kept: UNTIL_DELETED },

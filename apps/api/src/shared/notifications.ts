@@ -28,9 +28,20 @@ export const REASONS = [
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
-const COMMUNITY_REASONS: ReadonlySet<string> = new Set<Reason>(["community_join_request", "community_accepted"]);
+export const COMMUNITY_REASONS: readonly string[] = [
+  "community_join_request",
+  "community_accepted",
+] satisfies readonly Reason[];
 /** Whether an entry for `reason` is about a community rather than a member. */
-export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.has(reason);
+export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.includes(reason);
+
+/** The account's own security: always listed and counted, whatever the member hides. */
+export const SECURITY_REASONS: readonly string[] = [
+  "sign_in",
+  "chat_key_reset",
+  "chat_history_deleted",
+  "account_deletion_requested",
+] satisfies readonly Reason[];
 
 /** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */
 export const RETIRED_REASONS: readonly Reason[] = ["follow_ended", "friend_ended", "follower_removed"];
@@ -57,6 +68,12 @@ export function parseNotificationIds(raw: readonly string[]): NotificationId[] {
   return [...ids];
 }
 
+/**
+ * Which notices about someone to take back: every one, or what was sent up to `until`, when whoever takes it back asked
+ * to. With `event`, the notice's `sourceKey`, that one goes whenever it arrives, and no other that has a key.
+ */
+export type TakenBack = "all" | { readonly event?: string | undefined; readonly until: string };
+
 /** What a source sends. The screens draw the words from the reason; only a plugin's notice carries its own text. */
 export type Notification = {
   readonly reason: Reason;
@@ -66,6 +83,12 @@ export type Notification = {
   readonly about?: Did;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
+  /**
+   * The event itself: the same each time it is delivered, and no other event's, such as a record's address with the
+   * attempt it names. The member is told of it once in KEEP_DAYS, whatever they did with the entry. Only a digest of
+   * it is kept. 1 to 1024 printable ASCII, no spaces.
+   */
+  readonly sourceKey?: string;
   /**
    * Only a browser signed in before the entry was sent may see or open it, so the new sign-in cannot clear the alert
    * elsewhere.
@@ -77,15 +100,11 @@ export type Notification = {
   readonly text?: string;
   /**
    * A plugin's notice only: the plugin's name, whose page the entry opens. The plugin's notices are counted and
-   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it, unless `once` is true.
+   * replaced by it, and a `dedupeKey` replaces the earlier entry rather than keep it.
    */
   readonly plugin?: string;
-  /** With `plugin` and `dedupeKey` only: an entry sent before under the key stays as it is, and this one is dropped. */
-  readonly once?: boolean;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
-  /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
-  readonly counted?: boolean;
   /** The community a community's entry is about, which its page is opened by: a name can become another's. */
   readonly community?: Did;
 };
@@ -143,6 +162,9 @@ export async function notify(outbox: Outbox, notification: Notification): Promis
     return { ok: false, error: "notification_invalid" };
   }
   if (!fits(notification.topic, 64, plugin ? PLAIN : TOPIC) || !fits(notification.dedupeKey, 128)) {
+    return { ok: false, error: "notification_invalid" };
+  }
+  if (!fits(notification.sourceKey, 1024)) {
     return { ok: false, error: "notification_invalid" };
   }
   if (

@@ -51,7 +51,7 @@ test("a visitor gets no bottom bar", () => {
 });
 
 test("Hide counts leaves the number off the bell and its name", () => {
-  const bell = { state: "ready", entries: [], count: 3, more: false } as const;
+  const bell = { state: "ready", entries: [], count: 3, more: false, heldBack: false } as const;
   const counted = render(TopBar, { props: { shell: shellFor(true), bell } });
   expect(screen.getByRole("button", { name: "Notifications, 3 waiting" })).toBeInTheDocument();
   counted.unmount();

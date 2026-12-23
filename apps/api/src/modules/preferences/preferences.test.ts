@@ -103,7 +103,7 @@ describe("search preferences", () => {
       const preferences = createPreferences(
         {
           load: async () => ({ ok: false, failure }),
-          save: async () => {
+          saveOver: async () => {
             writes++;
             return { ok: true };
           },
@@ -122,8 +122,8 @@ describe("search preferences", () => {
 test("private defaults persist per member across fresh service instances", async () => {
   const records = new Map<string, unknown>();
   const store = {
-    load: async (did: string) => ({ ok: true as const, value: records.get(did) ?? null }),
-    save: async (did: string, record: unknown) => {
+    load: async (did: string) => ({ ok: true as const, value: records.get(did) ?? null, cid: null }),
+    saveOver: async (did: string, record: unknown) => {
       records.set(did, record);
       return { ok: true as const };
     },
@@ -146,8 +146,8 @@ describe("locked preferences", () => {
   const memory = (value: unknown = null) => {
     const saved: unknown[] = [];
     const store = {
-      load: async () => ({ ok: true as const, value }),
-      save: async (_: unknown, record: unknown) => {
+      load: async () => ({ ok: true as const, value, cid: null }),
+      saveOver: async (_: unknown, record: unknown) => {
         saved.push(record);
         return { ok: true as const };
       },
