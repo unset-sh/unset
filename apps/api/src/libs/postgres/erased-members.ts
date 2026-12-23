@@ -6,12 +6,7 @@
 import { createDb, type Db, type Tx } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
-import {
-  ABANDONED_AFTER,
-  type ErasedMembers,
-  type ErasureKind,
-  type RetryOutcome,
-} from "../../modules/account/erasure.ts";
+import { type ErasedMembers, type ErasureKind, type RetryOutcome } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { holdingAccounts } from "./access-ended.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
@@ -86,7 +81,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         await tx.execute(holdingAccounts([did]));
         // One already queued stays as it is, so a failing erasure keeps its spacing between tries.
         const [row] = await tx.execute<{ queued: boolean }>(sql`
-          WITH still AS MATERIALIZED (SELECT app.sign_up_abandoned(${did}, ${ABANDONED_AFTER}::interval) AS abandoned),
+          WITH still AS MATERIALIZED (SELECT app.sign_up_abandoned(${did}) AS abandoned),
           added AS (
             INSERT INTO app.erasure_pending (did, next_at, kind)
             SELECT ${did}, now() + ${FIRST_RETRY}::interval, 'abandoned' FROM still WHERE abandoned

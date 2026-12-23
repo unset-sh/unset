@@ -20,7 +20,7 @@ export type IndexRead =
   | { readonly state: "unavailable" };
 
 /**
- * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member), or that is under way
+ * `erased`: it deleted its unset.sh account and has not agreed to the terms since (app.erased_member), or that is under way
  * (app.erasure_pending). `inactive`: its host does
  * not serve it. `unrecorded`: Tap never reported it.
  */

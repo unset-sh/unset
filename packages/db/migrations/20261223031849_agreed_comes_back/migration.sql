@@ -44,19 +44,20 @@ REVOKE ALL ON FUNCTION app.agreed() FROM PUBLIC;
 CREATE TRIGGER agreed AFTER UPDATE OF "legalAcceptedAt" ON auth."user"
   FOR EACH ROW WHEN (NEW."legalAcceptedAt" IS NOT NULL) EXECUTE FUNCTION app.agreed();
 --> statement-breakpoint
--- Whether a sign-up is abandoned as things are now: no agreement to the terms, and no sign-in for `idle`. `backend` asks
--- as it queues one, with the member's rows to itself; it cannot see `auth`.
-CREATE FUNCTION app.sign_up_abandoned(who text, idle interval) RETURNS boolean
+-- Whether a sign-up is abandoned as things are now: no agreement to the terms, and no sign-in for 30 days
+-- (modules/account/erasure.ts ABANDONED_AFTER). `backend` asks as it queues one, with the member's rows to itself; it
+-- cannot see `auth`, and does not choose the time, which would tell it when someone last signed in.
+CREATE FUNCTION app.sign_up_abandoned(who text) RETURNS boolean
   LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
   SELECT EXISTS (
     SELECT 1 FROM auth.account a JOIN auth."user" u ON u.id = a."userId"
      WHERE a."providerId" = 'atproto' AND a."accountId" = who
-       AND u."legalAcceptedAt" IS NULL AND a."updatedAt" < pg_catalog.now() - idle)
+       AND u."legalAcceptedAt" IS NULL AND a."updatedAt" < pg_catalog.now() - interval '30 days')
 $$;
 --> statement-breakpoint
-REVOKE ALL ON FUNCTION app.sign_up_abandoned(text, interval) FROM PUBLIC;
+REVOKE ALL ON FUNCTION app.sign_up_abandoned(text) FROM PUBLIC;
 --> statement-breakpoint
-GRANT EXECUTE ON FUNCTION app.sign_up_abandoned(text, interval) TO backend;
+GRANT EXECUTE ON FUNCTION app.sign_up_abandoned(text) TO backend;
 --> statement-breakpoint
 -- An account erased a second time before its member agreed: `backend` moves the time, which says whose stored values the
 -- hourly plugin clean-up looks at again.
