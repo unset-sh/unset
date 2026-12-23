@@ -42,7 +42,8 @@ export type PlacedFrom = readonly (CardLayout | null)[];
 /**
  * A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card, under `key` (a
  * TID the editor chose) when it names one: sent again, the same card is never made twice. `audience` is who the editor
- * showed the card as being for, on the member's own page (`saveOwnedPages`).
+ * showed the card as being for, on the member's own page (`saveOwnedPages`). `pictures`: the versions the editor had of
+ * the pictures the text shows.
  */
 export type DocumentEdit = {
   readonly rkey: string;
@@ -50,6 +51,7 @@ export type DocumentEdit = {
   readonly key?: string;
   readonly audience?: Visibility;
   readonly text: string;
+  readonly pictures?: readonly Required<NamedPicture>[];
   readonly layout?: CardLayout | null;
   readonly from?: PlacedFrom;
   readonly surface?: Surface;
@@ -382,7 +384,7 @@ export async function saveOwnedDocuments(
         refused.push({ ...ref, code: "layout_invalid" });
         continue;
       }
-      const words = await wordPictures(repo, did, draft.text, undefined, other);
+      const words = await wordPictures(repo, did, draft, undefined, other);
       if (!words.ok) {
         const stop = stoppedOf(words.failure);
         if (stop === undefined) {
@@ -568,7 +570,7 @@ export async function saveOwnedDocuments(
       steps.push({ index, rkey: draft.rkey, kind: "edit", cid: draft.cid, ...placed });
       continue;
     }
-    const words = await wordPictures(repo, did, draft.text, card.value, other);
+    const words = await wordPictures(repo, did, draft, card.value, other);
     if (!words.ok) {
       const stop = stoppedOf(words.failure);
       if (stop === undefined) {
@@ -824,11 +826,11 @@ async function publishPictures(
   };
 }
 
-/** The pictures of the member's own that `text` shows and the `stored` card does not list, described as the text does. */
+/** The pictures of the member's own that a draft's text shows and the `stored` card does not list, described as it does. */
 async function wordPictures(
   repo: CardRepo,
   did: Did,
-  text: string,
+  { text, pictures = [] }: Pick<DocumentEdit, "text" | "pictures">,
   stored: unknown,
   other: OtherPictures | undefined,
 ): Promise<
@@ -837,10 +839,14 @@ async function wordPictures(
 > {
   const listed = imageUris(stored);
   const shown = markdownImages(withoutInvisible(text)).filter(({ src }) => !listed.has(src));
+  const versions = new Map(pictures.map(({ uri, cid }) => [uri, cid]));
   const own = await takeOwnPictures(
     repo,
     did,
-    shown.map(({ src }): NamedPicture => ({ uri: src })),
+    shown.map(({ src }): NamedPicture => {
+      const cid = versions.get(src);
+      return cid === undefined ? { uri: src } : { uri: src, cid };
+    }),
     other,
   );
   if (!own.ok) return own;

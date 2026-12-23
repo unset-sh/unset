@@ -374,17 +374,23 @@ asks a member whose page names none to do so.
 
 A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
 written in the same commit as the card, and the card names that one. The
-record keeps its key unless another picture has it there.
+record keeps its key unless another picture has it there. What becomes public never carries metadata, which can say where
+a photo was taken: a private picture that has any gets a public record of the cleaned file, and the private one stays as
+it was. A server that stores anything else than what it was sent refuses the move. A card its pictures' new addresses
+would break, such as a text too long by them, is not moved.
 
 A picture no public card shows any more leaves the repo, whether its card moved, was deleted or was edited; a text card
 lists only the pictures its words show. One place does that, `loose-pictures.ts`, before the audiences' copies are
 published, and only after the change was recorded in `app.page_unpublished`:
 
-1. It lists the pictures and cards of the repo. An address anywhere in a card counts as shown. A list that does not say
+1. It lists the pictures and cards of the repo. The member's own address of a picture counts as shown
+   wherever it stands in a card; in a card of a kind this version does not know, any address with the picture's key does. A list that does not say
    clearly that it ended, or a card that cannot be read, deletes nothing.
 2. It copies each picture the space does not have, as the stored file with its metadata, so that it keeps its CID. A
-   file that comes back with another CID is not used. (Everyone else is given a picture without its metadata.)
-3. It reads the space again, and gives private cards the copy's address where that differs. Each commit is made from a
+   file that comes back with another CID is not used. (Everyone else is given a picture without its metadata.) A record
+   there whose file is missing is sent the file again.
+3. It reads the space again, and gives private cards the copy's address where that differs: in a text only where it shows
+   the picture, and never when that would break the card. Each commit is made from a
    fresh read, so it carries nothing another app has changed since.
 4. It deletes from the repo each picture whose record and file it could read back from the space, if the repo has not
    changed since step 1.
@@ -392,13 +398,15 @@ published, and only after the change was recorded in `app.page_unpublished`:
 A picture whose copy cannot be proven stays public. That is logged as `page.pictures_public` with a count and a reason,
 and stays owed: the page job tries again (`later`), or the next sign-in does when this one may not write to the space
 (`permission`). A try begins with a picture whatever the time, then goes on for five seconds. The space and the repo
-share no commit, so another app can still delete the copy after it was read back.
+share no commit, so another app can still delete the copy after it was read back. A record of another app's outside
+unset's cards that uses a picture is not seen: that picture leaves the repo all the same.
 
 A picture can come back the same way, as an editor's Undo sends the card as it was. A save that names a picture of the
 member's own its card does not list takes it from the store the card is in, or copies it there from the other one, in
-the card's commit (`own-pictures.ts`). The copy in the space has the key the picture had in the repo, and it gets that
-key again, so the address in a text still means it. Words name no version, so the picture is described by the words and
-shown whole. A picture that is someone else's, gone or being deleted is refused (`image_address`, `image_new`).
+the card's commit (`own-pictures.ts`), only at the version (CID) the editor had: another picture can have its address by
+now. A text holds addresses only, so its entry names the versions in `pictures`. The picture gets the key it had again,
+so the address in the text still means it. It is described by the words and shown whole. A picture that is someone
+else's, gone, being deleted, or not known to be that version is refused (`image_address`, `image_new`).
 
 A card names each picture by address and version (CID), and another app can replace the record at that address. A private
 picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member

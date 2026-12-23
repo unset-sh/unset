@@ -61,6 +61,10 @@ const ContentField = t.String({ maxLength: 64, pattern: CONTENT_FIELD });
 const DraftRef = closed({ rkey: RkeyOrNew, index: Index });
 
 const Text = t.String({ minLength: 1, maxLength: 80_000 });
+/** The versions the editor had of the pictures a text shows: the text itself has only their addresses. */
+const TextPictures = t.Optional(
+  t.Array(closed({ uri: t.String({ minLength: 1, maxLength: 512 }), cid: Cid }), { maxItems: 100 }),
+);
 /**
  * A card's content, by `kind`, in the shape the owner's read gives it without `surface`; a markdown card keeps its
  * text edit. Lists and code text may be empty, as the read's may. Fields are bounded at the lexicon's lengths, and
@@ -129,6 +133,8 @@ export const OwnedDocumentsBody = closed({
  * `key` on a stored card is a 400. `audience`, on an entry that writes text or content to the caller's own page, is the level the
  * editor showed the card at (its own, else the page's); one that more people would read now is refused
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
+ * `pictures`, on a text entry, names the version of each picture the text shows, as the editor read it. One the stored
+ * card does not list is taken from the caller's library only at that version, and refused (`image_address`) without it.
  * `from`, on an entry that changes a stored card's layout, lists where the editor may find the card (null: no layout).
  * One found anywhere else but the new place was moved meanwhile: a conflict, and nothing of that entry is written.
  * `firstPage`: the editor found the caller without a page (`OwnedDocumentsBody.noPage`), so this save may make their
@@ -143,6 +149,7 @@ export const DocumentEditBody = closed({
         key: NewKey,
         audience: t.Optional(CardLevel),
         text: Text,
+        pictures: TextPictures,
         layout: t.Optional(t.Nullable(Layout)),
         from: PlacedFrom,
         surface: t.Optional(Surface),

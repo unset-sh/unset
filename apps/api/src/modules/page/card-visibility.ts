@@ -6,7 +6,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { Did } from "../../shared/identity/index.ts";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
-import { imageUri, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
+import { imageUri, namedImages, renamedCard, withImages } from "../../shared/documents/card-pictures.ts";
+import { isSent } from "../../shared/documents/own-pictures.ts";
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
@@ -44,6 +45,7 @@ export type Stores = { readonly public: CardRepo; readonly private: CardRepo };
 /**
  * A picture's file, read from the store holding library image record `rkey` at `cid`: the very file the record names, or
  * undefined. From the public repo it is the file as it is kept there, so that the space stores it under the same CID.
+ * From the space it comes without its metadata, which may say where a photo was taken: what is made public is that file.
  */
 export type PictureFiles = {
   read(store: keyof Stores, did: Did, rkey: string, cid: string): Promise<Uint8Array | undefined>;
@@ -172,7 +174,7 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
     readonly taken: boolean;
   }[] = [];
   const uses = namedImages(value.content).filter(({ uri }) => uri.startsWith(imageUri(did, "")));
-  if (uses.length === 0) return { ok: true as const, moved, missing, replaced: false };
+  if (uses.length === 0) return { ok: true as const, moved, missing, replaced: false, there: [] };
   const to = from === "public" ? stores.private : stores.public;
   const [held, there] = await Promise.all([
     stores[from].listRecords(did, IMAGE_COLLECTION),
@@ -192,14 +194,15 @@ async function carriedImages(stores: Stores, from: keyof Stores, did: Did, value
     if (same === undefined) missing.push({ uri, record, file: file.file, taken: own !== undefined });
     else moved.set(uri, { uri: imageUri(did, same.rkey), cid: same.cid });
   }
-  return { ok: true as const, moved, missing, replaced };
+  return { ok: true as const, moved, missing, replaced, there: there.records };
 }
 
 /**
  * Card `value` as written to `to`: each picture it names in `from` is named by a record of the same file in `to`, the
  * one already there or a copy made here, under the key it has if that is free. A private picture is only made public as
  * the version the card names. A public one replaced meanwhile goes along as it is: everyone could see it already, and
- * it must not keep a card from closing.
+ * it must not keep a card from closing. A card
+ * the new addresses would break, such as a text too long by them, is refused before anything is written.
  */
 async function carryPictures(
   stores: Stores,
@@ -213,18 +216,28 @@ async function carryPictures(
   if (from === "private" && found.replaced) return { ok: false, reason: "two_versions" };
   const to = from === "public" ? stores.private : stores.public;
   const creates: DocumentWrite[] = [];
+  const free = (uri: string) => ![...found.moved.values()].some((each) => each.uri === uri);
   for (const { uri, record, file, taken } of found.missing) {
     const bytes = await files.read(from, did, record.rkey, record.cid);
     if (bytes === undefined) return { ok: false, reason: "failed" };
     const sent = await to.uploadPicture(did, bytes);
     if (!sent.ok) return { ok: false, reason: "failure" in sent ? sent.failure : "failed" };
-    if (sent.file.ref.$link !== file) return { ok: false, reason: "failed" };
+    const kept = sent.file.ref.$link;
+    // The space keeps the very file of the repo; the repo may get one without the metadata, and never one a server made.
+    if (from === "public" ? kept !== file : !(await isSent(kept, file, bytes))) return { ok: false, reason: "failed" };
+    // Made by an earlier try, or by the last time the card was public.
+    const made = found.there.find((each) => fileOf(each)?.file === kept && free(imageUri(did, each.rkey)));
+    if (made !== undefined) {
+      found.moved.set(uri, { uri: imageUri(did, made.rkey), cid: made.cid });
+      continue;
+    }
     const copy = { ...(record.value as Readonly<Record<string, unknown>>), image: sent.file };
     const rkey = taken ? to.allocateRkey() : record.rkey;
     found.moved.set(uri, { uri: imageUri(did, rkey), cid: await to.recordCid(copy) });
     creates.push({ op: "create", collection: IMAGE_COLLECTION, rkey, record: copy });
   }
-  return { ok: true, value: { ...value, content: withImages(value.content, found.moved) }, creates };
+  const renamed = renamedCard(value, found.moved);
+  return renamed === undefined ? { ok: false, reason: "failed" } : { ok: true, value: renamed, creates };
 }
 
 const UNLISTED = -1;
@@ -260,18 +273,50 @@ async function sideOf(
   return { ok: true, side: { ...found, copy } };
 }
 
-/** Whether the private copy is still what moving the public one makes, so removing either loses nothing. */
+/**
+ * Whether the public copy `open` is what moving the private one makes: the same card, each picture in it the private one's
+ * file or that file without its metadata.
+ */
+async function isOpened(stores: Stores, files: PictureFiles, did: Did, open: Entry, closed: Entry): Promise<boolean> {
+  const [shown, kept] = [namedImages(open.content), namedImages(closed.content)];
+  if (kept.length === 0 || shown.length !== kept.length) return false;
+  const [inRepo, inSpace] = await Promise.all([
+    stores.public.listRecords(did, IMAGE_COLLECTION),
+    stores.private.listRecords(did, IMAGE_COLLECTION),
+  ]);
+  if (!inRepo.ok || !inSpace.ok) return false;
+  const moved = new Map<string, { uri: string; cid: string }>();
+  for (const [index, use] of kept.entries()) {
+    const to = shown[index] as (typeof shown)[number];
+    if (moved.has(use.uri)) continue;
+    const find = (records: readonly ListedRecord[], { uri, cid }: typeof use) =>
+      records.find((each) => imageUri(did, each.rkey) === uri && each.cid === cid);
+    const [original, copy] = [find(inSpace.records, use), find(inRepo.records, to)];
+    const [file, made] = [original && fileOf(original)?.file, copy && fileOf(copy)?.file];
+    if (original === undefined || file === undefined || made === undefined) return false;
+    if (made !== file) {
+      const bytes = await files.read("private", did, original.rkey, original.cid);
+      if (bytes === undefined || !(await isSent(made, file, bytes))) return false;
+    }
+    moved.set(use.uri, to);
+  }
+  return isDeepStrictEqual({ ...closed, content: withImages(closed.content, moved) }, open);
+}
+
+/** Whether one copy is what moving the other makes, so removing either loses nothing. */
 export async function sameCard(
   stores: Stores,
+  files: PictureFiles,
   did: Did,
   open: Pick<Copy, "value">,
   closed: Pick<Copy, "value">,
 ): Promise<boolean> {
   if (isDeepStrictEqual(open.value, closed.value)) return true;
   const named = await carriedImages(stores, "public", did, open.value as Entry);
-  if (!named.ok || named.missing.length > 0) return false;
+  if (!named.ok) return false;
   const content = withImages((open.value as Entry).content, named.moved);
-  return isDeepStrictEqual({ ...(open.value as Entry), content }, closed.value);
+  if (named.missing.length === 0 && isDeepStrictEqual({ ...(open.value as Entry), content }, closed.value)) return true;
+  return isOpened(stores, files, did, open.value as Entry, closed.value as Entry);
 }
 
 /**
@@ -491,7 +536,7 @@ export async function setCardVisibility(
 
   const [to, from] = asked === "public" ? [open, closed] : [closed, open];
   const both = open.copy !== undefined && closed.copy !== undefined;
-  const matching = open.copy && closed.copy ? await sameCard(stores, did, open.copy, closed.copy) : true;
+  const matching = open.copy && closed.copy ? await sameCard(stores, moves.files, did, open.copy, closed.copy) : true;
   // Asked again after a lost answer, a narrowing may still name the version it started from.
   const again = matching && held !== undefined && !narrows(asked, held.level) ? [held.sourceCid] : [];
   const known = [open.copy?.cid, closed.copy?.cid, ...again];
@@ -725,7 +770,8 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
   const [first, second] = sides;
   if (first !== undefined) {
     const known = row.sourceCid !== null && sides.some(({ copy }) => copy.cid === row.sourceCid);
-    if (!known || (second !== undefined && !(await sameCard(stores, did, first.copy, second.copy)))) return ask();
+    if (!known || (second !== undefined && !(await sameCard(stores, moves.files, did, first.copy, second.copy))))
+      return ask();
   }
   let last: Narrowing | null = row;
   for (const { side, copy } of sides) {
