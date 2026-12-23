@@ -70,10 +70,11 @@ metadata:
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
   # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
   # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
-  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md).
+  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `sign-in-leases`: sign-ins and
+  # erasures take leases, where an older copy takes locks (0026).
   # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
-    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events
+    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-sign-in-leases
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2

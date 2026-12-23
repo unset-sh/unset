@@ -117,6 +117,25 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
     if (kind === "deletion") return { id: user.id, back: false };
     return { id: user.id, back: !user.abandoned };
   };
+  /**
+   * Deletes the user an erasure is about. False for an abandoned sign-up that is none any more: this pass can have slept
+   * past its turn, and they signed in or agreed since. Their rows are locked first, so either of those is seen here, or
+   * waits and then finds no account. A member's own deletion lets nobody back into the same user.
+   */
+  const deleteUser = (id: string, kind: ErasureKind): Promise<boolean> =>
+    db.transaction(async (tx) => {
+      if (kind === "abandoned") {
+        const still = await tx
+          .select({ id: schema.user.id })
+          .from(schema.user)
+          .innerJoin(schema.account, eq(schema.account.userId, schema.user.id))
+          .where(and(eq(schema.user.id, id), eq(schema.account.providerId, PROVIDER_ID), stillAbandoned()))
+          .for("update");
+        if (still.length === 0) return false;
+      }
+      await tx.delete(schema.user).where(eq(schema.user.id, id));
+      return true;
+    });
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
     const at = now();
@@ -131,7 +150,7 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
           try {
             await eraseUser(user.id, AbortSignal.any([signal, held]), id);
             held.throwIfAborted();
-            await db.delete(schema.user).where(eq(schema.user.id, user.id));
+            if (!(await deleteUser(user.id, erasure.kind))) return "returned";
             finished += 1;
             return "done";
           } catch (error) {

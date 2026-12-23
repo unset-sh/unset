@@ -13,14 +13,13 @@ import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import { signUpAs } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
@@ -72,11 +71,11 @@ function database(LOCK_POOL_MAX: number): Database {
 }
 
 /** The members' sign-in lock over `pools`, as atproto-runtime.ts makes it. */
-const signInLockOf = ({ pool, lockPool, signInLockPool }: Database) =>
+const signInLockOf = ({ pool, lockPool }: Database) =>
   createSignInLock({
     store: { ...createOAuthSessionStore<SavedSession>({ pool, sealer, log }), keyOf: keyOfSet },
     lock: createRequestLock({ pool: lockPool, log }),
-    turn: createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log }),
+    turn: createSignInTurn({ pool: lockPool, log }),
   });
 
 /** What `work` gave, or "stuck" when it has not ended in time. */
@@ -133,7 +132,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     const [member] = members as [Did];
     const signIns = signInLockOf(pools);
     await signUpAs((sql) => postgres.sql(name, sql), asUser(member));
-    const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
+    const erased = createErasedMembers(pools.pool, { pool: pools.lockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
     const { storedValues } = wirePlugins(
       {
@@ -219,7 +218,7 @@ test.each([
           // The erasure's first step.
           find: async () => {
             if (loses) {
-              await postgres.sql(name, endHolders(LockNamespace.signIn, `@atproto-oauth-client-${member}`));
+              await postgres.sql(name, END_LEASES);
             }
             return null;
           },

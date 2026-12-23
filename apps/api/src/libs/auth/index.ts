@@ -111,7 +111,7 @@ export type SessionsOptions = {
   /** Asks the member's PDS whether their email is confirmed (libs/atproto/pds/email-check.ts). */
   readonly askEmail: (did: Did) => Promise<EmailAnswer>;
   readonly disconnectAgents: (userId: string) => Promise<void>;
-  /** Runs `work` holding the DID's erasure lock (erased-members.ts), so agreeing never races the retry's erasure. */
+  /** Runs `work` in the DID's turn for an erasure (erased-members.ts), so agreeing never races the retry's erasure. */
   readonly serializeErasure: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   readonly log: Logger;
 };
@@ -159,17 +159,16 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
     const did = found === null ? null : parseDid(found.session.did);
     if (found === null || did === null) return false;
     const context = await auth.$context;
-    // An abandoned sign-up's retry rechecks the agreement and erases under the same lock: agreeing first keeps the
-    // account, and an account erased first has no user left to agree.
+    // An abandoned sign-up's retry rechecks the agreement and erases in the same turn: agreeing first keeps the
+    // account, and an account erased first has no user left to agree, for which the write answers null.
     return options.serializeErasure(did, async () => {
-      if ((await context.internalAdapter.findUserById(found.user.id)) === null) return false;
       // Better Auth's own user write, as the email answer's above; the three are additional fields (better-auth.ts).
-      await context.internalAdapter.updateUser(found.user.id, {
+      const agreed: unknown = await context.internalAdapter.updateUser(found.user.id, {
         legalTerms: versions.terms,
         legalPrivacy: versions.privacy,
         legalAcceptedAt: new Date(),
       });
-      return true;
+      return agreed !== null;
     });
   }
   return {

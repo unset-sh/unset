@@ -41,8 +41,8 @@ const bearer = (token: string) => new Headers({ authorization: `Bearer ${token}`
 /** One API process. `deleting` runs as a sign-in asks whether the account is being deleted. */
 async function replica(deleting: () => Promise<void> = () => Promise.resolve()) {
   const pools: Pool[] = [];
-  for (let each = 0; each < 3; each += 1) pools.push(await postgres.connectAs(database, "backend"));
-  const [pool, lockPool, signInLockPool] = pools as [Pool, Pool, Pool];
+  for (let each = 0; each < 2; each += 1) pools.push(await postgres.connectAs(database, "backend"));
+  const [pool, lockPool] = pools as [Pool, Pool];
   const auth = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
@@ -50,7 +50,7 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     log: silent,
   });
   closing.push(() => Promise.all([auth.close(), ...pools.map((each) => each.close())]));
-  const grants = await memberGrants({ pool, lockPool, signInLockPool }, server);
+  const grants = await memberGrants({ pool, lockPool }, server);
   const sessions = sessionsOver(grants, auth, async () => {
     await deleting();
     return false;

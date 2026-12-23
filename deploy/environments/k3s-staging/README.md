@@ -253,9 +253,9 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. Each copy of the API can open 27 connections, and the `backend` role may hold 112: enough for two
+  its own memory. Each copy of the API can open 22 connections, and the `backend` role may hold 112: enough for two
   new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
-  to 150 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  to 130 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
   that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS

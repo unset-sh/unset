@@ -8,11 +8,10 @@ import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 import { until } from "./test-process.ts";
 
@@ -97,17 +96,15 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
 }
 
 async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
-  const [pool, lockPool, signInLockPool] = [
-    await postgres.connectAs(database, "backend", 2),
+  const [pool, lockPool] = [
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool, signInLockPool);
+  open.push(pool, lockPool);
   const grants = await memberGrants(
     {
       pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
       lockPool: breakable(lockPool, broken, "lock"),
-      signInLockPool,
     },
     server,
   );
@@ -578,8 +575,7 @@ test("a stored key the library cannot load is an outage, not the end of the memb
 });
 
 /** Every replica loses its sign-in locks, as when its connections went. */
-const loseLocks = () =>
-  sql(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${did}`)).then(() => sql(END_LEASES));
+const loseLocks = () => sql(END_LEASES);
 
 const grantOf = (on: Replica) => grantOver(on);
 

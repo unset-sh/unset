@@ -23,10 +23,11 @@ export type ErasedMembers = {
   /**
    * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
    * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
-   * One already queued as abandoned becomes a deletion that starts now. `request` is used up in the same transaction,
-   * and when it is no longer kept, cancelled or used, this throws and nothing begins.
+   * One already queued as abandoned becomes a deletion that starts now. `asked`: whose deletion it is, and the request it
+   * comes from. The request is used up in the same transaction. When it is no longer kept, cancelled or used, or the
+   * account is another user's by now, this throws and nothing begins.
    */
-  begin(did: Did, request?: string): Promise<ErasureId>;
+  begin(did: Did, asked?: Pick<ErasedMember, "userId" | "request">): Promise<ErasureId>;
   /** Whether `erasure` is the one on record: until it is not, nothing the account that follows it has is there yet. */
   onRecord(did: Did, erasure: ErasureId): Promise<boolean>;
   /** Whether `did`'s account is erased or being erased. */
@@ -69,7 +70,7 @@ export type ErasedMembers = {
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**
    * Runs `work` for every erased member it has not yet succeeded for a day or more after their erasure, the earliest
-   * first, holding the DID's erasure lock and leaving out one who has come back. So each stays due however long the
+   * first, in the DID's turn for an erasure and leaving out one who has come back. So each stays due however long the
    * jobs or `work`'s store were away. Answers for how many; when some failed it throws after the others. The lock can be
    * lost while `work` waits and the member come back: `still` says whether they are gone, for `work` to ask once it knows
    * what it would delete. `plugins` are those they had installed, kept until this is done with them. One who came back is
@@ -81,7 +82,7 @@ export type ErasedMembers = {
   ): Promise<number>;
   /** How many erased members `again` has not finished with a week after their erasure: someone has to look. */
   overdue(): Promise<number>;
-  /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
+  /** Runs `work` in the DID's turn for an erasure, which a retry has while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
@@ -154,11 +155,11 @@ async function stepOf<T>(name: ErasureStep, run: () => Promise<T>): Promise<T> {
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
   const alone = async () => {
-    if (!(await ports.stillAlone())) throw new Error("erasure: the sign-in lock is lost");
+    if (!(await ports.stillAlone())) throw new Error("erasure: the sign-in turn is lost");
   };
   // On record, it would be finished later: also for a member who signed in again since they asked for it.
   const erasure: ErasureId =
-    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did, member.request))));
+    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did, member))));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {

@@ -51,7 +51,6 @@ export const outside = {
 export async function startAccountApi(postgres: TestPostgres, database: string, stopAfter?: ErasureStep) {
   const backend = await postgres.connectAs(database, "backend");
   const locks = await postgres.connectAs(database, "backend");
-  const turns = await postgres.connectAs(database, "backend");
   const authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
@@ -72,7 +71,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   const signInLock = createSignInLock({
     store: { ...createOAuthSessionStore<SavedSession>({ pool: backend, sealer, log }), keyOf: keyOfSet },
     lock: createRequestLock({ pool: locks, log }),
-    turn: createSignInTurn({ pool: turns, log }, { pool: locks, log }),
+    turn: createSignInTurn({ pool: locks, log }),
   });
   /** The server vouches for the DID the callback names, with a grant of its own for each sign-in. */
   const grant = createGrant({
@@ -115,7 +114,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
         forgetPlugins: step("plugins", (did: Did) => void outside.plugins.delete(did)),
         rows: { forget: step("rows", (member: Parameters<MemberRows["forget"]>[0]) => rows.forget(member)) },
         erased: {
-          begin: step("start", (did: Did) => erased.begin(did)),
+          begin: step("start", (...asked: Parameters<typeof erased.begin>) => erased.begin(...asked)),
           onRecord: (did, erasure) => erased.onRecord(did, erasure),
         },
         stillAlone: signInLock.stillHeld,
@@ -175,12 +174,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     stopped: stopped.promise,
     /** Its connections close at once, whatever they were doing. */
     async kill() {
-      await Promise.all([
-        backend.close({ timeout: 0 }),
-        locks.close({ timeout: 0 }),
-        turns.close({ timeout: 0 }),
-        authDatabase.close(),
-      ]);
+      await Promise.all([backend.close({ timeout: 0 }), locks.close({ timeout: 0 }), authDatabase.close()]);
     },
   };
 }

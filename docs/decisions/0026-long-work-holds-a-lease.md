@@ -20,21 +20,24 @@ late unblock, or a late addition to a list, would give access back that the memb
 **Work takes a lease only if whatever it writes to refuses a late write. All other work keeps a held lock.** Callers that
 exclude each other always use the same one.
 
-| Write                                                      | Held           | What stops a late write                                                                                                       | What is left                                                                       |
-| ---------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Public page, cards, profile and look                       | lease          | `swapCommit`, or the version of the record that was read                                                                      | nothing                                                                            |
-| Private page and the audiences' copies, with the fence     | lease          | the fence ([0024](0024-a-fence-orders-writes-to-a-members-spaces.md))                                                         | another app that writes without ending it                                          |
-| The same, for a sign-in that may not write the fence       | lease and lock | the lock: nobody else reads the page before the write has landed                                                              | a connection that goes while the process sleeps                                    |
-| A change to fewer people, in Postgres                      | lease          | begun in one transaction with the look at the lease, or for the whole page without it; each step names the version it follows | nothing                                                                            |
-| A page's level                                             | lease          | in Postgres, the time the page was read                                                                                       | nothing                                                                            |
-| A stored sign-in or community grant, renewed               | lease          | the version that was read                                                                                                     | nothing                                                                            |
-| Sign-in, last sign-out, account deletion                   | lock and lease | the lock; revoking and deleting name the version stored when the work began                                                   | a connection that goes while the process sleeps: the user row can still be deleted |
-| A member's rows, and the end of an erasure                 | lock           | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                            |
-| Community grants an erasure ends                           | lock           | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                                                            |
-| Follows, friends, blocks, lists, preferences               | lock           | the lock                                                                                                                      | a connection that goes while the process sleeps                                    |
-| A community's tab                                          | lock           | the lock                                                                                                                      | the same                                                                           |
-| Notification settings, bookmarks, plugin data and installs | lock           | the lock                                                                                                                      | the same                                                                           |
-| Ways to confirm, chat's ignore list                        | lock           | the lock                                                                                                                      | the same                                                                           |
+| Write                                                      | Held           | What stops a late write                                                                                                       | What is left                                    |
+| ---------------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| Public page, cards, profile and look                       | lease          | `swapCommit`, or the version of the record that was read                                                                      | nothing                                         |
+| Private page and the audiences' copies, with the fence     | lease          | the fence ([0024](0024-a-fence-orders-writes-to-a-members-spaces.md))                                                         | another app that writes without ending it       |
+| The same, for a sign-in that may not write the fence       | lease and lock | the lock: nobody else reads the page before the write has landed                                                              | a connection that goes while the process sleeps |
+| A change to fewer people, in Postgres                      | lease          | begun in one transaction with the look at the lease, or for the whole page without it; each step names the version it follows | nothing                                         |
+| A page's level                                             | lease          | in Postgres, the time the page was read                                                                                       | nothing                                         |
+| A stored sign-in or community grant, renewed               | lease          | the version that was read                                                                                                     | nothing                                         |
+| Sign-in, last sign-out                                     | lease          | the version of the token set it read; Postgres stores none and makes no session while a deletion is on record                 | nothing                                         |
+| Account deletion                                           | lease          | it names its user, whom nobody can sign in as once it is on record; its start and the end of the grant name what they read    | one request already on its way, see below       |
+| A member's rows, and the end of an erasure                 | lease          | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                         |
+| Community grants an erasure ends                           | lease          | the exact erasure the work began with, checked in the same transaction                                                        | nothing                                         |
+| What plugins stored, after an erasure                      | lease          | the version of the stored copy                                                                                                | nothing                                         |
+| The user of an abandoned sign-up                           | lease          | deleted only if still abandoned, with their rows locked                                                                       | a sign-in made just before can be ended again   |
+| Follows, friends, blocks, lists, preferences               | lock           | the lock                                                                                                                      | a connection that goes while the process sleeps |
+| A community's tab                                          | lock           | the lock                                                                                                                      | the same                                        |
+| Notification settings, bookmarks, plugin data and installs | lock           | the lock                                                                                                                      | the same                                        |
+| Ways to confirm, chat's ignore list                        | lock           | the lock                                                                                                                      | the same                                        |
 
 - **Every write still asks last,** under either one. `page-lease.ts` refuses a write outside a turn. For a member's server
   the question comes in the fetch the OAuth library sends with, after any token renewal and again when it sends a request
@@ -43,8 +46,13 @@ exclude each other always use the same one.
 - **`lease.within`** locks and checks the lease's own row in the transaction that writes, so nobody can take the lease
   before that write is committed. It is for our own tables only and never spans a call to another server.
 - **One mechanism on both sides of a sign-in** (`createSignInTurn`). A sign-in from its callback to its session, a last
-  sign-out and a deletion with its retries take the lock, and inside it the lease that renewals take. A renewal never waits
-  for the lock and holds no connection.
+  sign-out and a deletion with its retries take the same lease as a renewal, for up to five minutes. They took a held lock
+  too while a deletion that woke late could still delete the user of a member who was back. Now the record of a deletion
+  names its user, Postgres refuses that user a session and a grant from then on, and a new sign-up is another user. The
+  start of a deletion is refused once the account is another user's.
+- **What a deletion that slept can still do.** Clearing the member's records asks for its lease, and whether the account is
+  still theirs, right before each request. One request that has left can delete records the member asked to delete, also one
+  they saved again in those seconds. The lock did not prevent that either: their other browsers save pages without it.
 - **A sign-in from before the fence** saves nothing in a space (decision 0024). Its turn takes the page's lock inside its lease,
   before anything is read. A turn that can write the fence first waits until nobody holds that lock. That matters only
   beside an API copy that still saves without the fence, so the lock can go once none runs.
@@ -67,14 +75,16 @@ in the manifest too.
 Each lock costs a connection for as long as the member's server takes. The pools are small and separate by what the work
 waits on: a member's server, the chat server, or only our own stores. A lock that is taken inside another never comes from
 the same pool, so no two wait for each other's connection (`libs/postgres/create.ts`). Slow members' servers can hold up
-bookmarks, community tabs and the graph job of others, but no saved page that has the fence. A request waits up to 20
+follows, friends, blocks, bookmarks, community tabs, preferences and the graph job of others, but no sign-in, sign-out or
+deletion of an account that its member confirmed, and no saved page that has the fence. A deletion asked for without a
+confirmation also holds its request's lock, so two at once on slow servers make the next one wait. A request waits up to 20
 seconds for a connection, apart from the time it waits for others' work on the same thing, so other members' work never
 reads as "another change is being saved" on one's own page. A page saved with a sign-in from before the
 fence keeps a connection for all of its change, so on a slow server a few of them at once still make the next ones wait
 in vain, until those members have signed in again.
 
-One API copy may open 27 connections as `backend`, and that role may hold 112. During a rollout two copies that are
-stopping may live on beside two new ones, and those four may open 108. Kubernetes does not count a copy that is
+One API copy may open 22 connections as `backend`, and that role may hold 112. During a rollout two copies that are
+stopping may live on beside two new ones, and those four may open 88. Kubernetes does not count a copy that is
 stopping and promises no time by which it has gone, so `minReadySeconds`, longer than the grace period, only makes four
 at once rare. A new copy is not ready until it could open all its connections once. On Coolify one copy runs, and
 Compose stops it before it starts the next. Another pool needs a higher limit first. Leases share one pool of three,
@@ -104,7 +114,9 @@ Postgres keeps a member's identifier in a lease row for one to two hours after t
 ## Alternatives considered
 
 - **Leases for everything.** It frees the most connections. A process that sleeps at the wrong moment could then undo a
-  block, take someone back onto a list or end the grant of a member who had just come back.
+  block or take someone back onto a list.
+- **A held lock for sign-ins and deletions, with a share for each server.** Three members on three slow servers would
+  still have kept everyone else from signing in, or the work would have needed a hard end in the middle of a deletion.
 - **More connections for the old lock.** It moves the limit and costs Postgres memory for work that only waits.
 - **Locks in Valkey.** Losing it must cost time and never work ([jobs](../../apps/api/docs/libs.md)), and it has no
   transaction with the rows the work writes.

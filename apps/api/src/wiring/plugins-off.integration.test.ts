@@ -166,7 +166,7 @@ function api(settings: Readonly<Record<string, unknown>>) {
   const signInLock = createSignInLock({
     store: { ...sessionStore, keyOf: keyOfSet },
     lock: createRequestLock({ pool: pools.lockPool, log }),
-    turn: createSignInTurn({ pool: pools.signInLockPool, log }, { pool: pools.lockPool, log }),
+    turn: createSignInTurn({ pool: pools.lockPool, log }),
   });
   const stores = {
     ...pools,

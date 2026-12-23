@@ -225,9 +225,8 @@ beforeAll(async () => {
   const lockPool = await postgres.connectAs(database, "backend");
   requestLocks = lockPool;
   otherCopy = await postgres.connectAs(database, "backend");
-  const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
-  const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
+  const turn = createSignInTurn({ pool: lockPool, log });
   const signInLock = createSignInLock({
     store: { ...store, keyOf: keyOfSet },
     lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
@@ -2253,8 +2252,7 @@ describe("deleting the account", () => {
   });
 
   /** Takes the locks held now from their process, as when its connections went. */
-  const cutLocks = () =>
-    admin(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${DID_C}`)).then(() => admin(END_LEASES));
+  const cutLocks = () => admin(END_LEASES);
 
   test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
@@ -2309,21 +2307,22 @@ describe("deleting the account", () => {
     await signOutEverywhere(DID_C);
   });
 
-  test("a member who signs in again while a deletion sleeps before its last step keeps what they then get", async () => {
+  test("while a deletion sleeps before its last step nobody signs in to the account it ends, and the one made after stays", async () => {
     const token = await signIn(DID_C);
     const old = await userIdOf(DID_C);
-    let again: Promise<string> | undefined;
+    let refused: unknown;
     beforeUserGoes = async () => {
-      // As after a sleep: every lease is over, and only what a sleeping process keeps still holds.
+      // As after a sleep: every lease is over.
       await admin(END_LEASES);
-      again = signIn(DID_C);
-      // Longer than a process takes to notice that its lease is gone.
-      await Promise.race([again, Bun.sleep(6_000)]);
+      refused = await refusedSignIn(DID_C);
     };
     expect(await remove(token)).toEqual([204]);
-    const back = String(await again);
+    expect(refused).toEqual([400, "deleting"]);
+    const back = await signIn(DID_C);
     expect(await whoami(back)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(old);
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(back)).toBe(DID_C);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
