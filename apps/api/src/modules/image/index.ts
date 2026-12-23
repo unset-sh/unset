@@ -135,7 +135,7 @@ export function plugin({
       shown.store === "private" && viewer !== null
         ? await privateImages.read(owner, rkey, cid, viewer)
         : await libraryImages.read(owner, rkey, cid);
-    if (!file.ok) return file;
+    // Also when the file did not come: an outage is said only to someone who may still have the picture.
     const narrowed = await visibleCards.narrowedSince(owner, shown.page);
     if (narrowed === "no") return file;
     return narrowed === "yes" && again

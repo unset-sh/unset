@@ -398,6 +398,50 @@ describe("a library image", () => {
     expect(asked).toEqual([DID, OTHER]);
   });
 
+  test.each(["public", "private"] as const)(
+    "a_%s_picture_that_does_not_come_is_not_said_once_its_card_closed_meanwhile",
+    async (store) => {
+      const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+      const answers = async (closes: boolean) => {
+        let closed = false;
+        const away = async () => {
+          closed = closes;
+          return { ok: false as const, reason: "unavailable" as const };
+        };
+        const cards = (await shown.publicProfiles.read()).cards;
+        const open = (where: "public" | "private") => (where === store && !closed ? cards : []);
+        const close = { version: "1", card: "a", level: "only-me", state: "moving", at: "" };
+        return (
+          await read(
+            internalApi(
+              testDeps({
+                graph: {
+                  ...testDeps().graph,
+                  safety: async () => ({ ok: true, value: { blocked: false, muted: false } }),
+                },
+                libraryImages: { read: away },
+                privateImages: { read: away },
+                publicProfiles: {
+                  read: async () => ({
+                    ...(await shown.publicProfiles.read()),
+                    cards: open("public"),
+                    changes: new Set(closed ? ["1"] : []),
+                  }),
+                },
+                privatePages: { read: async () => ({ ok: true, cards: open("private") }) },
+                narrowings: { ...testDeps().narrowings, of: async () => (closed ? [close as never] : []) },
+                sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
+                authorizer: { may: async () => "allow" },
+              }),
+            ),
+          )
+        ).status;
+      };
+      expect(await answers(false)).toBe(503);
+      expect(await answers(true)).toBe(404);
+    },
+  );
+
   test("a_picture_is_read_from_the_store_of_the_card_that_shows_it_and_from_no_other", async () => {
     const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
     const stores = async (viewer: string, where: "public" | "private", holds: "public" | "private") => {
