@@ -5,7 +5,7 @@ import { join } from "node:path";
 import sharp, { type Sharp } from "sharp";
 import { convert, MAX_UPLOAD_BYTES } from "./convert.ts";
 import { createTurn } from "./turn.ts";
-import { createRunJob, createWorker, type Outcome, runChild } from "./worker.ts";
+import { createRunJob, createWorker, type Outcome, READING, runChild } from "./worker.ts";
 
 const base = () => sharp({ create: { width: 300, height: 200, channels: 3, background: "#3a7" } });
 /** A little-endian number of `size` bytes. */
@@ -147,14 +147,16 @@ describe("convert", () => {
 });
 
 describe("worker", () => {
-  const post = (worker: ReturnType<typeof createWorker>, body: Uint8Array) =>
+  const post = (worker: ReturnType<typeof createWorker>, body: Uint8Array, headers: Record<string, string> = {}) =>
     worker.routes["/convert"].POST(
       new Request("http://worker/convert", {
         method: "POST",
         body,
-        headers: { "content-length": String(body.byteLength) },
+        headers: { "content-length": String(body.byteLength), ...headers },
       }),
     );
+  /** The same for a picture somebody reads, as the API asks for another server's avatar. */
+  const read = (worker: ReturnType<typeof createWorker>, body: Uint8Array) => post(worker, body, { [READING]: "1" });
 
   test("a_job_in_its_own_process_answers_the_webp_and_its_size", async () => {
     const response = await post(createWorker(), await bytes(base().png()));
@@ -334,6 +336,40 @@ describe("worker", () => {
     release();
     expect((await first).status).toBe(422);
     expect((await second).status).toBe(422);
+  });
+
+  test("a_picture_being_read_gives_way_to_an_upload_and_takes_none_of_its_places", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "unset-image-worker-"));
+    try {
+      const worker = createWorker(createRunJob({ path: FIXTURE }));
+      const pidFile = join(dir, "pid");
+      const reading = read(worker, ascii(`H${pidFile}`));
+      await until(() => existsSync(pidFile));
+      expect((await read(worker, ascii("D"))).status).toBe(503);
+      const png = await bytes(base().png());
+      const uploads = [post(worker, png), post(worker, png)];
+      // It never answers, so only giving way ends it.
+      expect((await reading).status).toBe(503);
+      expect((await Promise.all(uploads)).map(({ status }) => status)).toEqual([200, 200]);
+      expect(alive(Number(readFileSync(pidFile, "utf8")))).toBe(false);
+      expect((await read(worker, png)).status).toBe(200);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  }, 15_000);
+
+  test("a_picture_is_not_read_while_an_upload_is_under_way", async () => {
+    const { promise, resolve } = Promise.withResolvers<Outcome>();
+    const worker = createWorker(() => promise);
+    const upload = post(worker, new Uint8Array([1]));
+    expect((await read(worker, new Uint8Array([1]))).status).toBe(503);
+    resolve({ ok: false, code: "unsupported" });
+    expect((await upload).status).toBe(422);
+  });
+
+  test("a_picture_that_takes_too_long_to_read_is_failed", async () => {
+    const worker = createWorker(createRunJob({ path: FIXTURE }), undefined, { readMs: 300 });
+    expect((await read(worker, ascii("C"))).status).toBe(500);
   });
 
   test("an_oversized_or_unsized_body_is_refused_before_it_is_read", async () => {

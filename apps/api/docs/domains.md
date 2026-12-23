@@ -433,8 +433,12 @@ gets their own private pictures, to see, move or remove them. Ozone cannot label
 labels that count are the account's and those of a public copy under the same key.
 
 An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
-(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
-profile, the file and the check, so a removed or blocked avatar is gone at once.
+(`libs/image-worker/kept.ts`). Avatars not kept yet, members' and communities', are converted one at a time: at most 16
+are under way in an API process, each account has one of them, and one waits at most 5 seconds. The worker's two places
+are for uploads alone. It converts an avatar only while no upload is there, and stops it for the first that comes
+(apps/image-worker/docs/design.md). Without a turn the read answers 503 and the page shows the generated avatar; nothing
+keeps that answer, so the next view asks again. A file the worker failed on is left alone for a minute. Every read still
+asks for the profile, the file and the check, so a removed or blocked avatar is gone at once.
 
 ### The known-abuse screen
 

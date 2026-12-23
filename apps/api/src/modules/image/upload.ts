@@ -34,6 +34,9 @@ export type ImageConverter = (
   | { readonly ok: false; readonly code: PictureCode | "busy" | "unavailable" }
 >;
 
+/** The same for another server's avatar, which may answer `busy` sooner: `source` is the account whose avatar it is. */
+export type AvatarConverter = (bytes: Uint8Array, source: string) => ReturnType<ImageConverter>;
+
 export type DraftStore = {
   /**
    * Keeps the file for a day under a new id; `too_many` past the member's daily count, `no_session` when

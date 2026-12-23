@@ -28,6 +28,8 @@ export function createImageConverter(options: {
   readonly origin: string;
   readonly tls?: WorkerTls;
   readonly timeoutMs: number;
+  /** For pictures somebody reads, not uploads: the worker gives them no place an upload could need (its `READING`). */
+  readonly reading?: boolean;
   readonly fetcher?: typeof fetch;
 }): ImageConverter {
   const base = options.fetcher ?? fetch;
@@ -42,6 +44,7 @@ export function createImageConverter(options: {
         body: bytes,
         headers: {
           "content-type": "application/octet-stream",
+          ...(options.reading === true ? { "picture-reading": "1" } : {}),
           ...requestIdHeaders(),
         },
         redirect: "error",

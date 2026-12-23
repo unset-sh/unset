@@ -20,6 +20,11 @@ needs cannot be read reliably from its header. The CPU limit is half a core, so 
 pictures anyway. A small picture behind a large one waits for it. Waiting counts against the job's 20 s: one that
 cannot start, or runs out of time after waiting, is answered `busy`.
 
+Those two places are for uploads. The API marks a picture somebody only reads, another server's avatar, with the
+`picture-reading` header. The worker takes one of these at a time, only while no upload is there, gives it 5 seconds,
+and ends its process when an upload arrives, answering `busy`; the upload starts once that process is gone, so memory
+holds one conversion as before.
+
 Peaks of the whole container on the built image, without swap (arm64, sharp 0.35.5, libvips 8.18.7):
 
 | Picture                                                     | Peak           |
