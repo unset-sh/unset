@@ -212,7 +212,7 @@ export function plugin({
     .post(
       "/auth/sign-out",
       {
-        caller: true,
+        caller: { whileInactive: "signing in" },
         response: {
           204: t.Undefined(),
           401: NoSession,
@@ -239,7 +239,7 @@ export function plugin({
     .get(
       "/me/session",
       {
-        caller: true,
+        caller: { whileInactive: "signing in" },
         response: { 200: SessionInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
           summary: "The caller's session: whose it is, when it ends, and whether their email is confirmed",
@@ -267,7 +267,7 @@ export function plugin({
       "/me/sign-in-server",
       {
         // The caller's own server, nothing more than their DID document already says publicly.
-        caller: true,
+        caller: { whileInactive: "signing in" },
         response: { 200: SignInServer, 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
         detail: {
           summary: "The caller's sign-in server",
@@ -289,7 +289,7 @@ export function plugin({
       {
         // The caller's own agreement, kept on their account: no resource to authorize, and no dependency on the
         // authorizer, so an authorizer outage cannot hold a member on the terms page.
-        caller: true,
+        caller: { whileInactive: "signing in" },
         parse: "json",
         body: LegalAccepted,
         response: { 204: t.Void(), 401: NoSession, 403: UNTRUSTED_ORIGIN, ...ALWAYS },
@@ -312,7 +312,7 @@ export function plugin({
       {
         // The caller's own answer, nothing more than GET /me/session already tells them: no resource to authorize, and
         // no dependency on the authorizer, so an authorizer outage cannot hold a member on the verify page.
-        caller: true,
+        caller: { whileInactive: "signing in" },
         response: { 200: EmailInfo, 401: NoSession, 403: UNTRUSTED_ORIGIN, 503: EmailUnavailable, ...ALWAYS },
         detail: {
           summary: "Ask the caller's PDS again whether their email is confirmed",
@@ -334,7 +334,7 @@ export function plugin({
     .get(
       "/me/sessions",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         response: {
           200: SessionList,
           401: DevicesRefused[401],
@@ -361,7 +361,7 @@ export function plugin({
     .delete(
       "/me/sessions",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         response: {
           204: t.Undefined(),
           401: OthersRefused[401],
@@ -392,7 +392,7 @@ export function plugin({
     .delete(
       "/me/sessions/:id",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         params: SessionId,
         response: {
           204: t.Undefined(),

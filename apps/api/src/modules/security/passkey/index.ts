@@ -43,7 +43,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .get(
       "/me/passkeys",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         response: {
           200: PasskeyList,
           401: PasskeyRefused[401],
@@ -68,7 +68,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .post(
       "/me/passkey-registrations",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         response: {
           201: RegistrationStarted,
           401: ChangeRefused[401],
@@ -110,7 +110,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .post(
       "/me/passkeys",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         parse: "json",
         body: RegistrationAnswer,
         response: {
@@ -154,7 +154,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .patch(
       "/me/passkeys/:id",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         parse: "json",
         params: PasskeyId,
         body: PasskeyRename,
@@ -195,7 +195,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .delete(
       "/me/passkeys/:id",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         params: PasskeyId,
         response: {
           204: t.Undefined(),
@@ -234,7 +234,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .post(
       "/me/passkey-assertions/options",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         response: {
           201: RegistrationStarted,
           401: AssertRefused[401],
@@ -269,7 +269,7 @@ export function plugin({ sessions, passkeys, profiles, authorizer }: PasskeyDeps
     .post(
       "/me/passkey-assertions",
       {
-        authz: { resource: "account", action: "manage_security" },
+        authz: { resource: "account", action: "manage_security", whileInactive: "own account" },
         parse: "json",
         body: AssertionAnswer,
         response: {

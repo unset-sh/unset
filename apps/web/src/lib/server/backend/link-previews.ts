@@ -5,6 +5,8 @@ import { answer, type CodesOf } from "./responses.ts";
 
 const LINK_PREVIEWS = {
   no_session: "login.session_ended",
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "service.unavailable",
   invalid_request: "link.unreadable",
   failed: "link.unavailable",
   link_unreadable: "link.unreadable",

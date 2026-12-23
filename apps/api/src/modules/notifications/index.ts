@@ -45,7 +45,7 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
     .get(
       "/me/notifications",
       {
-        authz: { resource: "account", action: "read_notifications" },
+        authz: { resource: "account", action: "read_notifications", whileInactive: "own account" },
         query: NotificationQuery,
         response: {
           200: NotificationList,
@@ -79,7 +79,7 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
     .post(
       "/me/notifications/seen",
       {
-        authz: { resource: "account", action: "manage_notifications" },
+        authz: { resource: "account", action: "manage_notifications", whileInactive: "own account" },
         parse: "json",
         body: SeenBody,
         response: {
@@ -108,7 +108,7 @@ export function plugin({ sessions, notifications, authorizer }: NotificationDeps
     .post(
       "/me/notifications/dismissals",
       {
-        authz: { resource: "account", action: "manage_notifications" },
+        authz: { resource: "account", action: "manage_notifications", whileInactive: "own account" },
         parse: "json",
         body: DismissBody,
         response: {

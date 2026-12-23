@@ -35,7 +35,7 @@ export type ConfirmationDeps = {
   readonly authorizer: Authorizer;
 };
 
-const MANAGE = { resource: "account", action: "manage_security" } as const;
+const MANAGE = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 const GATE =
   "`passkey_required`: the member has a way to confirm and used none in the last five minutes; `sign_in_again`: " +
   "they have none yet and signed in more than ten minutes ago.";

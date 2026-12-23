@@ -23,7 +23,6 @@ import {
   SaveSettingsBody,
   SettingsBody,
   SettingsRefused,
-  SettingsSaveUnavailable,
   SettingsUnavailable,
   UiBody,
 } from "./model.ts";
@@ -38,7 +37,7 @@ export type PluginDeps = {
   readonly pluginsWhenOff: PluginsWhenOff;
 };
 
-const manage = { resource: "account", action: "manage_security" } as const;
+const manage = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 
 export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff }: PluginDeps) {
   return new Elysia({ name: "plugins" })
@@ -193,6 +192,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
+          503: Refused[503],
           ...ALWAYS,
         },
         detail: {
@@ -254,7 +254,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
-          503: SettingsSaveUnavailable,
+          503: SettingsUnavailable,
           ...ALWAYS,
           400: SettingsRefused,
           409: InstallationChanged,
@@ -290,6 +290,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           401: Refused[401],
           403: Refused[403],
           404: Refused[404],
+          503: Refused[503],
           ...ALWAYS,
         },
         detail: {

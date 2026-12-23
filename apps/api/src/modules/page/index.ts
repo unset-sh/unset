@@ -161,7 +161,7 @@ export function plugin({
     .get(
       "/me/page/documents",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: OwnedDocumentsBody,
           401: PageRefused[401],
@@ -457,7 +457,7 @@ export function plugin({
     .get(
       "/me/page",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PageBody,
           401: PageRefused[401],
@@ -607,7 +607,7 @@ export function plugin({
     .get(
       "/me/pictures",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PicturesBody,
           401: PageRefused[401],

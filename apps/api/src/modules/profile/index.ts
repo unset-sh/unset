@@ -97,7 +97,7 @@ export function plugin({
     .get(
       "/me/profile",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: ProfileBody,
           401: ProfileRefused[401],

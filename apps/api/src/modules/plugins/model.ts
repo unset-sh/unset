@@ -61,8 +61,7 @@ export const SettingsBody = closed({
 export const SaveSettingsBody = closed({ version: InstallationVersion, values: SettingValues });
 export const InstallationChanged = Problem(409, ["installation_changed"]);
 export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid", "settings_too_large"]);
-export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
-export const SettingsSaveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
+export const SettingsUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 
 /**
  * `author`: the author's DID the member was shown; another author is `author_changed`. `again`: the member chose to add

@@ -164,7 +164,10 @@ function allowed(
   }
 }
 
-/** Each owner's standing for shared/authz/public-page.ts, in one statement. */
+/**
+ * Each owner's standing for shared/authz/public-page.ts, in one statement. An inactive member is `inactive` also when
+ * their page is closed for another reason: both keep the page from others, and only this one says how they read.
+ */
 export const createStandings =
   (pool: Pool, timeoutMs = TIMEOUT_MS) =>
   async (owners: readonly Did[]): Promise<ReadonlyMap<Did, Standing>> => {
@@ -175,12 +178,12 @@ export const createStandings =
         db.execute(sql`
         SELECT o.did,
           CASE
+            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
+              AND EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active) THEN 'inactive'
             WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
               WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
-            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
-              THEN CASE WHEN EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active)
-                THEN 'inactive' ELSE 'member' END
+            WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did) THEN 'member'
             WHEN EXISTS (SELECT 1 FROM app.profile_level WHERE did = o.did) THEN 'closed'
             ELSE 'outsider'
           END AS standing

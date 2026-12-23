@@ -125,7 +125,7 @@ export function plugin({
     .get(
       "/me/export",
       {
-        authz: { resource: "account", action: "export" },
+        authz: { resource: "account", action: "export", whileInactive: "own account" },
         response: {
           200: ExportBody,
           401: ExportRefused[401],
@@ -164,7 +164,7 @@ export function plugin({
     .delete(
       "/me/account",
       {
-        authz: { resource: "account", action: "delete" },
+        authz: { resource: "account", action: "delete", whileInactive: "own account" },
         query: t.Object({ records: t.Optional(t.Literal("delete")) }),
         response: {
           202: t.Object({ finished: t.Literal(false) }),
@@ -244,7 +244,7 @@ export function plugin({
     .get(
       "/me/account/deletion-request",
       {
-        authz: { resource: "account", action: "delete" },
+        authz: { resource: "account", action: "delete", whileInactive: "own account" },
         response: {
           200: DeletionStateBody,
           401: DeletionRequestRefused[401],
@@ -277,7 +277,7 @@ export function plugin({
     .post(
       "/me/account/deletion-request",
       {
-        authz: { resource: "account", action: "delete" },
+        authz: { resource: "account", action: "delete", whileInactive: "own account" },
         response: {
           200: DeletionRequestBody,
           201: DeletionRequestBody,
@@ -311,7 +311,7 @@ export function plugin({
     .delete(
       "/me/account/deletion-request",
       {
-        authz: { resource: "account", action: "delete" },
+        authz: { resource: "account", action: "delete", whileInactive: "own account" },
         query: t.Object({ id: t.String({ minLength: 1, maxLength: 64 }) }),
         response: {
           204: t.Undefined(),

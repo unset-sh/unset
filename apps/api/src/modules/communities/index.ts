@@ -566,7 +566,7 @@ export function plugin({
     .get(
       "/me/communities",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         response: {
           ...ALWAYS,
           200: MyCommunitiesBody,
@@ -597,7 +597,7 @@ export function plugin({
     .get(
       "/me/communities/:actor",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         params: CommunityParams,
         response: { ...memberRefusals, 200: StandingBody },
         detail: {
@@ -673,7 +673,7 @@ export function plugin({
     .delete(
       "/me/communities/:actor",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         params: CommunityParams,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {

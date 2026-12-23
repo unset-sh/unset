@@ -792,9 +792,10 @@ signatures and structure, backfills a repo when it is added and resends each eve
   Tap.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
   answer as for an unknown account, except to its own member. Signed in, that member keeps their account (security,
-  inbox, export, deletion), the sight of their own page, signing in again and leaving a community. Until the account is
-  active again nothing else of theirs is saved, no plugin may do anything for them, and they read others' pages as a
-  visitor does (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;
+  notifications, export, deletion), the sight of their own page, signing in again and leaving a community. Until the
+  account is active again every other route that is not public refuses them (`shared/http/route-guards.ts`), Chat's
+  aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
+  (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
   answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.

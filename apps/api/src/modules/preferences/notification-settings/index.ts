@@ -36,7 +36,7 @@ export function plugin({ sessions, notificationSettings, authorizer }: Notificat
     .get(
       "/me/notification-settings",
       {
-        authz: { resource: "account", action: "read_notifications" },
+        authz: { resource: "account", action: "read_notifications", whileInactive: "own account" },
         response: responses,
         detail: {
           summary: "The senders that may notify the caller, and whether each is shown and counted",
@@ -67,7 +67,7 @@ export function plugin({ sessions, notificationSettings, authorizer }: Notificat
     .patch(
       "/me/notification-settings",
       {
-        authz: { resource: "account", action: "manage_notifications" },
+        authz: { resource: "account", action: "manage_notifications", whileInactive: "own account" },
         parse: "json",
         body: SettingsEditBody,
         response: { ...responses, 409: SettingsConflict, 422: SettingsInvalid },
