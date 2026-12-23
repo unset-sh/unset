@@ -332,7 +332,7 @@ function finished(event: RequestEvent, policy: RoutePolicy | undefined, answer: 
     html;
   headers.set("x-robots-tag", searchable ? "index, follow, max-image-preview:large" : "noindex");
   // A plugin page named by its hash is kept by the member's browser, unless this response also sets a cookie.
-  const kept = policy?.pluginFrame === true && headers.get("cache-control") === PLUGIN_FRAME_CACHE;
+  const kept = policy?.pluginFrame === "page" && headers.get("cache-control") === PLUGIN_FRAME_CACHE;
   // A 303 is not cacheable without explicit freshness (RFC 9110 §15.4.4); this keeps it so behind any cache.
   if (response.status >= 300 && response.status < 400 && !headers.has("cache-control")) {
     headers.set("cache-control", "no-store");
@@ -353,8 +353,13 @@ function finished(event: RequestEvent, policy: RoutePolicy | undefined, answer: 
     headers.set("content-security-policy", framedBySelf(csp));
     headers.set("x-frame-options", "SAMEORIGIN");
   }
-  if (policy?.pluginFrame === true) {
+  if (policy?.pluginFrame === "page") {
     headers.set("content-security-policy", PLUGIN_FRAME_CSP);
+    headers.set("x-frame-options", "SAMEORIGIN");
+  }
+  // A refusal names no policy, so it keeps the one of its group.
+  if (policy?.pluginFrame === "wrapper" && response.status === 200 && kit !== null) {
+    headers.set("content-security-policy", kit);
     headers.set("x-frame-options", "SAMEORIGIN");
   }
   return response;

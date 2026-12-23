@@ -26,6 +26,7 @@ import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { sessionAsking } from "../write-check.ts";
+import { shownName } from "../../../shared/records/member-text.ts";
 import { refusalOf } from "../pds/pds-errors.ts";
 import { memberClient } from "../pds/repo-client.ts";
 import { applyWrites, putRecord } from "../pds/space-client.ts";
@@ -302,7 +303,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         for (const view of page.entries) {
           const handle = text(view.handle);
           if (!isDid(view.did) || handle === undefined) return failed("failed");
-          const displayName = text(view.displayName);
+          const displayName = text(shownName(text(view.displayName) ?? ""));
           listed.push({ did: view.did, handle, ...(displayName === undefined ? {} : { displayName }) });
         }
         cursor = page.cursor;

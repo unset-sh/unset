@@ -251,12 +251,12 @@ test.each([
     const slow = pageCardsOn(pool, call);
     const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
     const ask = { card: "card", level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
-    await slow.pageLease.run(did, async () => {
+    await slow.levelTurns.run(did, async () => {
       const begun = await slow.narrowings.begin(did, ask);
       const read = await slow.narrowings.update(did, begun, { state: "settling" });
       if (read === null) throw new Error("not recorded");
       await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
-      const left = await next.pageLease.run(did, async () =>
+      const left = await next.levelTurns.run(did, async () =>
         changes ? next.narrowings.update(did, read, { state: "conflict" }) : read,
       );
       await expect(slow.narrowings.update(did, read, { state: "finished" })).rejects.toThrow("lease.lost");
@@ -341,7 +341,7 @@ async function closingThatEnds(queued: boolean) {
         },
       },
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
+      audiences: { ...api.copies, ...api.levelTurns },
       pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
     }),
   );
@@ -605,6 +605,44 @@ test("an account that was hidden and is reported active again is shown once its 
   pds.setDown(false);
   await sql("UPDATE appview.account SET check_due_at = now()");
   await until(async () => (await standing()) === "active", 30_000);
+}, 90_000);
+
+/** The host of the member's account says it is away, or, asked by the job itself, that it is back. */
+const away = ({ did }: Member) =>
+  sql(`INSERT INTO appview.account (did, active, status) VALUES ('${did}', false, 'deactivated')
+    ON CONFLICT (did) DO UPDATE SET active = false, status = 'deactivated', updated_at = clock_timestamp()`);
+const back = ({ did }: Member) => sql(`UPDATE appview.account SET check_due_at = now() WHERE did = '${did}'`);
+
+test("what a member's audience is owed waits while their account is inactive, and they get it once it is active", async () => {
+  const alice = await member();
+  await alice.owe();
+  await away(alice);
+  const app = start("only");
+  await until(() => app.logged("page.sync_waits").length > 0);
+  expect(await alice.friendsHave()).toEqual([]);
+  expect(await owed(alice)).toBe(true);
+  // Nobody has to look at it, however long the account stays away.
+  await sql("UPDATE appview.page_change SET owed_since = owed_since - interval '2 days', attempts = 20");
+  expect(await createPageChanges(pool).waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  await back(alice);
+  await settles(alice, "first");
+}, 90_000);
+
+test("an inactive member's card goes where fewer people see it at once, and to more people once they are active", async () => {
+  const alice = await member();
+  await alice.saysInPublic("owner-only");
+  await away(alice);
+  await createPageChanges(pool).enqueue(alice.did);
+  const app = start("only");
+  await until(async () => (await alice.publicHas()).length === 0);
+  await until(() => app.logged("page.sync_waits").length > 0);
+  await alice.nowSays("public");
+  await createPageChanges(pool).enqueue(alice.did);
+  await until(() => app.logged("page.sync_waits").length > 1);
+  expect(await alice.publicHas()).toEqual([]);
+  await back(alice);
+  await until(async () => !(await queued(alice)), 30_000);
+  expect(await alice.publicHas()).toEqual(["open"]);
 }, 90_000);
 
 test("a member erased while a try reads their page is not opened, published or remembered by it", async () => {

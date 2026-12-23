@@ -6,7 +6,7 @@ import { bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isWebpFile } from "../../../shared/records/image.ts";
-import type { ImageConverter } from "../../../modules/image/upload.ts";
+import type { AvatarConverter } from "../../../modules/image/upload.ts";
 import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
@@ -35,7 +35,7 @@ export type GroupAvatarOptions = {
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at MAX_GROUP_AVATAR_BYTES. */
   readonly fileFetch: Fetch;
-  readonly convert?: ImageConverter | undefined;
+  readonly convert?: AvatarConverter | undefined;
 };
 
 /** The avatar of `group`, and only when its CID is `expected` if given. */
@@ -74,7 +74,7 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
       }
       if (options.convert === undefined || bytes.length > MAX_GROUP_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
         return { ok: false, reason: "failed" };
-      const converted = await options.convert(bytes);
+      const converted = await options.convert(bytes, group);
       if (converted.ok) return { ok: true, bytes: converted.image.webp };
       return {
         ok: false,

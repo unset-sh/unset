@@ -9,9 +9,14 @@ import type { RequestHandler } from "./$types";
 /** Where a refusal lands, its code in `export_error`. */
 const back = (code: string) => `/settings/account?export_error=${encodeURIComponent(code)}#your-data`;
 
-export const GET: RequestHandler = async ({ locals, cookies }) => {
+export const GET: RequestHandler = async ({ request, locals, cookies }) => {
   const member = locals.member;
   if (member === undefined) return refused("login.session_ended");
+  // An export uses up the member's confirmation, so only a page of ours starts one: any other site or app can open this
+  // address in their browser. Fetch Metadata: https://www.w3.org/TR/fetch-metadata/#sec-fetch-site-header. A browser
+  // that sends none is believed, as for notifications.
+  if ((request.headers.get("sec-fetch-site") ?? "same-origin") !== "same-origin")
+    redirect(303, "/settings/account#your-data");
   const read = await services()
     .accounts.exportData(member.token, locals.deadline)
     .catch((cause: unknown) => {

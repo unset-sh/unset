@@ -107,10 +107,21 @@ describe("a plugin in a workerd isolate", () => {
   });
 
   test("has no network and no host environment, file or secret", async () => {
-    const { value } = (await run("escape").outcome) as { value: Record<string, unknown> };
+    let reached = 0;
+    const listener = Bun.listen({
+      hostname: "127.0.0.1",
+      port: 0,
+      socket: { open: () => void (reached += 1), data() {} },
+    });
+    const { value } = (await run("escape", { port: listener.port }).outcome) as { value: Record<string, unknown> };
+    listener.stop(true);
+    expect(reached).toBe(0);
     expect(value).toMatchObject({
       env: [],
       network: "refused",
+      socket: "refused",
+      nodeSocket: "refused",
+      lookup: "refused",
       dns: "refused",
       writePackage: "refused",
       readHostSecret: "refused",

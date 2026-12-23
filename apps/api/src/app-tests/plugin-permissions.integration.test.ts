@@ -21,6 +21,7 @@ import {
   createPlugins,
   createPluginsWhenOff,
   type InstallationStore,
+  type OneChange,
   type RunCall,
 } from "../modules/plugins/broker.ts";
 import { createConsentUpkeep } from "../modules/plugins/consents.ts";
@@ -30,9 +31,10 @@ import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
@@ -89,7 +91,7 @@ let levels: ReturnType<typeof createProfileLevels>;
 let publicPages: PublicPages;
 let plugins: ReturnType<typeof createPlugins>;
 /** Runs one change of a plugin at a time, as every API process does. */
-let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
+let oneChange: OneChange;
 /** What the confirmation of the caller answers: null for a fresh one. */
 let confirmation: "passkey_required" | null = null;
 /** The step of a removal that fails. */
@@ -189,7 +191,7 @@ beforeAll(async () => {
     return (await members.sessions.viewer(headers))?.userId ?? null;
   };
   const lockPool = await postgres.connectAs(database, "backend");
-  oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
+  oneChange = leaseOn({ pool: lockPool, log }, LockNamespace.pluginInstall);
   const consents = createPluginInstallations(lockPool);
   settle = (unread) =>
     createConsentUpkeep(
@@ -268,7 +270,7 @@ beforeAll(async () => {
         return await stored.version(...from);
       },
     },
-    serializeInstall: (key, work) => oneChange(key, work),
+    serializeInstall: oneChange,
     now: () => now(),
   });
   app = internalApi(
@@ -290,7 +292,7 @@ beforeAll(async () => {
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: authorizer.up,
       plugins: undefined,
-      pluginsWhenOff: createPluginsWhenOff({ store, serializeInstall: (key, work) => oneChange(key, work) }),
+      pluginsWhenOff: createPluginsWhenOff({ store }),
     }),
   );
   for (const did of [ME, OTHER]) tokens.set(did, await members.signIn(did));
@@ -786,7 +788,7 @@ describe("a member's run", () => {
     expect(kept && (await callCore(kept, "sh.unset.plugin.settings.read", {}))).toBe("denied");
   });
 
-  test("a member has two runs at once, and another member's are their own", async () => {
+  test("a member has one run at once, and another member's are their own", async () => {
     await install(ME, OPERATION_NAMES);
     await install(OTHER, OPERATION_NAMES);
     const started = Promise.withResolvers<undefined>();
@@ -803,7 +805,7 @@ describe("a member's run", () => {
     expect(await run(ME)).toBe("unavailable");
     expect(await run(OTHER)).toBe("ran");
     finish.resolve("done");
-    expect(await Promise.all(held)).toEqual(["done", "done"]);
+    expect(await Promise.all(held)).toEqual(Array.from({ length: LIMITS.runsAtOnce }, () => "done"));
     expect(await run(ME)).toBe("ran");
   });
 
@@ -847,6 +849,29 @@ describe("what a member took back or removed", () => {
     expect(await may(WRITE)).toBe("ok");
     expect(await agree([READ])).toBe(204);
     expect([await may(WRITE), await may(READ)]).toEqual(["denied", "ok"]);
+  });
+
+  test("while the host of their account does not serve it a member takes permissions back and gives none", async () => {
+    expect(await agree([READ, WRITE])).toBe(204);
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, active, status) VALUES ('${ME}', false, 'deactivated')`,
+    );
+    try {
+      for (const operations of [[READ, WRITE, ADD], [ADD]] as const) {
+        const { status, body } = await as("PUT", "/me/plugins/one", { operations, author: AUTHOR });
+        expect([status, (body as { code: string }).code]).toEqual([403, "forbidden"]);
+      }
+      expect((await as("PUT", "/me/plugins/two", { operations: [], author: AUTHOR })).status).toBe(403);
+      expect((await store.get(ME, "one"))?.operations).toEqual([READ, WRITE]);
+      expect(await agree([READ])).toBe(204);
+      expect((await store.get(ME, "one"))?.operations).toEqual([READ]);
+      expect((await as("DELETE", "/me/plugins/one")).status).toBe(204);
+      expect((await as("PUT", "/me/plugins/one", { operations: [READ], author: AUTHOR })).status).toBe(403);
+    } finally {
+      await postgres.sql(database, `DELETE FROM appview.account WHERE did = '${ME}'`);
+    }
+    expect(await agree([READ])).toBe(204);
   });
 
   test("a change that fails while Postgres writes it takes nothing back and gives nothing", async () => {

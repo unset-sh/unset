@@ -1,5 +1,6 @@
 // The actions a persona can take in the browser, as tools their Grok Bot calls, and how each one runs.
 import type { Frame, Locator, Page } from "@playwright/test";
+import { isOn } from "./guard.ts";
 import type { Input } from "./persona.ts";
 
 /** A tool's name, what it does and its arguments as JSON Schema. */
@@ -118,7 +119,8 @@ const SPECS: Readonly<Record<string, ToolSpec>> = {
   },
   use_saved_recovery_key: {
     name: "use_saved_recovery_key",
-    description: "Put your saved Messages recovery key into the recovery key field, as a password manager would.",
+    description:
+      "Put your saved Messages recovery key into the Messages site's recovery key field, as a password manager would. It works nowhere else.",
     parameters: object({ inMessages: target.inMessages }, []),
   },
 };
@@ -138,6 +140,8 @@ export type ActContext = {
   readonly page: Page;
   readonly input: Input;
   readonly web: URL;
+  /** The Messages site, the only one the saved recovery key is for. */
+  readonly chat: URL;
   /** The frame of the Messages box, when one is open. */
   readonly messages: () => Frame | null;
   readonly recoveryKey: () => string | null;
@@ -221,8 +225,10 @@ export async function act(context: ActContext, name: string, args: Args): Promis
       }
       case "open": {
         const path = text(args, "path") ?? "";
-        if (!path.startsWith("/") || path.startsWith("//")) return "use a path such as /home";
-        await page.goto(new URL(path, context.web).href);
+        // Resolved first: a browser reads a backslash, a tab or a line break its own way.
+        const to = path.startsWith("/") ? URL.parse(path, context.web) : null;
+        if (to === null || to.origin !== context.web.origin) return "use a path such as /home";
+        await page.goto(to.href);
         return "ok";
       }
       case "back":
@@ -241,6 +247,7 @@ export async function act(context: ActContext, name: string, args: Args): Promis
         if (key === null) return "you have no saved recovery key";
         const scope = args["inMessages"] === true ? context.messages() : page.mainFrame();
         if (scope === null) return "the Messages box is not open";
+        if (!isOn(scope, context.chat)) return "this is not the Messages site, so your recovery key stays put";
         await scope
           .getByLabel(/recovery key/i)
           .first()

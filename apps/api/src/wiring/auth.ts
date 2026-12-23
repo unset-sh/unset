@@ -22,9 +22,11 @@ import { createAuthExport } from "../libs/auth/member-user.ts";
 import { agentClientMetadata, guardedFetch } from "../libs/egress/index.ts";
 import { createMail } from "../libs/mail/create.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { withLease } from "../libs/postgres/work-lease.ts";
 import { createAgentBudget, createLocalAgentBudget } from "../libs/valkey/agent-budget.ts";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf, pluginSpacesOf } from "../modules/account/export.ts";
@@ -53,8 +55,8 @@ export function wireAuth(
     config,
     log,
     pool,
+    lockPool,
     erasureLockPool,
-    outerLockPool,
     ownStoreLockPool,
     authDatabase,
     pdsCall,
@@ -135,6 +137,7 @@ export function wireAuth(
     log,
     chatAccount: chatAccountMaker === undefined ? undefined : (did) => chatAccountMaker.now(did),
     memberLists,
+    active: createInactiveAccounts(stores.pool).active,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
@@ -169,16 +172,17 @@ export function wireAuth(
         },
         sendMail,
         mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
-        alone: (userId, work) => {
-          const lost = new AbortController();
-          return withAdvisoryLock(
-            { pool: outerLockPool, log },
+        // A lease, as the whole deletion runs inside and waits for the member's server. Its own statements on the request
+        // refuse what comes late, and the sign-in's lock inside it keeps the account to one deletion.
+        alone: (userId, work) =>
+          withLease(
+            { pool: lockPool, log },
             LockNamespace.deletionRequest,
             userId,
-            () => work(lost.signal),
-            { waitMs: 30_000, holdMs: 90_000, keepAlive: true, onLost: () => lost.abort() },
-          );
-        },
+            ({ signal }) => work(signal),
+            // Outlasts what the sign-in's turn inside it may take, and its wait for it.
+            { waitMs: 30_000, totalMs: 6 * 60_000 },
+          ),
         leaving: (did) => erasedMembers.leaving(did),
       }),
       exportOf: (did: Did, headers: Headers) =>

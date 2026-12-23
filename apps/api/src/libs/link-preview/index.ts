@@ -8,6 +8,12 @@ const REDIRECTS = 3;
 const PAGE_TYPES = ["text/html", "application/xhtml+xml"];
 const PICTURE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp", "image/avif"];
 
+/**
+ * The most of one tag's text that is read, in code units as the page wrote it. The longest that is shown is a picture's
+ * description of 2,000 characters, each of which a page may write as a reference such as `&#x1F600;`.
+ */
+export const MAX_TAG_TEXT = 20_000;
+
 /** The tags a page names its title, description, day and picture with, as found, before any is chosen. */
 export type PageTags = {
   readonly meta: ReadonlyMap<string, string>;
@@ -32,7 +38,8 @@ export function decodeEntities(text: string): string {
   });
 }
 
-const tidy = (text: string): string => decodeEntities(text).replace(/\s+/g, " ").trim();
+const tidy = (text: string): string =>
+  decodeEntities(text.trimStart().slice(0, MAX_TAG_TEXT)).replace(/\s+/g, " ").trim();
 
 /** The meta tags and title of `html`, keys lowercased; the first of each wins, as browsers and unfurlers read them. */
 export async function pageTags(html: string): Promise<PageTags> {
@@ -56,7 +63,8 @@ export async function pageTags(html: string): Promise<PageTags> {
     .on("title", {
       text(chunk) {
         if (!inTitle) return;
-        title += chunk.text;
+        // Blank text before the first word is left out, or a page of blank titles would fill it.
+        if (title.length < MAX_TAG_TEXT) title += (named ? chunk.text : chunk.text.trimStart()).slice(0, MAX_TAG_TEXT);
         named ||= chunk.text.trim() !== "";
         if (chunk.lastInTextNode && named) inTitle = false;
       },
@@ -120,7 +128,7 @@ export function createLinkPreview(options: {
     };
   };
 
-  async function picture(url: string) {
+  async function picture(url: string, signal: AbortSignal) {
     try {
       const response = await options.guard.request(pictureSource, {
         url,
@@ -128,6 +136,7 @@ export function createLinkPreview(options: {
         accept: PICTURE_TYPES,
         timeoutMs: options.timeoutMs,
         maxBytes: options.pictureBytes,
+        signal,
         redirects: REDIRECTS,
       });
       const type = mediaType(response.headers.get("content-type"));
@@ -142,7 +151,7 @@ export function createLinkPreview(options: {
     }
   }
 
-  return async (uri) => {
+  return async (uri, signal) => {
     try {
       const response = await options.guard.request(linkPage, {
         url: uri,
@@ -150,6 +159,7 @@ export function createLinkPreview(options: {
         accept: PAGE_TYPES,
         timeoutMs: options.timeoutMs,
         maxBytes: options.pageBytes,
+        signal,
         redirects: REDIRECTS,
       });
       if (response.status !== 200)
@@ -159,7 +169,7 @@ export function createLinkPreview(options: {
         };
       const html = decoderOf(response.headers.get("content-type") ?? "", response.body).decode(response.body);
       const { picture: address, pictureAlt, ...found } = previewOf(await pageTags(html), uri);
-      const drawn = address === undefined ? undefined : await picture(address);
+      const drawn = address === undefined ? undefined : await picture(address, signal);
       const withAlt = drawn === undefined || pictureAlt === undefined ? drawn : { ...drawn, alt: pictureAlt };
       return {
         ok: true,

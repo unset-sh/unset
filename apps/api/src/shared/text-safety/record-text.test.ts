@@ -54,4 +54,48 @@ describe("recordText", () => {
     expect(performance.now() - began).toBeLessThan(500);
     expect(urls.length).toBe(6);
   });
+
+  test("words after a leading web address are read, and so is every address in them", () => {
+    for (const gap of [" ", "\n", "\t"]) {
+      const text = `https://ok.example/${gap}some words, then https://second.example/x`;
+      expect(recordText({ content: { text } })).toEqual({
+        words: [text],
+        urls: ["https://ok.example/", "https://second.example/x"],
+      });
+    }
+  });
+
+  test("a text that runs an address into something else without a space is read as both", () => {
+    const text = "https://ok.example/)[label](https://second.example/x)";
+    const { words, urls } = recordText({ text });
+    expect(words).toEqual([text]);
+    expect(urls).toContain("https://second.example/x");
+  });
+
+  test("an address with brackets in its path is still an address as it is written", () => {
+    expect(recordText({ uri: "https://ok.example/Moss_(plant)" }).urls).toContain("https://ok.example/Moss_(plant)");
+  });
+
+  test("only a text that is one record link and nothing else is skipped", () => {
+    for (const text of [
+      "at:// some words https://second.example/x",
+      "at://did:plc:abc/sh.unset.card/1 some words https://second.example/x",
+      "at:space/ some words https://second.example/x",
+      "at://did:plc:abc,https://second.example/x",
+    ])
+      expect(recordText({ content: { text } })).toEqual({ words: [text], urls: ["https://second.example/x"] });
+    for (const uri of [
+      "at://did:plc:abc/sh.unset.card/3jzfcijpj2z2a",
+      "at://did:web:example.com",
+      "at:space/did:plc:abc/sh.unset.space.private/self/did:plc:abc/sh.unset.card/3jzfcijpj2z2a",
+    ])
+      expect(recordText({ uri })).toEqual({ words: [], urls: [] });
+  });
+
+  test("a web address with fewer or other slashes after its scheme is an address, as browsers read it", () => {
+    for (const address of ["https:second.example/x", "https:/second.example/x", "HTTPS:\\\\second.example/x"]) {
+      expect(recordText({ text: `[a](${address})` }).urls).toEqual([address]);
+      expect(recordText({ uri: address })).toEqual({ words: [], urls: [address] });
+    }
+  });
 });

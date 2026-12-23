@@ -85,7 +85,8 @@ export type PageDeps = {
     readonly expect: (did: Did) => Promise<boolean>;
     /**
      * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
-     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
+     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`. It
+     * writes nothing more once the member chooses again who sees the page (level-turns.ts).
      */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
     /**
@@ -162,7 +163,7 @@ export function plugin({
     .get(
       "/me/page/documents",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: OwnedDocumentsBody,
           401: PageRefused[401],
@@ -459,7 +460,7 @@ export function plugin({
     .get(
       "/me/page",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PageBody,
           401: PageRefused[401],
@@ -609,7 +610,7 @@ export function plugin({
     .get(
       "/me/pictures",
       {
-        authz: { resource: "profile", action: "read" },
+        authz: { resource: "profile", action: "read", whileInactive: "own page" },
         response: {
           200: PicturesBody,
           401: PageRefused[401],

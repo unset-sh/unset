@@ -5,6 +5,7 @@
 // outside a lease is refused. A request already on its way cannot be called back: the public repo refuses it if its head
 // moved meanwhile, the private and audience spaces by their fence (decisions 0024 and 0026).
 import { AsyncLocalStorage } from "node:async_hooks";
+import { TurnOverError } from "../busy.ts";
 import type { CardRepo } from "./card-repo.ts";
 
 /**
@@ -74,7 +75,7 @@ export function createPageLease(hold: HoldLock) {
     only:
       <A extends readonly unknown[], R>(write: (...args: A) => Promise<R>) =>
       async (...args: A): Promise<R> => {
-        if (!(await stillHeld())) throw new Error("page lease lost");
+        if (!(await stillHeld())) throw new TurnOverError();
         return write(...args);
       },
     /**

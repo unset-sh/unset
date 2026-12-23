@@ -5,10 +5,13 @@ import { answer, type CodesOf } from "./responses.ts";
 
 const LINK_PREVIEWS = {
   no_session: "login.session_ended",
+  forbidden: "profile.forbidden",
+  authorization_unavailable: "service.unavailable",
   invalid_request: "link.unreadable",
   failed: "link.unavailable",
   link_unreadable: "link.unreadable",
   link_unavailable: "link.unavailable",
+  busy: "link.busy",
 } as const satisfies Record<CodesOf<Api["me"]["link-previews"]["post"]>, ErrorCode>;
 
 export function createLinkPreviews(client: BackendClient) {

@@ -7,6 +7,7 @@ import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { type PublicRepos, readWithoutGrant } from "../libs/atproto/pds/page-store.ts";
 import { createSpaceCardRepo, type SpaceType } from "../libs/atproto/pds/space-repo.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createInactiveAccounts } from "../libs/postgres/inactive-accounts.ts";
 import { createPageNarrowings, recordLevel } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import { createPageTurns } from "../libs/postgres/page-turns.ts";
@@ -78,7 +79,7 @@ export function wirePageCards(
   { libraryImages, privateImages }: Pick<Images, "libraryImages" | "privateImages">,
 ) {
   const { log, pool, pdsCall: unleased, facts, publicRepos, publicProfiles } = deps;
-  const { locked, taken, written, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
+  const { locked, taken, written, run, ...pageLease } = wirePageLease(deps, deps.leaseTimes);
   // The guard stops a store before it starts; this, each request that writes, after what the store reads first.
   const pdsCall = underLease(unleased, pageLease);
   /** A grant from before the fence keeps the page's lock for its whole turn; any other turn sends nothing without it. */
@@ -91,7 +92,7 @@ export function wirePageCards(
   const files = pictureFiles({ public: libraryImages.read, private: privateImages.read });
   const recorded = createPageNarrowings(pool);
   const levels = createLevelTurns({
-    lease: pageLease,
+    lease: { run },
     narrowings: recorded,
     // One with the look at the turn: a process that slept past its lease changes nothing that whoever had the turn since
     // has read or written.
@@ -124,9 +125,11 @@ export function wirePageCards(
     chosen: guardedSpace(AUDIENCE_SPACES.chosen),
   };
   const unpublished = createPageUnpublished(pool);
+  const { active } = createInactiveAccounts(pool);
   /** The caller holds the page's lease, as for every function here. */
   const copies = recordedCopies({
     unpublished,
+    active,
     withdraw: async (did) => (await withdrawAudience(did, audienceStores)) && pageLease.held(),
     // As the private page has them, each held to the member's unfinished changes.
     publish: async (did) => {
@@ -136,6 +139,7 @@ export function wirePageCards(
         narrowings,
         private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, undefined, pageLease.spaces),
         audiences: audienceStores,
+        active,
       });
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
@@ -154,16 +158,17 @@ export function wirePageCards(
     narrowings,
     unpublished,
     copies,
+    /** Its plain `run` is not here: a turn that writes cards stops once the member chooses again who sees the page. */
     pageLease,
-    /** Turns that move cards to match the page's level: they stop once the member chooses again who sees it. */
-    levelTurns: { run: levels.run, choose: levels.choose },
+    /** The turns every change to the page's cards, pictures and copies runs in. */
+    levelTurns: { run: levels.run, choose: levels.choose, held: pageLease.held },
     /** For the page's other records: a write goes only while the page's lease is held. */
     leasedCall: pdsCall,
     pageCards,
     pageChanges: createPageChanges(pool),
     dropAvatar,
     /** Finishes the page's unfinished changes and moves each card whose place no longer matches. */
-    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies, dropAvatar }, did),
+    finishPage: (did: Did): Promise<PageFinished> => finishPage({ moves, pages, ...copies, active, dropAvatar }, did),
     /** Its part that needs no grant, for a member who is signed in nowhere. */
     confirmPage: (did: Did) => confirmPage({ moves, pages, ...copies }, did),
   };

@@ -3,12 +3,14 @@
 // asked of the authorizer. The address is never logged.
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../../shared/http/route-guards.ts";
+import { fitsGraphemes, headOf } from "../../../shared/graphemes.ts";
+import { createOneEach, createPlaces, type Taken, within } from "../../../shared/http/places.ts";
 import { ALWAYS, problem } from "../../../shared/http/problem.ts";
 import { unreachable } from "../../../utils/unreachable.ts";
 import {
-  ARTICLE_DESCRIPTION_GRAPHEMES,
-  ARTICLE_PICTURE_ALT_GRAPHEMES,
-  ARTICLE_TITLE_GRAPHEMES,
+  ARTICLE_DESCRIPTION,
+  ARTICLE_PICTURE_ALT,
+  ARTICLE_TITLE,
   type LinkPreview,
   type LinkPreviewPort,
 } from "./contracts.ts";
@@ -16,27 +18,39 @@ import { LinkPreviewAnswer, LinkPreviewBody, LinkPreviewRefused } from "./model.
 
 export type LinkPreviewDeps = AuthzDeps & {
   readonly linkPreview: LinkPreviewPort;
+  readonly previewPlaces: PreviewPlaces;
 };
 
-const segmenter = new Intl.Segmenter();
+/** Previews one API process reads at once. Each may hold a page of 4 MiB and a picture of 10 MiB, in several forms. */
+export const PREVIEWS_AT_ONCE = 4;
+/** How long a preview waits for a place. */
+const PREVIEW_WAIT_MS = 2_000;
 
-/** `text` cut to `graphemes`, with an ellipsis when it was longer; undefined stays undefined. */
-export function cut(text: string | undefined, graphemes: number): string | undefined {
+export type PreviewPlaces = ReturnType<typeof createPreviewPlaces>;
+
+/** Runs a member's one preview once the API has a place for it, or says why it did not. */
+export function createPreviewPlaces(waitMs = PREVIEW_WAIT_MS) {
+  const places = createPlaces(PREVIEWS_AT_ONCE, waitMs);
+  const alone = createOneEach();
+  return <T>(member: string, signal: AbortSignal, work: () => Promise<T>): Promise<Taken<T>> =>
+    alone(member, () => within(places, signal, async () => ({ ok: true, value: await work() })));
+}
+
+/** `text` cut to `most`, with an ellipsis when it was longer; undefined when nothing of it can be shown. */
+export function cut(
+  text: string | undefined,
+  most: { readonly graphemes: number; readonly units: number },
+): string | undefined {
   if (text === undefined || text === "") return undefined;
-  const parts = [...segmenter.segment(text)];
-  return parts.length <= graphemes
-    ? text
-    : `${parts
-        .slice(0, graphemes - 1)
-        .map((part) => part.segment)
-        .join("")
-        .trimEnd()}…`;
+  if (text.length <= most.units && fitsGraphemes(text, most.graphemes)) return text;
+  const head = headOf(text, most.graphemes - 1, most.units - 1).trimEnd();
+  return head === "" ? undefined : `${head}…`;
 }
 
 function answerOf(preview: LinkPreview) {
-  const title = cut(preview.title, ARTICLE_TITLE_GRAPHEMES);
-  const description = cut(preview.description, ARTICLE_DESCRIPTION_GRAPHEMES);
-  const alt = cut(preview.picture?.alt, ARTICLE_PICTURE_ALT_GRAPHEMES);
+  const title = cut(preview.title, ARTICLE_TITLE);
+  const description = cut(preview.description, ARTICLE_DESCRIPTION);
+  const alt = cut(preview.picture?.alt, ARTICLE_PICTURE_ALT);
   return {
     ...(title === undefined ? {} : { title }),
     ...(description === undefined ? {} : { description }),
@@ -53,7 +67,7 @@ function answerOf(preview: LinkPreview) {
   };
 }
 
-export function plugin({ sessions, authorizer, linkPreview }: LinkPreviewDeps) {
+export function plugin({ sessions, authorizer, linkPreview, previewPlaces }: LinkPreviewDeps) {
   return new Elysia({ name: "link-previews" }).use(authz({ sessions, authorizer })).post(
     "/me/link-previews",
     {
@@ -74,16 +88,23 @@ export function plugin({ sessions, authorizer, linkPreview }: LinkPreviewDeps) {
           "Fetches the https page once through the egress guard (public addresses only, redirects re-checked) and " +
           "reads its Open Graph, Twitter and HTML tags; the picture they name is fetched the same way and answered " +
           "as base64, for the member's browser to add as an ordinary upload. A page that cannot be read answers " +
-          "`link_unreadable`; one that cannot be reached now, `link_unavailable`.",
+          "`link_unreadable`; one that cannot be reached now, `link_unavailable`. `busy`: the caller already has a " +
+          "preview under way, or this process has as many as it reads at once; try again.",
         tags: ["page"],
       },
     },
-    async ({ body, status }) => {
+    async ({ session, request, body, status }) => {
       if (!URL.canParse(body.uri) || new URL(body.uri).protocol !== "https:") {
         return status(502, problem(502, "link_unreadable"));
       }
-      const read = await linkPreview(body.uri);
-      if (read.ok) return answerOf(read.preview);
+      const taken = await previewPlaces(session.did, request.signal, async () => {
+        const read = await linkPreview(body.uri, request.signal);
+        return read.ok ? { ok: true as const, answer: answerOf(read.preview) } : read;
+      });
+      // A caller who left hears nothing, whatever it says.
+      if (!taken.ok) return status(503, problem(503, "busy"));
+      const read = taken.value;
+      if (read.ok) return read.answer;
       switch (read.reason) {
         case "unreadable":
           return status(502, problem(502, "link_unreadable"));

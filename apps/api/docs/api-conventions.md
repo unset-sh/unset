@@ -277,10 +277,24 @@ Each response's `http.request` line adds up the request's outside calls in `step
 A module's routes act on the caller's own resources, so most ask the authorizer about the caller's own account or
 profile; the rest need only a session or are public by design.
 
+Every route that is not public also asks for an active member: `authz` and `caller` (`shared/http/route-guards.ts`) ask
+for `update` on the caller's own profile, which someone whose host reports their account inactive does not have. A route
+they still need says why with `whileInactive`: their own account, their own page, signing in, leaving a community, or
+Chat, which asks the member's Chat account itself. `app-tests/test-deps/inactive-routes.ts` lists those routes, and
+`profile-permissions.integration.test.ts` calls every other one as such a member. A public route that shows a signed-in
+caller more takes them for a visitor then (`isActiveMember`, `PublicPages.readsAs`).
+An open route that can also give something away asks `isActiveMember` before that part: installing a plugin or giving it
+more, and allowing an agent.
+
 - **Agents:** the OAuth authorization server's public paths and the MCP endpoint need no session, because an agent
   has none; the server checks its own tokens and signatures, and the MCP endpoint answers only a verified access
   token. Allowing an agent changes what it may read of the member's data, so describing and answering a request need
   `manage_security` on the caller's own account.
+- **Communities:** changing one, joining it or answering for it takes `update` on the caller's own profile, and the
+  community's host decides the rest, as it does for reading one. Leaving one, and what that takes to read, stays open to
+  an inactive member. Its member list, activity and waiting requests leave out whoever's account is inactive, with
+  nothing to say so, for those who manage it too: here they only answer requests, and one of someone away cannot be
+  accepted and comes back with them.
 - **Chat:** any member with chat can be sent a request, whatever their page privacy and whether they blocked the
   caller. A blocked person's request stays pending, as Synapse's ignore keeps it, so they are never told. The contact
   lookup answers one 404 for every way it can fail, so it never tells a stranger from a member without chat. The door
@@ -310,8 +324,8 @@ profile; the rest need only a session or are public by design.
 - **Plugins:** installing and removing change what a plugin may read, so they need `manage_security`; installing or
   granting more also needs a fresh confirmation (`PasskeysPort.gate`), so a stolen session alone cannot grant a plugin
   anything. `install` in `modules/plugins` decides what counts as more under the install lock, from the installation as
-  it is by then. Using an installed plugin needs a session, and the broker decides again every operation the plugin calls.
-- **Search:** a session is all either search needs. Web search reads nothing of anyone's, and people search shows only
+  it is by then. Using an installed plugin needs an active member, and the broker decides again every operation the plugin calls.
+- **Search:** web search needs an active member, and people search nobody. Web search reads nothing of anyone's, and people search shows only
   profile basics, which are public on the network, so there is no resource to ask about. A query is never logged; web
   search's leaves the stack only through the provider, and people search's never leaves it.
 - **Session:** each route wraps a Better Auth server call, so web codes against this contract and error shape, never

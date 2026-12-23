@@ -252,6 +252,7 @@ describe("a community picture opened by its address", () => {
       testDeps({
         members: { has: async () => false, standing: async () => "unknown" },
         sessions: { current: async () => (viewer === undefined ? null : { did: viewer, expiresAt: new Date() }) },
+        authorizer: { may: async () => "allow" },
         communityImages: images(host).read,
       }),
     );

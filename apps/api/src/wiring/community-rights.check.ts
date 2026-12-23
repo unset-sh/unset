@@ -64,6 +64,8 @@ function api(between?: Parameters<typeof host.through>[0]) {
   const app = internalApi(
     testDeps({
       sessions: { current: () => Promise.resolve({ did: who, expiresAt: new Date() }) },
+      // Their own accounts are in order: the group host alone decides here.
+      authorizer: { may: () => Promise.resolve("allow") },
       communities: createGroupDirectory(options),
       membership: createGroupMembership(acting),
       tabs: createCommunityTabs(options),

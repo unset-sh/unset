@@ -88,7 +88,7 @@ const press = (name: string) => fireEvent.click(screen.getByRole("button", { nam
 
 beforeEach(() => {
   vi.resetAllMocks();
-  accounts.pluginData.mockResolvedValue({ ok: true, stored: [] });
+  accounts.pluginData.mockResolvedValue({ ok: true, stored: [], more: false });
   accounts.confirmMethods.mockResolvedValue({ ok: false, code: "security.unavailable" });
 });
 

@@ -5,7 +5,7 @@ import { cpSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createMigrateLogger } from "./migrate-log.ts";
-import { MIGRATIONS, migrate } from "./migrate.ts";
+import { MIGRATIONS } from "./migrate.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 /** Padded with a digit no name ends in, so the name can be read back. */
@@ -38,7 +38,7 @@ test("members from before keep the level their indexed page says, an unknown one
     password: postgres.migratorPassword,
     tls: false as const,
   };
-  const run = (dir: string) => migrate({ connection, ...MIGRATIONS, dir, log, retryDelaysMs: [] });
+  const run = (dir: string) => postgres.migrate({ connection, ...MIGRATIONS, dir, log, retryDelaysMs: [] });
   expect(await run(before)).toMatchObject({ ok: true });
 
   const page = (level?: unknown) =>

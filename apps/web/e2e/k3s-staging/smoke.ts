@@ -171,7 +171,7 @@ try {
   await button(again, "Add Hello").click();
   await expect(button(again, "Add Hello")).toBeHidden();
   await again.goto(`${WEB}/plugins/hello`);
-  const plugin = again.locator("main iframe").contentFrame();
+  const plugin = again.locator("main iframe").contentFrame().locator("iframe").contentFrame();
   await plugin.locator("#hello").click();
   await expect(plugin.getByText(`Probe ${name}`).first()).toBeVisible({ timeout: 20_000 });
   done("the Hello plugin greets the member by name");

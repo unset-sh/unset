@@ -4,7 +4,7 @@ import { Elysia, t } from "elysia";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import type { createPageLease } from "../../shared/documents/page-lease.ts";
-import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
+import { OPEN_SCREEN, saveScreened, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 import { presentCards } from "../../shared/documents/public-page.ts";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { parseImageRecord } from "../../shared/records/image.ts";
@@ -22,12 +22,13 @@ import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
 import { NoBody } from "../../shared/http/schema.ts";
 import { activityEntries, activityPage } from "./activity.ts";
 import { checkFounding } from "./founding.ts";
-import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
+import { checkAnswers, JOIN_FORM_COLLECTION, JOIN_FORM_KEY, joinFormRecord, joinMessage } from "./join-form.ts";
 import type { TrustPort } from "../account/trust/contracts.ts";
 import type { CommunityNotices } from "./notices.ts";
 import type { TabName } from "./tabs.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
+const JoinFormRefused = { 400: Problem(400, ["invalid_request", "content_refused"]) } as const;
 import {
   type CommunityDirectoryPort,
   type CommunityListPort,
@@ -83,6 +84,8 @@ export type CommunityDeps = AuthzDeps & {
   readonly membership: MembershipPort;
   /** A member's handle, checked both ways. Never throws. */
   readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
+  /** Those whose account its host does not serve now. */
+  readonly inactiveAmong: (dids: readonly Did[]) => Promise<ReadonlySet<Did>>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
   /** One save of a tab, or of the avatar, at a time (shared/documents/page-lease.ts): each is built from what the last left. */
@@ -93,7 +96,10 @@ export type CommunityDeps = AuthzDeps & {
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
-  /** The automatic text checks on what a tab save writes (shared/text-safety). Left out, nothing is checked. */
+  /**
+   * The automatic text checks on what is written here: a new community's names, its tabs, its join form and the answers
+   * to it (shared/text-safety). Left out, nothing is checked.
+   */
   readonly textScreens?: (where: Where) => TextScreen;
   readonly notices?: CommunityNotices;
 };
@@ -144,6 +150,12 @@ const memberRefusals = {
 /** How long a list waits for all of its names together: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 2_000;
 
+/**
+ * Acting in a community takes what saving one's own page does, and the community's host decides the rest. Leaving one
+ * takes a session alone.
+ */
+const OWN_WRITES = { resource: "profile", action: "update" } as const;
+
 export function plugin({
   sessions,
   authorizer,
@@ -152,6 +164,7 @@ export function plugin({
   listedCommunities,
   membership,
   memberHandle,
+  inactiveAmong,
   tabs,
   tabStore,
   tabLease,
@@ -183,14 +196,22 @@ export function plugin({
     return { ok: true as const, group: group.did, openFor: (member: Did) => tabStore(member, group.did, tab) };
   };
 
-  /** Everyone in `people`, each with the names an answer may give them; one that cannot be checked in time has none. */
-  const named = <T extends { readonly did: Did }>(people: readonly T[]) =>
-    Promise.all(
-      people.map(async (person) => ({
-        ...person,
-        ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
-      })),
+  /**
+   * `people` with the names an answer may give each; one that cannot be checked in time has none. Someone whose account
+   * is inactive is left out and nothing says so, to those who manage the community too: here they answer requests, and
+   * one of someone away comes back with them.
+   */
+  const named = async <T extends { readonly did: Did }>(people: readonly T[]) => {
+    const away = await inactiveAmong(people.map(({ did }) => did));
+    return Promise.all(
+      people
+        .filter(({ did }) => !away.has(did))
+        .map(async (person) => ({
+          ...person,
+          ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
+        })),
     );
+  };
 
   /** A standing as the route answers it. */
   const standingBody = async (did: Did, { requests, tabs, ...standing }: Standing) => ({
@@ -289,7 +310,7 @@ export function plugin({
     .post(
       "/communities",
       {
-        authz: { resource: "profile", action: "update" },
+        authz: OWN_WRITES,
         parse: "json",
         body: FoundBody,
         response: {
@@ -307,6 +328,8 @@ export function plugin({
           description:
             "Creates a group on unset's group host with the caller as its founder, and keeps unset's grant on it. " +
             "A handle or name made only of names kept for Unset's own accounts is refused (`handle_taken`, `name_reserved`). " +
+            "The name is one line of plain text. A name or description with an address on the known-abuse list is " +
+            "`content_refused` (shared/text-safety), as a join form or an answer to one is. " +
             "`communities_unavailable` when no group host is configured; `scope_missing` until a member signed in " +
             "before communities existed signs in again; `not_allowed` when the host refuses unset's admission; " +
             "`new_member_limit` while the caller is under the new-account limits (GET /me/trust).",
@@ -325,12 +348,16 @@ export function plugin({
           if (allowed === "limited") return status(403, problem(403, "new_member_limit"));
           if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         }
-        const made = await found(session.did, {
-          name: body.name,
+        const about = {
           displayName: names.displayName,
           ...(names.description === undefined ? {} : { description: names.description }),
-          joinPolicy: body.joinPolicy ?? "open",
-        });
+        };
+        const made = await saveScreened(
+          textScreens({ author: session.did, space: `the new community ${body.name}` }),
+          { collection: "org.atgrp.about", rkey: "self", record: about },
+          () => found(session.did, { name: body.name, ...about, joinPolicy: body.joinPolicy ?? "open" }),
+        );
+        if (made === "refused") return status(400, problem(400, "content_refused"));
         if (made.ok) return status(201, { did: made.did, handle: made.handle });
         switch (made.failure) {
           case "handle_taken":
@@ -355,7 +382,7 @@ export function plugin({
     .patch(
       "/communities/:actor",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: CommunitySettingsBody,
@@ -407,7 +434,7 @@ export function plugin({
     .put(
       "/communities/:actor/avatar",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: CommunityAvatarBody,
@@ -454,7 +481,7 @@ export function plugin({
     .delete(
       "/communities/:actor/avatar",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         query: CommunityAvatarVersion,
         response: {
@@ -530,11 +557,11 @@ export function plugin({
     .put(
       "/communities/:actor/join-form",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         parse: "json",
         body: JoinFormBody,
-        response: { ...memberRefusals, 204: t.Void(), 400: BadTabBody },
+        response: { ...memberRefusals, 204: t.Void(), 400: JoinFormRefused[400] },
         detail: {
           summary: "Save a community's join form",
           description:
@@ -554,7 +581,12 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const saved = await joinForms.write(session.did, group.did, record.record);
+        const saved = await saveScreened(
+          textScreens({ author: session.did, space: `the join form of community ${group.did}` }),
+          { collection: JOIN_FORM_COLLECTION, rkey: JOIN_FORM_KEY, record: record.record },
+          () => joinForms.write(session.did, group.did, record.record),
+        );
+        if (saved === "refused") return status(400, problem(400, "content_refused"));
         if (saved.ok) return status(204, undefined);
         return refuseMember(status, saved.failure);
       },
@@ -562,7 +594,7 @@ export function plugin({
     .get(
       "/me/communities",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         response: {
           ...ALWAYS,
           200: MyCommunitiesBody,
@@ -594,7 +626,7 @@ export function plugin({
     .get(
       "/me/communities/:actor",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         params: CommunityParams,
         response: { ...memberRefusals, 200: StandingBody },
         detail: {
@@ -620,7 +652,7 @@ export function plugin({
     .put(
       "/me/communities/:actor",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityParams,
         body: JoinBody,
         response: {
@@ -649,14 +681,21 @@ export function plugin({
         if (!before.ok) return refuseMember(status, before.failure);
         if (before.value.status !== "none") return standingBody(group.did, before.value);
         let message: string | undefined;
+        let given: readonly string[] = [];
         if (before.value.joinPolicy === "approval" && joinForms !== undefined) {
           const form = await joinForms.read(group.did);
           if (!form.ok) return refuseMember(status, form.failure);
           const answers = checkAnswers(form.value.questions, body?.answers);
           if (!answers.ok) return status(400, problem(400, "answers_needed"));
-          message = joinMessage(form.value.questions, answers.answers);
+          given = answers.answers;
+          message = joinMessage(form.value.questions, given);
         }
-        const joined = await group.membership.join(session.did, group.did, message);
+        const joined = await saveScreened(
+          textScreens({ author: session.did, space: `a request to join community ${group.did}` }),
+          { collection: "org.atgrp.joinRequest", rkey: "self", record: { answers: given } },
+          () => group.membership.join(session.did, group.did, message),
+        );
+        if (joined === "refused") return status(400, problem(400, "content_refused"));
         if (!joined.ok) return refuseMember(status, joined.failure);
         if (joined.value === "pending")
           // The join stands whether or not admins hear of it; wiring/communities.ts logs a failed notice.
@@ -670,7 +709,7 @@ export function plugin({
     .delete(
       "/me/communities/:actor",
       {
-        caller: true,
+        caller: { whileInactive: "leaving a community" },
         params: CommunityParams,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
@@ -698,7 +737,7 @@ export function plugin({
     .put(
       "/communities/:actor/members/:did",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityPersonParams,
         body: NoBody,
         response: { ...memberRefusals, 204: t.Void() },
@@ -719,6 +758,8 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
+        // As for someone who did not ask: the list the caller was shown does not name them.
+        if ((await inactiveAmong([requester])).has(requester)) return refuseMember(status, "forbidden");
         const admitted = await group.membership.answer(session.did, group.did, requester, true);
         if (!admitted.ok) return refuseMember(status, admitted.failure);
         // The member is in whether or not they hear of it; wiring/communities.ts logs a failed notice.
@@ -730,7 +771,7 @@ export function plugin({
     .delete(
       "/communities/:actor/requests/:did",
       {
-        caller: true,
+        authz: OWN_WRITES,
         params: CommunityPersonParams,
         response: { ...memberRefusals, 204: t.Void() },
         detail: {
@@ -949,7 +990,7 @@ export function plugin({
     .patch(
       "/communities/:actor/tabs/:tab/documents",
       {
-        caller: true,
+        authz: OWN_WRITES,
         parse: "json",
         params: TabParams,
         body: DocumentEditBody,

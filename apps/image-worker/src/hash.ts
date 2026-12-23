@@ -14,17 +14,31 @@ const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCo
 export const isWebp = (bytes: Uint8Array) =>
   bytes.byteLength >= 12 && ascii(bytes, 0, 4) === "RIFF" && ascii(bytes, 8, 12) === "WEBP";
 
-/** The hash of the very pixels the stored file shows; undefined for anything that is not a single-frame WebP. */
-export async function hashWebp(bytes: Uint8Array): Promise<PdqHash | undefined> {
+/** Below this quality a hash says too little to match on: PDQ's own guidance, and the API's MIN_QUALITY. */
+const GOOD_QUALITY = 50;
+
+/**
+ * The hashes of the stored file, that of its stored colours first; with transparency, also as it shows on white and on
+ * black. A faint picture's quality is the one it has with its contrast stretched, so it is matched like any other.
+ * Undefined for anything that is not a single-frame WebP.
+ */
+export async function hashWebp(bytes: Uint8Array): Promise<readonly PdqHash[] | undefined> {
   allowOnly([WEBP_READER]);
   if (!isWebp(bytes)) return undefined;
-  const image = sharp(bytes, { failOn: "error" });
-  const metadata = await image.metadata();
-  if (metadata.format !== "webp" || (metadata.pages ?? 1) > 1) return undefined;
-  const { data, info } = await image
-    .resize(HASH_SIDE, HASH_SIDE, { fit: "inside", withoutEnlargement: true })
-    .removeAlpha()
-    .raw()
-    .toBuffer({ resolveWithObject: true });
-  return pdq(new Uint8Array(data), info.width, info.height, info.channels);
+  const { format, pages = 1, hasAlpha } = await sharp(bytes, { failOn: "error" }).metadata();
+  if (format !== "webp" || pages > 1) return undefined;
+  const hashes: PdqHash[] = [];
+  for (const background of hasAlpha ? [undefined, "#fff", "#000"] : [undefined]) {
+    const stored = sharp(bytes, { failOn: "error" });
+    const { data, info } = await (background === undefined ? stored : stored.flatten({ background }))
+      .resize(HASH_SIDE, HASH_SIDE, { fit: "inside", withoutEnlargement: true })
+      .removeAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const hash = (stretched: boolean) =>
+      pdq(new Uint8Array(data), info.width, info.height, info.channels, { stretched });
+    const plain = hash(false);
+    hashes.push(plain.quality < GOOD_QUALITY ? hash(true) : plain);
+  }
+  return hashes;
 }

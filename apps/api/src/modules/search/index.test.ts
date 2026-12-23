@@ -39,6 +39,8 @@ const SEARCH_CAPS = {
 
 describe("people search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
@@ -73,6 +75,7 @@ describe("people search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         graph: hiding(),
         searchPeople: async (words) => {
           asked.push(words);
@@ -156,6 +159,7 @@ describe("people search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         graph: hiding(),
         searchPeople: async () => {
           throw new Error("down");
@@ -173,6 +177,7 @@ describe("people search", () => {
         internalApi(
           testDeps({
             sessions: signedIn,
+            authorizer: active,
             graph,
             searchPeople: async (_, excluded) => ({
               people: [ADA, BEA].filter((person) => !excluded.includes(person.did)),
@@ -200,6 +205,7 @@ describe("people search", () => {
         internalApi(
           testDeps({
             sessions: signedIn,
+            authorizer: active,
             graph,
             searchPeople: async () => ({ people: [ADA, BEA], more: true }),
           }),
@@ -214,6 +220,8 @@ describe("people search", () => {
 
 describe("web search", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({ did: ME, expiresAt: new Date() }),
   };
@@ -231,6 +239,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query) => {
           asked.push(query);
@@ -254,6 +263,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async () => ({ ok: true, results: [pictured, RESULT], partial: false }),
       }),
@@ -279,6 +289,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async () => ({ ok: false, reason: "unavailable" }),
       }),
@@ -292,6 +303,7 @@ describe("web search", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (query, page, category) => {
           asked.push([query, page, category]);
@@ -312,6 +324,8 @@ describe("web search", () => {
 });
 
 describe("search capabilities and media", () => {
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({
       did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
@@ -344,6 +358,7 @@ describe("search capabilities and media", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({
           ...SEARCH_CAPS,
           categories: ["web", "images"],
@@ -364,6 +379,7 @@ describe("search capabilities and media", () => {
       const app = internalApi(
         testDeps({
           sessions: signedIn,
+          authorizer: active,
           searchCapabilities: async () => SEARCH_CAPS,
           searchMedia: async (asked) => {
             expect(asked).toBe(path);
@@ -385,6 +401,8 @@ describe("search capabilities and media", () => {
 });
 
 describe("search filter validation", () => {
+  /** The caller is an active member. */
+  const active = { may: async () => "allow" as const };
   const signedIn = {
     current: async () => ({
       did: parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did,
@@ -396,6 +414,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -429,6 +448,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => SEARCH_CAPS,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -482,6 +502,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => capabilities,
         searchWeb: async (...args) => {
           asked.push(args);
@@ -521,6 +542,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({
           ...SEARCH_CAPS,
           categories: ["web", "map"],
@@ -567,6 +589,7 @@ describe("search filter validation", () => {
     const app = internalApi(
       testDeps({
         sessions: signedIn,
+        authorizer: active,
         searchCapabilities: async () => ({ ...SEARCH_CAPS, categories: [] }),
         searchWeb: async () => {
           calls++;

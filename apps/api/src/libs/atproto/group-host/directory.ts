@@ -7,6 +7,7 @@ import { com } from "@unset-sh/lexicons/atproto";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { CommunityRead } from "../../../modules/communities/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
+import { shownName } from "../../../shared/records/member-text.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { refusalOf } from "../pds/pds-errors.ts";
 import { publicClient } from "../pds/repo-client.ts";
@@ -87,7 +88,7 @@ export function createGroupDirectory(options: GroupDirectoryOptions) {
             ? {}
             : {
                 about: {
-                  displayName,
+                  displayName: shownName(displayName) || handle,
                   ...(description === undefined ? {} : { description }),
                   ...(avatar === undefined ? {} : { avatar }),
                 },

@@ -8,10 +8,9 @@ import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { asPlace } from "#lib/server/plugin-frames.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
-
-const PLACE = /^[A-Za-z0-9._~/?=&%-]{1,200}$/;
 
 export const load: PageServerLoad = async ({ params, url, locals, cookies }) => {
   const read = await services().accounts.plugins(memberOf(locals).token, locals.deadline);
@@ -21,7 +20,6 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
   }
   const plugin = read.plugins.find((p) => p.name === params.name && isOpenable(p));
   if (plugin === undefined) error(404, "plugins.not_found");
-  const at = url.searchParams.get("at");
   const options = await services().accounts.pluginSettings(memberOf(locals).token, plugin.name, locals.deadline);
   if (!options.ok) refusalCode(options, cookies);
   return {
@@ -29,7 +27,7 @@ export const load: PageServerLoad = async ({ params, url, locals, cookies }) => 
     title: plugin.title,
     ui: plugin.ui,
     opened: plugin.installation?.opened ?? "",
-    at: at !== null && PLACE.test(at) ? at : null,
+    at: asPlace(url.searchParams.get("at")),
     settings: options.ok ? options.settings : null,
     values: options.ok ? options.values : {},
     version: options.ok ? options.version : "",

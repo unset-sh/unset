@@ -170,6 +170,7 @@ function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?:
     pause: async () => undefined,
   });
   const work = {
+    active: () => Promise.resolve(true),
     moves: {
       stores: { public: { ...NO_CARDS, ...store }, private: NO_CARDS },
       files: { read: async () => undefined },

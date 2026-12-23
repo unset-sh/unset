@@ -1,10 +1,10 @@
-// Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
-// authorizer. A query is never logged.
+// Web search for an active member, and people search for anyone. No resource is asked of the authorizer. A query is never logged.
 import { Elysia } from "elysia";
 import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import {
   PeopleQuery,
+  PeopleRefused,
   PeopleResults,
   SearchCapabilities,
   SearchMedia,
@@ -60,7 +60,13 @@ export function plugin({
       "/search/capabilities",
       {
         caller: true,
-        response: { 200: SearchCapabilities, 401: SearchRefused[401], 403: SearchRefused[403], ...ALWAYS },
+        response: {
+          200: SearchCapabilities,
+          401: SearchRefused[401],
+          403: SearchRefused[403],
+          503: SearchRefused[503],
+          ...ALWAYS,
+        },
         detail: { summary: "Available search categories and filters", tags: ["search"] },
       },
       async () => {
@@ -188,8 +194,8 @@ export function plugin({
         query: PeopleQuery,
         response: {
           200: PeopleResults,
-          403: SearchRefused[403],
-          503: SearchRefused[503],
+          403: PeopleRefused[403],
+          503: PeopleRefused[503],
           ...ALWAYS,
         },
         detail: {

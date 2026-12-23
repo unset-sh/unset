@@ -77,7 +77,8 @@ Redirects are followed only when a GET asks for them, and each hop is vetted aga
 
 One deadline covers the whole call: the upload, DNS, every hop and the answer's body. A body is capped twice, as it
 arrives and as it decodes, and one sent in several encodings at once is refused. Whatever ends a call early closes its
-connection.
+connection. Bun itself refuses an endless header or chunk extension. It passes over any number of interim answers (`103`)
+without telling the guard, so only the deadline bounds those.
 
 A GET, PUT or DELETE gives the first address five seconds to answer, and goes to the second only after that time or a
 connection that failed or was lost. It may do so once in the whole call, whichever hop of a redirect needs it. An answer
@@ -164,7 +165,7 @@ and an expired token once each.
 
 **An account is inactive only when its PDS says so**: `active: false`, or `RepoNotFound`. After any other answer the
 account stays as hidden as it was and is asked about again. A PDS without `getRepoStatus` (501) has said nothing about
-the account, so it is asked again too.
+the account, so it is asked again too. That PDS is the one in the DID document as it is at that moment.
 
 ## Answers from AT Protocol servers (`libs/atproto/bounded-fetch.ts`)
 
@@ -291,7 +292,7 @@ refused, and at 11:05 the count is gone.
 | Limit                     | Window                              | Key                                                 |
 | ------------------------- | ----------------------------------- | --------------------------------------------------- |
 | New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Pictures sent for drafts  | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
 | Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
 | Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 
@@ -571,6 +572,11 @@ flowchart TD
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
   without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
   once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
+- **A member whose account is inactive** gets only what takes away: withdrawals, deletions and moves to fewer people. Before
+  anything is opened to more people or published, the try asks whether the account is active
+  (`libs/postgres/inactive-accounts.ts`), and again before each write that gives an audience more. What it keeps back stays recorded, the try ends as `page.sync_waits`, and the
+  counts leave the page out as above. When the account is active again the same statement queues the page
+  (`libs/postgres/account-checks.ts`), and that try does the rest.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
   (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
@@ -597,7 +603,9 @@ flowchart TD
   repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
   comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
   members' pages the index does not have.
-- **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
+- **Accounts are asked about at their own PDS** (`modules/account/account-checks.ts`), up to twenty every ten seconds: one
+  reported active again at once, and every member's once an hour, which finds a change Tap did not tell of
+  ([how long a status can be wrong](../../../docs/trust-boundaries.md)).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
 the queue and shifts the clock. It runs against a real PDS when `SPACES_PDS` names one.
@@ -639,6 +647,11 @@ flowchart TD
   ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
+- **A visit to a member whose account is inactive only takes away.** It finishes what was ended, sends and applies endings
+  and removes stale list entries and public copies. It lets nobody in, sends no request or acceptance, adds no public
+  copy and makes no inbox. Whether it is active is asked again before each of these, and under the lock, since a visit
+  waits for that and for other people's servers; so is what a member asked for themselves. All of that is still in the members' spaces when the account is active again, and that asks
+  for a visit at once. Nobody can follow the member meanwhile.
 
 ### What a member ended
 
@@ -813,9 +826,14 @@ signatures and structure, backfills a repo when it is added and resends each eve
   stop, or a new connection, first waits for the event in hand. While 100 messages wait for the store, the rest stay with
   Tap.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
-  answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
+  answer as for an unknown account, except to its own member. Signed in, that member keeps their account (security,
+  notifications, export, deletion), the sight of their own page, signing in again and leaving a community. Until the
+  account is active again every other route that is not public refuses them (`shared/http/route-guards.ts`), Chat's
+  aside, no plugin may do anything for them, and they read others' pages and communities' pictures as a visitor does
+  (`libs/postgres/authorizer.ts`, `shared/authz/public-page.ts` `readsAs`). An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
-  answer counts only while the stored status is the one it asked about. A sign-in asks again too. An account Tap never
+  answer counts only while the stored status is the one it asked about. A sign-in asks again too, and so does the hourly
+  look at every member's account, which can also find one inactive. An account Tap never
   reported keeps the read from its PDS, once the PDS says it is active.
 - A read the index cannot answer is `unavailable`, never a read from the PDS instead.
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the

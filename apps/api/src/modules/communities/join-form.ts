@@ -1,6 +1,7 @@
 // What a community asks of people who want in, when it lets members in by approval: its rules, and questions whose
 // answers travel in the join request's message (packages/lexicons/lexicons/sh/unset/community/joinForm.json). The record is public.
 import { sh } from "@unset-sh/lexicons";
+import { fitsGraphemes } from "../../shared/graphemes.ts";
 
 const lexicon = sh.unset.community.joinForm;
 export const JOIN_FORM_COLLECTION = lexicon.$nsid;
@@ -11,15 +12,13 @@ export const LIMITS = { rules: 10, title: 64, text: 500, questions: 5, question:
 export type JoinRule = { readonly title: string; readonly text?: string };
 export type JoinForm = { readonly rules: readonly JoinRule[]; readonly questions: readonly string[] };
 
-/** What the group host counts: user-perceived characters. */
-export const graphemes = (text: string): number => [...new Intl.Segmenter().segment(text)].length;
-const fits = (text: string, most: number) => text !== "" && graphemes(text) <= most;
+const fits = (text: string, most: number) => text !== "" && fitsGraphemes(text, most);
 
 function ruleOf(value: unknown): JoinRule | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   const { title, text } = value as Record<string, unknown>;
   if (typeof title !== "string" || !fits(title, LIMITS.title)) return undefined;
-  if (text !== undefined && (typeof text !== "string" || graphemes(text) > LIMITS.text)) return undefined;
+  if (text !== undefined && (typeof text !== "string" || !fitsGraphemes(text, LIMITS.text))) return undefined;
   return typeof text === "string" && text !== "" ? { title, text } : { title };
 }
 

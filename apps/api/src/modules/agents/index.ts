@@ -3,7 +3,7 @@
 // `manage_security`.
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
-import { authz } from "../../shared/http/route-guards.ts";
+import { authz, isActiveMember } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { AgentsPort } from "./contracts.ts";
@@ -28,7 +28,7 @@ export type AgentDeps = {
 /** Elysia decodes a path parameter but keeps `%2F` and `%5C` encoded; a client id is often a URL with slashes. */
 const clientIdOf = (param: string) => param.replace(/%2F/gi, "/").replace(/%5C/gi, "\\");
 
-const manage = { resource: "account", action: "manage_security" } as const;
+const manage = { resource: "account", action: "manage_security", whileInactive: "own account" } as const;
 const passThrough = (summary: string, description: string) => ({
   public: true as const,
   parse: "none" as const,
@@ -114,7 +114,11 @@ export function plugin({ sessions, authorizer, agents }: AgentDeps) {
           tags: ["agents"],
         },
       },
-      async ({ request, body, status }) => {
+      async ({ session, request, body, status }) => {
+        // Someone whose account is inactive may refuse an agent and allow none.
+        const active = body.accept ? await isActiveMember(authorizer, session) : "allow";
+        if (active === "unavailable") return status(503, problem(503, "authorization_unavailable"));
+        if (active === "deny") return status(403, problem(403, "forbidden"));
         const result = await agents.consent(request.headers, body.oauth_query, body.accept);
         if (!result.ok) return status(422, problem(422, result.reason));
         return { url: result.url };

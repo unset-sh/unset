@@ -22,8 +22,10 @@ const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTI
 export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
-  // Anyone may read an avatar, so its conversion is kept; an upload's picture is new each time.
-  const avatarConverter = imageConverter === undefined ? undefined : keepConversions(imageConverter);
+  // Anyone may read an avatar, so its conversion is kept and has no place of an upload; an upload's picture is new
+  // each time.
+  const reader = createImageWorker(config, "reading");
+  const avatarConverter = reader === undefined ? undefined : keepConversions(reader);
   const publicImages = createPublicImages({
     fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.

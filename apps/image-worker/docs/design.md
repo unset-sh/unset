@@ -20,6 +20,11 @@ needs cannot be read reliably from its header. The CPU limit is half a core, so 
 pictures anyway. A small picture behind a large one waits for it. Waiting counts against the job's 20 s: one that
 cannot start, or runs out of time after waiting, is answered `busy`.
 
+Those two places are for uploads. The API marks a picture somebody only reads, another server's avatar, with the
+`picture-reading` header. The worker takes one of these at a time, only while no upload is there, gives it 5 seconds,
+and ends its process when an upload arrives, answering `busy`; the upload starts once that process is gone, so memory
+holds one conversion as before.
+
 Peaks of the whole container on the built image, without swap (arm64, sharp 0.35.5, libvips 8.18.7):
 
 | Picture                                                     | Peak           |
@@ -44,8 +49,12 @@ staging's limits without swap). About 155 MB of the API's share is there without
 
 ## Perceptual hash (`src/pdq.ts`)
 
-Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
-the `picture-pdq` header as 64 hex characters with its quality score (0 to 100) in `picture-pdq-quality`. It is taken
+Each converted file also gets its PDQ hashes (Meta's perceptual hash, the format known-abuse hash lists use), answered in
+the `picture-pdq` header as 64 hex characters each, with their quality scores (0 to 100) in `picture-pdq-quality` in the
+same order. The first is of the stored colours, transparency left out, as a list's own hashes are made. A file with
+transparency has two more, as it shows on white and on black. The hash itself does not depend on contrast but the
+quality does, so a hash of quality under 50 is given the quality it has with the contrast stretched to the full range;
+a picture of nearly one shade stays at 0. They are taken
 from the stored WebP itself, shrunk to 512 px as the reference hasher does, so the API matches the very pixels a picture
 shows (modules/image in the API). The port follows the reference Python hasher in `facebook/ThreatExchange`
 (`pdq/python/pdqhashing`) and agrees with it bit for bit; `src/pdq.test.ts` keeps a known answer. The worker only
