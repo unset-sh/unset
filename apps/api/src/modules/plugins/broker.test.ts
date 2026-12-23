@@ -717,9 +717,15 @@ describe("an event run", () => {
       ok: false,
       error: "unavailable",
     });
-    expect(await yes.plugins.runEvent({ ...raised, plugin: "other" }, {})).toBeNull();
     expect(await yes.plugins.runEvent({ ...raised, version: "2" }, {})).toBeNull();
-    expect(await yes.plugins.runEvent({ ...raised, release: "another.0" }, {})).toBeNull();
+    // Another approval than the one it was raised under, of this package or another.
+    for (const release of ["p.1", "another.1"])
+      expect(await yes.plugins.runEvent({ ...raised, release }, {})).toBeNull();
+    // An approved package or plugin this copy does not have: another copy's to run, unless the member's installation is over.
+    for (const other of [{ release: "another.0" }, { plugin: "other" }])
+      expect(await yes.plugins.runEvent({ ...raised, ...other }, {})).toBe("elsewhere");
+    expect(await yes.plugins.runEvent({ ...raised, version: "2", release: "another.0" }, {})).toBeNull();
+    expect(yes.inputs).toHaveLength(1);
   });
 });
 

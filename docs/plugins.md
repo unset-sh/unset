@@ -65,6 +65,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It waits for a copy of Core that has your package.** While a new image is rolled out, a copy without the approved
+  package leaves the event for another, for seven and a half minutes at most, and then gives it up.
 - **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
   so on are answered as sent and not shown again, whatever their text.
 - **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its

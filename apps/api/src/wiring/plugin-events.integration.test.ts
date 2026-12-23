@@ -53,12 +53,12 @@ afterAll(async () => {
   await postgres?.stop();
 });
 /** Switches a plugin off for everyone; with `off` false, off and then on again. */
-const everyone = async (plugin: string, off: boolean) => {
+const everyone = async (plugin: string, off: boolean, image?: string) => {
   for (const state of off ? [true] : [true, false])
     await postgres.sql(
       database,
       `INSERT INTO app.plugin_switch (author, plugin, change, off, package, reason, operator)
-       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
+       SELECT '${AUTHOR}', '${plugin}', count(*) + 1, ${state}, ${state ? "NULL" : `'${packageOf(plugin, image)}'`}, 'a test', 'a test' FROM app.plugin_switch WHERE plugin = '${plugin}'`,
     );
 };
 beforeEach(async () => {
@@ -281,6 +281,65 @@ test("a runner that stays away ends the event after its tries, which is reported
   await until(() => app.logged("jobs.exhausted").length === 1, 45_000);
   expect(app.logged("jobs.exhausted")).toMatchObject([{ job: "plugin-event", attempt: 5 }]);
   expect(runsAt(at)).toHaveLength(5);
+}, 90_000);
+
+/** A copy of the next image, whose packages are approved, with both its places taken by runs of `at`. */
+async function nextImageBusy() {
+  for (const plugin of PLUGINS) {
+    await everyone(plugin, false, "next");
+    await putInstallation(store, asUser(BOB), plugin, HELD);
+  }
+  await putInstallation(store, asUser(ALICE), "notes", HELD);
+  const next = start({ image: "next", elsewhereMs: 200 });
+  const at = moment();
+  await next.raise(BOB, at);
+  await until(() => runsAt(at).length === 2);
+  return { next, at };
+}
+
+test("an event of a package this copy does not have waits for a copy that has it", async () => {
+  const { next, at: busy } = await nextImageBusy();
+  const earlier = start({ elsewhereMs: 200 });
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(() => earlier.logged("jobs.failed").length > 0);
+  expect(earlier.logged("jobs.failed")[0]).toMatchObject({ job: "plugin-event", phase: "elsewhere", attempt: 1 });
+  // The rollout ends, and the copies left have the package.
+  await earlier.kill();
+  runner.answerWith(DONE);
+  for (const run of runsAt(busy)) run.end();
+  await until(() => runsAt(at).length === 1);
+  expect(next.logged("jobs.exhausted")).toEqual([]);
+}, 60_000);
+
+test("an event whose package no copy has any more is given up after its tries, and reported", async () => {
+  const { next } = await nextImageBusy();
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(async () => (await queued()).includes(at));
+  await next.kill();
+  const earlier = start({ elsewhereMs: 50 });
+  // Bob's two and Alice's one.
+  await until(() => earlier.logged("jobs.exhausted").length === 3, 45_000);
+  expect(earlier.logged("jobs.exhausted")[0]).toMatchObject({ job: "plugin-event" });
+  expect(runsAt(at)).toEqual([]);
+}, 90_000);
+
+test("an event of a package this copy does not have is over once that package was switched off", async () => {
+  const { next } = await nextImageBusy();
+  const at = moment();
+  await next.raise(ALICE, at);
+  await until(async () => (await queued()).includes(at));
+  await everyone("notes", true);
+  await next.kill();
+  const earlier = start({ elsewhereMs: 50 });
+  await until(() => earlier.logged("jobs.exhausted").length === 1, 45_000);
+  await everyone("feed", false);
+  runner.answerWith(DONE);
+  await settled(earlier);
+  // Only Bob's other plugin, whose package was still the approved one.
+  expect(earlier.logged("jobs.exhausted")).toHaveLength(1);
+  expect(runsAt(at)).toEqual([]);
 }, 90_000);
 
 test.each(["kill", "terminate"] as const)(

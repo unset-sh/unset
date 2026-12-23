@@ -99,7 +99,7 @@ export type SwitchState = { readonly off: boolean; readonly change: number };
 export type PluginSwitch = { read(author: string, plugin: string, approved: string): Promise<SwitchState> };
 
 /** What a plugin offers now, by the package and the switch's last change: an event raised for another is not run. */
-const releaseOf = (entry: CatalogEntry, change: number): string => `${entry.package}.${change}`;
+const releaseOf = (entry: Pick<CatalogEntry, "package">, change: number): string => `${entry.package}.${change}`;
 
 /** What a member opened, as its page names it when it runs the plugin: their installation and what the plugin offered then. */
 const openedAs = ({ version }: HeldInstallation, release: string): string => `${version}/${release}`;
@@ -747,6 +747,22 @@ export function createPlugins(ports: PluginPorts) {
       ? { ...found, state, change }
       : undefined;
   };
+  /** Whether a release this copy does not offer is still the approved one, for an installation that still stands. */
+  const offeredElsewhere = async (raised: {
+    readonly did: Did;
+    readonly plugin: string;
+    readonly version: string;
+    readonly release: string;
+  }): Promise<boolean> => {
+    const { did, plugin, version, release } = raised;
+    const [id = ""] = release.split(".");
+    if ((await entry(plugin))?.package === id) return false;
+    const held = await ports.store.get(did, plugin);
+    if (held?.enabled !== true || held.version !== version || held.author === undefined) return false;
+    const { off, change } = await ports.switches.read(held.author, plugin, id);
+    return !off && releaseOf({ package: id }, change) === release;
+  };
+
   type Startable = CatalogEntry & { readonly state: HeldInstallation; readonly change: number };
   /** Whether the installation and the approval are still the ones a run was started for, not only ones that allow it. */
   const stands = async (did: Did, found: Startable): Promise<boolean> => {
@@ -1027,8 +1043,9 @@ export function createPlugins(ports: PluginPorts) {
 
     /**
      * Runs the plugin for an event Core raised for the installation `version` names and the `release` it was then; null
-     * when either is another by now, or the plugin is off or does not hold the event, as read now. Once `signal` aborts
-     * the run is stopped and answers `unavailable`.
+     * when either is another by now, or the plugin is off or does not hold the event, as read now. `elsewhere`: both
+     * still stand, but the release is of a package this copy of the API does not offer, as while images are rolled out,
+     * so only a copy that offers it can tell. Once `signal` aborts the run is stopped and answers `unavailable`.
      */
     async runEvent(
       raised: {
@@ -1041,8 +1058,9 @@ export function createPlugins(ports: PluginPorts) {
       },
       input: unknown,
       signal?: AbortSignal,
-    ): Promise<RunOutcome | null> {
+    ): Promise<RunOutcome | "elsewhere" | null> {
       const { did, plugin: name, event } = raised;
+      if (await offeredElsewhere(raised)) return "elsewhere";
       const found = await installed(did, name);
       if (found === undefined || found.state.version !== raised.version) return null;
       if (releaseOf(found, found.change) !== raised.release) return null;
