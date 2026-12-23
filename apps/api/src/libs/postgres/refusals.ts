@@ -17,7 +17,10 @@ export function observed(pool: SQL, onRefusal: (refusal: Refusal) => void): SQL 
     told.add(refusal.error);
     onRefusal(refusal);
   };
-  /** Listens where the statement is awaited, so it stays lazy and can still be cancelled. */
+  /**
+   * Listens where the statement is awaited, so it stays lazy and can still be cancelled. Bun's query is a class of its
+   * own, so `await` goes through its `then`; on a plain promise it would not (tc39.es/ecma262 `PromiseResolve`).
+   */
   const listen = (query: unknown) => {
     if (!(query instanceof Promise)) return query;
     const then = query.then.bind(query) as Fn;
@@ -38,13 +41,18 @@ export function observed(pool: SQL, onRefusal: (refusal: Refusal) => void): SQL 
         const call = value as Fn;
         if (name === "unsafe") return (...args: unknown[]) => listen(call.apply(target, args));
         if (!SCOPES.has(name)) return value;
-        return (...args: unknown[]) =>
-          listen(
-            call.apply(
+        // A transaction runs at once and answers with a plain promise. COMMIT, too, can be refused.
+        return async (...args: unknown[]) => {
+          try {
+            return await call.apply(
               target,
               args.map((arg) => (typeof arg === "function" ? (inner: object) => (arg as Fn)(watch(inner)) : arg)),
-            ),
-          );
+            );
+          } catch (error) {
+            tell(error);
+            throw error;
+          }
+        };
       },
     });
   return watch(pool);
