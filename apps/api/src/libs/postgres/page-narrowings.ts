@@ -14,9 +14,11 @@ import {
   type Narrowings,
   type NarrowingState,
   REOPENED,
+  SENT,
   WHOLE_PAGE,
 } from "../../shared/documents/narrowing.ts";
-import type { Visibility } from "../../shared/documents/visibility.ts";
+import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
+import { MAIN_PAGE, PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Standing } from "../../shared/authz/public-page.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
@@ -33,6 +35,7 @@ type Row = {
   state: NarrowingState;
   source_cid: string | null;
   rev: string | null;
+  known?: string | null;
 };
 
 /** Another change was recorded meanwhile, so this one was not. */
@@ -72,6 +75,7 @@ const narrowingOf = (row: Row): Narrowing => ({
   state: row.state,
   sourceCid: row.source_cid,
   rev: row.rev,
+  ...(row.known == null ? {} : { known: row.known }),
 });
 
 /**
@@ -109,8 +113,13 @@ export function createPageNarrowings(pool: Pool): Narrowings &
   return {
     async of(did) {
       const rows = await db.execute<Row>(sql`
-        SELECT card, level, own_level, with_page, version, state, source_cid, rev
-          FROM app.page_narrowing WHERE did = ${did}`);
+        SELECT card, level, own_level, with_page, version, state, source_cid, rev,
+          CASE WHEN state = 'settling' THEN greatest(
+            (SELECT r.rev FROM appview.record r WHERE r.did = n.did
+               AND r.collection = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${PAGE_COLLECTION} ELSE ${CARD_COLLECTION} END
+               AND r.rkey = CASE WHEN n.card = ${WHOLE_PAGE} THEN ${MAIN_PAGE} ELSE n.card END),
+            (SELECT d.rev FROM appview.deletion d WHERE d.did = n.did)) END AS known
+          FROM app.page_narrowing n WHERE did = ${did} AND card <> ${SENT}`);
       return rows.map(narrowingOf);
     },
     async lastLook(owner, reader) {
@@ -120,7 +129,8 @@ export function createPageNarrowings(pool: Pool): Narrowings &
           pool,
           db.execute(sql`
             SELECT
-              coalesce((SELECT jsonb_agg(version) FROM app.page_narrowing WHERE did = ${owner}), '[]') AS changes,
+              coalesce((SELECT jsonb_agg(version) FROM app.page_narrowing
+                 WHERE did = ${owner} AND card <> ${SENT}), '[]') AS changes,
               (SELECT jsonb_object_agg(o.did, ${STANDING})
                  FROM jsonb_array_elements_text(${JSON.stringify([owner, reader ?? owner])}::text::jsonb) AS o (did)
               ) AS standings`),
@@ -165,7 +175,7 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       const [row] = await db.execute<Row>(sql`
         UPDATE app.page_narrowing
         SET level = ${next.level}, own_level = ${ownLevelOf(next)}, with_page = ${next.withPage},
-          state = ${next.state}, source_cid = ${next.sourceCid}, rev = ${next.rev},
+          state = ${next.state}, source_cid = ${next.sourceCid}, rev = greatest(rev, ${next.rev}),
           version = CASE WHEN level = ${next.level} THEN version ELSE pg_catalog.gen_random_uuid() END,
           attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
           due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END
@@ -174,17 +184,41 @@ export function createPageNarrowings(pool: Pool): Narrowings &
       return row === undefined ? null : narrowingOf(row);
     },
     // The member's lock first: an erasure that holds it waits for no row this has.
-    async clear(did, held) {
-      await db.execute(sql`
+    async clear(did, held, upTo) {
+      const theirs = sql`did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+        AND page_narrowing.state = ${held.state}`;
+      const last = sql`greatest(rev, ${upTo ?? null}::text)`;
+      const [kept] = await db.execute<{ version: string }>(sql`
         WITH account AS MATERIALIZED (SELECT app.hold_account(${did}) AS state),
+        kept AS (
+          UPDATE app.page_narrowing SET state = 'finished', own_level = NULL, with_page = false, source_cid = NULL,
+            rev = ${last}, version = pg_catalog.gen_random_uuid()
+            FROM account WHERE ${theirs} AND ${last} IS NOT NULL
+          RETURNING did, version, account.state),
         gone AS (
-          DELETE FROM app.page_narrowing USING account
-           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
-             AND page_narrowing.state = ${held.state}
-          RETURNING did, account.state)
-        INSERT INTO app.page_narrowing (did, card, level, state, due_at)
-        SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone WHERE state = 'here'
-        ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid()`);
+          DELETE FROM app.page_narrowing USING account WHERE ${theirs} AND ${last} IS NULL
+          RETURNING did, account.state),
+        reopened AS (
+          INSERT INTO app.page_narrowing (did, card, level, state, due_at)
+          SELECT did, ${REOPENED}, 'public', 'finished', now()
+            FROM (SELECT did, state FROM kept UNION ALL SELECT did, state FROM gone) ended WHERE state = 'here'
+          ON CONFLICT (did, card) DO UPDATE SET version = pg_catalog.gen_random_uuid())
+        SELECT version FROM kept`);
+      return kept?.version ?? null;
+    },
+    async sending(did, head) {
+      const [row] = await db.execute(sql`
+        INSERT INTO app.page_narrowing (did, card, level, state, source_cid, due_at)
+        SELECT ${did}, ${SENT}, 'public', 'finished', ${head}, now()
+         WHERE app.hold_account(${did}, ${askerOf(did)?.userId ?? null}::uuid) = 'here'
+        ON CONFLICT (did, card) DO UPDATE SET source_cid = EXCLUDED.source_cid
+        RETURNING did`);
+      if (row === undefined) throw new Error("page narrowing: account gone");
+    },
+    async sentOn(did) {
+      const [row] = await db.execute<{ head: string }>(sql`
+        SELECT source_cid AS head FROM app.page_narrowing WHERE did = ${did} AND card = ${SENT}`);
+      return row?.head;
     },
     async wake(limit = 100) {
       await db.execute(sql`

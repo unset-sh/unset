@@ -19,12 +19,12 @@ import type { createPageLease } from "../../shared/documents/page-lease.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
-type RowWrites = Omit<Narrowings, "of">;
+type RowWrites = Omit<Narrowings, "of" | "sentOn">;
 
 export type LevelTurnDeps = {
   readonly lease: Pick<ReturnType<typeof createPageLease>, "run">;
   /** The changes on record. */
-  readonly narrowings: Pick<Narrowings, "of">;
+  readonly narrowings: Pick<Narrowings, "of" | "sentOn">;
   /** One write to them within a turn, in one transaction with the look at its lease. */
   readonly write: <T>(change: (own: RowWrites) => Promise<T>) => Promise<T>;
   /** Records a choice outside any turn, over version `over` only; null when another took its place, or not `inTime`. */
@@ -116,12 +116,15 @@ export function createLevelTurns(deps: LevelTurnDeps) {
       if (turn !== undefined && row !== null) turn.known = row.version;
       return row;
     },
-    clear: async (did, held) => {
+    clear: async (did, held, upTo) => {
       const turn = turnFor(held.card);
-      if (turn !== undefined && !owns(turn, held)) return;
-      await inTurn(turn, (own) => own.clear(did, held));
-      if (turn !== undefined) Object.assign(turn, { known: null, opened: true });
+      if (turn !== undefined && !owns(turn, held)) return null;
+      const known = await inTurn(turn, (own) => own.clear(did, held, upTo));
+      if (turn !== undefined) Object.assign(turn, { known, opened: true });
+      return known;
     },
+    sending: (did, head) => inTurn(undefined, (own) => own.sending(did, head)),
+    sentOn: deps.narrowings.sentOn,
   };
 
   /** Runs `work` in the page's turn. It stops at its next write once the member chooses again who sees the page. */
@@ -266,13 +269,15 @@ export function createLevelTurns(deps: LevelTurnDeps) {
     const held = heldFor(now === undefined ? [] : [now], WHOLE_PAGE);
     if (held !== undefined && held.level === level) return { kind: "held" };
     if (late === undefined) return { kind: "replaced" };
-    if (now === undefined) return { kind: late.opened ? "opened" : "stopped" };
+    const over = late.opened ? "opened" : "stopped";
+    if (now === undefined) return { kind: over };
     if (now.version !== late.known) return { kind: "replaced" };
-    if (held === undefined) return { kind: "stopped" };
+    if (held === undefined) return { kind: over };
     // An opening that ran out of time: the page keeps the level from before, also when its last write still lands.
     if ((await record(did, held.level, held.version, answerable)) !== null) return { kind: "stopped" };
     if (!answerable()) return { kind: "unknown" };
-    return { kind: (await wholeOf(deps.narrowings, did)) === undefined ? "opened" : "replaced" };
+    const last = await wholeOf(deps.narrowings, did);
+    return { kind: last === undefined || !holds(last) ? "opened" : "replaced" };
   }
 
   return { narrowings, run, choose };

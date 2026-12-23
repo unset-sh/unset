@@ -1,8 +1,17 @@
-// Moving the head of a member's public repo that has no page to write again.
+// The head of a member's public repo as the end of what was sent there before. Each commit names the head it was built
+// on, so one that got no answer can still land, however late, while the head is the same, and never once it moved
+// (com.atproto.repo.applyWrites `swapCommit`). `noted` therefore keeps the head of the last commit sent, and nothing that
+// takes a card, a page or a picture away is over before `endLateWrites`.
 import type { Did } from "../identity/index.ts";
 import { PROFILE_COLLECTION } from "../records/profile.ts";
+import type { StoreFailure } from "../store-failure.ts";
 import type { CardRepo } from "./card-repo.ts";
-import { MAIN_PAGE } from "./visibility.ts";
+import type { Narrowings } from "./narrowing.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "./visibility.ts";
+
+type Moved =
+  | { readonly ok: true; readonly nothing?: true }
+  | { readonly ok: false; readonly reason: StoreFailure | "conflict" | "unconfirmed" };
 
 /**
  * Commits the member's profile as it is, swapped on `head`: a write built on an earlier head is refused from then on.
@@ -19,4 +28,58 @@ export async function commitProfileAsIs(
   if (found === undefined) return undefined;
   const record = found.value as Readonly<Record<string, unknown>>;
   return repo.applyWrites(did, [{ op: "update", collection: PROFILE_COLLECTION, rkey: MAIN_PAGE, record }], head);
+}
+
+/**
+ * Moves the repo's head from `head` by committing its page as it is, or without one the member's profile. `nothing`: it
+ * has neither, so the head is where it was.
+ */
+export async function moveHead(
+  repo: Pick<CardRepo, "listRecords" | "applyWrites">,
+  did: Did,
+  { head, page }: { readonly head: string; readonly page: unknown },
+): Promise<Moved> {
+  const record = { ...(page as Readonly<Record<string, unknown>> | null), $type: PAGE_COLLECTION };
+  const written =
+    page === null
+      ? await commitProfileAsIs(repo, did, head)
+      : await repo.applyWrites(did, [{ op: "update", collection: PAGE_COLLECTION, rkey: MAIN_PAGE, record }], head);
+  if (written === undefined) return { ok: true, nothing: true };
+  return written.ok ? { ok: true } : { ok: false, reason: written.failure };
+}
+
+/** `repo`, the public one, with the head of each commit on record before the commit is sent. Without that it is not sent. */
+export const noted = (repo: CardRepo, narrowings: Pick<Narrowings, "sending">): CardRepo => ({
+  ...repo,
+  async applyWrites(did, writes, swap) {
+    try {
+      await narrowings.sending(did, swap);
+    } catch {
+      return { ok: false, failure: "pds_unreachable" };
+    }
+    return repo.applyWrites(did, writes, swap);
+  },
+});
+
+/**
+ * Makes sure that no commit sent to the repo before now can still land: when the last one was built on the head the repo
+ * still has, the head is moved. Not `ok` when that cannot be done, and then nothing may be called over. Caller holds the
+ * page's lease, so nobody sends one meanwhile. `unconfirmed`: moving it got no answer that says what became of it.
+ */
+export async function endLateWrites(
+  repo: CardRepo,
+  narrowings: Pick<Narrowings, "sentOn">,
+  did: Did,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: StoreFailure | "unconfirmed" }> {
+  const sent = await narrowings.sentOn(did);
+  if (sent === undefined) return { ok: true };
+  const head = await repo.latestCommit(did);
+  if (!head.ok) return { ok: false, reason: head.failure };
+  if (head.cid !== sent) return { ok: true };
+  const page = await repo.loadPage(did);
+  if (!page.ok) return { ok: false, reason: page.failure };
+  const moved = await moveHead(repo, did, { head: head.cid, page: page.value });
+  // Refused because the head has moved, be it by the late commit itself: what is read from here on includes it.
+  if (moved.ok ? moved.nothing !== true : moved.reason === "conflict") return { ok: true };
+  return { ok: false, reason: moved.ok || moved.reason === "conflict" ? "failed" : moved.reason };
 }

@@ -81,6 +81,22 @@ describe("a recorded change", () => {
     expect(now).not.toHaveProperty("deletes");
   });
 
+  test("keeps the latest revision it was finished at, also once the card is open again", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const row = await narrowings.begin(DID, ask("only-me"));
+    const [early, late, last] = ["3n3pfgfshrz2d", "3n3pfgfshrz2e", "3n3pfgfshrz2f"];
+    const done = await narrowings.update(DID, row, { state: "finished", rev: late });
+    if (done === null) throw new Error("not recorded");
+    const lower = await narrowings.update(DID, done, { state: "finished", rev: early });
+    expect(lower).toMatchObject({ rev: late });
+    await narrowings.clear(DID, lower ?? done, early);
+    const card = async () => (await narrowings.of(DID)).find((each) => each.card === row.card);
+    const open = await card();
+    expect(open).toMatchObject({ state: "finished", rev: late });
+    if (open !== undefined) await narrowings.clear(DID, open, last);
+    expect(await card()).toMatchObject({ rev: last });
+  });
+
   test("to delete a card stays once it is done, whichever process asks who sees the card", async () => {
     const narrowings = createPageNarrowings(pool);
     const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
@@ -136,6 +152,27 @@ describe("the last look", () => {
     await inactive(OTHER);
     expect(await lastLook(DID, OTHER)).toEqual({ changes: [version], ...both, reader: "inactive" });
     expect(await lastLook(DID, undefined)).toEqual({ changes: [version], owner: "member", reader: undefined });
+  });
+
+  test("tells a reader whose account is being erased from one whose page only is closed", async () => {
+    for (const did of [DID, OTHER]) await signUp(sql, did);
+    const { lastLook } = createPageNarrowings(pool);
+    await sql(
+      `INSERT INTO app.profile_level (did, visibility, verified, read_at) VALUES ('${OTHER}', 'owner-only', false, now())`,
+    );
+    expect(await lastLook(DID, OTHER)).toMatchObject({ reader: "closed" });
+    await sql(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${OTHER}', now(), 'deletion')`);
+    expect(await lastLook(DID, OTHER)).toMatchObject({ owner: "member", reader: "leaving" });
+  });
+
+  test("takes no commit to the public repo for a change", async () => {
+    const narrowings = createPageNarrowings(pool);
+    expect(await narrowings.sentOn(DID)).toBeUndefined();
+    await narrowings.sending(DID, "one");
+    await narrowings.sending(DID, "two");
+    expect(await narrowings.sentOn(DID)).toBe("two");
+    expect(await narrowings.of(DID)).toEqual([]);
+    expect((await narrowings.lastLook(DID, OTHER)).changes).toEqual([]);
   });
 
   test("finds no change and an outsider where nothing is kept", async () => {

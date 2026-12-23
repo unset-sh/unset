@@ -93,6 +93,8 @@ describe("cumulative audience publication", () => {
         begin: () => Promise.reject(new Error("not used")),
         update: () => Promise.reject(new Error("not used")),
         clear: () => Promise.reject(new Error("not used")),
+        sending: () => Promise.resolve(),
+        sentOn: () => Promise.resolve(undefined),
       },
       facts: {
         readingNow: () => Promise.reject(new Error("not used")),

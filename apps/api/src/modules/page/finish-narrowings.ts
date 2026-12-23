@@ -14,6 +14,7 @@ import {
   setCardVisibility,
 } from "./card-visibility.ts";
 import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from "../../shared/documents/narrowing.ts";
+import { endLateWrites } from "../../shared/documents/repo-head.ts";
 import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
@@ -100,9 +101,9 @@ export async function finishPage(
     ...moved,
     ...(whole !== undefined && closed && unmoved === 0 ? [whole] : []),
   ]);
-  await settle({ moves, pages }, did);
+  const settled = await settle({ moves, pages }, did);
   if (!level) return "unread";
-  if (left + unmoved > 0) return "cards";
+  if (left + unmoved > 0 || !settled) return "cards";
   // Asked after the publication: what it could not take out of the repo is still on record.
   if (owes && (await owed(did))) return "pictures";
   return unopened > 0 ? "waits" : "done";
@@ -126,15 +127,17 @@ export async function confirmPage(
  * Ends each change whose writes have landed, once the public repo is seen without it. What the index has from before the
  * revision read here stays hidden from then on, whatever version it is; a later one is new. A card or page that is
  * public again by now is the member's to answer. Gone is only what the repo says it does not have, asked for by its own
- * key; what cannot be told yet waits for its next turn.
+ * key; what cannot be told yet waits for its next turn. Nothing ends while an earlier commit to the repo may still land
+ * (repo-head.ts), which is ended here also when no change waits; false when it could not be.
  */
-async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did: Did): Promise<void> {
+async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did: Did): Promise<boolean> {
   const { narrowings, stores } = moves;
+  if (!(await endLateWrites(stores.public, narrowings, did)).ok) return false;
   const waiting = (await narrowings.of(did)).filter((each) => each.state === "settling");
-  if (waiting.length === 0) return;
+  if (waiting.length === 0) return true;
   // Before the records: one written after it is then either seen here or later than it.
   const head = await stores.public.latestCommit(did);
-  if (!head.ok || head.rev === undefined) return;
+  if (!head.ok || head.rev === undefined) return true;
   for (const each of waiting) {
     const whole = each.card === WHOLE_PAGE;
     let again: boolean;
@@ -150,6 +153,11 @@ async function settle({ moves, pages }: Pick<PageFinish, "moves" | "pages">, did
     // Deleted, and there again since: what is asked of the member is who sees it.
     if (again) await narrowings.update(did, each, { state: "conflict", deletes: undefined });
     // Kept for a card that was never public too: a reader already on its way tells from the row that it changed.
-    else await narrowings.update(did, each, { state: "finished", rev: head.rev, sourceCid: null });
+    else {
+      // The index can have it from a later revision than a repo that was put back is at: that one stays hidden too.
+      const rev = each.known !== undefined && each.known > head.rev ? each.known : head.rev;
+      await narrowings.update(did, each, { state: "finished", rev, sourceCid: null });
+    }
   }
+  return true;
 }

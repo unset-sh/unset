@@ -19,6 +19,7 @@ import {
   WHOLE_PAGE,
 } from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, PAGE_CARDS, parsedCard } from "./public-page.ts";
+import { endLateWrites } from "./repo-head.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
 import { type CardContent, createContent, imageKey, saveContent, type SaveContentCode } from "./save-content.ts";
@@ -1040,6 +1041,14 @@ export async function saveOwnedPages(
   };
   const held = deletes ?? (await holdDeletes(stores, did, drafts));
   if (held === undefined) return nothingSaved("pds_unreachable");
+  if (held.size > 0) {
+    // Nobody is told that a card is deleted while an earlier commit may still bring it back. It stays held till then.
+    const ended = await endLateWrites(stores.public, stores.narrowings, did);
+    if (!ended.ok)
+      return nothingSaved(
+        ended.reason === "failed" || ended.reason === "unconfirmed" ? "pds_unreachable" : ended.reason,
+      );
+  }
   /** The space's page now and its cards; a grant without the space permission has no space, so nothing of it to save. */
   const readSpace = async () => {
     const read = await pageAt(stores.private, did);

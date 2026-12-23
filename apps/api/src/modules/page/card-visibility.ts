@@ -11,7 +11,7 @@ import { isSent } from "../../shared/documents/own-pictures.ts";
 import { fileOf } from "./pictures.ts";
 import { mayPass, type OwnedStores, readOwnedDocuments } from "../../shared/documents/own-documents.ts";
 import { CARD_COLLECTION, cardRef, cardRefs, entriesFit } from "../../shared/documents/public-page.ts";
-import { commitProfileAsIs } from "../../shared/documents/repo-head.ts";
+import { endLateWrites, moveHead } from "../../shared/documents/repo-head.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import {
   changeUnread,
@@ -251,6 +251,8 @@ type Side = {
   readonly name: keyof Stores;
   readonly repo: CardRepo;
   readonly head: string;
+  /** The public repo's revision at that head. */
+  readonly rev: string | undefined;
   readonly page: unknown;
   readonly entries: readonly Entry[];
   readonly copy: Copy | undefined;
@@ -269,7 +271,7 @@ async function sideOf(
   const [page, card] = await Promise.all([repo.loadPage(did), repo.loadCard(did, rkey)]);
   if (!page.ok) return { ok: false, reason: page.failure };
   const { entries, at } = entriesOf(did, page.value, rkey);
-  const found = { name, repo, head: head.cid, page: page.value, entries };
+  const found = { name, repo, head: head.cid, rev: head.rev, page: page.value, entries };
   if (!card.ok && card.failure !== "not_found") return { ok: false, reason: card.failure };
   const entry = at === undefined ? { uri: `at://${did}/${CARD_COLLECTION}/${rkey}` } : (entries[at] as Entry);
   const copy = card.ok ? { at: at ?? UNLISTED, entry, value: card.value, cid: card.cid } : undefined;
@@ -394,21 +396,6 @@ async function copyInto(
     cid: written.records.find((each) => each.rkey === rkey)?.cid ?? null,
     value: carried.value,
   };
-}
-
-/**
- * Commits the repo's page as it is: that moves the head, so a card an older change still publishes is refused. Without a
- * page it is the member's profile, as it is. With neither there is nothing to commit, nor to refuse: a change publishes a
- * card only over a page it has read, and the head moved when that page went.
- */
-async function moveHead(did: Did, side: Side, now: string) {
-  if (side.page === null) {
-    const written = await commitProfileAsIs(side.repo, did, side.head);
-    return written?.ok === false ? { ok: false as const, reason: written.failure } : { ok: true as const };
-  }
-  const record = withEntries(side.page, side.entries, now);
-  if (record === null) return { ok: false as const, reason: "page_invalid" as const };
-  return commit(side.repo, did, side.head, [pageWrite(side, record)]);
 }
 
 const PUT_BACK_TRIES = 3;
@@ -538,7 +525,7 @@ export async function setCardVisibility(
   const open = openSide.side;
   const closed: Side = closedSide.ok
     ? closedSide.side
-    : { name: "private", repo: stores.private, head: "", page: null, entries: [], copy: undefined };
+    : { name: "private", repo: stores.private, head: "", rev: undefined, page: null, entries: [], copy: undefined };
 
   const [to, from] = asked === "public" ? [open, closed] : [closed, open];
   const both = open.copy !== undefined && closed.copy !== undefined;
@@ -613,6 +600,16 @@ export async function setCardVisibility(
   const before = held === undefined ? recordLevel : stricter(recordLevel, held.level);
   // The level it already has counts too: a wider one asked for before it may still be on its way.
   const narrowing = asked !== "public" && (open.copy !== undefined || !narrows(asked, before));
+  // An opening the member gave up, that got no answer, may still land while the repo's head is the one it was built on.
+  // Nothing they choose for fewer people is saved before that is over, and till then nobody else is shown the card.
+  const mayLand = asked !== "public" && open.copy === undefined && (await narrowings.sentOn(did)) === open.head;
+  if (mayLand && !narrowing) {
+    if (held === undefined) await narrowings.update(did, await record({ level: before }), { state: "conflict" });
+    const moved = await moveHead(open.repo, did, open);
+    if (moved.ok && moved.nothing === true) return { ok: false, reason: "failed" };
+    if (!moved.ok && moved.reason !== "conflict") return moved;
+    return setCardVisibility(moves, did, rkey, cid, level, by);
+  }
   let change: Narrowing | null | undefined;
   if (narrowing && by === "retry" && held !== undefined) {
     const source = open.copy?.cid ?? held.sourceCid;
@@ -622,6 +619,8 @@ export async function setCardVisibility(
   // Asking for more people: until that is done the card stays as it was, and a failure leaves it to the member.
   // A card that only follows its page goes on with it, or back, on the next try.
   else if (by === "page" && (row === undefined || row.state === "finished" || row.withPage)) change = row;
+  // Everyone is shown it already, so there is nothing to hold them to.
+  else if (row?.state === "finished" && before === "public" && open.copy !== undefined) change = row;
   // So does one the member left as open as the page. `moving`, so that the next try goes on with it: a change that only
   // waits to be seen (`settling`) would take the card's public copy for somebody else's.
   else if (by === "page" && row !== undefined && row.state !== "conflict" && asOpenAsPage(row)) {
@@ -665,13 +664,14 @@ export async function setCardVisibility(
       }
     }
   } else if (narrowing) {
-    const moved = await moveHead(did, open, now);
+    const moved = await moveHead(open.repo, did, open);
     if (!moved.ok) return moved;
+    if (moved.nothing === true && mayLand) return { ok: false, reason: "failed" };
   }
   if (!narrowing && change !== undefined) {
-    // The index may still hold a public version from before; it stays hidden.
+    // The index may still hold a public version from before; it stays hidden. All of them, when this wrote the card anew.
     if (asked === "public") {
-      await narrowings.clear(did, change);
+      await narrowings.clear(did, change, keep === undefined ? open.rev : undefined);
       change = undefined;
     } else change = await record({ level: asked });
   }
@@ -766,6 +766,8 @@ export async function finishDelete(moves: CardMoves, did: Did, row: Narrowing): 
   const { stores, narrowings } = moves;
   const ask = async () => (await narrowings.update(did, row, { state: "conflict" })) !== null;
   const later = (reason: string): Promise<boolean> => (mayPass(reason) ? Promise.resolve(false) : ask());
+  // First, or an opening that lands after this looked brings the card back.
+  if (!(await endLateWrites(stores.public, narrowings, did)).ok) return false;
   const open = await sideOf(stores, "public", did, row.card);
   if (!open.ok) return later(open.reason);
   const closed = await sideOf(stores, "private", did, row.card);

@@ -193,7 +193,37 @@ It moves through these states:
 | `moving`   | Writes are left at the PDS or in an audience's space                | The page job, or the member asking again, finishes them |
 | `settling` | Every write landed; the public repo is still to be seen without it  | The job has looked                                      |
 | `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it  |
-| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here               |
+| `finished` | Index versions up to one repo revision stay hidden; later ones show | Never by itself; the next change of that card uses it   |
+
+What a row in `app.page_narrowing` means to a reader who is not the owner, by its key (`card`) and state:
+
+| Key                                | State                  | What it does                                                                                       |
+| ---------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------- |
+| A card, or the whole page (empty)  | All but `finished`     | Holds it to `level`, whatever version is read                                                      |
+| The same                           | `finished`, with `rev` | Hides index versions up to `rev`, and holds nobody. It stays when the card is opened again         |
+| The same                           | `finished`, no `rev`   | Hides every index version. Opening the card gives it a `rev`, or deletes it when there is none     |
+| A deleted picture (`narrowing.ts`) | Any                    | Hides the picture on every card; once `finished`, on versions up to the revision kept with its key |
+| `REOPENED`, `ENDED`                | `finished`             | Its version tells a reader on the way that something opened again, or ended                        |
+| `SENT`                             | `finished`             | Nothing. It names the repo head the last commit was built on, and no reader is given it            |
+
+`rev` only goes up. When a change finishes, it is the repo's revision, or the latest one the index knew of that card, page
+or the account's last delete if that is later: a repo that was put back answers with an earlier one.
+
+**A commit that got no answer can still land.** Each commit to the public repo names the head it was built on
+(`swapCommit`), so it can land for as long as that is still the head, and never after. `repo-head.ts` `noted` keeps that
+head before the commit is sent, and sends nothing if it cannot be kept. A choice of anyone but everyone, a deleted card,
+page or picture, and the end of a change (`settling` to `finished`) all wait for `endLateWrites`: if the repo is still at
+the kept head, its page is committed again as it is, or without a page the profile, which moves the head. An ordinary
+save costs no such commit, because its own commit moved the head. When the head cannot be moved, the member hears that it
+is not done and to try again, and nobody else is shown the card meanwhile.
+
+- A member with neither a page nor a profile in the repo has nothing to commit, so there it stays not done while the head
+  is the kept one.
+- A commit sent by an API from before this note has none, so it is not waited for.
+- **A repo put back to an earlier state.** What a finished change hid stays hidden, also when the PDS answers with the old
+  copy. The first save after that is a new commit with a later revision, though. If the old public copy is still in the
+  repo then, others are shown it from its next change on, and Unset does not tell the member. They close or delete the
+  card again.
 
 For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
 `unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
@@ -279,7 +309,7 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   answered with cards or a picture, one statement asks Postgres whether a change began since the page was read, whether the
   owner's account is gone or inactive, and whether the reader's became inactive (`modules/profile/visible-cards.ts`
   `narrowedSince`). That statement is the moment that decides: a change committed after it applies to the next request. If so, the page is read once more; a second change, or no
-  answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
+  answer, is 503. A finished row stays for this too. When the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
   `open`). Unfinished changes are read before it, so a record that is open again never comes without its change. The

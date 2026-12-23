@@ -25,6 +25,11 @@ export const ENDED = "/ended";
  * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
  */
 export const LATE_COPIES = "//";
+/**
+ * The `card` of the row that holds, in `source_cid`, the head the last commit to the public repo was built on
+ * (repo-head.ts). No reader is given it: it changes with every save, and holds nobody to anything.
+ */
+export const SENT = "/sent";
 
 /**
  * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
@@ -62,7 +67,7 @@ export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = [])
  * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
  * only the member can end it, since both copies changed, or they asked for more people and that did not finish, or the
  * page it is for is not there.
- * `finished`: only the versions up to `rev` stay hidden.
+ * `finished`: only the versions up to `rev` stay hidden, also once everyone may see the card again.
  */
 export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
 
@@ -81,9 +86,14 @@ export type Narrowing = {
   readonly sourceCid: string | null;
   /**
    * The public repo's revision when an earlier change, or this one, was seen finished. Every version the index has at
-   * or before it is an old one, whichever it is.
+   * or before it is an old one, whichever it is. It never goes back.
    */
   readonly rev: string | null;
+  /**
+   * With `settling`: the latest revision the index knew, of the card or page or of the account's last delete, when this was
+   * read. The public repo can be behind it: put back to an earlier state, or answered from an old copy.
+   */
+  readonly known?: string;
   /**
    * The member deleted the card. `moving`: the page job deletes it, while it is still version `sourceCid`; with none, its
    * own try was the last. `conflict`: it could not be deleted, and the member says what now.
@@ -132,8 +142,16 @@ export type Narrowings = {
       readonly unsent?: undefined;
     },
   ) => Promise<Narrowing | null>;
-  /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
-  readonly clear: (did: Did, held: Narrowing) => Promise<void>;
+  /**
+   * Ends `held` for good, as everyone may see the card or page again, unless a later ask replaced it. What the index has
+   * from up to its `rev`, or `upTo` if that is later, stays hidden: the row stays for that, `finished`, and its new version
+   * is answered. With neither it is forgotten, and the answer is null. The member's REOPENED row gets a new version.
+   */
+  readonly clear: (did: Did, held: Narrowing, upTo?: string) => Promise<string | null>;
+  /** Records the head a commit to the public repo is built on, before it is sent. */
+  readonly sending: (did: Did, head: string) => Promise<void>;
+  /** The head of the last commit sent to the public repo; undefined for none. */
+  readonly sentOn: (did: Did) => Promise<string | undefined>;
 };
 
 /** Whether the change still holds outsiders to its level, whatever version they would read. */
@@ -192,7 +210,7 @@ export async function holdTo(narrowings: Narrowings, did: Did, known: readonly N
 
 /** Puts a card back as it was before its hold, once it is certain that nothing changed; a later ask stays. */
 export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
-  if (before === undefined) return narrowings.clear(did, row);
+  if (before === undefined) return void (await narrowings.clear(did, row));
   const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
   // Kept by the row when it was so before.
   const unsent = before.unsent === true ? {} : { unsent: undefined };

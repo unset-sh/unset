@@ -23,6 +23,7 @@ import { recordedCopies } from "../modules/page/copies.ts";
 import { hasLoosePictures, moveLoosePictures } from "../modules/page/loose-pictures.ts";
 import { createProfileVisibility } from "../modules/profile/operations.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
+import { noted } from "../shared/documents/repo-head.ts";
 import type { PictureDeletion } from "../modules/page/picture-deletion.ts";
 import { dropAvatarIn } from "../modules/profile/operations.ts";
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
@@ -102,7 +103,10 @@ export function wirePageCards(
     ...levels.narrowings,
     begin: pageLease.only(levels.narrowings.begin),
   };
-  const pageCards = { public: pageLease.guard(createCardRepo(pdsCall)), private: guardedSpace(PRIVATE_SPACE) };
+  const pageCards = {
+    public: noted(pageLease.guard(createCardRepo(pdsCall)), narrowings),
+    private: guardedSpace(PRIVATE_SPACE),
+  };
   const profiles = createProfileStore(pdsCall);
   const dropAvatar: PictureDeletion["dropAvatar"] = async (did, file) =>
     pageLease.held() ? dropAvatarIn(profiles)(did, file) : { ok: false, reason: "pds_unreachable" };

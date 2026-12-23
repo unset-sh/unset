@@ -470,6 +470,12 @@ export function plugin({
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
+          // A commit without an answer may still land, with a card the member drops now: the page job ends that.
+          if (
+            result.unsaved.length + result.conflicts.length > 0 &&
+            (await narrowings.sentOn(session.did)) !== undefined
+          )
+            await pageChanges.enqueue(session.did);
           const published = await audiences.publish(session.did);
           for (const { rkey } of result.deleted) asked.delete(rkey);
           const left = asked.size === 0 ? [] : await narrowings.of(session.did);
