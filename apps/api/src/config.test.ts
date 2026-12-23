@@ -38,6 +38,28 @@ describe("internal TLS settings", () => {
   });
 });
 
+describe("plugins", () => {
+  const KEYS = [
+    "PLUGIN_RUNNER_URL",
+    "PLUGIN_STORE_URL",
+    "PLUGIN_STORE_ACCESS_KEY",
+    "PLUGIN_STORE_SECRET_KEY",
+    "PLUGIN_DATA_ACCESS_KEY",
+    "PLUGIN_DATA_SECRET_KEY",
+  ];
+  const starts = (config: Record<string, unknown>) =>
+    backendConfig.rules.filter((rule) => KEYS.includes(rule.key)).every((rule) => rule.holds(config as never));
+  const set = Object.fromEntries(KEYS.map((key) => [key, "set"]));
+
+  test("run with everything they need, the key to their stored values included, or not at all", () => {
+    expect(starts({})).toBe(true);
+    expect(starts(set)).toBe(true);
+    for (const missing of KEYS) expect(starts({ ...set, [missing]: undefined })).toBe(false);
+    // Without the key to stored values, removing a plugin could not delete what it kept.
+    expect(starts({ ...set, PLUGIN_DATA_ACCESS_KEY: undefined, PLUGIN_DATA_SECRET_KEY: undefined })).toBe(false);
+  });
+});
+
 describe("OAuth deployment settings", () => {
   const rule = () => backendConfig.rules.find((entry) => entry.key === "WEB_ORIGIN");
 

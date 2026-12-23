@@ -703,12 +703,15 @@ anything.
 
 5. Deploy the release without OpenFGA, with web, indexer and API still stopped since the comparison. That ends the
    window. Then stop OpenFGA if its container is still there.
-6. Keep the `openfga` database and its secrets until you will not go back. Then:
+6. Keep the `openfga` database and its secrets until you will not go back. Set the date for that now and write it down with
+   the results: no deletion of an account reaches that database any more, so until it is dropped it keeps the DID of
+   everybody who had an account at the switch, also of those who delete it afterwards. On that date, by hand:
    - remove `OPENFGA_STORE_ID` and `OPENFGA_MODEL_ID` in Coolify and `staging.env`; and `openfga-db-password`,
      `openfga-config.yaml`, `openfga-key`, `openfga.crt`, `openfga.key` and `openfga-ca.crt` in `STAGING_SECRETS_DIR`;
    - take a [backup](backup/README.md) and restore it into an empty Postgres, to know that it is whole without the
      `openfga` database. Backups made before still hold that database, until they are pruned after about 5 weeks;
-   - drop the `openfga` database, then the role of the same name.
+   - drop the `openfga` database, then the role of the same name. There is no going back after this. Deletions made since
+     the switch are complete once the last backup that holds the database is pruned.
 
 **Going back to the release with OpenFGA** means the one noted in step 2, no other. Its Compose file starts OpenFGA again
 on the old database, with the settings and secrets that step 6 keeps.
@@ -836,6 +839,17 @@ systemctl restart systemd-journald
 `MaxFileSec=1day` rotates the journal daily, so `MaxRetentionSec` can drop a whole day at a time. `SystemMaxUse`
 caps the disk the journal may take; set it from the VM's free space. `docker logs <container>` still works with this
 driver, and `journalctl CONTAINER_NAME=<container>` reads the same lines.
+
+The notice also says these logs name no member. Our own loggers see to that; for the others it is a setting, which
+`scripts/staging-log-privacy.test.ts` checks. It keeps out what they write for every request; a line from `warn` up can
+still name a member:
+
+- **Postgres** logs a slow statement without its values and a refused row without its key. To find an error, read its code
+  (`23505`), the constraint in its message and the statement below it. A message that quotes a word it could not read still
+  shows that word.
+- **Ozone**, **the group host** and **Tap** log from `warn` up, so a request that was refused leaves no line there. Tap
+  still names the repo it failed to read.
+- **The PDS** logs nothing unless `LOG_ENABLED` is set, and **Traefik** has no access log.
 
 Verify chat sign-in, two-member encrypted messaging, attachments, session restoration, and forbidden Matrix
 routes; verify public PDS discovery, an invited tester OAuth flow, explicit space scopes and record writes.

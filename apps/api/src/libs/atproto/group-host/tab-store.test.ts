@@ -5,7 +5,8 @@ import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { sessionOver } from "../pds/test-session.ts";
 import type { ActAsGroup } from "./as-group.ts";
-import { createTabStore, tabPolicy } from "./tab-store.ts";
+import { tabPolicy } from "./tab-policy.ts";
+import { createTabStore } from "./tab-store.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -44,7 +45,7 @@ function host(answer: (token: number, nsid: string, body: unknown) => Response =
     const token = ++tokens;
     const session = sessionOver(async ({ pathname }, init) => {
       const nsid = pathname.replace("/xrpc/", "");
-      const body = init.body instanceof Uint8Array ? init.body : (JSON.parse(init.body as string) as unknown);
+      const body = typeof init.body === "string" ? (JSON.parse(init.body) as unknown) : init.body;
       calls.push([token, nsid, body]);
       return answer(token, nsid, body);
     });
@@ -225,45 +226,20 @@ describe("a community tab as its admins edit it", () => {
     expect(await again.value.uploadPicture(GROUP, WEBP)).toEqual({ ok: false, failure: "failed" });
   });
 
-  test("a space made before pictures gets the tab's policy, then the writes go again with a new token", async () => {
-    const write = {
-      op: "create",
-      collection: IMAGE_COLLECTION,
-      rkey: "3jzfcijpj2z2b",
-      record: { image: BLOB },
-    } as const;
-    const { asGroup, calls } = host((token, nsid) =>
-      nsid === "com.atproto.space.applyWrites"
-        ? token === 1
-          ? Response.json({ error: "InsufficientScope" }, { status: 403 })
-          : Response.json({ results: [{ uri: `${SPACE}/${GROUP}/${IMAGE_COLLECTION}/3jzfcijpj2z2b`, cid: CID }] })
-        : Response.json({}),
-    );
-    const repo = await store(asGroup);
-    if (!repo.ok) throw new Error("expected a store");
-    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({
-      ok: true,
-      records: [{ rkey: "3jzfcijpj2z2b", cid: CID }],
-    });
-    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([
-      [1, "com.atproto.space.applyWrites"],
-      [1, "com.atproto.space.updateSpace"],
-      [2, "com.atproto.space.applyWrites"],
-    ]);
-    expect(calls[1]?.[2]).toEqual({ space: SPACE, policy: tabPolicy(GROUP, "public") });
-  });
-
-  test("a second refusal after the policy is put on is the save's failure, not a loop", async () => {
-    const { asGroup, calls } = host((_token, nsid) =>
+  const refusing = () =>
+    host((_token, nsid) =>
       nsid === "com.atproto.space.applyWrites"
         ? Response.json({ error: "InsufficientScope" }, { status: 403 })
         : Response.json({}),
     );
+  const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+
+  test("a save the space's policy refuses is the save's failure, and neither reads nor writes the policy", async () => {
+    const { asGroup, calls } = refusing();
     const repo = await store(asGroup);
     if (!repo.ok) throw new Error("expected a store");
-    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
-    expect(calls.filter(([, nsid]) => nsid === "com.atproto.space.updateSpace")).toHaveLength(1);
+    expect(calls.map(([token, nsid]) => [token, nsid])).toEqual([[1, "com.atproto.space.applyWrites"]]);
   });
 
   test("after a commit with no clear answer, a card it did not have before is not said to be missing", async () => {
@@ -278,12 +254,8 @@ describe("a community tab as its admins edit it", () => {
   test.each([
     ["nothing", null, 0, []],
     ["the space", null, 1, ["createSpace"]],
-    ["a refused write", {}, 1, ["applyWrites"]],
-    ["the policy", {}, 2, ["applyWrites", "updateSpace"]],
   ] as const)("a turn lost once %s was sent stops the save there", async (_when, cards, held, sent) => {
-    const { asGroup, calls } = host((_token, nsid) =>
-      nsid === "com.atproto.space.applyWrites" ? Response.json({}, { status: 403 }) : Response.json({ space: SPACE }),
-    );
+    const { asGroup, calls } = refusing();
     let asked = 0;
     const repo = await createTabStore({
       url: new URL("https://groups.unset.test"),
@@ -294,7 +266,6 @@ describe("a community tab as its admins edit it", () => {
       asGroup,
     })(ME, GROUP, "public");
     if (!repo.ok) throw new Error("expected a store");
-    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "pds_unreachable" });
     expect(calls.map(([, nsid]) => nsid.replace("com.atproto.space.", ""))).toEqual([...sent]);
   });

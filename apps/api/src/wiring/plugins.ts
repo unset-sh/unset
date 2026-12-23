@@ -69,7 +69,7 @@ export function wirePlugins(
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
   const plugins =
-    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined
+    config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
       ? undefined
       : createPlugins({
           catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
@@ -87,7 +87,7 @@ export function wirePlugins(
             return read?.ok !== true || read.value.blocked;
           },
           mayOpen: (owner) => publicPages.mayOpen(owner),
-          ...(pluginData === undefined ? {} : { data: pluginData }),
+          data: pluginData,
           // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
           serialize: (key, work) =>
             withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
@@ -190,7 +190,7 @@ export function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },

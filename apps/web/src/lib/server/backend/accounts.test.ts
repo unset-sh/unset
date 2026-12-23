@@ -248,6 +248,19 @@ describe("backend accounts", () => {
     }
   });
 
+  test("options_are_saved_to_the_installation_they_were_read_from", async () => {
+    const saved = over(204);
+    expect(await saved.accounts.savePluginSettings(TOKEN, "hello", "7", { digest: true }, deadline())).toEqual({
+      ok: true,
+    });
+    expect(saved.seen[0]?.body).toEqual({ version: "7", values: { digest: true } });
+    const refused = over(409, problem(409, "installation_changed")).accounts;
+    expect(await refused.savePluginSettings(TOKEN, "hello", "7", {}, deadline())).toEqual({
+      ok: false,
+      code: "plugins.settings_changed",
+    });
+  });
+
   test("chat_history_is_deleted_and_each_refusal_maps", async () => {
     const deleted = over(204);
     expect(await deleted.accounts.deleteChatHistory(TOKEN, deadline())).toEqual({ ok: true });

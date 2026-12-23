@@ -325,8 +325,10 @@ describe("no answer from the database", () => {
     const did = await member("public");
     const hurried = createPostgresAuthorizer({ pool, log, timeoutMs: 100 });
     lines.length = 0;
-    const blocked = admin(`BEGIN; LOCK TABLE app.profile_level IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(0.6); COMMIT`);
-    await Bun.sleep(150);
+    const blocked = admin(`BEGIN; LOCK TABLE app.profile_level IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(1.5); COMMIT`);
+    const locked =
+      "SELECT count(*) FROM pg_locks WHERE relation = 'app.profile_level'::regclass AND mode = 'AccessExclusiveLock' AND granted";
+    while ((await admin(locked)) !== "1") await Bun.sleep(10);
     const started = performance.now();
     expect(await hurried.may(VISITOR, "read", ownProfile(did))).toBe("unavailable");
     expect(performance.now() - started).toBeLessThan(400);

@@ -10,6 +10,7 @@ import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AuthorChanged,
+  InstallationChanged,
   InstallBody,
   InstallRefused,
   InvokeBody,
@@ -131,7 +132,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
-        return status(400, problem(400, "not_requested"));
+        if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
+        return status(503, problem(503, "authorization_unavailable"));
       },
     )
     .delete(
@@ -218,6 +220,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
             setting.kind === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting },
           ),
           values: { ...found.values },
+          version: found.version,
         };
       },
     )
@@ -236,20 +239,23 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           503: SettingsUnavailable,
           ...ALWAYS,
           400: SettingsRefused,
+          409: InstallationChanged,
         },
         detail: {
           summary: "Set the caller's options for an installed plugin",
           description:
             "Saves a value for each setting, each one the setting takes (`setting_invalid` otherwise); a setting left " +
-            "out goes back to its default. The plugin reads them with sh.unset.plugin.settings.read once granted.",
+            "out goes back to its default. `version` is the one the options were read with; once the installation is " +
+            "another it is `installation_changed`, and nothing is saved. The plugin reads them with sh.unset.plugin.settings.read once granted.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
-        const saved = await plugins.saveSettings(session.did, params.name, body.values);
+        const saved = await plugins.saveSettings(session.did, params.name, body.version, body.values);
         if (saved === "saved") return status(204, undefined);
         if (saved === "not_found") return status(404, problem(404, "not_found"));
+        if (saved === "changed") return status(409, problem(409, "installation_changed"));
         if (saved === "unavailable") return status(503, problem(503, "plugin_data_unavailable"));
         return status(400, problem(400, saved === "too_large" ? "settings_too_large" : "setting_invalid"));
       },

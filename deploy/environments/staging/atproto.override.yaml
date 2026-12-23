@@ -60,7 +60,8 @@ services:
       HOST_ADMINS: did:web:staging.unset.sh
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PDS_CRAWLERS: ""
-      RUST_LOG: info
+      # At `info` it logs each refused request with its reason, which can name a member.
+      RUST_LOG: warn
     # The groups' database, blobs and keys (host-secrets.json): back this volume up.
     volumes: [group-host-data:/data]
     networks: [groups, groups-egress]
@@ -123,6 +124,8 @@ services:
   plc-db:
     image: postgres:18@sha256:f5cbc081c25690710f3fc6f4c61a7565382bae01ca0d0f2028a53d7926b85a20
     restart: unless-stopped
+    # No row's key in the log, as ./postgres.override.yaml.
+    command: [postgres, -c, log_error_verbosity=terse, -c, "log_line_prefix=%m [%p] %e "]
     environment:
       POSTGRES_USER: plc
       POSTGRES_DB: plc
@@ -192,6 +195,8 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so enumerate every repo it hosts.
       TAP_FULL_NETWORK: "true"
+      # At `info` it logs the DID of each repo it reads (indigo cmd/tap/resyncer.go).
+      TAP_LOG_LEVEL: warn
       # A member's DID document names the server Tap fetches their repo from, and this image does not check the address.
       # So everything but the PDS beside it goes through Smokescreen, which refuses private addresses. Go reads these
       # (golang.org/x/net/http/httpproxy); it never sends loopback addresses to a proxy, where Tap's own API asks for

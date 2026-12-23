@@ -34,6 +34,8 @@ configMapGenerator:
       - TAP_COLLECTION_FILTERS=sh.unset.*
       # The relay is the one PDS, which has no listReposByCollection, so Tap lists every repo it hosts.
       - TAP_FULL_NETWORK=true
+      # At `info` it logs the DID of each repo it reads (indigo cmd/tap/resyncer.go).
+      - TAP_LOG_LEVEL=warn
       # Members' repos are fetched from the PDS by its public name, through the edge.
       - SSL_CERT_FILE=/run/secrets/edge-ca.crt
   - { name: handle-dns, literals: [HANDLE_DOMAIN=.k3s.unset.name, "PDS_URL=http://pds:2583"] }

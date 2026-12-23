@@ -23,6 +23,7 @@ export const SERVICES: Record<Service, ServiceInfo> = {
       "apps/api/src/app-tests/card-visibility.integration.test.ts",
       "apps/api/src/app-tests/chat-contact.integration.test.ts",
       "apps/api/src/app-tests/plugin-permissions.integration.test.ts",
+      "apps/api/src/app-tests/plugin-sdk.integration.test.ts",
       "apps/api/src/app-tests/profile-permissions.integration.test.ts",
       "apps/api/src/app-tests/profile-visibility.integration.test.ts",
       "apps/api/src/app-tests/security-email.integration.test.ts",

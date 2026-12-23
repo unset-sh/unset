@@ -23,7 +23,7 @@ call has 5 seconds in Core (6 in the runner) and 32 KiB, a run has `MAX_CALLS` c
 once.
 
 A write that has to wait its turn (stored values, bookmarks) is checked again when its turn comes, right before it is
-made. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
+made. A read is checked again once it has its value, right before that is handed over. A removal deletes in the same turn, so a write is either refused or deleted with the rest. A member whose erasure
 has begun has no installation to read, so no run starts for them and a running one is refused every call.
 
 A call past its 5 seconds is answered `unavailable`, and its work is told to stop: it begins no further step. A request
