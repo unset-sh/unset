@@ -125,6 +125,8 @@ describe.each([
         expect(await left(w)).toEqual(FRIEND_CONFLICT);
         await w.graph.reconcile(A);
         expect(listed(w, A, "friends")).toEqual([]);
+        // The request is still there for the member to answer again.
+        expect(await w.graph.inbox(A)).toMatchObject({ ok: true, value: { requests: [{ did: B }] } });
         expect(await w.graph.answer(A, B, true)).toEqual({ ok: true, value: undefined });
       }
       expect(await left(w)).toEqual([]);
@@ -132,6 +134,14 @@ describe.each([
       expect(listed(w, A, "friends")).toEqual([B]);
       if (writes < at) break;
     }
+  });
+
+  test("an approval that the graph job finishes by itself is not asked for again", async () => {
+    const w = world(true, portable);
+    await w.graph.ask(B, A, "friend");
+    w.ports.members.add = () => Promise.resolve(AWAY);
+    expect((await createGraph(w.ports).answer(A, B, true)).ok).toBe(false);
+    expect(await createGraph(w.ports).inbox(A)).toMatchObject({ ok: true, value: { requests: [] } });
   });
 
   test("a follow that fails leaves what its end waits for, and one that works is over with it", async () => {
