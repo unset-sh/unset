@@ -6,6 +6,7 @@ import { type Closing, type Ended, type Seen, TO_TELL } from "./contracts.ts";
 import {
   blockEnded,
   closedAudiences,
+  CONFLICT,
   DONE,
   type Finished,
   followEndedBy,
@@ -120,6 +121,11 @@ export function createFollows({
     }
     const refused = (failure: Failure) =>
       made === undefined ? fail(theirs(failure)) : undo(me, other, made, theirs(failure));
+    // Anyone else is answered by whether that list could be reached, and so is someone it stays closed to.
+    if (blocked.value) {
+      const reached = await members.list(other, FOLLOWERS);
+      if (!reached.ok) return refused(reached.failure);
+    }
     // Following already, there is nothing to add that something ended meanwhile would have to take back.
     const there = made !== undefined || blocked.value ? undefined : await members.list(other, FOLLOWERS);
     let told: (() => Promise<unknown>) | undefined;
@@ -270,7 +276,7 @@ export function createFollows({
     const { actor: me, other, askedAt, version, attempt } = ended;
     const conflict = async () => {
       await endings.update(ended, { state: "conflict", attempt: null });
-      return STANDS;
+      return CONFLICT;
     };
     // A follow that is still on its way is refused from here on, so none comes after this found nothing to end.
     const settled = await own.refuseLate(me);

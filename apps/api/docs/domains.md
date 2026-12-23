@@ -643,6 +643,18 @@ Removing switches the plugin off in the
 record, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
 installed but off, and removing again finishes the job.
 
+## Following, friends and blocks
+
+- When a member ends a friendship, takes back a request or an approval, or removes someone, that person comes off the
+  member's list, whatever their own records say. Their ids and dates decide nothing about it.
+- Only a newer record of the member's own is left standing, for example a friendship made again in another app. The person
+  is off the list all the same, the answer says `waiting`, and visits try again until the member chooses.
+- Someone who is blocked gets the answers they would get if they had only been taken off the followers. The member's
+  setting for friend requests and a server that is away count for them as for anyone else.
+
+How it is recorded is in [libs.md](libs.md#what-a-member-ended), and what the records mean in
+[friendship.md](../../../docs/protocol/friendship.md).
+
 ## Chat accounts and the door
 
 A member's Matrix user is an opaque random localpart, never derived from the DID or handle, so a Synapse key query

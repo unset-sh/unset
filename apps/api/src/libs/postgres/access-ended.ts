@@ -30,11 +30,8 @@ const endedOf = ({ askedAt, record, ...row }: Row): Ended => ({
 /** A stale admission has an ending's columns, and only its action and the two people mean anything. */
 const closingOf = (row: Row): Closing => endedOf(row);
 
-/** `record` as it is kept; another app may write a time or an id of any length, and then only its time counts. */
-const recordText = (seen: Seen | undefined): string | null => {
-  const text = seen === undefined ? null : JSON.stringify(seen);
-  return text !== null && text.length <= 512 ? text : null;
-};
+/** `record` as it is kept. It always fits (modules/graph/ended.ts `seenOf`): one left out would count as not read. */
+const recordText = (seen: Seen | undefined): string | null => (seen === undefined ? null : JSON.stringify(seen));
 
 const ADMIT = {
   "sh.unset.space.followers": "admit_followers",
