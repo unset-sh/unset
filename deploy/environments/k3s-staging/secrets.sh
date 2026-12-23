@@ -83,11 +83,13 @@ for name in better_auth_secret space_notify_key rate_limit_key tap_admin_passwor
   create "$name" random
 done
 for name in pds_plc_rotation_key ozone_signing_key service_signing_key; do create "$name" k256; done
+# Without it no backup can be read. Keep it outside the cluster too (README, Restore from the backup).
+create backup_password random
 create seal_keyring keyring
 mail_url() { printf 'smtp://api:%s@mailpit:1025' "$(random)"; }
 create mail_smtp_url mail_url
 create atproto_oauth_keyset oauth_keyset
-for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api; do
+for name in rustfs plugin_packages_reader plugin_packages_publisher plugin_data_api rustfs_backup backup_writer; do
   create "${name}_access_key" access_key
   create "${name}_secret_key" random
 done
@@ -151,6 +153,10 @@ give unset rustfs rustfs_access_key rustfs_secret_key
 give unset plugin-store-account rustfs_access_key rustfs_secret_key plugin_packages_reader_access_key \
   plugin_packages_reader_secret_key plugin_packages_publisher_access_key plugin_packages_publisher_secret_key \
   plugin_data_api_access_key plugin_data_api_secret_key
+give unset rustfs-backup rustfs_backup_access_key rustfs_backup_secret_key
+give unset backup-store-account rustfs_backup_access_key rustfs_backup_secret_key backup_writer_access_key backup_writer_secret_key
+give unset backup backup_writer_access_key backup_writer_secret_key backup_password
+give unset backup-databases data-ca.crt pg_migrator_password pg_plc_password pg_ozone_password
 give unset plugin-hello plugin_packages_publisher_access_key plugin_packages_publisher_secret_key
 # While OpenFGA is still here, so may be API copies that read these two as they start.
 earlier=""

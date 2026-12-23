@@ -205,6 +205,13 @@ phase config
 phase data
 k wait --for=condition=Ready cluster.postgresql.cnpg.io/postgres cluster.postgresql.cnpg.io/plc-db cluster.postgresql.cnpg.io/ozone-db --timeout=900s
 rolled_out deployment/valkey statefulset/valkey-queue statefulset/rustfs deployment/mailpit
+# A release from before the backup leaves it as it is, and has no health answer that `attention` can ask.
+if grep -q "name: rustfs-backup$" "$tree/app.yaml"; then
+  rolled_out statefulset/rustfs-backup
+  job backup-store
+else
+  k delete cronjob/attention --ignore-not-found
+fi
 
 phase identity
 rolled_out deployment/plc statefulset/pds deployment/handle-dns

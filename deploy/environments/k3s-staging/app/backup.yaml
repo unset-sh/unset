@@ -1,0 +1,566 @@
+# The backup (../backup/, README): a store of its own, a second RustFS as Compose has it (../../staging/backup), and one
+# CronJob for each target. The PDS, the group host and RustFS may each stand on another node, and a volume opens on one
+# node only, so each is saved by a pod beside it. Kubernetes cannot pause them: ../backup/copy-sqlite.ts says how their
+# databases are copied meanwhile. `RESTIC_REPOSITORY` (backup.env) says where the copies go. A run that fails stays as a
+# failed Job. deploy.sh runs the Job `backup-store` before the first of them.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs-backup
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  selector: { app: rustfs-backup }
+  ports: [{ port: 9000 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rustfs-backup
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  replicas: 1
+  serviceName: rustfs-backup
+  selector: { matchLabels: { app: rustfs-backup } }
+  template:
+    metadata:
+      labels: { app: rustfs-backup }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          env:
+            - { name: RUSTFS_ACCESS_KEY_FILE, value: /run/secrets/rustfs_backup_access_key }
+            - { name: RUSTFS_SECRET_KEY_FILE, value: /run/secrets/rustfs_backup_secret_key }
+            - { name: RUSTFS_ADDRESS, value: ":9000" }
+            - { name: RUSTFS_REGION, value: us-east-1 }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - { name: RUSTFS_CHECK_UPDATE, value: "false" }
+            - { name: RUSTFS_WEBDAV_ENABLE, value: "false" }
+            - { name: RUSTFS_FTP_ENABLE, value: "false" }
+            - { name: RUSTFS_FTPS_ENABLE, value: "false" }
+            - { name: RUSTFS_SFTP_ENABLE, value: "false" }
+            - { name: RUSTFS_KEYSTONE_ENABLE, value: "false" }
+            - { name: RUSTFS_OBS_LOG_DIRECTORY, value: "" }
+            - { name: RUSTFS_VOLUMES, value: /data }
+            - { name: RUSTFS_BOOTSTRAP_ENDPOINT, value: "http://127.0.0.1:9000" }
+            - { name: RUSTFS_BUCKET, value: unset-backups }
+          ports: [{ containerPort: 9000 }]
+          readinessProbe: { exec: { command: [/bin/sh, /etc/rustfs-files/healthcheck.sh] }, timeoutSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 9000 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: 500m, memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: files, mountPath: /etc/rustfs-files, readOnly: true }
+            - { name: store, mountPath: /etc/rustfs/bootstrap/buckets.json, subPath: buckets.json, readOnly: true }
+            - {
+                name: files,
+                mountPath: /etc/rustfs/bootstrap/public-access-block.json,
+                subPath: public-access-block.json,
+                readOnly: true,
+              }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: rustfs-backup, defaultMode: 0440 } }
+        - { name: files, configMap: { name: rustfs-files } }
+        - { name: store, configMap: { name: backup-store-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 5Gi } } }
+---
+# The key the backups write with, which reaches this one bucket, and an encrypted repository where there is none.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: backup-store
+  namespace: unset
+  labels: { unset.sh/phase: backup-store }
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels: { app: backup-store }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          fsGroupChangePolicy: OnRootMismatch,
+          seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+        }
+      initContainers:
+        - name: account
+          image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /etc/unset-backup/account.sh]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 128Mi } }
+          volumeMounts:
+            - { name: account, mountPath: /run/secrets, readOnly: true }
+            - { name: store, mountPath: /etc/unset-backup, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      containers:
+        - name: repository
+          image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /backup/restic.sh, once]
+          envFrom: [{ configMapRef: { name: backup } }]
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+          volumeMounts:
+            - { name: scripts, mountPath: /backup, readOnly: true }
+            - { name: keys, mountPath: /run/secrets, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: account, secret: { secretName: backup-store-account, defaultMode: 0440 } }
+        - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+        - { name: store, configMap: { name: backup-store-files } }
+        - { name: scripts, configMap: { name: backup-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-databases
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: backup-databases }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              fsGroup: 65532,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          initContainers:
+            - name: dump
+              image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/bash, /backup/dump.sh]
+              envFrom: [{ configMapRef: { name: postgres-client } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: databases, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: dumps, mountPath: /data/dumps }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", databases, /data/dumps]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: dumps, mountPath: /data/dumps, readOnly: true }
+          volumes:
+            - { name: databases, secret: { secretName: backup-databases, defaultMode: 0440 } }
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: dumps, emptyDir: { sizeLimit: 4Gi } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-pds
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: backup-pds }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: pds } } }
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              fsGroup: 65532,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          initContainers:
+            - name: copy
+              image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [bun, "--no-env-file", /backup/copy-sqlite.ts, /volume, /copies]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: volume, mountPath: /volume }
+                - { name: copies, mountPath: /copies }
+                - { name: tmp, mountPath: /tmp }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command:
+                [
+                  /bin/sh,
+                  /backup/restic.sh,
+                  backup,
+                  "--host",
+                  unset-k3s,
+                  "--tag",
+                  pds,
+                  "--exclude=/data/pds/**/*.sqlite",
+                  "--exclude=/data/pds/**/*.sqlite-wal",
+                  "--exclude=/data/pds/**/*.sqlite-shm",
+                  "--exclude=/data/pds/**/*.sqlite-journal",
+                  "--exclude=/data/pds/**/*.db",
+                  "--exclude=/data/pds/**/*.db-wal",
+                  "--exclude=/data/pds/**/*.db-shm",
+                  "--exclude=/data/pds/**/*.db-journal",
+                  /data/pds,
+                  /data/sqlite/pds,
+                ]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: volume, mountPath: /data/pds, readOnly: true }
+                - { name: copies, mountPath: /data/sqlite/pds, readOnly: true }
+          volumes:
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: volume, persistentVolumeClaim: { claimName: data-pds-0 } }
+            - { name: copies, emptyDir: { sizeLimit: 4Gi } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-group-host
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: backup-group-host }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: group-host } } }
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              fsGroup: 65532,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          initContainers:
+            - name: copy
+              image: oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [bun, "--no-env-file", /backup/copy-sqlite.ts, /volume, /copies]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: volume, mountPath: /volume }
+                - { name: copies, mountPath: /copies }
+                - { name: tmp, mountPath: /tmp }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command:
+                [
+                  /bin/sh,
+                  /backup/restic.sh,
+                  backup,
+                  "--host",
+                  unset-k3s,
+                  "--tag",
+                  group-host,
+                  "--exclude=/data/group-host/**/*.sqlite",
+                  "--exclude=/data/group-host/**/*.sqlite-wal",
+                  "--exclude=/data/group-host/**/*.sqlite-shm",
+                  "--exclude=/data/group-host/**/*.sqlite-journal",
+                  "--exclude=/data/group-host/**/*.db",
+                  "--exclude=/data/group-host/**/*.db-wal",
+                  "--exclude=/data/group-host/**/*.db-shm",
+                  "--exclude=/data/group-host/**/*.db-journal",
+                  /data/group-host,
+                  /data/sqlite/group-host,
+                ]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: volume, mountPath: /data/group-host, readOnly: true }
+                - { name: copies, mountPath: /data/sqlite/group-host, readOnly: true }
+          volumes:
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: volume, persistentVolumeClaim: { claimName: data-group-host-0 } }
+            - { name: copies, emptyDir: { sizeLimit: 4Gi } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+# RustFS writes an object beside its place and then moves it there, so its files are saved as they stand.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-rustfs
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "0 3 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: backup-rustfs }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          affinity:
+            podAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                - { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: rustfs } } }
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 10001,
+              runAsGroup: 10001,
+              fsGroup: 10001,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", rustfs, /data/rustfs]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: volume, mountPath: /data/rustfs, readOnly: true }
+          volumes:
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: volume, persistentVolumeClaim: { claimName: data-rustfs-0 } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-prune
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "30 4 * * *"
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 3600
+      template:
+        metadata:
+          labels: { app: backup-prune }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              fsGroup: 65532,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/sh, /backup/prune.sh]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }
+---
+# Off until Alex decides (README, Accounts deleted after the backup). It can be run by hand all the same.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: backup-deletions
+  namespace: unset
+  labels: { unset.sh/phase: app }
+spec:
+  schedule: "15 * * * *"
+  timeZone: Etc/UTC
+  suspend: true
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 3
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels: { app: backup-deletions }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            {
+              runAsNonRoot: true,
+              runAsUser: 65532,
+              runAsGroup: 65532,
+              fsGroup: 65532,
+              fsGroupChangePolicy: OnRootMismatch,
+              seccompProfile: { type: RuntimeDefault },
+              sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
+            }
+          initContainers:
+            - name: list
+              image: ghcr.io/cloudnative-pg/postgresql:18-standard-trixie@sha256:098d55e73d851849dc7eb0cc4d7f2c93c33c57696bcccccedbde746641e21b54
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/bash, /backup/deletions.sh]
+              envFrom: [{ configMapRef: { name: postgres-client } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: databases, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: list, mountPath: /data/deletions }
+          containers:
+            - name: restic
+              image: restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a
+              securityContext:
+                { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+              command: [/bin/sh, /backup/restic.sh, backup, "--host", unset-k3s, "--tag", deletions, /data/deletions]
+              envFrom: [{ configMapRef: { name: backup } }]
+              resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: "1", memory: 512Mi } }
+              volumeMounts:
+                - { name: scripts, mountPath: /backup, readOnly: true }
+                - { name: keys, mountPath: /run/secrets, readOnly: true }
+                - { name: tmp, mountPath: /tmp }
+                - { name: list, mountPath: /data/deletions, readOnly: true }
+          volumes:
+            - { name: databases, secret: { secretName: backup-databases, defaultMode: 0440 } }
+            - { name: keys, secret: { secretName: backup, defaultMode: 0440 } }
+            - { name: scripts, configMap: { name: backup-files } }
+            - { name: list, emptyDir: { sizeLimit: 64Mi } }
+            - { name: tmp, emptyDir: { sizeLimit: 256Mi } }

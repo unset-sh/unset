@@ -17,7 +17,10 @@ private infrastructure repositories.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No communities.** The group host runs, but it reads members' PDSs and the site at public addresses only. The API is not
   told of it until [the names have some](#before-the-names-are-public).
-- **No backup outside the cluster.** Losing the cluster loses its data.
+- **No backup outside the cluster.** The [nightly backup](#the-backup) stays on a volume in the same cluster. It helps
+  after a mistake, a bad upgrade or a damaged database. **It does not help when the cluster is lost: then its data and the
+  backup are both gone.** Where a copy outside goes is Alex's decision.
+- **Nobody is told when something is wrong.** A check that fails stays in the cluster [to be seen](#look-for-what-needs-someone).
 - **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
 
 ## What runs where
@@ -127,6 +130,8 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `deploy.sh`                                   | Applies everything in dependency order; the migration finishes before the API starts               |
 | `compare-openfga.sh`                          | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                       |
 | `mail/`, `mail-relay.ts`                      | Mail to the outside: added to `app/` only while its Secret exists                                  |
+| `backup/`, `app/backup.yaml`                  | [The backup](#the-backup): what is saved each night, and how it is put back                        |
+| `app/attention.yaml`                          | Asks every ten minutes whether [somebody has to act](#look-for-what-needs-someone)                 |
 | `cluster.sh`, `release.sh`                    | Shared: the one cluster the scripts may touch, and what a complete release is                      |
 | `network-test.sh`, `network-control.yaml`     | Shows from the running pods which paths are open and which are refused; `paths.sh` does the asking |
 | `public-egress.yaml`, `public-egress-test.sh` | Not applied: a way to the internet for four services, and the check of it                          |
@@ -263,6 +268,81 @@ engine may refuse this address. It also sends the one picture on staging's list 
 a report as a member and as a visitor, and asks Ozone whether each arrived. Of the group host it checks only that it answers.
 It leaves the member, a second account and three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
+
+### Look for what needs someone
+
+```sh
+./cluster.sh kubectl -n unset get cronjobs -o custom-columns=NAME:.metadata.name,LAST:.status.lastScheduleTime,LAST_GOOD:.status.lastSuccessfulTime
+./cluster.sh kubectl -n unset get jobs --field-selector status.successful=0
+```
+
+`attention` asks each copy of the API and the indexer, every ten minutes, whether somebody has to act
+([the signs](../staging/README.md#health-metrics-and-alerts)). When a sign lasts over three minutes the Job fails, and
+`./cluster.sh kubectl -n unset logs job/<name>` says which. The last three failed Jobs of each kind stay, so an old one can
+be there after all is well again: compare `LAST_GOOD` with `LAST`. It does not cover how many records wait for the
+indexer, the certificates of web and the image worker, or the backup, whose own Jobs show here.
+
+## The backup
+
+Each night at 03:00 UTC, with the images and rules of [Compose's backup](../staging/backup/README.md): restic, encrypted,
+into a store of its own, 7 daily and 4 weekly snapshots of each target, and a check of the store at 04:30.
+
+| Saved                                      | Holds                                                               |
+| ------------------------------------------ | ------------------------------------------------------------------- |
+| `backup-databases`                         | the app's Postgres with its roles, the PLC directory's and Ozone's  |
+| `backup-pds`                               | accounts, repositories, their signing keys and pictures             |
+| `backup-group-host`                        | the communities' repositories, pictures and signing keys            |
+| `backup-rustfs`                            | plugin packages and what plugins stored                             |
+| Not saved: Tap, the queue Valkey, registry | read again from the PDS, short-lived, and built again from a commit |
+| **Not saved: the Secret `material`**       | the keys below, which must be kept outside the cluster by a person  |
+
+**Without `material` (namespace `unset-keys`) a backup is of little use on another cluster.** `backup_password` opens the
+backup itself. `seal_keyring` opens the members' stored sign-ins, `pds_plc_rotation_key` changes the accounts' identities, and
+`ozone_signing_key` and `service_signing_key` are who the services are. The backup does not hold them, so that a copy of
+it alone opens nothing.
+
+Compose pauses the containers while it copies. Kubernetes cannot, so each SQLite file is copied in one read
+transaction while its service runs, and pictures are saved after the databases that name them. Each database is whole,
+but the targets are not of one moment: a restore can show a post in one that another has not heard of.
+
+**Where it goes** is the one setting `RESTIC_REPOSITORY` in `app/backup.env`. For a store outside: put its address there and
+its key into `material` as `backup_writer_access_key` and `backup_writer_secret_key`, and give the pods `backup`,
+`backup-databases` and `backup-deletions` a way to it in `app/network.yaml`, which has none.
+
+Run one by hand with `./cluster.sh kubectl -n unset create job <name> --from=cronjob/backup-pds`.
+
+### Accounts deleted after the backup
+
+A restore brings back who was deleted after it was made. `backup-deletions` saves the list of accounts deleted in the
+last six weeks: their DIDs and nothing else. A restore takes the newest list and queues each of them for deletion again before the API
+starts; until that is done nobody can sign in to them. **The hourly run is off (`suspend: true`) until Alex decides.** While it is off, run it
+once by hand before a restore, for as long as the database still answers. A deletion after the last list comes back.
+
+Single things a member deleted, such as a post, a picture or what a plugin stored, come back too, and nothing deletes them again.
+
+### Restore from the backup
+
+It drops everything written since the backup, so it needs Alex's decision. `backup/restore.yaml` has one Job for each
+target. Each stops when its database or volume already holds something, so nothing is written over.
+
+1. Save the list of deleted accounts, if the database answers: `create job last-list --from=cronjob/backup-deletions`.
+2. Stop what writes: set `suspend: true` on the backup's CronJobs, and scale the API, web, the indexer, Ozone, the PLC
+   server, the PDS, the group host and RustFS to 0, as far as they use what you restore.
+3. Make room. For the app's Postgres, [a new database](#start-a-new-database) beside the old one: steps 1 and 2 there. For the
+   PLC directory, Ozone and a volume the name is fixed, so an empty one takes the place of the old: that deletes the old
+   data for good. Copy it first if there is any doubt.
+4. Name that database, and the day if it is not the newest you want:
+   `create configmap restore --from-literal=database=<name> --from-literal=day=2026-12-24`.
+5. `./restore.sh databases pds > local/restore.yaml`, with the targets you want, and apply that file. It fills in the
+   names of what is deployed. Wait for the Jobs, and read their logs. After the databases every plugin is off until it is
+   [approved again](#approve-a-plugin-or-switch-it-off), because the backup may hold an approval withdrawn since.
+6. Delete what that file made: its network rules open the databases to these Jobs.
+7. Run `deploy.sh`. Its migration sets the passwords and lets the services in, and it starts what you stopped. Then set
+   `suspend` back.
+8. Tap keeps what it had confirmed to the old database. Delete its volume, so that it reads the PDS again.
+
+`bun test --timeout 600000 ./scripts/k3s-backup.check.ts`, from the repository root, tries it all in Docker with
+made-up members and a PDS that goes on writing. Run it after a change to the backup.
 
 ## Open it
 
@@ -444,7 +524,7 @@ While the PDS is away nobody can sign in. While the queue is away the site works
 **What is lost.** With one node: nothing that was written, as long as the other two are healthy. The cache Valkey and
 Mailpit's mail live in memory and always start empty. With two nodes, the cluster itself stops. Every volume has the
 reclaim policy `Delete`: removing a claim, the namespace or the CloudNativePG `Cluster` removes the data and all its
-copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
+copies, the backup's volume among them. Copies are no backup, and [the one there is](#the-backup) is in this cluster too.
 
 ## Recover
 
@@ -528,8 +608,8 @@ the same gaps the other way round.
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
 version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
-the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
-restore has not.
+the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here. What a restore was
+tried with is under [the backup](#the-backup).
 
 An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:

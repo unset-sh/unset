@@ -1,0 +1,544 @@
+// The cluster's backup, tried whole on this machine: made-up members in the databases and on a real PDS that keeps
+// writing, saved by the scripts of deploy/environments/k3s-staging/backup in the images the cluster runs them in, and
+// restored from the store alone. Not part of `bun run test`, since it needs Docker and those images:
+//   bun test --timeout 600000 ./scripts/k3s-backup.check.ts
+// Set BACKUP_CHECK_NAME to name its containers and volumes; it removes those at the end and no others.
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { $ } from "bun";
+import { runCommand } from "../packages/db/src/migrate-cli.ts";
+import { createMigrateLogger } from "../packages/db/src/migrate-log.ts";
+import { MIGRATIONS } from "../packages/db/src/migrate.ts";
+import { eraseRows } from "../apps/api/src/libs/postgres/test-erasure.ts";
+import { createPool } from "../apps/api/src/libs/postgres/pool.ts";
+import { docker, imageOf, startDirectory } from "../apps/api/src/wiring/test-real-pds.ts";
+
+const root = new URL("..", import.meta.url).pathname;
+const scripts = `${root}deploy/environments/k3s-staging/backup`;
+const staging = `${root}deploy/environments/staging/backup`;
+const name = process.env.BACKUP_CHECK_NAME ?? `unset-backup-${randomBytes(3).toString("hex")}`;
+const common = await Bun.file(`${staging}/common.sh`).text();
+const image = (key: string) => new RegExp(`^${key}_IMAGE=(.+)$`, "m").exec(common)?.[1] ?? "";
+const RESTIC = image("RESTIC");
+const POSTGRES = image("POSTGRES");
+const BUN = image("BUN");
+const store = Bun.YAML.parse(await Bun.file(`${staging}/compose.yaml`).text()) as {
+  services: Record<string, { image: string }>;
+};
+const RUSTFS = store.services["backup-account"]?.image ?? "";
+
+const containers = new Set<string>();
+const volumes = new Set<string>();
+const took: string[] = [];
+const local = mkdtempSync(join(tmpdir(), "unset-backup-"));
+const ALICE = `did:plc:${"a".repeat(24)}`;
+const BOB = `did:plc:${"b".repeat(24)}`;
+/** Deleted before the backup, so the backup says so itself. */
+const CARA = `did:plc:${"c".repeat(24)}`;
+const random = () => randomBytes(32).toString("hex");
+const PASSWORDS = { migrator: random(), plc: random(), ozone: random(), backend: random() };
+
+async function timed<T>(what: string, work: () => Promise<T>): Promise<T> {
+  const from = performance.now();
+  const result = await work();
+  took.push(`${what}: ${((performance.now() - from) / 1000).toFixed(1)} s`);
+  return result;
+}
+const volume = async (what: string) => {
+  volumes.add(`${name}-${what}`);
+  return await docker(["volume", "create", `${name}-${what}`]);
+};
+/** Puts files into a volume, through stdin, so that no secret is on a command line. */
+async function fill(into: string, files: Record<string, string>) {
+  for (const [file, text] of Object.entries(files))
+    await docker(
+      ["run", "--rm", "-i", "-v", `${into}:/to`, "--entrypoint", "sh", POSTGRES, "-c", `cat > /to/${file}`],
+      text,
+    );
+}
+const start = async (what: string, args: string[]) => {
+  containers.add(`${name}-${what}`);
+  await docker(["run", "--detach", "--name", `${name}-${what}`, ...args]);
+};
+const addressOf = (what: string) =>
+  docker(["inspect", `${name}-${what}`, "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}"]);
+const portOf = async (what: string, port: number) =>
+  Number((await docker(["port", `${name}-${what}`, String(port)])).split("\n")[0]?.split(":").at(-1));
+async function until(what: string, ready: () => Promise<unknown>) {
+  for (const end = performance.now() + 60_000; performance.now() < end; await Bun.sleep(250))
+    if (await ready().catch(() => false)) return;
+  throw new Error(`${what} did not start`);
+}
+
+/** A server as the operator makes one from the manifest, with the other two databases on it. */
+async function startPostgres(what: string) {
+  const cluster = Bun.YAML.parse(await Bun.file(`${root}deploy/services/postgres/kubernetes.yaml`).text()) as {
+    spec: { bootstrap: { initdb: { postInitTemplateSQL: string[]; postInitApplicationSQL: string[] } } };
+  };
+  const { postInitTemplateSQL, postInitApplicationSQL } = cluster.spec.bootstrap.initdb;
+  await start(what, [
+    ...[
+      "-e",
+      "POSTGRES_HOST_AUTH_METHOD=scram-sha-256",
+      "-e",
+      "POSTGRES_PASSWORD_FILE=/run/secrets/pg_migrator_password",
+    ],
+    ...["-v", `${name}-keys:/run/secrets:ro`, "-p", "127.0.0.1:0:5432", POSTGRES],
+  ]);
+  const su = (database: string, sql: string) =>
+    docker(
+      [
+        "exec",
+        "-i",
+        `${name}-${what}`,
+        "psql",
+        "-X",
+        "-q",
+        "-At",
+        "-v",
+        "ON_ERROR_STOP=1",
+        "-U",
+        "postgres",
+        "-d",
+        database,
+      ],
+      sql,
+    );
+  await until(
+    what,
+    async () =>
+      (await docker(["logs", `${name}-${what}`])).length >= 0 &&
+      su("postgres", "SELECT 1")
+        .then(() => docker(["exec", `${name}-${what}`, "pg_isready", "-q", "-h", "127.0.0.1"]))
+        .then(() => true),
+  );
+  await docker([
+    "exec",
+    `${name}-${what}`,
+    "sh",
+    "-c",
+    "cp /run/secrets/tls.key /run/secrets/tls.crt /var/lib/postgresql/ && chown postgres /var/lib/postgresql/tls.* && chmod 600 /var/lib/postgresql/tls.key",
+  ]);
+  await su("postgres", `ALTER SYSTEM SET ssl_cert_file = '/var/lib/postgresql/tls.crt'; `);
+  await su("postgres", `ALTER SYSTEM SET ssl_key_file = '/var/lib/postgresql/tls.key'; `);
+  await su("postgres", `ALTER SYSTEM SET ssl = on; `);
+  await su("postgres", "SELECT pg_reload_conf()");
+  // stderr is where it logs, and SHOW ssl says "on" also when the certificate could not be loaded.
+  const logged = await $`docker logs ${name}-${what}`.quiet();
+  if (/could not load|not reloaded|SSL error/.test(logged.stderr.toString()))
+    throw new Error(logged.stderr.toString().slice(-1500));
+  for (const role of ["migrator", "plc", "ozone"] as const)
+    await su("postgres", `CREATE ROLE ${role} LOGIN PASSWORD '${PASSWORDS[role]}'`);
+  await su("template1", postInitTemplateSQL.join(";\n"));
+  await su("postgres", "CREATE DATABASE unset OWNER migrator TEMPLATE template1");
+  await su("unset", postInitApplicationSQL.join(";\n"));
+  for (const each of ["plc", "ozone"]) await su("postgres", `CREATE DATABASE ${each} OWNER ${each}`);
+  const port = await portOf(what, 5432);
+  const connection = { hostname: "127.0.0.1", port, database: "unset", tls: false } as const;
+  return {
+    su,
+    connection,
+    migrate: async () => {
+      const code = await runCommand({
+        connection: { ...connection, username: "migrator", password: PASSWORDS.migrator },
+        ...MIGRATIONS,
+        checkQueryFiles: false,
+        log: createMigrateLogger({ service: "migrate", commit: "a".repeat(40), env: "test" }),
+        passwordsDir: local,
+      });
+      expect(code).toBe(0);
+    },
+    /** Every right and role, to compare the restored server with the first. */
+    rights: () =>
+      su(
+        "unset",
+        `SELECT 'relation', c.oid::regclass::text, nullif(relacl, acldefault(CASE relkind WHEN 'S' THEN 's' ELSE 'r' END::"char", relowner))::text FROM pg_class c WHERE relnamespace::regnamespace::text !~ '^(pg_|inf)'
+         UNION ALL SELECT 'function', oid::regprocedure::text, proacl::text FROM pg_proc WHERE proacl IS NOT NULL
+         UNION ALL SELECT 'schema', nspname, nspacl::text FROM pg_namespace WHERE nspname !~ '^(pg_|inf)'
+         UNION ALL SELECT 'default', defaclobjtype::text, defaclacl::text FROM pg_default_acl
+         UNION ALL SELECT 'column', attrelid::regclass || '.' || attname, attacl::text FROM pg_attribute WHERE attacl IS NOT NULL
+         UNION ALL SELECT 'database', datname, datacl::text FROM pg_database WHERE datname = 'unset'
+         UNION ALL SELECT 'role', rolname, concat(rolcanlogin, rolsuper, rolcreaterole, rolcreatedb, rolbypassrls, rolconnlimit, rolconfig::text) FROM pg_roles
+          WHERE rolname !~ '^(pg_|postgres|migrator)' ORDER BY 1, 2`,
+      ),
+  };
+}
+
+/** One of the pods' containers: a script of the backup, with the volumes it has there. */
+async function pod(postgresAt: string, of: string, mounts: string[], command: string[], env: string[] = []) {
+  return await docker([
+    ...[
+      "run",
+      "--rm",
+      "--read-only",
+      "--tmpfs",
+      "/tmp",
+      "-v",
+      `${scripts}:/backup:ro`,
+      "-v",
+      `${name}-keys:/run/secrets:ro`,
+    ],
+    ...["postgres-rw", "plc-db-rw", "ozone-db-rw"].flatMap((host) => ["--add-host", `${host}:${postgresAt}`]),
+    ...["--add-host", `rustfs-backup:${await addressOf("store")}`],
+    ...["-e", "PG_HOST=postgres-rw", "-e", "PG_DATABASE=unset"],
+    ...["-e", "RESTIC_REPOSITORY=s3:http://rustfs-backup:9000/unset-backups"],
+    ...env.flatMap((each) => ["-e", each]),
+    ...mounts.flatMap((each) => ["-v", `${name}-${each}`]),
+    ...["--entrypoint", command[0] ?? "", of, ...command.slice(1)],
+  ]);
+}
+const sh = (script: string, ...args: string[]) => ["/bin/sh", `/backup/${script}`, ...args];
+const bash = (script: string, ...args: string[]) => ["/bin/bash", `/backup/${script}`, ...args];
+const save = (tag: string, ...paths: string[]) =>
+  sh("restic.sh", "backup", "--host", "unset-k3s", "--tag", tag, ...paths);
+/** As app/backup.yaml has it: the copies have the databases, and the volume everything else. */
+const NO_DATABASES = [".sqlite", ".db"].flatMap((end) =>
+  ["", "-wal", "-shm", "-journal"].flatMap((beside) => ["--exclude", `/data/pds/**/*${end}${beside}`]),
+);
+
+let directory: Awaited<ReturnType<typeof startDirectory>>;
+let first: Awaited<ReturnType<typeof startPostgres>>;
+let second: Awaited<ReturnType<typeof startPostgres>>;
+
+const PDS_SECRETS = {
+  PDS_JWT_SECRET: random(),
+  PDS_ADMIN_PASSWORD: random(),
+  PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX: `7f${randomBytes(31).toString("hex")}`,
+};
+async function startPds(what: string, data: string) {
+  const settings = {
+    PDS_HOSTNAME: "pds.test",
+    PDS_SERVICE_HANDLE_DOMAINS: ".pds.test",
+    PDS_PORT: "2583",
+    PDS_DATA_DIRECTORY: "/home/node",
+    PDS_BLOBSTORE_DISK_LOCATION: "/home/node/blocks",
+    PDS_DID_PLC_URL: `http://host.docker.internal:${directory.port}`,
+    PDS_DEV_MODE: "true",
+    PDS_INVITE_REQUIRED: "false",
+    PDS_RATE_LIMITS_ENABLED: "false",
+    PDS_CRAWLERS: "",
+    ...PDS_SECRETS,
+  };
+  containers.add(`${name}-${what}`);
+  await docker(
+    [
+      "run",
+      "--detach",
+      "--name",
+      `${name}-${what}`,
+      "-p",
+      "127.0.0.1:0:2583",
+      "-v",
+      `${data}:/home/node`,
+      "--add-host",
+      "host.docker.internal:host-gateway",
+      "--env-file",
+      "/dev/stdin",
+      await imageOf("pds"),
+    ],
+    Object.entries(settings)
+      .map(([key, value]) => `${key}=${value}\n`)
+      .join(""),
+  );
+  const at = `http://127.0.0.1:${await portOf(what, 2583)}/xrpc`;
+  await until(what, async () => (await fetch(`${at}/_health`)).ok);
+  const call = async (method: string, init: RequestInit = {}) => {
+    const answer = await fetch(`${at}/${method}`, init);
+    if (!answer.ok) throw new Error(`${method}: ${answer.status} ${await answer.text()}`);
+    return answer;
+  };
+  const post = async <T>(method: string, body: unknown, token?: string) =>
+    (await (
+      await call(method, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+        },
+        body: JSON.stringify(body),
+      })
+    ).json()) as T;
+  return { call, post };
+}
+type Account = { did: string; handle: string; accessJwt: string; password: string; picture: Uint8Array; cid: string };
+
+beforeAll(async () => {
+  directory = await startDirectory((endpoint) => endpoint);
+  await volume("keys");
+  // In a container, since the openssl of macOS writes certificates that OpenSSL refuses.
+  const key = "-newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes";
+  await docker(
+    ["run", "--rm", "-i", "-v", `${name}-keys:/to`, "-w", "/to", "--entrypoint", "sh", POSTGRES, "-e"],
+    `openssl req -x509 ${key} -keyout /tmp/ca.key -out data-ca.crt -subj /CN=check-ca -days 2
+     printf 'subjectAltName=DNS:postgres-rw,DNS:plc-db-rw,DNS:ozone-db-rw\\nbasicConstraints=CA:FALSE\\n' > /tmp/ext
+     openssl req ${key} -keyout tls.key -out /tmp/csr -subj /CN=postgres-rw
+     openssl x509 -req -in /tmp/csr -CA data-ca.crt -CAkey /tmp/ca.key -set_serial 1 -days 2 -extfile /tmp/ext -out tls.crt`,
+  );
+  for (const role of ["backend_auth", "door", "indexer"]) await Bun.write(join(local, `pg_${role}_password`), random());
+  await Bun.write(join(local, "pg_backend_password"), PASSWORDS.backend);
+  await Bun.write(join(local, "pg_plugin_operator_password"), "");
+  await fill(`${name}-keys`, {
+    pg_migrator_password: PASSWORDS.migrator,
+    pg_plc_password: PASSWORDS.plc,
+    pg_ozone_password: PASSWORDS.ozone,
+    rustfs_backup_access_key: `k3s${randomBytes(8).toString("hex")}`,
+    rustfs_backup_secret_key: random(),
+    backup_writer_access_key: `k3s${randomBytes(8).toString("hex")}`,
+    backup_writer_secret_key: random(),
+    backup_password: random(),
+  });
+  await start("store", [
+    ...[
+      "-v",
+      `${name}-keys:/run/secrets:ro`,
+      "-v",
+      `${await volume("store")}:/data`,
+      "-v",
+      `${staging}/buckets.json:/etc/rustfs/bootstrap/buckets.json:ro`,
+    ],
+    ...[
+      "-v",
+      `${root}deploy/services/rustfs/bootstrap/public-access-block.json:/etc/rustfs/bootstrap/public-access-block.json:ro`,
+    ],
+    ...["-v", `${root}deploy/services/rustfs/healthcheck.sh:/healthcheck.sh:ro`],
+    ...[
+      "RUSTFS_ACCESS_KEY_FILE=/run/secrets/rustfs_backup_access_key",
+      "RUSTFS_SECRET_KEY_FILE=/run/secrets/rustfs_backup_secret_key",
+      "RUSTFS_ADDRESS=:9000",
+      "RUSTFS_REGION=us-east-1",
+      "RUSTFS_CONSOLE_ENABLE=false",
+      "RUSTFS_OBS_LOG_DIRECTORY=",
+      "RUSTFS_VOLUMES=/data",
+      "RUSTFS_BOOTSTRAP_ENDPOINT=http://127.0.0.1:9000",
+      "RUSTFS_BUCKET=unset-backups",
+    ].flatMap((each) => ["-e", each]),
+    RUSTFS,
+  ]);
+  await until("the store", () => docker(["exec", `${name}-store`, "sh", "/healthcheck.sh"]).then(() => true));
+  [first, second] = await Promise.all([startPostgres("first"), startPostgres("second")]);
+}, 300_000);
+
+afterAll(async () => {
+  for (const each of containers) await docker(["rm", "--force", "--volumes", each]).catch(() => undefined);
+  for (const each of volumes) await docker(["volume", "rm", each]).catch(() => undefined);
+  await directory?.stop();
+  rmSync(local, { recursive: true, force: true });
+  process.stdout.write(`${took.join("\n")}\n`);
+}, 120_000);
+
+test("what is restored from the store alone is what was saved, and who left since is deleted again", async () => {
+  await first.migrate();
+  for (const [did, who] of [
+    [ALICE, "Alice"],
+    [BOB, "Bob"],
+    [CARA, "Cara"],
+  ] as const)
+    await first.su(
+      "unset",
+      `INSERT INTO auth."user" (name, email, "emailVerified") VALUES ('${who}', '${Bun.SHA256.hash(did, "hex")}@did.invalid', false);
+      INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${did}', 'atproto', id, now() FROM auth."user" WHERE name = '${who}';
+      INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now());
+      INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did) SELECT now() + interval '1 day', 'token-${who}', now(), id, '${did}' FROM auth."user" WHERE name = '${who}';
+      INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}')`,
+    );
+  const backendOf = (server: typeof first) =>
+    createPool({
+      connection: { ...server.connection, username: "backend", password: PASSWORDS.backend },
+      service: "check",
+      max: 2,
+      connectTimeoutS: 5,
+      log: { warn: () => undefined },
+    });
+  const before = backendOf(first);
+  await eraseRows(before, { did: CARA as never });
+  for (const each of ["plc", "ozone"])
+    await first.su(
+      each,
+      `SET ROLE ${each}; CREATE TABLE kept (id serial PRIMARY KEY, body text NOT NULL); INSERT INTO kept (body) SELECT 'row ' || n FROM generate_series(1, 5000) n`,
+    );
+
+  // A PDS with accounts and pictures, which goes on writing while it is copied.
+  const pds = await startPds("pds", await volume("pds"));
+  const accounts: Account[] = [];
+  for (let n = 0; n < 8; n += 1) {
+    const password = randomBytes(16).toString("hex");
+    const made = await pds.post<{ did: string; handle: string; accessJwt: string }>(
+      "com.atproto.server.createAccount",
+      { handle: `member-${n}.pds.test`, email: `m${n}@example.invalid`, password },
+    );
+    const picture = new Uint8Array(Buffer.concat([Buffer.from("89504e470d0a1a0a", "hex"), randomBytes(200_000)]));
+    const { blob } = (await (
+      await pds.call("com.atproto.repo.uploadBlob", {
+        method: "POST",
+        headers: { "content-type": "image/png", authorization: `Bearer ${made.accessJwt}` },
+        body: picture,
+      })
+    ).json()) as { blob: { ref: { $link: string } } };
+    await pds.post(
+      "com.atproto.repo.createRecord",
+      {
+        repo: made.did,
+        collection: "test.unset.picture",
+        rkey: "first",
+        record: { $type: "test.unset.picture", blob },
+      },
+      made.accessJwt,
+    );
+    accounts.push({ ...made, password, picture, cid: blob.ref.$link });
+  }
+  let writing = true;
+  let written = 0;
+  const writer = (async () => {
+    while (writing) {
+      const { did, accessJwt } = accounts[written % accounts.length] as Account;
+      await pds.post(
+        "com.atproto.repo.createRecord",
+        { repo: did, collection: "test.unset.note", record: { $type: "test.unset.note", n: written } },
+        accessJwt,
+      );
+      written += 1;
+    }
+  })();
+
+  const firstAt = await addressOf("first");
+  for (const each of ["dumps", "copies", "list", "list2", "dumps2", "pds2"]) await volume(each);
+  await docker([
+    "run",
+    "--rm",
+    "-v",
+    `${staging}:/etc/unset-backup:ro`,
+    "-v",
+    `${name}-keys:/run/secrets:ro`,
+    "--add-host",
+    `rustfs-backup:${await addressOf("store")}`,
+    "--entrypoint",
+    "sh",
+    RUSTFS,
+    "/etc/unset-backup/account.sh",
+  ]);
+  await pod(firstAt, RESTIC, [], sh("restic.sh", "once"));
+  // Again, as each deployment does it.
+  await pod(firstAt, RESTIC, [], sh("restic.sh", "once"));
+  await timed("dump of the databases", () => pod(firstAt, POSTGRES, ["dumps:/data/dumps"], bash("dump.sh")));
+  await timed("save of the dumps", () =>
+    pod(firstAt, RESTIC, ["dumps:/data/dumps:ro"], save("databases", "/data/dumps")),
+  );
+  const whileCopied = written;
+  await timed("copy of the PDS's databases", () =>
+    pod(
+      firstAt,
+      BUN,
+      ["pds:/volume", "copies:/copies"],
+      ["bun", "--no-env-file", "/backup/copy-sqlite.ts", "/volume", "/copies"],
+    ),
+  );
+  expect(written).toBeGreaterThan(whileCopied);
+  await timed("save of the PDS", () =>
+    pod(
+      firstAt,
+      RESTIC,
+      ["pds:/data/pds:ro", "copies:/data/sqlite/pds:ro"],
+      save("pds", ...NO_DATABASES, "/data/pds", "/data/sqlite/pds"),
+    ),
+  );
+  writing = false;
+  await writer;
+
+  // Alice leaves after the backup, and an operator takes the list, as the hourly job does when it is on.
+  const rightsBefore = await first.rights();
+  await eraseRows(before, { did: ALICE as never });
+  await first.su("unset", `DELETE FROM auth."user" WHERE name = 'Alice'`);
+  await pod(firstAt, POSTGRES, ["list:/data/deletions"], bash("deletions.sh"));
+  await pod(firstAt, RESTIC, ["list:/data/deletions:ro"], save("deletions", "/data/deletions"));
+  await before.close();
+  await pod(firstAt, RESTIC, [], sh("prune.sh"));
+  // Each database is in the snapshot once, as its copy.
+  const saved = await pod(firstAt, RESTIC, [], sh("restic.sh", "ls", "latest", "--tag", "pds"));
+  expect(saved).toContain("/data/sqlite/pds/account.sqlite");
+  expect(saved).not.toMatch(/^\/data\/pds\/.*\.sqlite/m);
+
+  // Everything of the first is gone.
+  await docker(["rm", "--force", "--volumes", `${name}-first`]);
+  await docker(["rm", "--force", "--volumes", `${name}-pds`]);
+  await docker(["volume", "rm", `${name}-pds`, `${name}-dumps`, `${name}-copies`, `${name}-list`]);
+
+  const secondAt = await addressOf("second");
+  await timed("restore of the databases", async () => {
+    await pod(secondAt, RESTIC, ["dumps2:/data/dumps"], sh("find.sh", "databases", "/data/dumps", "/data/dumps"));
+    await pod(
+      secondAt,
+      RESTIC,
+      ["list2:/data/deletions"],
+      sh("find.sh", "deletions", "/data/deletions", "/data/deletions"),
+    );
+    for (const each of ["unset", "plc", "ozone"]) {
+      const said = await pod(
+        secondAt,
+        POSTGRES,
+        ["dumps2:/data/dumps:ro", "list2:/data/deletions:ro"],
+        bash("load.sh", each),
+      );
+      took.push(said);
+    }
+  });
+  // As the Job does last: no plugin runs until it is approved again.
+  await Bun.write(join(local, "migrator"), PASSWORDS.migrator);
+  const hold = await $`bun --no-env-file packages/db/src/plugin-restore-cli.ts`
+    .cwd(root)
+    .env({
+      ...{ PATH: process.env.PATH ?? "", UNSET_ENV: "test", UNSET_COMMIT: "a".repeat(40) },
+      ...{ PG_HOST: "127.0.0.1", PG_PORT: String(second.connection.port), PG_DATABASE: "unset", PG_USER: "migrator" },
+      ...{ PG_PASSWORD_FILE: join(local, "migrator"), PG_SSLMODE: "disable" },
+    })
+    .quiet();
+  expect(hold.exitCode).toBe(0);
+  expect(await second.su("unset", "SELECT count(*) FROM app.plugin_restore")).toBe("1");
+  await second.migrate();
+  await timed("restore of the PDS", async () => {
+    await pod(secondAt, RESTIC, ["pds2:/volume"], sh("empty.sh"));
+    await pod(
+      secondAt,
+      RESTIC,
+      ["pds2:/volume"],
+      sh("find.sh", "pds", "/data/pds", "/volume", "/data/sqlite/pds", "/volume"),
+    );
+  });
+
+  expect(await second.rights()).toBe(rightsBefore);
+  for (const each of ["plc", "ozone"]) expect(await second.su(each, "SELECT count(*) FROM kept")).toBe("5000");
+  expect(await second.su("unset", `SELECT name FROM auth."user" WHERE name IN ('Alice', 'Bob') ORDER BY 1`)).toBe(
+    "Alice\nBob",
+  );
+  // Alice's account came back with the backup, on its way out: nobody signs in to it, and the API's retry deletes it.
+  expect(await second.su("unset", "SELECT did, state FROM app.account_leaving ORDER BY did")).toBe(
+    `${ALICE}|going\n${CARA}|gone`,
+  );
+  expect(await second.su("unset", "SELECT did FROM app.erasure_pending WHERE next_at <= now()")).toBe(ALICE);
+  const after = backendOf(second);
+  await eraseRows(after, { did: ALICE as never });
+  await after.close();
+  expect(await second.su("unset", "SELECT did FROM appview.record ORDER BY did")).toBe(BOB);
+  // Asked again, neither takes the place of what is there.
+  await expect(pod(secondAt, POSTGRES, ["dumps2:/data/dumps:ro"], bash("load.sh", "unset"))).rejects.toThrow(
+    "is not empty",
+  );
+  await expect(pod(secondAt, RESTIC, ["pds2:/volume"], sh("empty.sh"))).rejects.toThrow("is not empty");
+
+  const restored = await timed("start of the restored PDS", () => startPds("pds2", `${name}-pds2`));
+  let notes = 0;
+  for (const { did, handle, password, picture, cid } of accounts) {
+    await restored.post("com.atproto.server.createSession", { identifier: handle, password });
+    const blob = await restored.call(`com.atproto.sync.getBlob?did=${did}&cid=${cid}`);
+    expect(Bun.SHA256.hash(await blob.arrayBuffer(), "hex")).toBe(Bun.SHA256.hash(picture, "hex"));
+    const { records } = (await (
+      await restored.call(`com.atproto.repo.listRecords?repo=${did}&collection=test.unset.note&limit=100`)
+    ).json()) as { records: unknown[] };
+    notes += records.length;
+    await restored.call(`com.atproto.sync.getRepo?did=${did}`);
+  }
+  expect(notes).toBeGreaterThan(0);
+  took.push(`${notes} notes restored of ${written} written before, during and after the copy`);
+}, 600_000);
