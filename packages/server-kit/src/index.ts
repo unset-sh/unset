@@ -63,4 +63,4 @@ export {
   probeAnswer,
   watchCertificate,
 } from "./probe.ts";
-export { BodyTooLargeError, type Message, readCapped, untilAbort } from "./read-capped.ts";
+export { BodyTooLargeError, MAX_REQUEST_BODY_BYTES, type Message, readCapped, untilAbort } from "./read-capped.ts";

@@ -5,9 +5,15 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { AGENT_BODY_MS, AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
+import { AGENT_BODY_MS, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
+import {
+  bootOrExit,
+  exitOnConfigError,
+  hstsHeader,
+  MAX_REQUEST_BODY_BYTES,
+  onProcessEvents,
+} from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
@@ -103,12 +109,12 @@ const REFUSED_BODY_BYTES = 4 * 1024 * 1024;
 const REFUSED_BODY_MS = 5_000;
 
 /**
- * Answers 413, then reads on for a while and throws it away: a connection closed on a caller who is still sending
+ * Answers `status`, then reads on for a while and throws it away: a connection closed on a caller who is still sending
  * loses them the answer.
  */
-async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  res.writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" });
-  res.write("http.payload_too_large\n");
+async function refuseBody(req: IncomingMessage, res: ServerResponse, status: 403 | 413, code: string): Promise<void> {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+  res.write(`${code}\n`);
   await new Promise<void>((done) => {
     let left = REFUSED_BODY_BYTES;
     const late = setTimeout(done, REFUSED_BODY_MS);
@@ -121,7 +127,8 @@ async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<vo
 }
 
 /**
- * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to
+ * MAX_REQUEST_BODY_BYTES
  * and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
@@ -142,9 +149,9 @@ async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentL
     if (part.done === true) break;
     const chunk = part.value;
     size += chunk.length;
-    if (size > AGENT_MAX_BODY) {
+    if (size > MAX_REQUEST_BODY_BYTES) {
       await parts.return?.();
-      return refuseBody(req, res);
+      return refuseBody(req, res, 413, "http.payload_too_large");
     }
     chunks.push(chunk);
   }

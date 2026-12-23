@@ -16,9 +16,6 @@ export const AGENT_PATHS: ReadonlyMap<string, readonly string[]> = new Map([
 /** The paths that look up the agent a call names, which have their own limit (http/limits/policies.ts). */
 export const CLIENT_PATHS: ReadonlySet<string> = new Set(["/api/auth/oauth2/token", "/api/auth/oauth2/revoke"]);
 
-/** The largest body an agent's call may carry. */
-export const AGENT_MAX_BODY = 64 * 1024;
-
 /** How long that body may take to arrive. */
 export const AGENT_BODY_MS = 10_000;
 

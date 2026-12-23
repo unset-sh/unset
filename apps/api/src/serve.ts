@@ -2,6 +2,7 @@
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
 import {
   BodyTooLargeError,
+  MAX_REQUEST_BODY_BYTES,
   NO_BODY_BYTES,
   onProcessEvents,
   probeAnswer,
@@ -25,18 +26,15 @@ const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIO
 type Method = typeof METHODS extends Set<infer M> ? M : never;
 const isMethod = (value: string): value is Method => (METHODS as Set<string>).has(value);
 
-/**
- * Ordinary JSON bodies fit in 32 KiB. Larger schema-limited bodies have route-specific caps below. The OAuth callback query
- * (4096 bytes) plus a nonce. A passkey answer is the other large one: web allows 8 KiB for that form, and the
- * WebAuthn JSON field is capped at 16 KiB, so 32 KiB covers the field, the ceremony and the name together.
- * That replaces Bun's 128 MiB default (`maxRequestBodySize`). A declared Content-Length above this is a
- * problem document. Bun answers a larger socket body with an empty 413 before the application runs.
- */
-export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
-
 const UPLOAD = "POST /me/images";
 
 /**
+ * Ordinary JSON bodies fit in MAX_REQUEST_BODY_BYTES, 32 KiB, which replaces Bun's 128 MiB default
+ * (`maxRequestBodySize`). The OAuth callback query is 4096 bytes plus a nonce. A passkey answer is the other large one:
+ * web allows 8 KiB for that form, and the WebAuthn JSON field is capped at 16 KiB, so the field, the ceremony and the
+ * name fit together. A declared Content-Length above the cap is a problem document. Bun answers a larger socket body
+ * with an empty 413 before the application runs.
+ *
  * Larger bodies: a picture upload (modules/image), preferences source overrides (modules/preferences), and the chat
  * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
  * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.

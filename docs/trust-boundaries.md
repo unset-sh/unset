@@ -117,7 +117,8 @@ page](#who-decides-who-may-read-a-page) follows one page through that.
 anything parses it (`apps/api/src/serve.ts`). A picture is read only once its sender's session is known
 (`apps/api/src/shared/http/upload-places.ts`). Every listener of ours names a body cap, which the scan rule
 `listener-names-body-cap` requires. Web refuses a form that declares no length, and reads an
-agent's call up to 64 KiB and for 10 seconds (`apps/web/server.ts`).
+agent's call up to 32 KiB, the API's own cap for it (`MAX_REQUEST_BODY_BYTES` in `packages/server-kit`), and for 10
+seconds (`apps/web/server.ts`).
 
 **Chat door to API.** Mutual TLS, then a signed envelope per request: the door's key (kid `door`, audience `api`),
 at most 60 seconds old, accepted once, with an exact field set (`apps/api/src/modules/chat/index.ts`, the

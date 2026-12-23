@@ -673,6 +673,26 @@ describe("agents' protocol calls", () => {
     expect(sent).toBeLessThan(60_000_000);
   });
 
+  test("an agent body passes up to 32 KiB, declared or not, and not a byte past it", async () => {
+    for (const path of [
+      "/mcp",
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/xrpc/com.atproto.space.notifySpaceUpdate",
+    ]) {
+      for (const [size, status] of [
+        [32_767, 503],
+        [32_768, 503],
+        [32_769, 413],
+      ] as const) {
+        const body = "x".repeat(size);
+        const declared = await call(path, { method: "POST", body, headers: { "content-length": String(size) } });
+        const chunked = await call(path, { method: "POST", body, headers: { "transfer-encoding": "chunked" } });
+        // Nothing listens at BACKEND_URL, so a call that was passed on is unavailable.
+        expect([path, size, declared.status, chunked.status]).toEqual([path, size, status, status]);
+      }
+    }
+  });
+
   test("a form post elsewhere with no origin is still refused", async () => {
     const answer = await call("/api/auth/oauth2/consent", {
       method: "POST",

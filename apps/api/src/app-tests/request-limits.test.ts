@@ -3,7 +3,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { createLogger } from "../shared/log/index.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
-import { apiListen, createServer, MAX_REQUEST_BODY_BYTES } from "../serve.ts";
+import { MAX_REQUEST_BODY_BYTES } from "@unset-sh/server-kit";
+import { apiListen, createServer } from "../serve.ts";
 import { testDeps } from "./test-deps/index.ts";
 
 const quiet = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
@@ -114,4 +115,49 @@ test("a picture of no declared length arrives whole, and an empty one is refused
   expect(took).toEqual([300_000]);
   expect(await (await picture(undefined)).json()).toMatchObject({ status: 422, code: "invalid_request" });
   expect(took).toHaveLength(1);
+});
+
+test("an agent's call and both space callbacks reach their route up to 32 KiB, declared or not, and not a byte past it", async () => {
+  const reached: string[] = [];
+  const answers = (name: string) => () => (reached.push(name), Promise.resolve(new Response("reached")));
+  const app = createServer(
+    testDeps({ agents: { ...testDeps().agents, mcp: answers("mcp"), oauth: answers("oauth") } }),
+    quiet,
+    { bodyMs: 5_000 },
+  );
+  app.listen(apiListen(0));
+  open.push(() => app.stop(true));
+  const space = { space: "at:space/x", token: "t" };
+  const paths = [
+    ["/mcp", {}, 200],
+    ["/api/auth/oauth2/token", {}, 200],
+    ["/xrpc/com.atproto.space.confirmRegistration", { ...space, challenge: "c" }, 403],
+    ["/xrpc/com.atproto.space.notifySpaceUpdate", { ...space, update: {} }, 403],
+  ] as const;
+  for (const [path, body, status] of paths) {
+    for (const [size, expected] of [
+      [32_767, status],
+      [32_768, status],
+      [32_769, 413],
+    ] as const) {
+      // JSON may end in white space, so the body stays valid at any size.
+      const bytes = new TextEncoder().encode(JSON.stringify(body).padEnd(size));
+      const chunked = new ReadableStream<Uint8Array>({
+        start: (controller) => (controller.enqueue(bytes), controller.close()),
+      });
+      for (const [framing, sent] of [
+        ["declared", bytes],
+        ["chunked", chunked],
+      ] as const) {
+        const answer = await fetch(`http://127.0.0.1:${app.server?.port}${path}`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: sent,
+        });
+        await answer.arrayBuffer();
+        expect([path, size, framing, answer.status]).toEqual([path, size, framing, expected]);
+      }
+    }
+  }
+  expect(reached).toHaveLength(8);
 });
