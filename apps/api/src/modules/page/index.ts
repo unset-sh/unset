@@ -372,7 +372,9 @@ export function plugin({
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
+            "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
+            "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +

@@ -68,6 +68,11 @@ The CID cannot do this: it is a hash of the record, so a card moved between the 
 entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
 needs none.
 
+The CID does not show a move either: a card's place is on the page. An entry that changes a stored card's layout
+therefore says in `from` where its editor may find the card: where it opened it, and where a save of its own with no
+answer yet may have put it. A card found anywhere else is a conflict, and nothing of that entry is written. An entry
+without `from`, from an editor opened before this, places the card wherever it is.
+
 Each store's commit is built on the page that comparison read, so a level another app gives a card in between is a
 conflict. When the save itself moves a card into the space first, it reads both pages again and compares every entry
 again. The page's own level is in the repo's page record, which a commit to the space cannot name: another app may change
@@ -342,6 +347,12 @@ CID of that record (`key@rev@cid`): the index does not say how far it is in a re
 the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
 same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
 by the time it was read (`modules/image` `memberAvatar`).
+
+### Cards a page left out
+
+A card the page lists that is missing, or that cannot be made out, is not shown. `GET /users/:actor/profile` tells only
+the page's owner how many (`leftOut`), and web says so on their own page. Anyone else gets the answer they would get
+without those cards.
 
 ## Pictures and uploads
 

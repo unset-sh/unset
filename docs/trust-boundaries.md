@@ -67,7 +67,10 @@ page record. Once the tuples are gone, a visitor is told that the page is restri
 of it still says.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
-sign-in reads the page again, and once a day every signed-in member's page is queued.
+sign-in reads the page again, and once a day every signed-in member's page is queued. Until then unset goes by what it
+last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
+30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
+readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
 **When something fails.** The member is told to try again, and the queued page stays. The API's page job takes it a minute
 later and, holding the page's lock, copies the level Postgres holds to OpenFGA if it is the narrower one, then reads the

@@ -3,7 +3,9 @@
 // memory (access-removal.integration.test.ts) or real (access-removal.check.ts).
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import type { Did } from "../shared/identity/index.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import type { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { didDocument, online, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
@@ -57,7 +59,14 @@ export function removalApi(options: RemovalApiOptions) {
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       narrowings: createPageNarrowings(pool),
       members: createMembers(pool),
-      privatePages: { read: () => Promise.resolve({ ok: true, cards: [] }) },
+      // The owner's page lists the card of each audience's space, by the audience's name; none is for signed-in members.
+      privatePages: {
+        read: (did, keep) => {
+          for (const level of Object.keys(AUDIENCE_SPACES))
+            keep({ uri: `at://${did}/${CARD_COLLECTION}/${level}`, rkey: level, visibility: level });
+          return Promise.resolve({ ok: true, cards: [] });
+        },
+      },
       audiencePages,
       // The picture is on a card for an audience, so its file is in the owner's private space and nowhere else.
       libraryImages: { read: () => Promise.resolve({ ok: false, reason: "not_found" }) } as never,

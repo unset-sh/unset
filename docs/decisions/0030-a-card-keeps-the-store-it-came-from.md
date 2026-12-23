@@ -13,15 +13,18 @@ given to anyone who could read its tab, also when no card there showed it to the
 ## Decision
 
 - **A picture is given only through a card.** We will answer a picture's address only with a card its asker is shown, on
-  the page as it is now, that names this record at this version. A card that was closed, removed or changed stops giving
-  it at once. For a community's picture the card may be on any tab its asker reads.
+  the page as it is when asked, that names this record at this version. Who may have it is asked again once the file is
+  here, before it is given. For a member's picture that second look sees every change made through unset. For a
+  community's it reads the tabs again, so it sees any change the group host has. How long a change made in another app
+  can go unseen is under Consequences. For a community's picture the card may be on any tab its asker reads.
 - **From that card's store and no other.** We will read a member's picture where the card is: a public card's in the
   public repo, any other in the owner's private space. When it is not there, it is missing. We never look in the public
   repo for what a protected card names. A community card may name a picture kept on another tab, and then its asker must
   be let into both by the group host.
 - **Missing is not the same as unread.** A store that does not answer gives 503. Only someone who may have the picture is
-  told so, since who may have it is decided first. A community tab that cannot be read answers the same whether or not it
-  has the picture.
+  told so: who may have it is decided first, and again before an outage is said. A community tab that cannot be read
+  answers the same whether or not it has the picture, and a picture no card shows takes the same calls as one that is
+  not there.
 
 ## Exceptions
 
@@ -31,9 +34,24 @@ given to anyone who could read its tab, also when no card there showed it to the
 
 ## Consequences
 
+- A change made in another app is not seen at once, for a page as for its pictures:
+  - Someone taken off a list at the space host, or out of a community at the group host, is still given the answer that
+    was under way. Web ends a request after 30 seconds (`REQUEST_DEADLINE_MS`), and the next one asks for a new
+    credential, which the host refuses. A credential itself goes on working for 10 minutes after it was given
+    (`@atproto/space` 0.1.0 in our PDS image; an hour is the most a reader accepts), so unset keeps none from one
+    request to the next. `bun run check:removals` shows both on real servers.
+  - A page or a public card whose level was changed on the network is held to it once our index has the new record.
+    That takes as long as the index is behind, which nothing bounds.
+  - On a public or signed-in page, a card another app closed or deleted on the member's private page is gone with the
+    next request of a signed-in member. When that page cannot be read, its copy for followers, friends or chosen people
+    is still shown.
+  - On a page for followers, friends or chosen people, that copy is shown until the member next saves or changes who sees
+    something in unset. Reading the private page there too would cost the owner's data server a call for the page and one
+    for each card.
 - A member's card that names a picture kept in another store shows none to others. Unset never writes one: a picture is saved in
   the same commit as its card, and a card that moves takes a copy along. Another app could.
-- A community picture costs up to three more calls to the group host for each tab it is looked for on, made side by side.
+- A community picture costs up to three more calls to the group host for each tab it is looked for on, made side by side,
+  and as many again for the tabs that said yes once the file is here.
 - Reading a member's picture for an audience takes two calls to the data server fewer.
 
 ## Alternatives considered
