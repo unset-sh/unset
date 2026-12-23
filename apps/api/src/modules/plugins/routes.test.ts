@@ -391,7 +391,7 @@ describe("what a plugin stored in the member's own data server", () => {
     const WRITE = "sh.unset.plugin.storage.write";
     const writer: Manifest = { ...HELLO, operations: [WRITE] };
     const wanted = { operations: [WRITE], author: AUTHOR };
-    const removing = async (hold: "count" | "change") => {
+    const removing = async (hold: "count" | "change", kept: "use" | "delete" = "use") => {
       const { values, spaces, held, count, state } = await setUp();
       let told: unknown;
       const { call, records } = app({
@@ -399,7 +399,7 @@ describe("what a plugin stored in the member's own data server", () => {
         manifest: writer,
         run: async (core) => (told = await core(WRITE, { key: "late", value: { n: 9 } })),
       });
-      expect((await call("PUT", "/me/plugins/hello", { ...wanted, kept: "use" })).status).toBe(204);
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, kept })).status).toBe(204);
       const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       const first = async () => {
         reached.resolve();
@@ -422,6 +422,7 @@ describe("what a plugin stored in the member's own data server", () => {
         call,
         records,
         state,
+        spaces,
         run,
         go: go.resolve,
         told: () => told,
@@ -448,6 +449,31 @@ describe("what a plugin stored in the member's own data server", () => {
       go();
       await run;
       expect([...(mine() ?? [])]).toEqual([["k.k", { n: 1 }]]);
+    });
+
+    test("is not there unasked when a plugin whose removal did not finish is added again before the write came", async () => {
+      const { call, records, run, go, mine, spaces, state } = await removing("change", "delete");
+      state.away = true;
+      expect((await call("DELETE", "/me/plugins/hello")).status).toBe(503);
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, again: true })).status).toBe(503);
+      expect(records.get("hello")?.enabled).toBe(false);
+      state.away = false;
+      // The write goes on in the middle of adding the plugin: when what is stored is looked at for the second time.
+      const { read } = spaces;
+      let reads = 0;
+      Object.assign(spaces, {
+        read: async (...asked: Parameters<typeof read>) => {
+          reads += 1;
+          if (reads === 2) {
+            go();
+            await run;
+          }
+          return read(...asked);
+        },
+      });
+      expect((await call("PUT", "/me/plugins/hello", { ...wanted, again: true })).status).toBe(204);
+      expect(reads).toBeGreaterThan(1);
+      expect([...(mine() ?? [])]).toEqual([]);
     });
   });
 

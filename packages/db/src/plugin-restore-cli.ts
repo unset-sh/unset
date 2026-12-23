@@ -16,9 +16,13 @@ export type Held = {
   readonly installations: number;
 };
 
-/** Does both or neither. A plugin that is installed but was never approved counts too: from the package store it runs. */
+/**
+ * Does all of it or nothing. A plugin that is installed but was never approved counts too: from the package store it
+ * runs. For one the backup knows nothing of, the restore itself is on record, and the API takes it as off.
+ */
 export const holdPlugins = (client: SQL): Promise<Held> =>
   client.begin(async (tx) => {
+    await tx`INSERT INTO app.plugin_restore DEFAULT VALUES`;
     const off = (await tx`
       INSERT INTO app.plugin_switch (author, plugin, change, off, reason, operator)
       SELECT author, plugin, coalesce(max(change), 0) + 1, true, 'the database was restored from a backup', 'plugin-restore'

@@ -216,7 +216,8 @@ it, nothing is requested from that site.
   back it is off until the member adds it again, and what it stored is kept for it. While a package cannot be read
   nothing is marked. After a restored backup every installation is marked the same way and every plugin is switched
   off for everyone (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since,
-  or an approval withdrawn since. An operator approves each plugin again before anyone can use it.
+  or an approval withdrawn since. That holds for a plugin the backup knows nothing of as well: the restore
+  is on record (`app.plugin_restore`), and from then on a plugin with no approval is off. An operator approves each plugin again before anyone can use it.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
