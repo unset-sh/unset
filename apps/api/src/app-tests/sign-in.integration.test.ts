@@ -2659,11 +2659,14 @@ describe("sign-in and session", () => {
   describe("in a browser that is signed in already", () => {
     /** The callback's answer for `did` in a browser that holds `held`. */
     const signInHolding = async (did: Did, held: string) => {
+      const nonce = b64url(crypto.getRandomValues(new Uint8Array(32)));
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
-        body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+        body: { query: `code=c&state=${nonce}&sub=${did}`, nonce },
         headers: bearer(held),
       });
       const { code, sessionToken } = (await response.json()) as { code?: string; sessionToken?: string };
+      // One that was kept is still its own browser's.
+      if (sessionToken !== undefined && !browsers.has(sessionToken)) browsers.set(sessionToken, nonce);
       return { status: response.status, code, sessionToken };
     };
     const sessionsOf = (did: Did) => admin(`SELECT count(*) FROM auth.session WHERE did = '${did}'`);

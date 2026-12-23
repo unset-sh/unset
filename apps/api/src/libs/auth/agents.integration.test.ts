@@ -310,7 +310,11 @@ test("an agent gets no code from a session in a browser it was not made for", as
   // Allowed before, so a session that counts answers with a code at once.
   await connect(sessionA, "profile.read");
   const unused = async () => {
-    await admin(`UPDATE auth."session" SET arrived = false, browser = '${browserKey(own)}' WHERE token = 'token-a'`);
+    await admin(`UPDATE auth."session" SET arrived = false, browser = '${browserKey(own)}' WHERE token = 'token-a';
+      DELETE FROM auth.verification WHERE identifier = '${browserKey(own)}';
+      INSERT INTO auth.verification (identifier, value, "expiresAt")
+        SELECT '${browserKey(own)}', json_build_object('session', id), now() + interval '1 hour'
+          FROM auth."session" WHERE token = 'token-a'`);
   };
   const answeredWith = async (nonce: string | undefined) => {
     const headers = { authorization: `Bearer ${sessionA}`, ...(nonce !== undefined && { "browser-nonce": nonce }) };

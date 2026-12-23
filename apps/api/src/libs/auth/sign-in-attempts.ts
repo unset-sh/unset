@@ -19,8 +19,11 @@ import type { AuthDatabase } from "./database.ts";
  */
 export const KEPT_S = 60 * 60;
 
-/** `session`: the one this sign-in made or kept. `using`: the one the browser had as it started. */
-type Open = { readonly attempt: string; readonly session?: string; readonly using?: string };
+/**
+ * `attempt`: none for a sign-in that an earlier release started. `session`: the one this sign-in made or kept. `using`:
+ * the one the browser had as it started.
+ */
+type Open = { readonly attempt?: string | undefined; readonly session?: string; readonly using?: string };
 /** A sign-in's name among its browser's, and when it started, by Postgres's clock. */
 export type Started = { readonly attempt: string; readonly startedAt: string };
 /** What a session's first use finds: it is this browser's, it is over, or it was made for another and ends. */
@@ -185,7 +188,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
             .where(and(eq(session.id, from), gt(session.expiresAt, sql`now()`)));
           if (live.length === 0) return "expired";
         }
-        if (attempt !== undefined) await write(tx, browserKey(nonce), { ...open, attempt, session: id });
+        await write(tx, browserKey(nonce), { ...open, attempt, session: id });
         return "ok";
       }),
     overtaken: async (nonce, attempt) => (await read(db, browserKey(nonce)))?.attempt !== attempt,
