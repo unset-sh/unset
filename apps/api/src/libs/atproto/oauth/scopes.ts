@@ -52,6 +52,15 @@ export function allowsFence(granted: string, did: string): boolean {
 /** The space type that holds a member's private cards and their private page (libs/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
+/** The space type that holds what one plugin stored for a member, one space for each plugin (pds/plugin-spaces.ts). */
+export const PLUGIN_SPACE = "sh.unset.space.plugin";
+
+/**
+ * Lets the API make plugin spaces and read and write values in them, and nothing else. Optional: a member signed in
+ * before it was asked for keeps their session, and plugins store nothing for them until they sign in again.
+ */
+export const PLUGIN_SPACES_SCOPE = `space:${PLUGIN_SPACE}?manage=create&collection=${sh.unset.plugin.value.$type}&collection=${sh.unset.fence.$type}`;
+
 /**
  * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo. Asked
  * for, not part of REQUIRED_GRANT: a member signed in before it was asked for keeps their session, and a style save
@@ -137,11 +146,15 @@ export const SCOPE = [
   GRAPH_DECLARATION_SCOPE,
   ...GRAPH_PUBLIC_SCOPES,
   SPACES_SCOPE,
+  PLUGIN_SPACES_SCOPE,
   ACCOUNT_EMAIL_SCOPE,
   REPORT_SCOPE,
   ...GROUP_FOUNDING_SCOPES,
   ...GROUP_MEMBER_SCOPES,
 ].join(" ");
+
+/** Whether sign-in asks for the plugin spaces. */
+export const ASKS_FOR_PLUGIN_SPACES = SCOPE.split(" ").includes(PLUGIN_SPACES_SCOPE);
 
 type Requirement = { readonly scope: string; readonly granted: (permissions: ScopePermissions) => boolean };
 const repoWrite = (collection: string): Requirement[] =>

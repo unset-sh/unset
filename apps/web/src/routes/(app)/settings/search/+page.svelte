@@ -82,6 +82,19 @@
     {#if values}
       <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/save")} class="grid gap-5">
         <input type="hidden" name="sourcesPresent" value="1" />
+        {#if data.preferences}
+          <!-- What this page shows, so a save says what it changes and stops at a choice made since. -->
+          <input type="hidden" name="categoryWas" value={data.preferences.searchCategory} />
+          <input type="hidden" name="languageWas" value={data.preferences.searchLanguage} />
+          <input type="hidden" name="freshnessWas" value={data.preferences.searchFreshness} />
+          <input type="hidden" name="safeSearchWas" value={data.preferences.searchSafeSearch} />
+          {#each data.preferences.searchEnabledEngines as name (name)}
+            <input type="hidden" name="enabledEnginesWas" value={name} />
+          {/each}
+          {#each data.preferences.searchDisabledEngines as name (name)}
+            <input type="hidden" name="disabledEnginesWas" value={name} />
+          {/each}
+        {/if}
         <Field.Group>
           <Field.Field>
             <Field.Label for="default-category">Default category</Field.Label>
@@ -247,8 +260,8 @@
           >
         </div>
         <p class="text-sm text-muted-foreground">
-          Restore defaults saves Web, the instance language, Anytime, Moderate SafeSearch and the instance’s default
-          source choices. Temporary search filters do not change these settings.
+          Restore defaults goes back to Web, the instance language, Anytime, Moderate SafeSearch and the instance’s
+          default source choices. Temporary search filters do not change these settings.
         </p>
       </form>
     {:else}

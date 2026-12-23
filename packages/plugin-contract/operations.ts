@@ -7,7 +7,7 @@ import { CALLS, EVENTS, GRANTS, type OperationTypes } from "./generated.ts";
 const lex = sh.unset.plugin;
 
 /** The Core contract this build offers; a manifest names the range of versions it runs on. */
-export const CORE_VERSION = "2.4.0";
+export const CORE_VERSION = "3.0.0";
 
 /** What Core allows one plugin, the same for every plugin; Core enforces each. */
 export const LIMITS = {

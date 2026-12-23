@@ -3,6 +3,7 @@
 // switch and the command that writes it are the real ones.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { adminConnection } from "@unset-sh/db/test-database";
+import { holdPlugins } from "@unset-sh/db/plugin-restore";
 import { switchPlugin } from "@unset-sh/db/plugin-switch";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
@@ -15,11 +16,11 @@ import {
   type RunOutcome,
 } from "../../modules/plugins/broker.ts";
 import { createStoredValues } from "../../modules/plugins/stored.ts";
-import { memoryData } from "../../modules/plugins/test-ports.ts";
-import { signUpAs } from "./test-account.ts";
+import { memoryData, putInstallation, runOpened } from "../../modules/plugins/test-ports.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
+import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did];
@@ -58,6 +59,10 @@ let plugin: (call: RunCall, stopped: AbortSignal | undefined) => Promise<unknown
 let runs = 0;
 /** Runs while a run waits for its place. */
 let whileWaiting = async () => {};
+/** Clears the places in the plugin's page, the last step of a removal before its record. */
+let clearing = async () => {};
+/** Runs once, right after an installation was next read. */
+let afterRead: (() => Promise<unknown>) | undefined;
 beforeEach(async () => {
   await postgres.empty(database);
   for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
@@ -65,6 +70,8 @@ beforeEach(async () => {
   runs = 0;
   plugin = async () => null;
   whileWaiting = async () => {};
+  afterRead = undefined;
+  clearing = async () => {};
 });
 
 const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boolean } = {}) => {
@@ -74,7 +81,16 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
   const plugins = createPlugins({
     catalog,
     packages: { file: async () => "module" },
-    store,
+    store: {
+      ...store,
+      get: async (...asked) => {
+        const held = await store.get(...asked);
+        const next = afterRead;
+        afterRead = undefined;
+        await next?.();
+        return held;
+      },
+    },
     switches: createPluginSwitch(pools[which], { approvalRequired: image.approvalRequired ?? false }),
     slots: {
       ...createLocalSlots(),
@@ -97,17 +113,21 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
       saveBookmark: async () => "invalid",
       listBookmarks: async () => [],
       removeBookmark: async () => "not_found",
-      clearBookmarkPlaces: async () => {},
+      clearBookmarkPlaces: () => clearing(),
     },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
     data,
   });
   const storedValues = createStoredValues({ store, catalog, data, serialize: (_key, work) => work() });
-  return { plugins, store, storedValues };
+  return { plugins, storedValues, store };
 };
 const install = (did: Did) =>
-  process(0).store.save(asUser(did), "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
+  putInstallation(process(0).store, asUser(did), "notes", {
+    enabled: true,
+    operations: [READ, WRITE, CHANGED],
+    author: AUTHOR,
+  });
 const turn = (off: boolean, author = AUTHOR, approved = PACKAGE) =>
   switchPlugin(operator, {
     author,
@@ -133,7 +153,7 @@ test.each([
       stopped = signal?.aborted;
       return "what it worked out";
     };
-    expect(await process(0).plugins.invoke(ALICE, "notes", null)).toBeNull();
+    expect(await runOpened(process(0).plugins, ALICE, "notes", null)).toBeNull();
     const denied: OperationResult = { ok: false, error: "denied" };
     expect(answers).toEqual([{ ok: true, value: {} }, denied, denied]);
     expect(stopped).toBe(true);
@@ -147,7 +167,7 @@ test("a run that calls nothing after the switch still has its result dropped", a
     await turn(true);
     return "what it worked out";
   };
-  expect(await process(0).plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(await runOpened(process(0).plugins, ALICE, "notes", null)).toBeNull();
 });
 
 test.each([
@@ -158,7 +178,7 @@ test.each([
   whileWaiting = async () => {
     for (const off of turns) await turn(off);
   };
-  expect(await process(0).plugins.invoke(ALICE, "notes", null)).toBeNull();
+  expect(await runOpened(process(0).plugins, ALICE, "notes", null)).toBeNull();
   expect(runs).toBe(0);
 });
 
@@ -178,7 +198,7 @@ test("no process starts a run, shows the page or saves options once it is off, a
   } as const;
   await turn(true);
   for (const plugins of [one, other]) {
-    for (const member of [ALICE, BOB]) expect(await plugins.invoke(member, "notes", null)).toBeNull();
+    for (const member of [ALICE, BOB]) expect(await runOpened(plugins, member, "notes", null)).toBeNull();
     expect(await plugins.ui(ALICE, "notes")).toBeNull();
     expect(await plugins.settings(ALICE, "notes")).toBeNull();
     expect(await plugins.saveSettings(ALICE, "notes", version, { quiet: true })).toBe("not_found");
@@ -187,7 +207,7 @@ test("no process starts a run, shows the page or saves options once it is off, a
   }
   expect(runs).toBe(0);
   await turn(false);
-  expect(await one.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  expect(await runOpened(one, ALICE, "notes", null)).toEqual({ ok: true, value: null });
   // The event waited from before it was off: it stays undone, and one raised now is run.
   expect(await other.runEvent(event, {})).toBeNull();
   const now = (await other.release("notes")) ?? "";
@@ -198,7 +218,7 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   await install(ALICE);
   values.set(`${ALICE}/notes`, { note: NOTE.value });
   await turn(true);
-  const { plugins, store, storedValues } = process(1);
+  const { plugins, storedValues, store } = process(1);
   expect((await plugins.list(ALICE)).offered[0]).toMatchObject({ switchedOff: true, authorChanged: false });
   expect(await plugins.install(asUser(BOB), "notes", [READ], AUTHOR, true)).toEqual({
     ok: false,
@@ -216,13 +236,17 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
 });
 
 test("while it is off a removal that did not finish is not undone, and adding it again is refused", async () => {
-  await process(0).store.save(asUser(ALICE), "notes", { enabled: false, operations: [READ], author: AUTHOR });
+  await putInstallation(process(0).store, asUser(ALICE), "notes", {
+    enabled: false,
+    operations: [READ],
+    author: AUTHOR,
+  });
   await turn(true);
   const { plugins, store } = process(1);
   expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true)).toMatchObject({
     reason: "removal_unfinished",
   });
-  expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true, true)).toMatchObject({
+  expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true, { again: true })).toMatchObject({
     reason: "switched_off",
   });
   expect((await store.get(ALICE, "notes"))?.enabled).toBe(false);
@@ -236,24 +260,42 @@ describe("where a plugin runs only as approved", () => {
 
   test("one nobody approved runs for nobody and cannot be added", async () => {
     await install(ALICE);
-    expect(await now().invoke(ALICE, "notes", null)).toBeNull();
+    expect(await runOpened(now(), ALICE, "notes", null)).toBeNull();
     expect((await now().list(ALICE)).offered[0]?.switchedOff).toBe(true);
     expect(await now().install(asUser(BOB), "notes", [READ], AUTHOR, true)).toMatchObject({ reason: "switched_off" });
     await turn(false);
-    expect(await now().invoke(ALICE, "notes", null)).toEqual(ran);
+    expect(await runOpened(now(), ALICE, "notes", null)).toEqual(ran);
   });
 
   test("an image with an earlier package runs it no more once a later one is approved, switched off and on or not", async () => {
     await install(ALICE);
     await turn(false, AUTHOR, EARLIER);
-    expect(await before().invoke(ALICE, "notes", null)).toEqual(ran);
-    expect(await now().invoke(ALICE, "notes", null)).toBeNull();
+    expect(await runOpened(before(), ALICE, "notes", null)).toEqual(ran);
+    expect(await runOpened(now(), ALICE, "notes", null)).toBeNull();
     // The correction is approved over the earlier one, then switched off and on again.
     for (const off of [false, true, false]) {
       await turn(off);
-      expect(await before().invoke(ALICE, "notes", null)).toBeNull();
-      expect(await now().invoke(ALICE, "notes", null)).toEqual(off ? null : ran);
+      expect(await runOpened(before(), ALICE, "notes", null)).toBeNull();
+      expect(await runOpened(now(), ALICE, "notes", null)).toEqual(off ? null : ran);
     }
+  });
+
+  test("a page opened before another package was approved, or before it was switched, gets no answer of the next one", async () => {
+    await install(ALICE);
+    await turn(false, AUTHOR, EARLIER);
+    const openedAt = async (plugins: ReturnType<typeof now>) =>
+      (await plugins.list(ALICE)).offered[0]?.opened ?? "not listed";
+    const earlier = await openedAt(before());
+    expect(await before().invoke(ALICE, "notes", null, earlier)).toEqual(ran);
+    await turn(false);
+    runs = 0;
+    expect(await now().invoke(ALICE, "notes", null, earlier)).toBe("changed");
+    const current = await openedAt(now());
+    expect(await now().invoke(ALICE, "notes", null, current)).toEqual(ran);
+    await turn(true);
+    await turn(false);
+    expect(await now().invoke(ALICE, "notes", null, current)).toBe("changed");
+    expect(runs).toBe(1);
   });
 
   test("a run under way is refused once another package is approved", async () => {
@@ -264,7 +306,7 @@ describe("where a plugin runs only as approved", () => {
       await turn(false);
       late = await call(WRITE, NOTE);
     };
-    expect(await before().invoke(ALICE, "notes", null)).toBeNull();
+    expect(await runOpened(before(), ALICE, "notes", null)).toBeNull();
     expect(late).toEqual({ ok: false, error: "denied" });
     expect(values.size).toBe(0);
   });
@@ -273,7 +315,7 @@ describe("where a plugin runs only as approved", () => {
 test("another author's plugin of the same name is not switched with it", async () => {
   await install(ALICE);
   await turn(true, "did:web:someone.else");
-  expect(await process(0).plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  expect(await runOpened(process(0).plugins, ALICE, "notes", null)).toEqual({ ok: true, value: null });
 });
 
 test("while the switch cannot be read a call is unavailable and nothing is written", async () => {
@@ -284,10 +326,83 @@ test("while the switch cannot be read a call is unavailable and nothing is writt
     answer = await call(WRITE, NOTE);
   };
   try {
-    expect(await process(0).plugins.invoke(ALICE, "notes", null)).toEqual({ ok: false, error: "unavailable" });
+    expect(await runOpened(process(0).plugins, ALICE, "notes", null)).toEqual({ ok: false, error: "unavailable" });
     expect(answer).toEqual({ ok: false, error: "unavailable" });
     expect(values.size).toBe(0);
   } finally {
     await postgres.sql(database, "GRANT SELECT ON app.plugin_switch TO backend");
   }
+});
+
+describe("after a restore", () => {
+  test("no plugin runs until an operator approves it and its member accepts it, and doing it twice changes nothing", async () => {
+    const approvalRequired = true;
+    await install(ALICE);
+    await turn(false);
+    await turn(true, "did:web:someone.else");
+    const { plugins } = process(0, { approvalRequired });
+    const accept = (confirmed: boolean) => plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, confirmed);
+    expect(await runOpened(plugins, ALICE, "notes", null)).toEqual({ ok: true, value: null });
+    expect(await holdPlugins(operator)).toEqual({ plugins: 1, installations: 1 });
+    expect(await holdPlugins(operator)).toEqual({ plugins: 0, installations: 0 });
+    expect(await runOpened(plugins, ALICE, "notes", null)).toBeNull();
+    expect(await accept(true)).toMatchObject({ reason: "switched_off" });
+    await turn(false);
+    expect(await runOpened(plugins, ALICE, "notes", null)).toBeNull();
+    expect(await accept(false)).toMatchObject({ reason: "unconfirmed" });
+    expect(await accept(true)).toEqual({ ok: true });
+    expect(await runOpened(plugins, ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  });
+
+  test("a plugin that ran without ever being approved is off as well, while it comes from the package store", async () => {
+    await install(ALICE);
+    expect(await holdPlugins(operator)).toEqual({ plugins: 1, installations: 1 });
+    expect((await process(0).plugins.list(ALICE)).offered[0]?.switchedOff).toBe(true);
+  });
+
+  test("a plugin the backup knows nothing of is off until an operator approves it, wherever it comes from", async () => {
+    const { plugins } = process(0);
+    const listedOff = async () => (await plugins.list(ALICE)).offered[0]?.switchedOff;
+    const add = () => plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, true);
+    expect(await listedOff()).toBe(false);
+    expect(await holdPlugins(operator)).toEqual({ plugins: 0, installations: 0 });
+    expect(await listedOff()).toBe(true);
+    expect(await add()).toMatchObject({ reason: "switched_off" });
+    await turn(false);
+    expect(await add()).toEqual({ ok: true });
+    expect(await runOpened(plugins, ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  });
+});
+
+describe("a consent that lapses while its member saves the same permissions", () => {
+  const store = () => process(1).store;
+  test.each([
+    ["the plugin left the approved list", () => store().askAgainUnless([])],
+    ["it stopped asking for one", () => store().keepAsked({ author: AUTHOR, name: "notes", operations: [READ] })],
+  ])("stays lapsed until they confirm: %s", async (_why, lapse) => {
+    await install(ALICE);
+    const { plugins } = process(0);
+    afterRead = async () => expect(await lapse()).toBe(1);
+    const save = (confirmed: boolean) =>
+      plugins.install(asUser(ALICE), "notes", [READ, WRITE, CHANGED], AUTHOR, confirmed);
+    const lapsed = async () => {
+      const held = await store().get(ALICE, "notes");
+      return held?.askAgain === true || held?.operations.includes(WRITE) === false;
+    };
+    expect(await save(false)).toEqual({ ok: false, reason: "unconfirmed" });
+    expect(await lapsed()).toBe(true);
+    expect(await save(true)).toEqual({ ok: true });
+    expect(await lapsed()).toBe(false);
+  });
+
+  test("stays lapsed when a removal overtakes it and does not finish", async () => {
+    await install(ALICE);
+    const { plugins } = process(0);
+    afterRead = async () => {
+      expect(await store().askAgainUnless([])).toBe(1);
+      clearing = () => Promise.reject(new Error("the bookmarks cannot be reached"));
+    };
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
+    expect(await store().get(ALICE, "notes")).toMatchObject({ enabled: false, askAgain: true });
+  });
 });

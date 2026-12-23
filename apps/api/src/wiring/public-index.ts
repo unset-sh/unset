@@ -40,7 +40,7 @@ export function wirePublicIndex(
   );
   // config.ts holds the address and the password together or neither.
   if (TAP_URL === undefined || TAP_ADMIN_PASSWORD === undefined)
-    return { counts: () => ({}), stop: () => pool.close({ timeout: 0 }) };
+    return { counts: () => Promise.resolve({}), stop: () => pool.close({ timeout: 0 }) };
   const lockPool = poolOf(1);
   const reader = createIndexReader({
     log,
@@ -55,12 +55,7 @@ export function wirePublicIndex(
   const stopping = new AbortController();
   const running = reader.run(stopping.signal);
   return {
-    /** For the health answer: whether this copy reads, for how long Tap has been silent, how many events cannot be stored. */
-    counts: () => ({
-      indexReader: Number(reader.reading()),
-      indexSilentS: reader.silentS(),
-      indexFailing: reader.failing(),
-    }),
+    counts: reader.counts,
     /** Ends the reading once the event in hand is stored. Jobs still use the pool: stop them first. */
     async stop(): Promise<void> {
       stopping.abort();

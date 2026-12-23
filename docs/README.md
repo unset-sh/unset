@@ -68,7 +68,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 | `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                                                                                    |
 | `packages/server-kit`                             | Shared server configuration and structured logging                                                                                                                     |
 
-`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. Mobile apps remain planned, and background work moves into the API (until N14, N15 and N34 it keeps its own processes); the existing image worker has the specific decoding responsibility described above.
+`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. Mobile apps remain planned, and background work runs in the API, except that reading Tap keeps its own process until N34; the existing image worker has the specific decoding responsibility described above.
 
 ## Follow a profile edit
 
@@ -79,7 +79,7 @@ Changing a display name crosses the web, API and PDS boundaries. This example de
 3. [`modules/profile/operations.ts`](../apps/api/src/modules/profile/operations.ts) checks the edit and preserves fields it does not change.
 4. [`libs/atproto/pds/profile-store.ts`](../apps/api/src/libs/atproto/pds/profile-store.ts) writes `sh.unset.actor.profile/self` with a compare-and-swap. The save names the version (`cid`) of the profile the form was opened on, so a change made since, in another tab or app, returns `conflict` rather than being overwritten, and the page shows what the profile has now; unavailable authorization or PDS access refuses the operation.
 
-A new product operation follows those responsibilities: route and presentation in web, transport validation in API modules, product rules in domains, and external access in adapters. `apps/api/src/wiring/` wires the implementations to their contracts, and `src/main.ts` calls it. The [framework map](stack.md#framework-layout-and-project-conventions) distinguishes upstream conventions from Unset’s own boundaries.
+A new product operation follows those responsibilities: route and presentation in web, transport validation and product rules in the API's feature modules, and external access in `src/libs/`. `apps/api/src/wiring/` builds each area from them, and `src/main.ts` calls it. The [framework map](stack.md#framework-layout-and-project-conventions) distinguishes upstream conventions from Unset’s own boundaries.
 
 ## Add a feature
 
@@ -89,11 +89,11 @@ A new feature adds the same folders, named for the concept:
 2. Browser-only helpers in `apps/web/src/lib/<feature>/`, when the page must run code before it posts.
 3. The call to the server in `apps/web/src/lib/server/backend/`, next to the accounts client.
 4. The route in `apps/api/src/modules/<feature>/`.
-5. The rule in `apps/api/src/domains/<feature>/`.
+5. The rule beside it, in the same folder, without I/O.
 6. A new outside system only if one is needed, as `apps/api/src/libs/<system>/`.
 7. A new record shape in `packages/lexicons/lexicons/sh/unset/<name>.json`, then `bun run generate` in that package.
 
-`src/wiring/` is where the server constructs the domain and passes it into the module. A feature folder does not construct its own database or its own PDS client.
+`src/wiring/` is where the server builds what a feature needs and passes it into the module. A feature folder does not construct its own database or its own PDS client.
 
 ## Versions
 

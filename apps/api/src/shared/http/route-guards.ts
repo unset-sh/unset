@@ -2,7 +2,7 @@
 // `public: true` (no session), `caller: true` (a session and nothing more) or `authz: { resource, action }` (a session
 // the authorizer allows to act on the caller's own resource). The last two also ask for an active member, unless the
 // route says why not with `whileInactive`. Each one also names itself in the route's OpenAPI
-// `detail` as `x-authz`, which internal-api.test.ts reads to check that no route skips the question. Reading another
+// `detail` as `x-authz`, which app.test.ts reads to check that no route skips the question. Reading another
 // member's data is decided in the operation: audiences and blocks by their spaces and the graph, levels by `may()`.
 import { type Context, Elysia } from "elysia";
 import type { Did } from "../identity/index.ts";

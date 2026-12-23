@@ -4,6 +4,7 @@ import type { Api, BackendClient } from "./client.ts";
 import { answer, type CodesOf } from "./responses.ts";
 
 type Route = Api["me"]["plugins"];
+type Stored = Api["me"]["plugin-data"];
 type Codes = CodesOf<
   | Route["get"]
   | Route[":name"]["put"]
@@ -12,6 +13,8 @@ type Codes = CodesOf<
   | Route[":name"]["invoke"]["post"]
   | Route[":name"]["settings"]["get"]
   | Route[":name"]["settings"]["put"]
+  | Stored["get"]
+  | Stored[":key"]["delete"]
 >;
 
 const PLUGINS = {
@@ -23,6 +26,7 @@ const PLUGINS = {
   not_requested: "plugins.not_requested",
   author_changed: "plugins.author_changed",
   switched_off: "plugins.switched_off",
+  values_kept: "plugins.values_kept",
   removal_unfinished: "plugins.removal_unfinished",
   invalid_request: "plugins.not_found",
   failed: "plugins.unavailable",
@@ -39,6 +43,15 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
   ErrorCode
 >;
 
+/** Running a plugin from its page: another installation or package than the page shows. */
+const RUN = { ...PLUGINS, installation_changed: "plugins.changed" } as const satisfies Record<Codes, ErrorCode>;
+
+/** What plugins stored in the member's own data server: it being away is about that, not removing a plugin. */
+const STORED = { ...PLUGINS, plugin_data_unavailable: "plugins.stored_unavailable" } as const satisfies Record<
+  Codes,
+  ErrorCode
+>;
+
 export function createPlugins({ api, as }: BackendClient) {
   return {
     /** The plugins Core offers, the member's installations of them, and those of plugins it offers no longer. */
@@ -49,8 +62,21 @@ export function createPlugins({ api, as }: BackendClient) {
         (data) => ({
           plugins: data.data,
           withdrawn: data.withdrawn,
+          valuesStay: data.valuesStay,
         }),
       ),
+
+    /** What plugins stored in the member's own data server, installed or not. */
+    pluginData: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["plugin-data"].get(as(token, deadline)),
+        STORED,
+        (data) => ({ stored: data.data }),
+      ),
+
+    /** Deletes what is stored under one of the keys `pluginData` gave. */
+    deletePluginData: (token: string, key: string, deadline: AbortSignal) =>
+      answer(() => api.me["plugin-data"]({ key }).delete(undefined, as(token, deadline)), STORED),
 
     /** An installed plugin's UI page, to be served only into a sandboxed frame (routes/(app)/plugins). */
     pluginUi: (token: string, name: string, deadline: AbortSignal) =>
@@ -77,6 +103,7 @@ export function createPlugins({ api, as }: BackendClient) {
 
     /**
      * Installs a plugin, or changes its grants, to exactly `operations`, consenting to `author`, the DID the member saw.
+     * `kept`: what to do with what this plugin stored before, once the member was asked (`plugins.values_kept`).
      * `again`: they chose to add one whose removal did not finish.
      */
     installPlugin: (
@@ -84,11 +111,11 @@ export function createPlugins({ api, as }: BackendClient) {
       name: string,
       operations: readonly string[],
       author: string,
-      again: boolean,
+      choices: { readonly kept?: "use" | "delete"; readonly again?: boolean },
       deadline: AbortSignal,
     ) =>
       answer(
-        () => api.me.plugins({ name }).put({ operations: [...operations], author, again }, as(token, deadline)),
+        () => api.me.plugins({ name }).put({ operations: [...operations], author, ...choices }, as(token, deadline)),
         PLUGINS,
       ),
 
@@ -108,10 +135,11 @@ export function createPlugins({ api, as }: BackendClient) {
         SETTINGS,
       ),
 
-    invokePlugin: (token: string, name: string, input: unknown, deadline: AbortSignal) =>
+    /** Runs the plugin a page shows: `opened` is what the list gave with that page's UI; any other is `plugins.changed`. */
+    invokePlugin: (token: string, name: string, input: unknown, opened: string, deadline: AbortSignal) =>
       answer(
-        () => api.me.plugins({ name }).invoke.post({ input }, as(token, deadline)),
-        PLUGINS,
+        () => api.me.plugins({ name }).invoke.post({ input, opened }, as(token, deadline)),
+        RUN,
         (data) => ({ outcome: data }),
       ),
   };

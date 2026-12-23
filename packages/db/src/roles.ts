@@ -5,6 +5,7 @@
 // `unsafe`, built only from a checked role name and a checked verifier. Rotation: change the secret file and run
 // migrate again. It logs nothing; no result or error carries a password.
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { SQL } from "bun";
 import { sqlstateOf } from "./db.ts";
@@ -18,14 +19,20 @@ const PASSWORD_FILE = /^pg_[a-z0-9_]+_password$/;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/;
 const VERIFIER = /^SCRAM-SHA-256\$\d+:[A-Za-z0-9+/]+={0,2}\$[A-Za-z0-9+/]{43}=:[A-Za-z0-9+/]{43}=$/;
 
-export type RosterEntry = { readonly name: string; readonly passwordFrom: string };
+export type RosterEntry = {
+  readonly name: string;
+  readonly passwordFrom: string;
+  /** A deployment may leave its password out: nobody logs in with the role there. */
+  readonly optional?: true;
+};
 
-/** The login roles migration 0002 (chat_door for `door`, appview for `indexer`) creates, each with the secret file deployment mounts for it. */
+/** The login roles migration 0002 (chat_door for `door`, appview for `indexer`, plugin_operator for its own) creates, each with the secret file deployment mounts for it. */
 export const ROSTER: readonly RosterEntry[] = [
   { name: "backend", passwordFrom: "pg_backend_password" },
   { name: "backend_auth", passwordFrom: "pg_backend_auth_password" },
   { name: "door", passwordFrom: "pg_door_password" },
   { name: "indexer", passwordFrom: "pg_indexer_password" },
+  { name: "plugin_operator", passwordFrom: "pg_plugin_operator_password", optional: true },
 ];
 
 export type PasswordSyncResult =
@@ -87,9 +94,10 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
  * first ALTER ROLE, and the statements run in one transaction.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
-  const roles = options.roster ?? ROSTER;
-  const invalid = roles.find((r) => !ROLE_NAME.test(r.name) || !PASSWORD_FILE.test(r.passwordFrom));
+  const roster = options.roster ?? ROSTER;
+  const invalid = roster.find((r) => !ROLE_NAME.test(r.name) || !PASSWORD_FILE.test(r.passwordFrom));
   if (invalid) return { ok: false, reason: "roster_invalid", role: invalid.name };
+  const roles = roster.filter((r) => r.optional !== true || existsSync(join(options.secretsDir, r.passwordFrom)));
   const passwords = readPasswords(roles, options.secretsDir);
   if (!(passwords instanceof Map)) return passwords;
   if (roles.length === 0) return { ok: true, roles: [] };

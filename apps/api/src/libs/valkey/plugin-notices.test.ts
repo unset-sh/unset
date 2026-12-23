@@ -21,13 +21,12 @@ test("notices count when sent, per member and title, and stop at the limit", asy
   expect(await spend(bob, "Notes")).toBe(true);
 });
 
-test("bookmarks count apart from notices", async () => {
-  const notices = createNoticeLimit(client, 1);
-  const bookmarks = createNoticeLimit(client, 1, "plugin-bookmarks");
+test("notices, bookmarks and stored values each count apart", async () => {
   const alice = `did:plc:${crypto.randomUUID()}`;
-  expect(await notices(alice, "notes")).toBe(true);
-  expect(await bookmarks(alice, "notes")).toBe(true);
-  expect(await bookmarks(alice, "notes")).toBe(false);
+  for (const counter of ["plugin-notices", "plugin-bookmarks", "plugin-values"] as const) {
+    const spend = createNoticeLimit(client, 1, counter);
+    expect([counter, await spend(alice, "notes"), await spend(alice, "notes")]).toEqual([counter, true, false]);
+  }
 });
 
 test("a full count left without an expiry stops the plugin for an hour, not for ever", async () => {

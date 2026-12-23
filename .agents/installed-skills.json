@@ -1054,9 +1054,9 @@
       "upstream_body_sha256": "3e4a0f442ec7274f7588f350a08b5617b9fab3d603628d498e0ec9fb1237ad6f",
       "skills": ["agent-security-audit", "mcp-server-review", "llm-risk-assess", "prompt-injection-test"],
       "claude_path": ".claude/agents/ai-security-assessor.md",
-      "claude_sha256": "4ccfb2963e8f6ea81a7ccf12a488c1e21eb55c107701ca312412df6933efb8ca",
+      "claude_sha256": "def89bbf6f5750d038d6e0acd8e827229be175764205d8c46a45469f10133756",
       "codex_path": ".codex/agents/ai-security-assessor.toml",
-      "codex_sha256": "cb3a02ed883752a5dc2dfa66643fda16597eec1f7c764b1df6a3e831626c6b04",
+      "codex_sha256": "a579ba2e165fdd75caa2c2ddcf3cdc3fff8c1751f6c8dbbb7a556e445963dab4",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/ai-security-assessor.md",
       "codex_source_path": ".agents/specialists/codex/ai-security-assessor.toml"
@@ -1067,7 +1067,6 @@
       "classification": "original-project-specialist",
       "skills": [
         "elysiajs",
-        "openfga",
         "typescript-publish-types",
         "typescript-build-references",
         "typescript-strict",
@@ -1078,9 +1077,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "c92106b38ed07cdc98c192ee1c809faef47a4abceaa37823f165216856f8a37a",
+      "claude_sha256": "732baa35a301b7abc21e3b68f90e49469664a9ffbe7032842a862fb728666c60",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "615b79813a8640bf7ee9dcfec652c5585608e15ad47f49669eb280c993de9e95",
+      "codex_sha256": "f1ccc6741c0458d84b50db8565a6098939e4c97244b83e9aea11563b310142b3",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1090,9 +1089,9 @@
       "upstream_body_sha256": "1f8aa992ca84637d546ceea28ed1e382a7b0b315ad3b2802db547455debe9f99",
       "skills": ["api-security-review"],
       "claude_path": ".claude/agents/api-security-reviewer.md",
-      "claude_sha256": "d3a0f75ee70cbb0ad0c5ecdf2832d0ced941060c1e3233a268e97340fa608204",
+      "claude_sha256": "55b047202ff9214b2e0425d840e23e891659ed59792cd6855a36b97f3670d103",
       "codex_path": ".codex/agents/api-security-reviewer.toml",
-      "codex_sha256": "8e7a51bf0ad37e366bd3dae90c48cd516770cf71b1d02ded1e9ec76c7b942943",
+      "codex_sha256": "3f446bfb0fa5064e0d4b33f8a317addfc643b47154c868f50dec8d28c4af3d39",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/api-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/api-security-reviewer.toml"
@@ -1101,14 +1100,14 @@
       "name": "architecture-reviewer",
       "source": "unset-custom",
       "classification": "original-project-specialist",
-      "skills": ["unset-architecture-review", "aws-well-architected-review", "openfga"],
+      "skills": ["unset-architecture-review", "aws-well-architected-review"],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/architecture-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/architecture-reviewer.toml",
       "claude_path": ".claude/agents/architecture-reviewer.md",
-      "claude_sha256": "e560b76f102e29530514529dca01d975f0ae4b0e3674bdec36a5220102fdf0f1",
+      "claude_sha256": "6d5f567610918a87831ecf238f9f9845031bd43637311661d4c21b0c2d707cae",
       "codex_path": ".codex/agents/architecture-reviewer.toml",
-      "codex_sha256": "251a0aac2ccf9fb1eff03254dac2a7ae723d405ec80fda58add301b267b32d22",
+      "codex_sha256": "4f5e5d427c2eec0bc6d9e4ca73abd91f6e79f3cffa9253f2bf4b724656c61af6",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1129,20 +1128,14 @@
       "name": "authorization-engineer",
       "source": "unset-custom",
       "classification": "original-project-specialist",
-      "skills": [
-        "openfga",
-        "security-guidance",
-        "code-review-security",
-        "api-security-review",
-        "unset-architecture-review"
-      ],
+      "skills": ["security-guidance", "code-review-security", "api-security-review", "unset-architecture-review"],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/authorization-engineer.md",
       "codex_source_path": ".agents/specialists/codex/authorization-engineer.toml",
       "claude_path": ".claude/agents/authorization-engineer.md",
-      "claude_sha256": "8f22512b3888c7167b91c65b57de125d05205abec7abe76cf148cdb71f4647ca",
+      "claude_sha256": "1d2cc3ff69f5495e80744e159473a88d417100ce2afca04910e164b791caa89b",
       "codex_path": ".codex/agents/authorization-engineer.toml",
-      "codex_sha256": "41d67e7f3b1b946aa39aada62830adea0a14b01f1e5af16bf7f50b7651c845d2",
+      "codex_sha256": "f62dbe60c174fdc5ec9820366f4a55c899adfea9b5ee84430eeff6578853df9c",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1155,16 +1148,15 @@
         "svelte-core-bestpractices",
         "shadcn-svelte",
         "ui-sdk",
-        "openfga",
         "web-security-review"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/browser-qa.md",
       "codex_source_path": ".agents/specialists/codex/browser-qa.toml",
       "claude_path": ".claude/agents/browser-qa.md",
-      "claude_sha256": "2d786a4edb1c256a9a0ed3fccf9985e81db2d9fd3171f167c6f58ec06c9f438c",
+      "claude_sha256": "9c9081933ab5e057b0bba14336855ffa7be2ee8e0833b0798cdcc51072771eda",
       "codex_path": ".codex/agents/browser-qa.toml",
-      "codex_sha256": "a75011cfd33daca5fcbf012edf932a22bbf3e91ba2b934a9e9f75d26601da3e6",
+      "codex_sha256": "0e35561b66a8b763f6c8cee8c0555a8c746618f186b1a8ed43bd3bb0adb9baa9",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1174,9 +1166,9 @@
       "upstream_body_sha256": "c69d470f1be8aa2e8f67f2eefc1eeba4516d86c2ddb5e94b9f4f80c77d985fdd",
       "skills": ["code-review-security", "secrets-scan", "web-security-review"],
       "claude_path": ".claude/agents/code-security-reviewer.md",
-      "claude_sha256": "5a014a54dde652b8bacb6ec46f9825aaaaf5a605ae6c0f8ef679aa8124f55eca",
+      "claude_sha256": "420061fa78071e7cfd83fd6507ee4440d62562990e55ee06c178c37a7c47acdb",
       "codex_path": ".codex/agents/code-security-reviewer.toml",
-      "codex_sha256": "3e957dd4be2fd317ea5cc6d0f6505fb5c017e0759cffa3090c9e2819709e9e6e",
+      "codex_sha256": "780251592c901360a7caded45cac002bfe47a209a75fa24dbfb24ee63bec5e2f",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Claude shell access is limited to semgrep, and run.py for the semgrep-cli and ast-grep launchers. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/code-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/code-security-reviewer.toml"
@@ -1190,9 +1182,9 @@
       "claude_source_path": ".agents/specialists/claude/data-engineer.md",
       "codex_source_path": ".agents/specialists/codex/data-engineer.toml",
       "claude_path": ".claude/agents/data-engineer.md",
-      "claude_sha256": "79fbd57effde51cc554ada0f356fb4c87b794e6d3fa14868c3884c6ce811529d",
+      "claude_sha256": "bc9dc787ef1ac8f0b008cf7c9bb09a1e3b572b4726719d6ed9fdffb52f3a1996",
       "codex_path": ".codex/agents/data-engineer.toml",
-      "codex_sha256": "5712ea4bec7deca48229b4365b4c1913a0b52f08915cd56c9eeeeffd176c2152",
+      "codex_sha256": "445310a90f3afc1d2de562b99436d73f14a0c8ebb8bc80b8226a16b51beb199d",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1202,9 +1194,9 @@
       "upstream_body_sha256": "d83530b238f7b784651287bd45ab5ffe0bde69799efc6f2cbed0d23049140cd6",
       "skills": ["sca-audit"],
       "claude_path": ".claude/agents/dependency-auditor.md",
-      "claude_sha256": "cc7f1ca37aaa056b97acc184513d8ab455d95aa6d555e0c840a3558414907854",
+      "claude_sha256": "c072cd2225e23c55daa0c4898a76e1bb00a2ad646aa45bc7cab0d9d89fb2bf70",
       "codex_path": ".codex/agents/dependency-auditor.toml",
-      "codex_sha256": "c31fc8743d2eb297b8ded2d6ead26e185022c1abb67dde88af88d32043fd0b79",
+      "codex_sha256": "c71bc5bd8034eec07235fd627bc126ca2aa134eb45df0874293218e39060d7a8",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to trivy fs, and run.py for the trivy launcher. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/dependency-auditor.md",
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
@@ -1294,9 +1286,9 @@
       "upstream_body_sha256": "1478680f660e5be172ebe6bff84295e95098db618451d8297412bab1617feedf",
       "skills": ["securability-engineering-review"],
       "claude_path": ".claude/agents/security-team-lead.md",
-      "claude_sha256": "c9b17734fbbf46e48016e4c6fdb25c40ffa0af34f2e488aa99e97f71ae97f10b",
+      "claude_sha256": "b0f0d78d55ae326ebb2d6647412f231a2f4cd061c68dc0096249b7ad21fd7367",
       "codex_path": ".codex/agents/security-team-lead.toml",
-      "codex_sha256": "b67c83cf578ba6b02f800e5129cbfb1b540918a7bf9176fedfee566d381ac05a",
+      "codex_sha256": "96af5a78d25f2bc9fa3954707c1dab995c29aea5d014fc5ff8810ecbe8b0eecd",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/security-team-lead.md",
       "codex_source_path": ".agents/specialists/codex/security-team-lead.toml"
@@ -1340,7 +1332,6 @@
         "ui-sdk",
         "elysiajs",
         "scalar-api-reference",
-        "openfga",
         "drizzle",
         "postgresql-best-practices",
         "valkey",
@@ -1360,37 +1351,37 @@
       "claude_source_path": ".agents/specialists/claude/code-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/code-reviewer.toml",
       "claude_path": ".claude/agents/code-reviewer.md",
-      "claude_sha256": "2173a8fb15ef6cf63583faca9d369ee45db8a10dfb14b4f1cfab0e4ab6f6627b",
+      "claude_sha256": "6bda20fc6b2d6caa412620abfacc4ddb3796ff98bc31bb49276bf1f8fc176720",
       "codex_path": ".codex/agents/code-reviewer.toml",
-      "codex_sha256": "8fdf5e9e563b379be3aff70be90fcd6bede0bcc46ee302488a988d2b7dac52e4",
+      "codex_sha256": "1cb27f1e1c165f43268ba158aad25473e9afb3f1051ce356779fe2e223107c90",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
       "name": "test-engineer",
       "source": "unset-custom",
       "classification": "original-project-specialist",
-      "skills": ["openfga", "drizzle", "postgresql-best-practices", "valkey", "elysiajs", "typescript-strict"],
+      "skills": ["drizzle", "postgresql-best-practices", "valkey", "elysiajs", "typescript-strict"],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/test-engineer.md",
       "codex_source_path": ".agents/specialists/codex/test-engineer.toml",
       "claude_path": ".claude/agents/test-engineer.md",
-      "claude_sha256": "c90fa6a0e6099825dc5dd276ce3218c6dd7988d8d83fc34c644055d607fbf988",
+      "claude_sha256": "9aff6a662941e1f6d3afe732b581199bcfe295f2a50a8ff37313b58414cff5d9",
       "codex_path": ".codex/agents/test-engineer.toml",
-      "codex_sha256": "b74a3e21e386878b74fdb097add7926980f4a705baf92f8935aa5f7c8569216b",
+      "codex_sha256": "af474f6592e82a040d5dbfd19c1216cc90d425e6d6f5689fa02196fce7f9a4c1",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
       "name": "e2e-engineer",
       "source": "unset-custom",
       "classification": "original-project-specialist",
-      "skills": ["playwright-cli", "svelte-core-bestpractices", "shadcn-svelte", "openfga", "web-security-review"],
+      "skills": ["playwright-cli", "svelte-core-bestpractices", "shadcn-svelte", "web-security-review"],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/e2e-engineer.md",
       "codex_source_path": ".agents/specialists/codex/e2e-engineer.toml",
       "claude_path": ".claude/agents/e2e-engineer.md",
-      "claude_sha256": "3c412d67daddcdabf9e6360421912adff4a353df1dd0d226b739c9f80e54edf1",
+      "claude_sha256": "3f19c68c133c391e0c8194773ff9326d44e8e510b6799aaa861ab05b9526c3cb",
       "codex_path": ".codex/agents/e2e-engineer.toml",
-      "codex_sha256": "485b8b53e2579fa44e00210578c4cc62bd927040962ae85f1622f3e5d0e41e34",
+      "codex_sha256": "3a9c280941860be3da7cba6ab62b809f2195d23fe290643d693aba18497a6e4b",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1426,16 +1417,15 @@
         "web-security-review",
         "security-guidance",
         "valkey",
-        "openfga",
         "typescript-strict"
       ],
       "skill_loading": "Read matching skills conditionally through explicit repository-relative paths; inherited root/scoped triggers also apply.",
       "claude_source_path": ".agents/specialists/claude/web-engineer.md",
       "codex_source_path": ".agents/specialists/codex/web-engineer.toml",
       "claude_path": ".claude/agents/web-engineer.md",
-      "claude_sha256": "72df175b5808fec40522395f85c2210ce1259de89319963dd23e6ea8a38ce78c",
+      "claude_sha256": "e71fecf2e38f5a68d81b73c2379eee8279a6acd33bcd227048c79a6eacc16b5e",
       "codex_path": ".codex/agents/web-engineer.toml",
-      "codex_sha256": "64ae9f10359978b59376052a587a5231e5cb4e91822ac1bdf48ac527603ddd99",
+      "codex_sha256": "04bb73d0a09d468a3b16b1e4e7c21d9f892e7f2182968346b521b0d48319549e",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -8368,16 +8358,16 @@
       "source": "unset-custom",
       "source_path": "SKILL.md",
       "type": "file",
-      "sha256": "6d922224a549d4c9dd416ac2502d47e9a34e661fbafa930ef5c51f45e29d5b3b",
-      "bytes": 6370
+      "sha256": "aaffa46ccc7db340ebb0a8dd7306930cf5d8cf53dfdba0d3d71df2e5fd7003e7",
+      "bytes": 6361
     },
     {
       "path": ".agents/custom/unset-architecture-review/references/review-lenses.md",
       "source": "unset-custom",
       "source_path": "references/review-lenses.md",
       "type": "file",
-      "sha256": "1bd54f760251f74bbf8643b941340c1ff7bae88341a8b5ba8c211a37ac6d3e9d",
-      "bytes": 6395
+      "sha256": "2eb2a90ca358f79edeed002d91e5a4322fccf62953e902a24331084ba01c257d",
+      "bytes": 6288
     },
     {
       "path": ".agents/vendor/mattpocock--skills/LICENSE",

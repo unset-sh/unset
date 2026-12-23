@@ -1,4 +1,4 @@
-// What the preferences routes call: the caller's sh.unset.actor.preferences record in their private space
+// What the preferences routes call: the caller's sh.unset.preferences record in their private space
 // (modules/preferences/preferences.ts), for their own DID only. No Elysia here.
 import type { Did } from "../../shared/identity/index.ts";
 import type { Preferences } from "../../shared/records/preferences.ts";

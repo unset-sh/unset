@@ -109,8 +109,8 @@ A failed run keeps the Playwright results and the stack's logs as the `full-stac
   and the Messages box on a phone. The missing finger drag for text-card blocks is marked `test.fail`.
 
 `bun run e2e:built-web` (`e2e/built-web/`, a Playwright configuration of its own) needs no stack: it runs the built web
-server with a stand-in API, signs in as two accounts from two tabs of one browser, and signs out in one tab while others
-are open.
+server with a stand-in API, signs in as two accounts from two tabs of one browser, signs out in one tab while others
+are open, and looks that nothing moves for a member who asked for less motion.
 
 `--project` picks one. Adding another Playwright suite needs Alex's approval. `.github/workflows/real-phones.yml` opens
 staging's signed-out pages nightly in Chrome on an Android emulator and Safari on an iOS Simulator
@@ -149,6 +149,10 @@ notices ([friendship](protocol/friendship.md)).
 each level on a page at each level, also while something the answer rests on cannot be read. The expected answers are in
 `apps/api/src/wiring/test-audience-table.ts`, each with the document it comes from. Change one only together with that document.
 A cell marked `open` is one the documents do not settle; it is not checked.
+`bun run check:plugins` starts two PDS and a plugin runner of its own and takes the Hello plugin through its whole life:
+approved, added, used, told of an event, switched off, exported, removed, and its values deleted. It also shows that a
+job from before a change and a package with other bytes run nothing ([plugins](plugins.md)). The nightly full-stack run
+runs these four.
 `bun run with:pds <command>` starts a PDS for one command and removes it after, so `bun run with:pds bun run check:fence` and
 `bun run with:pds bun run check:pds-away` need only a Postgres.
 `bun run check:communities` starts a group host of its own and shows where a person's rights in a community end

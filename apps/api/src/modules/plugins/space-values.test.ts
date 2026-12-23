@@ -1,0 +1,237 @@
+// Plugins' values in the member's own data server: what a plugin may still write after its permission or its values
+// went, whose value is whose, and that a list or a deletion never says it is complete when it is not.
+import { describe, expect, test } from "bun:test";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
+import { type HeldInstallation, MAX_DATA_BYTES } from "./broker.ts";
+import { createSpaceValues, pluginOf, spaceKeyOf } from "./space-values.ts";
+import { heldAs, memoryDeletions, memorySpaces } from "./test-ports.ts";
+
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const NOTES = { author: "did:web:example.com", name: "notes" };
+const NOTES_KEY = "notes:did:web:example.com";
+const always = () => Promise.resolve(true);
+
+function setup(installed: readonly (typeof NOTES)[] = []) {
+  const memory = memorySpaces();
+  const { deletions, marked } = memoryDeletions();
+  const counted: string[] = [];
+  const limit = { left: Infinity };
+  const values = createSpaceValues({
+    spaces: memory.spaces,
+    deletions,
+    installations: {
+      list: () =>
+        Promise.resolve(
+          new Map(
+            installed.map(({ name, author }) => [
+              name,
+              heldAs({ enabled: true, operations: [], author }) as HeldInstallation,
+            ]),
+          ),
+        ),
+    },
+    countWrite: (member) => {
+      counted.push(member);
+      limit.left -= 1;
+      return Promise.resolve(limit.left >= 0);
+    },
+  });
+  /** Runs `work` right before the next change is sent, as another process's would. */
+  const before = (work: () => Promise<unknown>) => {
+    const { change } = memory.spaces;
+    Object.assign(memory.spaces, {
+      change: async (...args: Parameters<typeof change>) => {
+        Object.assign(memory.spaces, { change });
+        await work();
+        return change(...args);
+      },
+    });
+  };
+  // `state` is the memory's here; the values' own is asked as `stateOf`.
+  return { ...values, ...memory, stateOf: values.state, marked, counted, limit, before };
+}
+
+describe("a write", () => {
+  test("is kept under its plugin's name and author, apart from every other plugin's", async () => {
+    const { store } = setup();
+    const others = [
+      { ...NOTES, name: "feed" },
+      { ...NOTES, author: "did:web:other.example" },
+    ];
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    for (const other of others) {
+      expect(await store.read(ME, other, "k")).toBeUndefined();
+      await store.write(ME, other, "k", { n: 2 }, always);
+    }
+    expect(await store.read(ME, NOTES, "k")).toEqual({ n: 1 });
+  });
+
+  test("is not sent when the plugin may no longer, asked after the fence was read", async () => {
+    const { store, spaces, held } = setup();
+    const asked: string[] = [];
+    const { open } = spaces;
+    Object.assign(spaces, { open: (...args: Parameters<typeof open>) => (asked.push("fence"), open(...args)) });
+    const allowed = () => (asked.push("allowed"), Promise.resolve(false));
+    expect(await store.write(ME, NOTES, "k", { n: 1 }, allowed)).toBe("denied");
+    expect(asked).toEqual(["fence", "allowed"]);
+    expect(held.get(`${ME}/${NOTES_KEY}`)?.values.size).toBe(0);
+  });
+
+  test("whose values are deleted while it is under way leaves nothing", async () => {
+    const setUp = setup();
+    await setUp.store.write(ME, NOTES, "k", { n: 1 }, always);
+    let may = true;
+    setUp.before(async () => {
+      may = false;
+      expect(await setUp.delete(asUser(ME), NOTES_KEY)).toBe("deleted");
+    });
+    expect(await setUp.store.write(ME, NOTES, "k", { n: 2 }, () => Promise.resolve(may))).toBe("denied");
+    expect(await setUp.kept(ME)).toEqual([]);
+  });
+
+  test("another write came before is tried once more on what that one left, and then given up", async () => {
+    const { store, spaces, before, counted } = setup();
+    const other = (rkey: string) => async () => {
+      const { fence } = await spaces.open(ME, NOTES_KEY);
+      await spaces.change(ME, NOTES_KEY, fence, [{ op: "put", rkey, value: { other: rkey }, held: false }]);
+    };
+    before(other("k.first"));
+    expect(await store.write(ME, NOTES, "k", { n: 1 }, always)).toBe("ok");
+    expect(await store.read(ME, NOTES, "first")).toEqual({ other: "k.first" });
+    before(async () => {
+      await other("k.second")();
+      before(other("k.third"));
+    });
+    expect(await store.write(ME, NOTES, "k", { n: 2 }, always).catch((e: Error) => e.message)).toContain(
+      "other writes came first",
+    );
+    expect(await store.read(ME, NOTES, "k")).toEqual({ n: 1 });
+    // Every try is counted: each one costs the member's data server.
+    expect(counted).toHaveLength(4);
+  });
+
+  test("past the member's limit, or past what a plugin may keep, is refused and not sent", async () => {
+    const { store, limit } = setup();
+    limit.left = 1;
+    expect(await store.write(ME, NOTES, "k", { n: 1 }, always)).toBe("ok");
+    expect(await store.write(ME, { ...NOTES, name: "feed" }, "k", { n: 1 }, always)).toBe("rate_limited");
+    expect(await store.write(ME, NOTES, "big", { text: "a".repeat(MAX_DATA_BYTES) }, always)).toBe("too_large");
+    expect(await store.read(ME, NOTES, "big")).toBeUndefined();
+  });
+
+  test("of the plugin's own can never name the options the member chose", async () => {
+    const { store, held } = setup();
+    await store.write(ME, NOTES, "settings", { mine: true }, always);
+    await store.write(ME, NOTES, "$settings", { chosen: true }, always);
+    expect([...(held.get(`${ME}/${NOTES_KEY}`)?.values ?? [])]).toEqual([
+      ["k.settings", { mine: true }],
+      ["settings", { chosen: true }],
+    ]);
+  });
+});
+
+describe("what is kept", () => {
+  test("is listed for removed plugins and for a space no plugin of ours has, which is given to none", async () => {
+    const { store, spaces, kept } = setup([NOTES]);
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    await store.write(ME, { ...NOTES, name: "gone" }, "k", { n: 2 }, always);
+    const { fence } = await spaces.open(ME, "Odd key");
+    await spaces.change(ME, "Odd key", fence, [{ op: "put", rkey: "x", value: { n: 1 }, held: false }]);
+    await spaces.open(ME, "empty:did:web:example.com");
+    expect(await kept(ME)).toEqual([
+      { key: NOTES_KEY, plugin: NOTES, deleting: false, installed: true, values: { "k.k": { n: 1 } } },
+      {
+        key: "gone:did:web:example.com",
+        plugin: { ...NOTES, name: "gone" },
+        deleting: false,
+        installed: false,
+        values: { "k.k": { n: 2 } },
+      },
+      { key: "Odd key", plugin: null, deleting: false, installed: false, values: { x: { n: 1 } } },
+    ]);
+  });
+
+  test("throws, and never answers less, while the data server is away", async () => {
+    const { store, kept, state } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    state.away = true;
+    for (const asked of [kept(ME), store.read(ME, NOTES, "k")]) expect(await asked.catch(() => "threw")).toBe("threw");
+  });
+});
+
+describe("a deletion", () => {
+  test("that stopped is shown, keeps the plugin from storing, and is finished by asking again", async () => {
+    const setUp = setup();
+    await setUp.store.write(ME, NOTES, "k", { n: 1 }, always);
+    setUp.before(() => {
+      setUp.state.away = true;
+      return Promise.resolve();
+    });
+    expect(await setUp.delete(asUser(ME), NOTES_KEY).catch(() => "threw")).toBe("threw");
+    setUp.state.away = false;
+    expect(await setUp.kept(ME)).toMatchObject([{ key: NOTES_KEY, deleting: true }]);
+    expect(await setUp.stateOf(ME, NOTES)).toBe("deleting");
+    expect(await setUp.store.write(ME, NOTES, "k2", { n: 2 }, always).catch(() => "threw")).toBe("threw");
+    expect(await setUp.delete(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect(setUp.marked.size).toBe(0);
+    expect(await setUp.kept(ME)).toEqual([]);
+    expect(await setUp.store.write(ME, NOTES, "k2", { n: 2 }, always)).toBe("ok");
+  });
+
+  test("is what an erasure left unfinished, too: exported, no plugin's, and finished by the member", async () => {
+    const { store, held, kept, stateOf, endWrites, delete: remove } = setup();
+    await store.write(ME, NOTES, "k", { n: 1 }, always);
+    const space = held.get(`${ME}/${NOTES_KEY}`);
+    if (space === undefined) throw new Error("no space");
+    space.fence = null;
+    expect(await kept(ME)).toMatchObject([{ key: NOTES_KEY, deleting: true, values: { "k.k": { n: 1 } } }]);
+    expect(await stateOf(ME, NOTES)).toBe("deleting");
+    expect(await store.read(ME, NOTES, "k").catch(() => "threw")).toBe("threw");
+    expect(await store.write(ME, NOTES, "k2", { n: 2 }, always).catch(() => "threw")).toBe("threw");
+    await endWrites(ME, NOTES);
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect(await stateOf(ME, NOTES)).toBe("none");
+    expect(await store.write(ME, NOTES, "k2", { n: 2 }, always)).toBe("ok");
+    expect(await store.read(ME, NOTES, "k")).toBeUndefined();
+  });
+
+  test("ends the fence of a space with nothing in it yet, so a first value under way does not arrive after it", async () => {
+    const { spaces, delete: remove } = setup();
+    const { fence } = await spaces.open(ME, NOTES_KEY);
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    const late = await spaces.change(ME, NOTES_KEY, fence, [{ op: "put", rkey: "k.k", value: { n: 1 }, held: false }]);
+    expect(late).toBe("superseded");
+  });
+
+  test("takes every value, however many, and only that plugin's", async () => {
+    const { spaces, store, kept, delete: remove } = setup();
+    const { fence } = await spaces.open(ME, NOTES_KEY);
+    const many = Array.from(
+      { length: 450 },
+      (_, n) => ({ op: "put", rkey: `k.${n}`, value: { n }, held: false }) as const,
+    );
+    await spaces.change(ME, NOTES_KEY, fence, many);
+    await store.write(ME, { ...NOTES, name: "feed" }, "k", { n: 1 }, always);
+    expect(await remove(asUser(ME), NOTES_KEY)).toBe("deleted");
+    expect((await kept(ME)).map(({ key }) => key)).toEqual(["feed:did:web:example.com"]);
+    expect(await remove(asUser(ME), "never:did:web:example.com")).toBe("not_found");
+  });
+});
+
+test.each([
+  [NOTES, NOTES_KEY],
+  [{ name: "notes", author: "did:web:localhost%3A3000" }, null],
+  [{ name: "notes", author: `did:web:${"a".repeat(600)}` }, null],
+  [{ name: "Notes", author: "did:web:example.com" }, null],
+])("the space key of %p is %p", (plugin, key) => {
+  expect(spaceKeyOf(plugin)).toBe(key);
+  if (key !== null) expect(pluginOf(key)).toEqual(plugin);
+});
+
+test.each(["notes", ":did:web:example.com", "notes:", "Notes:did:web:example.com", "notes:example.com"])(
+  "%p names no plugin",
+  (key) => {
+    expect(pluginOf(key)).toBeNull();
+  },
+);

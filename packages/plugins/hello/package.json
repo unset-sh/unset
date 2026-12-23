@@ -1,6 +1,6 @@
 {
   "name": "@unset-sh/plugin-hello",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "private": true,
   "description": "The Hello plugin: a small plugin that shows how plugins work.",
   "license": "MIT",
