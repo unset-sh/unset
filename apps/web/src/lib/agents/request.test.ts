@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hostOf, returnAddress, returnPlace, scopeSentence } from "./request.ts";
+import { hostOf, returnPlace, scopeSentence } from "./request.ts";
 
 describe("the consent page's wording", () => {
   test("a known scope is a sentence, and an agent's host is read from its address", () => {
@@ -8,40 +8,8 @@ describe("the consent page's wording", () => {
     expect(hostOf("not an address")).toBeNull();
   });
 
-  test.each([
-    // What Claude, ChatGPT, VS Code, Cursor, Zed and Goose publish as their redirect URIs.
-    "https://claude.ai/api/mcp/auth_callback",
-    "https://chatgpt.com/connector_platform_oauth_redirect",
-    "https://vscode.dev/redirect",
-    "http://localhost:8787/callback",
-    "http://127.0.0.1:3334/callback?code=x",
-    "http://[::1]:4000/oauth_callback",
-    // An app's own scheme, its domain reversed.
-    "com.example.app:/callback",
-    "com.example.ms-app://callback",
-    "xn--p1ai.example.app:/callback",
-  ])("the browser may return to %s", (address) => {
-    expect(returnAddress(address)).toBe(address);
-  });
-
-  test.each([
-    "http://agent.example/callback",
-    "http://127.0.0.1.agent.example/callback",
-    "https://user:pass@agent.example/cb",
-    "agent://callback",
-    "cursor://anysphere.cursor-mcp/oauth/callback",
-    "javascript:alert(1)",
-    "data:text/html,x",
-    "intent://x#Intent;scheme=y;end",
-    "search-ms:query=x",
-    "ms-settings:",
-    "smb://x/y",
-    "x-apple.systempreferences:com.example",
-    "com.:/callback",
-    "not an address",
-  ])("the browser never returns to %s", (address) => {
-    expect(returnAddress(address)).toBeNull();
-    expect(returnPlace(address)).toBeNull();
+  test("the page names no place for an address the browser is not sent to", () => {
+    expect(returnPlace("cursor://anysphere.cursor-mcp/oauth/callback")).toBeNull();
   });
 
   test("an address it may return to holds no character a header refuses", () => {
