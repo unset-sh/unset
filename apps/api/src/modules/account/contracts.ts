@@ -100,3 +100,16 @@ export const DELETION_LIST = {
     spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
   },
 } as const;
+
+/** The member being erased. The user and session ids are Better Auth's and never leave the API. */
+export type ErasedMember = {
+  readonly userId: string;
+  readonly did: Did;
+  /** Every session the member has, so rows keyed by a session id go too. */
+  readonly sessionIds: readonly string[];
+  /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly erasure?: ErasureId;
+};
+
+/** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */
+export type ErasureId = string;

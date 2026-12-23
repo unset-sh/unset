@@ -1,23 +1,11 @@
 // Deleting a member's unset.sh account: everything unset.sh keeps about them goes and its access to their AT Protocol
 // account ends. The account stays on their PDS, and so do its records unless the member asks for ?records=delete,
 // which deletes every record unset.sh wrote there first. Step order and retry rules are in docs/domains.md.
+import type { ErasedMember, ErasureId } from "./contracts.ts";
 import type { AuthzFacts } from "../../shared/authz/index.ts";
 import type { ChatAccountStore } from "../../domains/chat/account.ts";
 import type { ChatAccountLifecycle } from "../../domains/chat/lifecycle.ts";
 import type { Did } from "../../shared/identity/index.ts";
-
-/** The member being erased. The user and session ids are Better Auth's and never leave the API. */
-export type ErasedMember = {
-  readonly userId: string;
-  readonly did: Did;
-  /** Every session the member has, so rows keyed by a session id go too. */
-  readonly sessionIds: readonly string[];
-  /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
-  readonly erasure?: ErasureId;
-};
-
-/** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */
-export type ErasureId = string;
 
 /** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
 export type ErasureKind = "deletion" | "abandoned";
