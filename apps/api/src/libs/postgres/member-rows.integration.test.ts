@@ -121,7 +121,7 @@ describe("member rows", () => {
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await createMemberRows(backend).forget({ ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0|0|0");
   });
 
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
