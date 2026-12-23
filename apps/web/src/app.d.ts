@@ -12,9 +12,11 @@ declare global {
       reqId: string;
       /** How long each named step took (timing.ts), for Server-Timing and the log line. */
       steps: import("./lib/server/timing.ts").StepTime[];
-      /** Backend reads this GET or HEAD request shares (shared-reads.ts); absent for any other method. */
-      reads?: Map<string, unknown>;
-      /** The route's deadline: loads and actions pass it to every call they make. */
+      /** The `Set-Cookie` line with which the gate renewed or removed the session cookie, for a refusal before the route runs. */
+      sessionCookie?: string;
+      /** The member's chat setup, asked at most once a request (setup.ts `chatSetupOf`). */
+      chatSetup?: Promise<import("./lib/shell/nav.ts").ChatSetup | null>;
+      /** Aborts at the route's deadline, or when the caller hangs up: loads and actions pass it to every call they make. */
       deadline: AbortSignal;
       /** The client's address as the edge named it, or null: unknown, a probe route, or socket mode (the peer is a proxy). */
       clientIp: import("./lib/server/http/client-ip.ts").ClientIp | null;

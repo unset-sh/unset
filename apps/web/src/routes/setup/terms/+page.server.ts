@@ -33,7 +33,7 @@ export const actions = {
     // A member agreeing for the first time is new to unset, even when their account already holds a name and a page
     // (from another app, or an unset account they deleted): they see their profile and privacy once, filled in.
     if (member.legal === null) redirect(303, "/setup/profile");
-    const read = await savedSetup(locals, cookies, true);
+    const read = await savedSetup(locals, cookies, { agreed: true });
     redirect(303, read.ok ? after(read.saved) : "/setup");
   },
 } satisfies Actions;

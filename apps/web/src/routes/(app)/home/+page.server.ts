@@ -18,9 +18,11 @@ export const load: PageServerLoad = async ({ locals, cookies, request }) => {
   const header = request.headers.get("cookie");
   const startersHidden = cookieValue(header, "started") === "hidden";
   const { accounts } = services();
+  // Read once, for the page's own card and for what setup still asks.
+  const reading = accounts.profile(locals.member.token, locals.deadline);
   const [read, own, cards] = await Promise.all([
-    savedSetup(locals, cookies).catch(() => null),
-    accounts.profile(locals.member.token, locals.deadline).catch(() => null),
+    savedSetup(locals, cookies, { profile: reading }).catch(() => null),
+    reading.catch(() => null),
     startersHidden ? null : accounts.ownCards(locals.member.token, locals.deadline).catch(() => null),
   ]);
   const hidden = { passkey: cookieValue(header, "quiet") === "passkey" };

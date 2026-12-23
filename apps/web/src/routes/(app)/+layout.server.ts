@@ -5,6 +5,7 @@
 import { bellOf, BELL_LIMIT, notificationsOf } from "#lib/server/bell.ts";
 import { shellFor } from "#lib/shell/nav.ts";
 import { services } from "#lib/server/compose.ts";
+import { chatSetupOf } from "#lib/server/setup.ts";
 import { config } from "#lib/server/runtime.ts";
 import { cookieValue } from "#lib/server/sign-in/cookies.ts";
 import type { LayoutServerLoad } from "./$types";
@@ -28,8 +29,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
   // Asked first and awaited last, so they run beside the inbox; chatCount and chatSetup never throw.
   const counting =
     shell.chat === null ? Promise.resolve(null) : services().accounts.chatCount(member.token, locals.deadline);
-  const settingUp =
-    shell.chat === null ? Promise.resolve(null) : services().accounts.chatSetup(member.token, locals.deadline);
+  const settingUp = shell.chat === null ? Promise.resolve(null) : chatSetupOf(locals, member);
   // The avatar this browser just chose, so the top bar shows it before /avatars/<did>'s five-minute cache runs out.
   // A pending deletion request, for the banner nothing can dismiss; a read that fails says so rather than showing none.
   const deletion = services()
