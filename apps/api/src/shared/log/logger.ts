@@ -14,7 +14,7 @@ const EVENTS = [
   "graph.look_failed",
   "graph.sync_done",
   "graph.sync_failed",
-  // The page job asking the PDS of accounts reported active again (server/jobs/account-checks.ts). Counts only.
+  // The page job asking the PDS of accounts reported active again (modules/account/account-checks.ts). Counts only.
   "account.checked",
   "account.check_failed",
   // One try of the page job (server/jobs/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
@@ -138,10 +138,10 @@ const EVENTS = [
   "plugin.leftovers_done",
   // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
+  // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
-  // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
+  // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
   // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a

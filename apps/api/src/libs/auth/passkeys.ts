@@ -11,7 +11,7 @@
 // leaves this file.
 import { getAuthenticatorName } from "@better-auth/passkey";
 import { APIError } from "better-auth/api";
-import type { PasskeySummary, PasskeysPort } from "../../modules/passkey/contracts.ts";
+import type { PasskeySummary, PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import { bearsNoCertificate } from "./attestation.ts";
 import { chatResetKey, SESSION_FRESH_AGE_S, type Auth } from "./better-auth.ts";
 import {

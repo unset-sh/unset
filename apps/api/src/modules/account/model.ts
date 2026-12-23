@@ -17,7 +17,7 @@ export const DeleteRefused = {
 const date = t.String({ format: "date-time" });
 const maybe = t.Nullable;
 
-/** Everything unset.sh keeps about the caller (domains/account/export.ts); never a token, secret or key. */
+/** Everything unset.sh keeps about the caller (modules/account/export.ts); never a token, secret or key. */
 export const ExportBody = closed({
   account: closed({
     did: t.String(),

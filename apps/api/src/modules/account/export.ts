@@ -3,7 +3,7 @@
 // keys, the chat key copy), and so do sealed picture-safety evidence, the public records in the member's own repo, which
 // its own copy holds, and the encrypted chat messages, which are listed as held. Their own records in their spaces are
 // read from their PDS with their own grant; a space that can't be read is marked unavailable.
-import type { HeldPlugin } from "../plugins/contracts.ts";
+import type { HeldPlugin } from "../../domains/plugins/contracts.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { HELD } from "./held.ts";
 

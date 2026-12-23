@@ -1,7 +1,7 @@
 // Fakes for sign-in, accounts, passkeys, confirmations, agents, data export and deletion.
 import type { AccountsPort } from "../../modules/account/contracts.ts";
-import type { ConfirmationsPort } from "../../modules/confirmation/contracts.ts";
-import type { PasskeysPort } from "../../modules/passkey/contracts.ts";
+import type { ConfirmationsPort } from "../../modules/security/confirmation/contracts.ts";
+import type { PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import type { SessionsPort } from "../../modules/session/contracts.ts";
 import type { InternalApiDeps } from "../../app.ts";
 import { unused } from "./unused.ts";

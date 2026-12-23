@@ -4,7 +4,7 @@ import { internalApi } from "../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { readPreferences } from "../../shared/records/preferences.ts";
-import { createPreferences } from "../../domains/profile/preferences.ts";
+import { createPreferences } from "./preferences.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const WEB = WEB_ORIGIN;
