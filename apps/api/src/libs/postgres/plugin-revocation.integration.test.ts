@@ -15,6 +15,7 @@ import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { putInstallation } from "./test-installations.ts";
 
 const ALICE = `did:plc:${"a".repeat(24)}` as Did;
 const WRITE = "sh.unset.plugin.storage.write";
@@ -145,7 +146,7 @@ const gate = () => {
 };
 
 const install = (store: ReturnType<typeof createPluginInstallations>) =>
-  store.save(asUser(ALICE), "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
+  putInstallation(store, asUser(ALICE), "notes", { enabled: true, operations: [WRITE], author: AUTHOR });
 
 /** Waits until a session of this database waits for an advisory lock. */
 const someoneWaits = async () => {

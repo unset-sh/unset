@@ -12,6 +12,7 @@ import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { putInstallation } from "./test-installations.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -36,13 +37,16 @@ describe("plugin installations", () => {
   test("save, read back, replace and remove one member's installation", async () => {
     const store = createPluginInstallations(backend);
     expect(await store.get(ALICE, "hello")).toBeNull();
-    await store.save(asUser(ALICE), "hello", { enabled: true, operations: ["sh.unset.plugin.profile.read"] });
+    await putInstallation(store, asUser(ALICE), "hello", {
+      enabled: true,
+      operations: ["sh.unset.plugin.profile.read"],
+    });
     expect(await store.get(ALICE, "hello")).toMatchObject({
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
     });
     expect(await store.get(BOB, "hello")).toBeNull();
-    await store.save(asUser(ALICE), "hello", { enabled: false, operations: [] });
+    await putInstallation(store, asUser(ALICE), "hello", { enabled: false, operations: [] });
     expect(await store.list(ALICE)).toEqual(new Map([["hello", { enabled: false, operations: [] }]]));
     await store.remove(ALICE, "hello");
     expect(await store.list(ALICE)).toEqual(new Map());
@@ -53,7 +57,7 @@ describe("plugin installations", () => {
     const state = { enabled: true, operations: ["sh.unset.plugin.notify"] as const };
     const versions: (string | undefined)[] = [];
     for (let i = 0; i < 3; i++) {
-      await store.save(asUser(ALICE), "hello", state);
+      await putInstallation(store, asUser(ALICE), "hello", state);
       versions.push((await store.get(ALICE, "hello"))?.version);
       expect((await store.get(ALICE, "hello"))?.version).toBe(versions[i] as string);
       if (i === 1) await store.remove(ALICE, "hello");
@@ -62,19 +66,36 @@ describe("plugin installations", () => {
     expect(versions).not.toContain(undefined);
   });
 
+  test("a save decided on what no longer stands writes nothing, and of two at once one is written", async () => {
+    const store = createPluginInstallations(backend);
+    const save = (operations: InstallationState["operations"], since: string | null) =>
+      store.save(asUser(ALICE), "hello", { enabled: true, operations }, since);
+    const first = await save([CHANGED], null);
+    expect(first).toBe((await store.get(ALICE, "hello"))?.version as string);
+    expect(await save([], null)).toBeNull();
+    const both = await Promise.all([save([], first), save([], first)]);
+    expect(both.filter((version) => version === null)).toHaveLength(1);
+    expect(await save([CHANGED], first)).toBeNull();
+    expect((await store.get(ALICE, "hello"))?.operations).toEqual([]);
+    const last = (await store.get(ALICE, "hello"))?.version ?? "";
+    await store.remove(ALICE, "hello");
+    expect(await save([CHANGED], last)).toBeNull();
+    expect(await store.get(ALICE, "hello")).toBeNull();
+  });
+
   test("an event names the installation it was raised for, though the plugin is installed again right after it is read", async () => {
     const store = createPluginInstallations(backend);
     const state = { enabled: true, operations: [CHANGED] as const };
-    await store.save(asUser(ALICE), "hello", state);
-    await store.save(asUser(ALICE), "off", { ...state, enabled: false });
-    await store.save(asUser(BOB), "hello", state);
+    await putInstallation(store, asUser(ALICE), "hello", state);
+    await putInstallation(store, asUser(ALICE), "off", { ...state, enabled: false });
+    await putInstallation(store, asUser(BOB), "hello", state);
     const raisedFor = (await store.get(ALICE, "hello"))?.version;
     const reinstalling: typeof store = {
       ...store,
       held: async (did) => {
         const read = await store.held(did);
         await store.remove(ALICE, "hello");
-        await store.save(asUser(ALICE), "hello", state);
+        await putInstallation(store, asUser(ALICE), "hello", state);
         return read;
       },
     };
@@ -91,7 +112,7 @@ describe("plugin installations", () => {
 
   test("an event about a member whose erasure began asks for no run", async () => {
     const store = createPluginInstallations(backend);
-    await store.save(asUser(ALICE), "hello", { enabled: true, operations: [CHANGED] });
+    await putInstallation(store, asUser(ALICE), "hello", { enabled: true, operations: [CHANGED] });
     await postgres.sql(
       database,
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,
@@ -108,7 +129,7 @@ describe("plugin installations", () => {
 
   test("keeps the author consented to, and reads a row without one as from before it was kept", async () => {
     const store = createPluginInstallations(backend);
-    await store.save(asUser(ALICE), "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
+    await putInstallation(store, asUser(ALICE), "hello", { enabled: true, operations: [], author: "did:web:unset.sh" });
     expect(await store.get(ALICE, "hello")).toMatchObject({
       enabled: true,
       operations: [],
@@ -153,8 +174,8 @@ describe("plugin installations", () => {
   test("a member being erased has no installation to run, while the erasure still finds what to delete", async () => {
     const store = createPluginInstallations(backend);
     const state: InstallationState = { enabled: true, operations: ["sh.unset.plugin.notify"] };
-    await store.save(asUser(ALICE), "hello", state);
-    await store.save(asUser(BOB), "hello", state);
+    await putInstallation(store, asUser(ALICE), "hello", state);
+    await putInstallation(store, asUser(BOB), "hello", state);
     await postgres.sql(
       database,
       `INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${ALICE}', now(), 'deletion')`,

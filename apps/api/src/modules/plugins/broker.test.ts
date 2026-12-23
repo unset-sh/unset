@@ -16,7 +16,7 @@ import {
   type RunOutcome,
 } from "./broker.ts";
 import { createStoredValues } from "./stored.ts";
-import { heldAs, memoryData, neverOff } from "./test-ports.ts";
+import { heldAs, memoryData, neverOff, versionOfSaved } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
 /** The plugins domain, with every answer to a plugin's call held to the method's output lexicon. */
@@ -50,7 +50,7 @@ test("a run that throws is answered unavailable, and its error is logged", async
     store: {
       list: async () => new Map(),
       get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -80,7 +80,7 @@ test(`a member past ${MAX_RUNS_PER_MEMBER} runs at once is answered unavailable,
     store: {
       list: async () => new Map(),
       get: async () => ({ enabled: true, operations: [], version: "1", author: AUTHOR }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -125,7 +125,7 @@ describe("a run's calls to Core", () => {
         version: "1",
         author: AUTHOR,
       }),
-      save: async () => {},
+      save: async () => "2",
       remove: async () => {},
     },
     switches: neverOff,
@@ -318,7 +318,7 @@ describe("storage", () => {
       store: {
         list: async () => new Map(),
         get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1", author: AUTHOR }),
-        save: async () => {},
+        save: async () => "2",
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -580,7 +580,7 @@ describe("notify", () => {
       store: {
         list: async () => new Map(),
         get: async () => ({ enabled: true, operations: ["sh.unset.plugin.notify"], version: "1", author: AUTHOR }),
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,
@@ -683,7 +683,7 @@ describe("an event run", () => {
           version: "1",
           author: AUTHOR,
         }),
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,
@@ -735,7 +735,7 @@ describe("a run whose member no longer has the plugin", () => {
       store: {
         list: async () => new Map(),
         get: async () => heldAs(state),
-        save: async (_who, _name, next) => void (state = next),
+        save: async (_who, _name, next) => versionOfSaved((state = next)),
         remove: async () => void (state = null),
       },
       switches: neverOff,
@@ -813,7 +813,7 @@ describe("bookmarks", () => {
           version: "1",
           author: AUTHOR,
         }),
-        save: async () => {},
+        save: async () => "2",
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -930,6 +930,7 @@ test("two installs at once are made one after the other, and the record holds wh
         saves += 1;
         if (saves === 1) await first.promise;
         records.set(name, state);
+        return versionOfSaved(state);
       },
       remove: async (_did, name) => void records.delete(name),
     },
@@ -969,6 +970,7 @@ describe("an author change", () => {
         get: async () => heldAs(row),
         save: async (_did, _plugin, state) => {
           row = state;
+          return versionOfSaved(state);
         },
         remove: async () => {
           row = null;
@@ -1026,7 +1028,7 @@ describe("an author change", () => {
       store: {
         list: async () => new Map(),
         get: async () => null,
-        save: async () => {},
+        save: async () => "2",
         remove: async () => {},
       },
       switches: neverOff,

@@ -22,6 +22,7 @@ import { createPluginSwitch } from "./plugin-switch.ts";
 import type { Pool } from "./pool.ts";
 import { signUpAs } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { putInstallation } from "./test-installations.ts";
 
 const [ALICE, BOB] = ["a", "b"].map((letter) => `did:plc:${letter.repeat(24)}`) as [Did, Did];
 const [READ, WRITE] = ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"] as const;
@@ -59,6 +60,10 @@ let plugin: (call: RunCall, stopped: AbortSignal | undefined) => Promise<unknown
 let runs = 0;
 /** Runs while a run waits for its place. */
 let whileWaiting = async () => {};
+/** Clears the places in the plugin's page, the last step of a removal before its record. */
+let clearing = async () => {};
+/** Runs once, right after an installation was next read. */
+let afterRead: (() => Promise<unknown>) | undefined;
 beforeEach(async () => {
   await postgres.empty(database);
   for (const did of [ALICE, BOB]) await signUpAs((sql) => postgres.sql(database, sql), asUser(did));
@@ -66,6 +71,8 @@ beforeEach(async () => {
   runs = 0;
   plugin = async () => null;
   whileWaiting = async () => {};
+  afterRead = undefined;
+  clearing = async () => {};
 });
 
 const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boolean } = {}) => {
@@ -75,7 +82,16 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
   const plugins = createPlugins({
     catalog,
     packages: { file: async () => "module" },
-    store,
+    store: {
+      ...store,
+      get: async (...asked) => {
+        const held = await store.get(...asked);
+        const next = afterRead;
+        afterRead = undefined;
+        await next?.();
+        return held;
+      },
+    },
     switches: createPluginSwitch(pools[which], { approvalRequired: image.approvalRequired ?? false }),
     slots: {
       ...createLocalSlots(),
@@ -98,7 +114,7 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
       saveBookmark: async () => "invalid",
       listBookmarks: async () => [],
       removeBookmark: async () => "not_found",
-      clearBookmarkPlaces: async () => {},
+      clearBookmarkPlaces: () => clearing(),
     },
     blockedBy: async () => false,
     mayOpen: async () => "allow",
@@ -108,7 +124,11 @@ const process = (which: 0 | 1, image: { package?: string; approvalRequired?: boo
   return { plugins, storedValues, store };
 };
 const install = (did: Did) =>
-  process(0).store.save(asUser(did), "notes", { enabled: true, operations: [READ, WRITE, CHANGED], author: AUTHOR });
+  putInstallation(process(0).store, asUser(did), "notes", {
+    enabled: true,
+    operations: [READ, WRITE, CHANGED],
+    author: AUTHOR,
+  });
 const turn = (off: boolean, author = AUTHOR, approved = PACKAGE) =>
   switchPlugin(operator, {
     author,
@@ -217,7 +237,11 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
 });
 
 test("while it is off a removal that did not finish is not undone, and adding it again is refused", async () => {
-  await process(0).store.save(asUser(ALICE), "notes", { enabled: false, operations: [READ], author: AUTHOR });
+  await putInstallation(process(0).store, asUser(ALICE), "notes", {
+    enabled: false,
+    operations: [READ],
+    author: AUTHOR,
+  });
   await turn(true);
   const { plugins, store } = process(1);
   expect(await plugins.install(asUser(ALICE), "notes", [], AUTHOR, true)).toMatchObject({
@@ -303,4 +327,37 @@ test("after a restore every plugin stays off until its member accepts it again",
   expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, false)).toMatchObject({ reason: "unconfirmed" });
   expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, true)).toEqual({ ok: true });
   expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+});
+
+describe("a consent that lapses while its member saves the same permissions", () => {
+  const store = () => process(1).store;
+  test.each([
+    ["the plugin left the approved list", () => store().askAgainUnless([])],
+    ["it stopped asking for one", () => store().keepAsked({ author: AUTHOR, name: "notes", operations: [READ] })],
+  ])("stays lapsed until they confirm: %s", async (_why, lapse) => {
+    await install(ALICE);
+    const { plugins } = process(0);
+    afterRead = async () => expect(await lapse()).toBe(1);
+    const save = (confirmed: boolean) =>
+      plugins.install(asUser(ALICE), "notes", [READ, WRITE, CHANGED], AUTHOR, confirmed);
+    const lapsed = async () => {
+      const held = await store().get(ALICE, "notes");
+      return held?.askAgain === true || held?.operations.includes(WRITE) === false;
+    };
+    expect(await save(false)).toEqual({ ok: false, reason: "unconfirmed" });
+    expect(await lapsed()).toBe(true);
+    expect(await save(true)).toEqual({ ok: true });
+    expect(await lapsed()).toBe(false);
+  });
+
+  test("stays lapsed when a removal overtakes it and does not finish", async () => {
+    await install(ALICE);
+    const { plugins } = process(0);
+    afterRead = async () => {
+      expect(await store().askAgainUnless([])).toBe(1);
+      clearing = () => Promise.reject(new Error("the bookmarks cannot be reached"));
+    };
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
+    expect(await store().get(ALICE, "notes")).toMatchObject({ enabled: false, askAgain: true });
+  });
 });

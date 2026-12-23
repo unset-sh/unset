@@ -11,6 +11,9 @@ export function heldAs(state: InstallationState | null | undefined): HeldInstall
   return { ...state, version };
 }
 
+/** What a store in memory answers a save with: the version `heldAs` reads it as. */
+export const versionOfSaved = (state: InstallationState): string | null => heldAs(state)?.version ?? null;
+
 /** Values by `keyOf(member, plugin)`; each write makes a new version and refuses one that is no longer stored. */
 export function memoryData(
   values: Map<string, Readonly<Record<string, object>>>,

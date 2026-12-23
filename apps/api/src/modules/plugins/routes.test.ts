@@ -6,7 +6,7 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { createPlugins, type InstallationState } from "./broker.ts";
 import { createSpaceValues } from "./space-values.ts";
-import { heldAs, memoryData, memoryDeletions, memorySpaces } from "./test-ports.ts";
+import { heldAs, memoryData, memoryDeletions, memorySpaces, versionOfSaved } from "./test-ports.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 
@@ -81,7 +81,7 @@ function app(
     store: {
       list: async () => new Map(records),
       get: async (_did, plugin) => heldAs(records.get(plugin)),
-      save: async (_did, plugin, state) => void records.set(plugin, state),
+      save: async (_did, plugin, state) => (records.set(plugin, state), versionOfSaved(state)),
       remove: async (_did, plugin) => void records.delete(plugin),
     },
     switches: { read: async () => ({ off: setup.off?.() ?? false, change: setup.off?.() ? 1 : 0 }) },

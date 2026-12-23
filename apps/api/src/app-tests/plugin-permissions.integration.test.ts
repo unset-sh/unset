@@ -37,6 +37,7 @@ import { createLogger } from "../shared/log/index.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+import { putInstallation } from "../libs/postgres/test-installations.ts";
 
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
 const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
@@ -156,7 +157,7 @@ async function install(
   operations: readonly OperationName[],
   { name = "one", enabled = true, author = AUTHOR } = {},
 ): Promise<void> {
-  await store.save(asUser(member), name, { enabled, operations, author });
+  await putInstallation(store, asUser(member), name, { enabled, operations, author });
 }
 
 beforeAll(async () => {
@@ -216,7 +217,7 @@ beforeAll(async () => {
       ...store,
       save: async (...saved) => {
         stopping(saved[2].enabled ? "switching it on" : "switching it off");
-        await store.save(...saved);
+        return await store.save(...saved);
       },
       remove: async (...gone) => {
         stopping("the record");
@@ -680,7 +681,7 @@ describe("a plugin offered by another author under the same name", () => {
   });
 
   test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
-    await store.save(asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    await putInstallation(store, asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
     values.set(`${ME}/one`, kept);
     plugin = readDiary;
     expect(await run(ME)).toBe("404 not_found");

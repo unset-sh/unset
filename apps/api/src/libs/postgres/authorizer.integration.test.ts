@@ -15,6 +15,7 @@ import { createPageNarrowings } from "./page-narrowings.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { putInstallation } from "./test-installations.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -98,11 +99,11 @@ describe("a decision beside a change", () => {
         id: `${did}/one`,
       });
     for (const change of [
-      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, operations: [] }),
-      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, enabled: false }),
+      (tx: Pool) => putInstallation(createPluginInstallations(tx), asUser(did), "one", { ...granted, operations: [] }),
+      (tx: Pool) => putInstallation(createPluginInstallations(tx), asUser(did), "one", { ...granted, enabled: false }),
       (tx: Pool) => createPluginInstallations(tx).remove(did, "one"),
     ]) {
-      await store.save(asUser(did), "one", granted);
+      await putInstallation(store, asUser(did), "one", granted);
       expect(await around(change, decide)).toEqual(["allow", "deny"]);
     }
   });
@@ -150,7 +151,7 @@ describe("a decision beside a change", () => {
 describe("a member being erased", () => {
   test("from the moment it is on record only they see anything of theirs, until it is off the record again", async () => {
     const did = await member("public");
-    await createPluginInstallations(pool).save(asUser(did), "one", {
+    await putInstallation(createPluginInstallations(pool), asUser(did), "one", {
       enabled: true,
       operations: ["sh.unset.plugin.notify"],
       author: "did:web:author.test",

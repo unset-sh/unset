@@ -25,6 +25,7 @@ import { createPluginCatalog } from "../plugin-store/catalog.ts";
 import { createPluginRunner } from "./index.ts";
 import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
+import { putInstallation } from "../postgres/test-installations.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {
@@ -240,7 +241,7 @@ describe("the plugin boundary", () => {
     // It is switched off with its grant kept.
     expect(
       await callsAnswered(() =>
-        store.save(asUser(ALICE), "driver", {
+        putInstallation(store, asUser(ALICE), "driver", {
           enabled: false,
           operations: ["sh.unset.plugin.profile.read"],
           author: "did:web:unset.sh",

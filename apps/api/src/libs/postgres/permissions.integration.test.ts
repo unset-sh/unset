@@ -23,6 +23,7 @@ import { eraseRows } from "./test-erasure.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import { createPool } from "./pool.ts";
 import { startTestPostgres } from "./test-database.ts";
+import { putInstallation } from "./test-installations.ts";
 
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */
@@ -70,7 +71,11 @@ async function onPostgres(): Promise<Implementation> {
       else {
         const { enabled, operations: granted } = happened.may;
         const operations = OPERATION_NAMES.filter((name) => granted.includes(grantOf(name)));
-        await installations.save(asUser(did), happened.plugin, { enabled, operations, author: "did:web:author.test" });
+        await putInstallation(installations, asUser(did), happened.plugin, {
+          enabled,
+          operations,
+          author: "did:web:author.test",
+        });
       }
     },
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),

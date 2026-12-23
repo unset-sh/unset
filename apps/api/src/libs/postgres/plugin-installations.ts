@@ -54,17 +54,34 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
          WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`);
       return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
-    async save({ did, userId }, plugin, state) {
-      const saved = await db.execute(sql`
-        INSERT INTO app.plugin_installation (did, plugin, enabled, operations, author, ask_again, updated_at)
-        SELECT ${did}::text, ${plugin}::text, ${state.enabled}::boolean, ${JSON.stringify(state.operations)}::text::jsonb,
-               ${state.author ?? null}::text, ${state.askAgain === true}::boolean, now()
-         WHERE app.hold_account(${did}, ${userId}::uuid) = 'here'
-        ON CONFLICT (did, plugin) DO UPDATE SET enabled = excluded.enabled, operations = excluded.operations,
-          author = excluded.author, ask_again = excluded.ask_again, updated_at = excluded.updated_at
-        RETURNING did`);
+    async save({ did, userId }, plugin, state, since) {
+      const [enabled, operations] = [
+        sql`${state.enabled}::boolean`,
+        sql`${JSON.stringify(state.operations)}::text::jsonb`,
+      ];
+      const [author, askAgain] = [sql`${state.author ?? null}::text`, sql`${state.askAgain === true}::boolean`];
+      // One statement either way, so nothing comes between the comparison and the write. The time moves on even when the
+      // clock did not: it is the version.
+      const written =
+        since === null
+          ? sql`INSERT INTO app.plugin_installation AS held (did, plugin, enabled, operations, author, ask_again, updated_at)
+                SELECT ${did}::text, ${plugin}::text, ${enabled}, ${operations}, ${author}, ${askAgain}, now()
+                  FROM account WHERE stands = 'here'
+                ON CONFLICT (did, plugin) DO NOTHING
+                RETURNING updated_at`
+          : sql`UPDATE app.plugin_installation AS held
+                   SET enabled = ${enabled}, operations = ${operations}, author = ${author}, ask_again = ${askAgain},
+                       updated_at = greatest(now(), held.updated_at + interval '1 microsecond')
+                  FROM account
+                 WHERE stands = 'here' AND held.did = ${did} AND held.plugin = ${plugin}
+                   AND extract(epoch FROM held.updated_at)::text = ${since}
+                RETURNING held.updated_at`;
+      const [row] = await db.execute<{ stands: string; version: string | null }>(sql`
+        WITH account AS MATERIALIZED (SELECT app.hold_account(${did}, ${userId}::uuid) AS stands), written AS (${written})
+        SELECT stands, (SELECT extract(epoch FROM updated_at)::text FROM written) AS version FROM account`);
       // What it may do is written elsewhere next, so a save that was refused must not look done.
-      if (saved.length === 0) throw new StoreError("store.superseded");
+      if (row?.stands !== "here") throw new StoreError("store.superseded");
+      return row.version;
     },
     async remove(did, plugin) {
       await db

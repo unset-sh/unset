@@ -20,6 +20,7 @@ import { asUser } from "../shared/identity/test-user.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePlugins } from "./plugins.ts";
+import { putInstallation } from "../libs/postgres/test-installations.ts";
 
 const log: Logger = {
   info: () => {},
@@ -219,7 +220,7 @@ async function has(did: Did, plugin: string): Promise<void> {
     operations: ["sh.unset.plugin.storage.write"],
     author: "did:web:unset.sh",
   };
-  await createPluginInstallations(pools.pool).save(asUser(did), plugin, installation as never);
+  await putInstallation(createPluginInstallations(pools.pool), asUser(did), plugin, installation as never);
   objects.set(pathOf(did, plugin), JSON.stringify({ note: { of: did }, $write: { id: "1" } }));
 }
 const headersOf = async (did: Did) => new Headers({ authorization: `Bearer ${await signedIn.signIn(did)}` });

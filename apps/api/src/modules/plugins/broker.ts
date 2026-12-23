@@ -56,8 +56,12 @@ export type HeldPlugin = {
 export type InstallationStore = {
   list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
   get(did: Did, plugin: string): Promise<HeldInstallation | null>;
-  /** Throws once the account of `who` is being deleted or is another user's. */
-  save(who: AccountUser, plugin: string, state: InstallationState): Promise<void>;
+  /**
+   * Writes the installation when it still has the version `since`, or, for null, when there is none, and answers its new
+   * version. Null, and nothing written, when it changed since that was read: read it again and decide again. Throws once
+   * the account of `who` is being deleted or is another user's.
+   */
+  save(who: AccountUser, plugin: string, state: InstallationState, since: string | null): Promise<string | null>;
   remove(did: Did, plugin: string): Promise<void>;
 };
 
@@ -612,7 +616,20 @@ export type PluginListing = CatalogEntry & {
   readonly switchedOff: boolean;
   readonly authorHandle: string | null;
 };
-type Unknown = { readonly ok: false; readonly reason: "unknown" };
+export type InstallResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly reason:
+        | "unknown"
+        | "not_requested"
+        | "author_changed"
+        | "removal_unfinished"
+        | "switched_off"
+        | "unconfirmed"
+        | "values_kept"
+        | "unavailable";
+    };
 /**
  * A plugin the member installed that Core offers no longer, by the author they consented to, if one was recorded. Not
  * `enabled`: a removal of it did not finish.
@@ -651,12 +668,18 @@ async function settleKept(
   return "settled";
 }
 
+/** How often a change starts over because the installation changed since it was read, before it is given up. */
+const CHANGE_TRIES = 3;
+
 /** Switches an installation off, before anything else of its removal; false when there is none. */
 async function switchOff(store: InstallationStore, who: AccountUser, name: string): Promise<boolean> {
-  const installation = await store.get(who.did, name);
-  if (installation === null) return false;
-  await store.save(who, name, { ...installation, enabled: false });
-  return true;
+  for (let attempt = 0; attempt < CHANGE_TRIES; attempt += 1) {
+    const installation = await store.get(who.did, name);
+    if (installation === null) return false;
+    const off = await store.save(who, name, { ...installation, enabled: false }, installation.version);
+    if (off !== null) return true;
+  }
+  throw new Error("plugin installation: changed at every try");
 }
 
 /** Those of the installations `mine` whose plugin is not in `offered`, by name. */
@@ -832,8 +855,9 @@ export function createPlugins(ports: PluginPorts) {
      * `removal_unfinished` unless the member chose to add it `again`, and then the deletion is finished first. One
      * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back. When the member's
      * data server still holds what this author's plugin stored before, adding it asks what to do with it (`values_kept`),
-     * and gives it to the plugin only when `kept` says `use`. What the member takes back is gone with one write. Throws
-     * when the record cannot be read or written.
+     * and gives it to the plugin only when `kept` says `use`. What the member takes back is gone with one write. A record
+     * that changed since it was read, as when the consent lapsed, is read and decided on again. Throws when the record
+     * cannot be read or written.
      */
     async install(
       who: AccountUser,
@@ -842,48 +866,44 @@ export function createPlugins(ports: PluginPorts) {
       author: string,
       confirmed: boolean,
       { kept, again = false }: InstallChoices = {},
-    ): Promise<
-      | { ok: true }
-      | Unknown
-      | {
-          ok: false;
-          reason:
-            | "not_requested"
-            | "author_changed"
-            | "removal_unfinished"
-            | "switched_off"
-            | "unconfirmed"
-            | "values_kept"
-            | "unavailable";
-        }
-    > {
+    ): Promise<InstallResult> {
       const { did } = who;
-      return oneChange(did, name, async () => {
+      /** Decides and writes on one read of the record; null when it changed before it was written. */
+      const attempt = async (): Promise<InstallResult | null> => {
         const found = await entry(name);
-        if (found === undefined) return { ok: false, reason: "unknown" } as const;
-        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
-        const previous: InstallationState | null = await ports.store.get(did, name);
+        if (found === undefined) return { ok: false, reason: "unknown" };
+        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" };
+        const previous = await ports.store.get(did, name);
         if (previous?.enabled === false && previous.author === author && !again)
-          return { ok: false, reason: "removal_unfinished" } as const;
+          return { ok: false, reason: "removal_unfinished" };
         const wider = widens(previous, operations, author);
         if (wider && (await ports.switches.read(author, name, found.package)).off)
-          return { ok: false, reason: "switched_off" } as const;
-        if (!confirmed && wider) return { ok: false, reason: "unconfirmed" } as const;
+          return { ok: false, reason: "switched_off" };
+        if (!confirmed && wider) return { ok: false, reason: "unconfirmed" };
         if (!operations.every((op) => found.manifest.operations.includes(op)))
-          return { ok: false, reason: "not_requested" } as const;
+          return { ok: false, reason: "not_requested" };
+        let since = previous?.version ?? null;
         const anew = previous !== null && (previous.author !== author || !previous.enabled);
         if (inSpaces !== undefined && (previous === null || anew)) {
           const held = await settleKept(inSpaces, who, { author, name }, kept).catch(() => "unavailable" as const);
-          if (held !== "settled") return { ok: false, reason: held } as const;
+          if (held !== "settled") return { ok: false, reason: held };
         }
         if (anew) {
           // Off first, so no run of what was installed writes after this. A process that stops anywhere below
           // leaves that: the values gone or not, the plugin off under its earlier author, and the next try clearing again.
-          await ports.store.save(who, name, { ...previous, enabled: false });
-          if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" } as const;
+          since = await ports.store.save(who, name, { ...previous, enabled: false }, since);
+          if (since === null) return null;
+          if (!(await clearKept(did, name))) return { ok: false, reason: "unavailable" };
         }
-        await ports.store.save(who, name, { enabled: true, operations: [...new Set(operations)], author });
-        return { ok: true } as const;
+        const chosen = { enabled: true, operations: [...new Set(operations)], author };
+        return (await ports.store.save(who, name, chosen, since)) === null ? null : { ok: true };
+      };
+      return oneChange(did, name, async () => {
+        for (let tries = 0; tries < CHANGE_TRIES; tries += 1) {
+          const result = await attempt();
+          if (result !== null) return result;
+        }
+        return { ok: false, reason: "unavailable" };
       });
     },
 
