@@ -26,6 +26,7 @@ const GROUP = `did:plc:${"g".repeat(24)}`;
 const SECOND = `did:plc:${"h".repeat(24)}`;
 const MINUTE = 60_000;
 type Leave = NonNullable<MembershipPort>["leave"];
+type Standing = NonNullable<MembershipPort>["standing"];
 const DAY = KEPT_MS / MINUTE;
 
 const sealerWith = (id: string, fill: number) => {
@@ -78,10 +79,10 @@ const endsUnder = (using = sealer) =>
   createGroupGrantEnds<SavedSession, EndedGrant>({ pool: backend, sealer: using, log, keep: endedGrantOf });
 
 /** Puts the start of `did`'s deletion on record and runs its step for community grants; answers the erasure. */
-async function leaves(did: Did): Promise<string> {
+async function leaves(did: Did, ends = endsUnder()): Promise<string> {
   const erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
     VALUES ('${did}', now(), 'deletion') RETURNING since::text`);
-  await endsUnder().retire(did, erasure);
+  await ends.retire(did, erasure);
   return erasure;
 }
 
@@ -112,10 +113,11 @@ async function servers(answers: Record<string, () => Promise<Response>> = {}) {
   });
   const revoke = createGrantRevocation(client);
   /** The pass, `minutes` from now. A server gets a fifth of a second here, not ten. */
-  const pass = (minutes = 0, ends = endsUnder()) =>
+  const pass = (minutes = 0, ends = endsUnder(), standing?: Standing) =>
     createGrantEndPass({
       log,
       ends,
+      standing,
       revoke: (grant, signal) => revoke(grant, AbortSignal.any([signal, AbortSignal.timeout(200)])),
       now: () => new Date(Date.now() + minutes * MINUTE),
     })(AbortSignal.timeout(30_000));
@@ -290,12 +292,117 @@ test("leaving a community ends the grant on it alone, once the host has let the 
   expect(await kept()).toBe("0");
 });
 
-test("a member has left also when their grant could not be moved, which is logged", async () => {
-  const ends = { retireOne: () => Promise.reject(new TypeError("gone")) };
-  const leave: Leave = async () => ({ ok: true, value: null });
-  const membership = endingGrants({ leave }, { log, ends });
-  expect(await membership.leave(MEMBER, GROUP as Did)).toEqual({ ok: true, value: null });
+/** What the host answers when asked where the member stands. */
+const stands =
+  (status: "member" | "pending" | "none", asked: string[] = []): Standing =>
+  async (member, group) => {
+    asked.push(`${member} ${group}`);
+    return { ok: true, value: { status, admits: false, tabs: [] } };
+  };
+const silent: Standing = async () => ({ ok: false, failure: "host_unreachable" });
+
+/** The member leaves `GROUP`, and Postgres is away as their grant should move. */
+async function leavesUnmoved(answer: Awaited<ReturnType<Leave>> = { ok: true, value: null }) {
+  const ends = { ...endsUnder(), retireOne: () => Promise.reject(new TypeError("gone")) };
+  const leave: Leave = async () => answer;
+  return endingGrants({ leave }, { log, ends }).leave(MEMBER, GROUP as Did);
+}
+
+test("a grant that could not be moved as its member left is logged, and ended by a later pass", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
+  await grantsOf(OTHER).set(GROUP, grantAt("https://one.test", "rt-other"));
+  expect(await leavesUnmoved()).toEqual({ ok: true, value: null });
   expect(logged).toEqual([["community.grant_kept", { kind: "TypeError" }]]);
+  const { asked, pass } = await servers();
+  const checked: string[] = [];
+  // Not while the leaving may still be under way.
+  await pass(0, endsUnder(), stands("none", checked));
+  expect(checked).toEqual([]);
+  await pass(3, endsUnder(), stands("none", checked));
+  expect(checked).toEqual([`${MEMBER} ${GROUP}`]);
+  expect(asked).toEqual(["rt-one"]);
+  expect(await admin("SELECT string_agg(key, ',' ORDER BY key) FROM app.group_grant")).toBe(
+    [`${GROUP} ${OTHER}`, `${SECOND} ${MEMBER}`].join(),
+  );
+  expect(await kept()).toBe("0");
+});
+
+test("a grant whose member may not have left stays until their host says so", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  expect(await leavesUnmoved({ ok: false, failure: "host_unreachable" })).toEqual({
+    ok: false,
+    failure: "host_unreachable",
+  });
+  const { asked, pass } = await servers();
+  const checked: string[] = [];
+  await pass(3, endsUnder(), silent);
+  await pass(4, endsUnder(), stands("none", checked));
+  expect(checked).toEqual([]);
+  // One host that fails to answer in its own way holds up no other.
+  await pass(20, endsUnder(), () => Promise.reject(new Error("no answer")));
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeDefined();
+  await pass(40, endsUnder(), stands("none", checked));
+  expect(checked).toHaveLength(1);
+  expect(asked).toEqual(["rt-one"]);
+});
+
+test("a grant whose member is still in the community stays, and is not asked about again", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await leavesUnmoved({ ok: false, failure: "last_admin" });
+  const { asked, pass } = await servers();
+  const checked: string[] = [];
+  for (const minutes of [3, 30, 90]) await pass(minutes, endsUnder(), stands("member", checked));
+  expect(checked).toHaveLength(1);
+  expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-one");
+  expect(asked).toEqual([]);
+});
+
+test("nobody leaves while what is left to do could not be noted", async () => {
+  let asked = 0;
+  const leave: Leave = async () => {
+    asked += 1;
+    return { ok: true, value: null };
+  };
+  const ends = { ...endsUnder(), leaving: () => Promise.reject(new TypeError("gone")) };
+  await expect(endingGrants({ leave }, { log, ends }).leave(MEMBER, GROUP as Did)).rejects.toThrow("store.unavailable");
+  expect(asked).toBe(0);
+});
+
+test.each([
+  ["under a key this process lacks", () => sealerWith("k2", 8), "oauth.unseal_key_missing"],
+  ["under another key of the same id", () => sealerWith("k1", 8), "oauth.unseal_failed"],
+])("a deletion moves a grant %s as it is, and it is revoked once it opens", async (_what, wrong, event) => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  const before = await admin("SELECT sealed::text FROM app.group_grant");
+  await leaves(MEMBER, endsUnder(wrong()));
+  expect(await admin("SELECT count(*) FROM app.group_grant")).toBe("0");
+  expect(await admin("SELECT sealed::text || ' ' || sealed_as FROM app.group_grant_end")).toBe(
+    `${before} ${GROUP} ${MEMBER}`,
+  );
+  const { asked, pass } = await servers();
+  await pass(0, endsUnder(wrong()));
+  expect(await kept()).toBe("1");
+  expect(logged).toEqual([
+    [event, { kind: "group_grant" }],
+    [event, { kind: "group_grant_end" }],
+  ]);
+  await pass(16);
+  expect(asked).toEqual(["rt-one"]);
+  expect(await kept()).toBe("0");
+});
+
+test("a grant that never opens after its member left goes with its 24 hours, and is reported", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await endsUnder(sealerWith("k1", 8)).retireOne(MEMBER, GROUP as Did);
+  const { asked, pass } = await servers();
+  const wrong = endsUnder(sealerWith("k1", 8));
+  for (const hours of [0, 12, 23]) await pass(hours * 60, wrong);
+  expect(await kept()).toBe("1");
+  await pass(DAY, wrong);
+  expect(await kept()).toBe("0");
+  expect(asked).toEqual([]);
+  expect(logged.at(-1)).toEqual(["community.grant_unrevoked", { count: 1, reason: "expired" }]);
 });
 
 test("a grant that could not be saved is ended at once, or by the pass when its server does not answer", async () => {
@@ -312,6 +419,17 @@ test("a grant that could not be saved is ended at once, or by the pass when its 
   expect(at.asked).toEqual(["rt-new", "rt-new"]);
   expect(await kept()).toBe("0");
   expect(logged).toEqual([["community.grant_revoked", { count: 1 }]]);
+
+  // Its server names the time to come back, and is asked no sooner.
+  const busy = await servers({
+    "https://one.test": async () => new Response(null, { status: 429, headers: { "retry-after": "7200" } }),
+  });
+  await createUnsavedGrantEnd({ log, ends: endsUnder(), revoke: busy.revoke })(grant);
+  await at.pass(60);
+  expect(at.asked).toHaveLength(2);
+  await at.pass(121);
+  expect(at.asked).toHaveLength(3);
+  expect(await kept()).toBe("0");
 
   logged.length = 0;
   const add = () => Promise.reject(new Error("Postgres is away"));

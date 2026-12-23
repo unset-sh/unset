@@ -476,6 +476,10 @@ when a community is founded, and revoked when the member leaves the community or
 for 4 s, because the community already exists by then, and is refused while the founder's account is being deleted. A
 grant that could not be saved is revoked at once, or by the same job as the others if the host does not answer.
 
+One that does not open is never deleted for it. As its member leaves or deletes the account it moves to
+`app.group_grant_end` still sealed to its old row, so `seal:rewrap` counts it as failed for the 24 hours it is kept at
+most.
+
 Tests: [`member-grants.integration.test.ts`](../src/wiring/member-grants.integration.test.ts) with two processes' wiring on
 one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.integration.test.ts) for the errors.
 [`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, every night (`bun run check:fence`).

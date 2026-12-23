@@ -85,7 +85,8 @@ const EVENTS = [
   // by reason: refused, expired, never_tried or never_kept. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
-  // A member left a community and unset's own row of their grant on it stayed; the class name as kind. No DID.
+  // A member left a community and unset's own row of their grant on it stayed, for the pass to move later, or the pass
+  // could not; the class name as kind. No DID.
   "community.grant_kept",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",

@@ -38,12 +38,15 @@ export function wireHousekeeping(
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
   { storedValues, settleConsents }: PluginWiring,
-  { groupFounders }: Pick<Communities, "groupFounders">,
+  { groupFounders, communityMembership }: Pick<Communities, "groupFounders" | "communityMembership">,
   sweepPictureHashes: (options?: { readonly signal?: AbortSignal }) => Promise<number>,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
-  if (jobs !== undefined) wireGrantEnds({ log, ends: groupGrantEnds, revoke: createGrantRevocation(client) }, jobs);
+  if (jobs !== undefined) {
+    const revoke = createGrantRevocation(client);
+    wireGrantEnds({ log, ends: groupGrantEnds, revoke, standing: communityMembership?.standing }, jobs);
+  }
   if (jobs !== undefined && groupFounders !== undefined) wireFounderEnds({ log, founders: groupFounders }, jobs);
   jobs?.start({
     name: "oauth-state",

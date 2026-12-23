@@ -51,7 +51,8 @@ export const oauthSession = app.table("oauth_session", {
 /**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
  * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
- * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to.
+ * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to. `leave_check_at` is
+ * set while the member is leaving: when to ask the host next whether they have left.
  */
 export const groupGrant = app.table(
   "group_grant",
@@ -65,6 +66,7 @@ export const groupGrant = app.table(
       withTimezone: true,
       mode: "date",
     }).notNull(),
+    leaveCheckAt: timestamp("leave_check_at", { withTimezone: true, mode: "date" }),
   },
   (table) => [
     check("group_grant_key", sql`${table.key} = ${table.groupDid} || ' ' || ${table.memberDid}`),
@@ -74,14 +76,17 @@ export const groupGrant = app.table(
 
 /**
  * What is left to revoke of the `group_grant`s of members who deleted their account or left the community, and of one
- * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
- * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
+ * that could not be saved (apps/api libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`,
+ * and nothing outside the seal that names a member or a community. One that did not open as it moved is kept as it was,
+ * and `sealed_as` is then the `group_grant.key` it is sealed to, which names both. A row goes once its host has
+ * answered, and by `expires_at` in any case.
  */
 export const groupGrantEnd = app.table(
   "group_grant_end",
   {
     id: uuid().primaryKey(),
     sealed: sealed().notNull(),
+    sealedAs: text("sealed_as"),
     expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
     nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
       .notNull()

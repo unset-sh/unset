@@ -37,24 +37,29 @@ export type GroupGrantStores<V> = {
 };
 
 const keyOf = (group: string, member: string) => `${group} ${member}`;
-const context = (key: string) => sealedContext("app.group_grant.sealed", key);
+/** What a grant in the row `key` is sealed to, for as long as it is kept as it was. */
+export const grantContext = (key: string) => sealedContext("app.group_grant.sealed", key);
 
-/** Opens the grant sealed to the row `key`; undefined when it does not open. Throws while its key is not configured. */
-export const grantOpener =
-  <V>(sealer: Sealer, log: Logger) =>
-  (sealed: string, key: string): V | undefined => {
-    try {
-      return sealer.unsealJson(sealed, context(key)) as V;
-    } catch (error) {
-      if (!(error instanceof SealError)) throw error;
-      if (error.code === "seal.unknown_kid") {
-        log.warn("oauth.unseal_key_missing", { kind: "group_grant" });
-        throw new StoreError("store.unavailable", { cause: error });
-      }
-      log.warn("oauth.unseal_failed", { kind: "group_grant" });
-      return undefined;
-    }
-  };
+/**
+ * A grant's value, or why there is none: `key_missing`, it is under a key this process does not have; `unreadable`, it
+ * does not open, damaged or under another key of the same id. Another copy, or a corrected key ring, may open either.
+ */
+export type OpenedGrant<V> = { readonly value: V } | { readonly closed: "unreadable" | "key_missing" };
+
+export function openedGrant<V>(
+  log: Logger,
+  kind: "group_grant" | "group_grant_end",
+  unseal: () => unknown,
+): OpenedGrant<V> {
+  try {
+    return { value: unseal() as V };
+  } catch (error) {
+    if (!(error instanceof SealError)) throw error;
+    const missing = error.code === "seal.unknown_kid";
+    log.warn(missing ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind });
+    return { closed: missing ? "key_missing" : "unreadable" };
+  }
+}
 
 export function createGroupGrantStores<V extends BoundToKey>(options: {
   readonly pool: Pool;
@@ -63,7 +68,6 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
 }): GroupGrantStores<V> {
   const { pool, sealer, log } = options;
   const db = createDb(pool);
-  const open = grantOpener<V>(sealer, log);
 
   /**
    * `known` holds the ciphertexts each group's grant was last read as here and written as since: no two are alike.
@@ -78,15 +82,15 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         );
         const sealed = rows[0]?.sealed;
         if (sealed === undefined) return undefined;
-        const value = open(sealed, key);
+        const opened = openedGrant<V>(log, "group_grant", () => sealer.unsealJson(sealed, grantContext(key)));
         // Kept: a wrong key and a damaged value look alike, and a corrected key ring would open the first.
-        if (value === undefined) throw new StoreError("store.unavailable");
+        if ("closed" in opened) throw new StoreError("store.unavailable");
         known.set(group, [sealed]);
-        return value;
+        return opened.value;
       },
       async set(group, value, until = performance.now() + SAVE_MS) {
         const key = keyOf(group, member);
-        const sealed = sealer.sealJson(value, context(key));
+        const sealed = sealer.sealJson(value, grantContext(key));
         const clientKid = value.authMethod.kid ?? "";
         const replaces = known.get(group);
         // Before the first try: one may land although its answer was lost, and then counts as stored.

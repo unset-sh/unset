@@ -1,10 +1,11 @@
 // Taking back unset's access to communities whose member deleted their account or left: every minute, what is due is
 // asked for at its community's server, and what was kept as long as it may be is dropped
-// (libs/postgres/group-grant-ends.ts).
+// (libs/postgres/group-grant-ends.ts). A grant that did not move as its member left moves once the host says they have.
 import type { EndedGrant, Revocation } from "../libs/atproto/group-host/revoke.ts";
-import type { GrantEnd, GroupGrantEnds } from "../libs/postgres/group-grant-ends.ts";
+import type { GrantEnd, GroupGrantEnds, Leaving } from "../libs/postgres/group-grant-ends.ts";
 import type { MembershipPort } from "../modules/communities/contracts.ts";
 import { type Logger, warnOf } from "../shared/log/index.ts";
+import { StoreError } from "../shared/store-error.ts";
 import type { JobsWiring } from "./jobs.ts";
 
 const EVERY_MS = 60_000;
@@ -19,8 +20,10 @@ type UnsavedDeps = {
 
 type Deps = {
   readonly log: Logger;
-  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "retireOne" | "add" | "overdue">;
+  readonly ends: Omit<GroupGrantEnds<EndedGrant>, "retire" | "leaving" | "add" | "overdue">;
   readonly revoke: (grant: EndedGrant, signal: AbortSignal) => Promise<Revocation>;
+  /** Where someone stands with a community, by its host. Without it nobody's leaving is looked at again. */
+  readonly standing?: NonNullable<MembershipPort>["standing"] | undefined;
   readonly now?: () => Date;
 };
 
@@ -30,28 +33,35 @@ const UNSAVED_MS = 5_000;
 /** Ends a grant that no row holds: at once if its server answers, else by the pass. Never throws. */
 export function createUnsavedGrantEnd({ log, ends, revoke }: UnsavedDeps) {
   return async (grant: EndedGrant): Promise<void> => {
-    const { outcome } = await revoke(grant, AbortSignal.timeout(UNSAVED_MS));
-    if (outcome === "revoked") return;
-    if (outcome === "later") {
+    const answer = await revoke(grant, AbortSignal.timeout(UNSAVED_MS));
+    if (answer.outcome === "revoked") return;
+    if (answer.outcome === "later") {
       try {
-        await ends.add(grant);
+        await ends.add(grant, answer.notBefore);
         return;
       } catch {
         // Told below: Postgres, which could not save it either, is still away.
       }
     }
-    log.warn("community.grant_unrevoked", { count: 1, reason: outcome === "refused" ? "refused" : "never_kept" });
+    log.warn("community.grant_unrevoked", {
+      count: 1,
+      reason: answer.outcome === "refused" ? "refused" : "never_kept",
+    });
   };
 }
 
 /** `membership` whose `leave` also takes unset's grant for that member on the community out of use. */
 export function endingGrants<M extends Pick<NonNullable<MembershipPort>, "leave">>(
   membership: M,
-  { log, ends }: { readonly log: Logger; readonly ends: Pick<GroupGrantEnds<EndedGrant>, "retireOne"> },
+  { log, ends }: { readonly log: Logger; readonly ends: Pick<GroupGrantEnds<EndedGrant>, "leaving" | "retireOne"> },
 ): M {
   return {
     ...membership,
     leave: async (member, group) => {
+      // First, while nothing has changed: once they have left, Postgres may be away.
+      await ends.leaving(member, group).catch((error: unknown) => {
+        throw new StoreError("store.unavailable", { cause: error });
+      });
       const left = await membership.leave(member, group);
       // They have left either way; the host ends the grant itself as they do.
       if (left.ok) await ends.retireOne(member, group).catch(warnOf(log, "community.grant_kept"));
@@ -60,7 +70,18 @@ export function endingGrants<M extends Pick<NonNullable<MembershipPort>, "leave"
   };
 }
 
-export function createGrantEndPass({ log, ends, revoke, now = () => new Date() }: Deps) {
+export function createGrantEndPass({ log, ends, revoke, standing, now = () => new Date() }: Deps) {
+  /** Moves the grants of members who have left since; of one whose host does not say, nothing changes. */
+  const endLeft = async (ask: NonNullable<Deps["standing"]>) => {
+    const check = async (leaving: Leaving) => {
+      const stands = await ask(leaving.member, leaving.group);
+      if (!stands.ok) return;
+      if (stands.value.status === "member") await ends.stays(leaving);
+      else await ends.retireOne(leaving.member, leaving.group);
+    };
+    const leavers = await ends.takeLeaving(now(), BATCH);
+    await Promise.all(leavers.map((leaving) => check(leaving).catch(warnOf(log, "community.grant_kept"))));
+  };
   const end = async (grant: GrantEnd<EndedGrant>, signal: AbortSignal) => {
     const { id } = grant;
     // Kept for its next try, until its time is over.
@@ -71,6 +92,7 @@ export function createGrantEndPass({ log, ends, revoke, now = () => new Date() }
     return answer.outcome;
   };
   return async (signal: AbortSignal): Promise<void> => {
+    if (standing !== undefined) await endLeft(standing);
     // Those that would outstay their time before the next pass go now.
     const { count, untried } = await ends.dropExpired(new Date(now().getTime() + EVERY_MS));
     if (count > untried) log.warn("community.grant_unrevoked", { count: count - untried, reason: "expired" });

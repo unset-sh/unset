@@ -1,0 +1,81 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "d1b62e96-1e2b-4bbd-b68f-09559b2665ff",
+  "prevIds": [
+    "e367a226-7d36-4116-893e-b93d8717de26"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant",
+        "leave_check_at"
+      ],
+      "writes": [
+        "s|col|app.group_grant.leave_check_at",
+        "n|col|app.group_grant.leave_check_at",
+        "e|col|app.group_grant.leave_check_at"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant_end",
+        "sealed_as"
+      ],
+      "writes": [
+        "s|col|app.group_grant_end.sealed_as",
+        "n|col|app.group_grant_end.sealed_as",
+        "e|col|app.group_grant_end.sealed_as"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant_end",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant",
+        "name": "leave_check_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant_end",
+        "name": "sealed_as",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
