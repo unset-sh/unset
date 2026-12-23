@@ -14,9 +14,9 @@ import { connect } from "./migrate.ts";
  * `auth.session`. What is still to be revoked at another server (`app.group_grant_end`) stays, so that it is.
  */
 export const ENDED = [
-  'auth."oauthAccessToken"',
-  'auth."oauthRefreshToken"',
-  'auth."oauthConsent"',
+  "auth.oauthAccessToken",
+  "auth.oauthRefreshToken",
+  "auth.oauthConsent",
   "auth.verification",
   "auth.session",
   "app.oauth_state",
@@ -34,10 +34,10 @@ export const endAccess = (client: SQL): Promise<{ readonly sessions: number; rea
   client.begin(async (tx) => {
     const ended = new Map<string, number>();
     for (const table of ENDED) {
-      const { count } = (await tx.unsafe(`DELETE FROM ${table}`)) as { count: number };
+      const { count } = (await tx`DELETE FROM ${tx(table)}`) as { count: number };
       ended.set(table, count);
     }
-    return { sessions: ended.get("auth.session") ?? 0, consents: ended.get('auth."oauthConsent"') ?? 0 };
+    return { sessions: ended.get("auth.session") ?? 0, consents: ended.get("auth.oauthConsent") ?? 0 };
   });
 
 if (import.meta.main) {

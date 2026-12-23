@@ -226,6 +226,28 @@ describe("a member being erased", () => {
     expect(await read(did)).toBe("allow");
   });
 
+  test("a page held since a restore stays closed though its PDS says public again, until its member chooses", async () => {
+    const did = await member("public");
+    // As packages/db/src/level-restore-cli.ts leaves it.
+    await admin(`UPDATE app.profile_level SET verified = false WHERE did = '${did}';
+      INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES ('${did}', '', 'owner-only', 'conflict', now())`);
+    const pages = createProfileVisibility({
+      store: {
+        latestCommit: async () => ({ ok: true, cid: "head" }),
+        loadPage: async () => ({ ok: true, value: { visibility: "public" } }),
+        applyWrites: async () => ({ ok: true, cid: "next", results: [] }) as never,
+      },
+      narrowings: createPageNarrowings(pool),
+      facts: { readingNow: () => levels.readingNow(), recordProfileVisibility: (...level) => levels.record(...level) },
+      now: () => "2026-12-22T12:00:00.000Z",
+      pause: async () => undefined,
+    });
+    expect(await pages.sync(did)).toBe(true);
+    expect(await read(did)).toBe("deny");
+    expect(await pages.set(did, "public")).toMatchObject({ ok: true, visibility: "public" });
+    expect(await read(did)).toBe("allow");
+  });
+
   test.each([
     ["signed up again", true],
     ["came back before their old account went", false],

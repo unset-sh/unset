@@ -32,7 +32,7 @@ const STAYS = [
 test("every table that could let somebody in is either emptied by a restore or known to stay", async () => {
   const rows = (await admin`SELECT schemaname || '.' || tablename AS name FROM pg_tables
     WHERE schemaname IN ('app', 'auth', 'door') ORDER BY 1`) as { name: string }[];
-  const known = [...ENDED.map((each) => each.replaceAll('"', "")), ...STAYS];
+  const known = [...ENDED, ...STAYS];
   expect(rows.map(({ name }) => name).toSorted()).toEqual(known.toSorted());
 });
 
@@ -50,7 +50,7 @@ test("a restore ends every session, confirmation and agent's consent, keeps the 
   expect(await endAccess(admin)).toEqual({ sessions: 1, consents: 1 });
   expect(await endAccess(admin)).toEqual({ sessions: 0, consents: 0 });
   for (const table of ENDED)
-    expect(await admin.unsafe(`SELECT count(*)::int AS n FROM ${table}`), table).toEqual([{ n: 0 }] as never);
+    expect(await admin`SELECT count(*)::int AS n FROM ${admin(table)}`, table).toEqual([{ n: 0 }] as never);
   expect(await postgres.sql(database, `SELECT name FROM auth."user"`)).toBe("Alice");
   // The chat door hears of it, as of any session that ends.
   expect(await postgres.sql(database, "SELECT count(*) FROM app.chat_session_end")).toBe("1");

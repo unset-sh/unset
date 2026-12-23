@@ -1,7 +1,7 @@
 // The cluster's backup, tried whole on this machine: made-up members in the databases and on a real PDS that keeps
 // writing, saved by the scripts of deploy/environments/k3s-staging/backup in the images the cluster runs them in, and
 // restored from the store alone. Not part of `bun run test`, since it needs Docker and those images:
-//   bun test --timeout 600000 ./scripts/k3s-backup.check.ts
+//   bun run check:k3s-backup
 // Set BACKUP_CHECK_NAME to name its containers and volumes; it removes those at the end and no others.
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { randomBytes } from "node:crypto";
@@ -9,16 +9,15 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { $ } from "bun";
-import { endAccess } from "../packages/db/src/access-restore-cli.ts";
-import { connect } from "../packages/db/src/migrate.ts";
-import { runCommand } from "../packages/db/src/migrate-cli.ts";
-import { createMigrateLogger } from "../packages/db/src/migrate-log.ts";
-import { MIGRATIONS } from "../packages/db/src/migrate.ts";
-import { eraseRows } from "../apps/api/src/libs/postgres/test-erasure.ts";
-import { createPool } from "../apps/api/src/libs/postgres/pool.ts";
-import { docker, imageOf, startDirectory } from "../apps/api/src/wiring/test-real-pds.ts";
+import { endAccess } from "@unset-sh/db/access-restore";
+import { runCommand } from "@unset-sh/db/migrate-cli";
+import { createMigrateLogger } from "@unset-sh/db/migrate-log";
+import { connect, MIGRATIONS } from "@unset-sh/db/migrate";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { createPool } from "../libs/postgres/pool.ts";
+import { docker, imageOf, startDirectory } from "./test-real-pds.ts";
 
-const root = new URL("..", import.meta.url).pathname;
+const root = new URL("../../../..", import.meta.url).pathname;
 const scripts = `${root}deploy/environments/k3s-staging/backup`;
 const staging = `${root}deploy/environments/staging/backup`;
 const name = process.env.BACKUP_CHECK_NAME ?? `unset-backup-${randomBytes(3).toString("hex")}`;
@@ -338,8 +337,9 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
-  for (const each of containers) await docker(["rm", "--force", "--volumes", each]).catch(() => undefined);
-  for (const each of volumes) await docker(["volume", "rm", each]).catch(() => undefined);
+  const removed = await Promise.allSettled([...containers].map((each) => docker(["rm", "--force", "--volumes", each])));
+  removed.push(...(await Promise.allSettled([...volumes].map((each) => docker(["volume", "rm", each])))));
+  for (const each of removed) if (each.status === "rejected") took.push(`not removed: ${String(each.reason)}`);
   await directory?.stop();
   rmSync(local, { recursive: true, force: true });
   process.stdout.write(`${took.join("\n")}\n`);

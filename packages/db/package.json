@@ -4,8 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./access-restore": "./src/access-restore-cli.ts",
     "./auth-schema": "./src/auth-schema.ts",
     "./migrate": "./src/migrate.ts",
+    "./migrate-cli": "./src/migrate-cli.ts",
+    "./migrate-log": "./src/migrate-log.ts",
     "./plugin-restore": "./src/plugin-restore-cli.ts",
     "./plugin-switch": "./src/plugin-switch-cli.ts",
     "./schema": "./src/schema.ts",
