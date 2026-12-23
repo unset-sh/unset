@@ -535,6 +535,10 @@ An approval does not go back with the commit: a plugin whose older version is in
 version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
 [going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins).
 
+The Secrets are the exception: `deploy.sh` makes them with this checkout's `secrets.sh`, which gives the migration an empty
+`pg_plugin_operator_password`. A commit without the migration `lock_rights` refuses an empty one, so `deploy.sh` stops at
+its migration. To go back to one, check it out and run its own `deploy.sh`.
+
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
 which brings back the worker's keys. Stop the API first, as that script does not:
