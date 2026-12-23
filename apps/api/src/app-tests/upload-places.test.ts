@@ -41,12 +41,29 @@ function endless() {
   return { stream, end: () => end() };
 }
 
+const PIXELS = { width: 4, height: 3 };
+
 /** The API with a member per `x-member` header, whose picture work ends when the test says so. */
-function server(waitMs: number, upload?: () => Promise<UploadResult>, bodyMs?: number) {
+function server(
+  waitMs: number,
+  upload?: () => Promise<UploadResult>,
+  bodyMs?: number,
+  trust: Partial<ReturnType<typeof testDeps>["trust"]> = {},
+) {
   const working: ((result: UploadResult) => void)[] = [];
   const started = { count: 0, more: () => {} };
+  const work =
+    upload ??
+    (() =>
+      new Promise<UploadResult>((done) => {
+        working.push(done);
+        started.count += 1;
+        started.more();
+      }));
   const app = createServer(
     testDeps({
+      trust: { ...testDeps().trust, ...trust },
+      libraryImages: { read: async () => ({ ok: true, bytes: new Uint8Array(16), pixels: PIXELS }) },
       sessions: {
         current: async (headers) => {
           const member = headers.get("x-member");
@@ -58,20 +75,18 @@ function server(waitMs: number, upload?: () => Promise<UploadResult>, bodyMs?: n
       authorizer: { may: async () => "allow" as const },
       images: {
         open: true,
-        upload:
-          upload ??
-          (() =>
-            new Promise((done) => {
-              working.push(done);
-              started.count += 1;
-              started.more();
-            })),
+        upload: work,
+        reuse: work,
       },
     }),
     quiet,
     { waitMs, ...(bodyMs === undefined ? {} : { bodyMs }) },
   );
-  const send = (member: string | undefined, body: ReadableStream | Uint8Array = new Uint8Array(16)) =>
+  const send = (
+    member: string | undefined,
+    body: ReadableStream | Uint8Array = new Uint8Array(16),
+    signal?: AbortSignal,
+  ) =>
     Promise.resolve(
       app.handle(
         new Request("http://backend/me/images", {
@@ -81,13 +96,27 @@ function server(waitMs: number, upload?: () => Promise<UploadResult>, bodyMs?: n
             ...(member === undefined ? {} : { "x-member": member }),
           },
           body,
+          ...(signal === undefined ? {} : { signal }),
+        }),
+      ),
+    );
+  const fromLibrary = (member: string) =>
+    Promise.resolve(
+      app.handle(
+        new Request("http://backend/me/images/from-library", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-member": member },
+          body: JSON.stringify({
+            rkey: "3kabcdefghi2a",
+            cid: "bafkreiaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          }),
         }),
       ),
     );
   const running = async (count: number) => {
     while (started.count < count) await new Promise<void>((more) => (started.more = more));
   };
-  return { app, send, running, working };
+  return { app, send, fromLibrary, running, working };
 }
 
 describe("uploads at once", () => {
@@ -271,5 +300,102 @@ describe("uploads at once", () => {
       signal: AbortSignal.timeout(3_000),
     });
     expect(response.status).toBe(201);
+  });
+
+  test("a picture from the library takes the member's one place and a place to be converted, as an upload does", async () => {
+    const { send, fromLibrary, running, working } = server(LONG_MS);
+    const before = [fromLibrary("a"), fromLibrary("b")];
+    await running(2);
+    for (const again of [fromLibrary("a"), send("a")]) {
+      const answer = await again;
+      expect([answer.status, ((await problemOf(answer)) as { code: string }).code]).toEqual([503, "busy"]);
+    }
+    const waiting = [send("c"), fromLibrary("d")];
+    await Bun.sleep(20);
+    expect(working).toHaveLength(2);
+    working[0]?.(DRAFT);
+    await running(3);
+    working[1]?.(DRAFT);
+    await running(4);
+    for (const finish of working) finish(DRAFT);
+    expect((await Promise.all([...before, ...waiting])).map(({ status }) => status)).toEqual([201, 201, 201, 201]);
+  });
+
+  /** Sends `member`'s picture over a real connection and hangs up after 50 ms. */
+  async function leaves(port: number, member: string) {
+    const socket = await Bun.connect({ hostname: "127.0.0.1", port, socket: { data() {} } });
+    socket.write(`POST /me/images HTTP/1.1\r\nhost: backend\r\nx-member: ${member}\r\ncontent-length: 4\r\n\r\nfull`);
+    await Bun.sleep(50);
+    socket.terminate();
+    await Bun.sleep(50);
+  }
+
+  test("a member who leaves while waiting to be converted is out of the line at once and can send again", async () => {
+    const { app, send, running, working } = server(LONG_MS);
+    app.listen({ ...apiListen(0) });
+    open.push(app);
+    const before = [send("a"), send("b")];
+    await running(2);
+    await leaves((app.server as { port: number }).port, "c");
+    const again = send("c");
+    await Bun.sleep(20);
+    working[0]?.(DRAFT);
+    await running(3);
+    for (const finish of working) finish(DRAFT);
+    expect((await Promise.all([...before, again])).map(({ status }) => status)).toEqual([201, 201, 201]);
+  });
+
+  test("a member who leaves while waiting for memory is out of the line at once and can send again", async () => {
+    const { app, send } = server(LONG_MS, async () => DRAFT);
+    app.listen({ ...apiListen(0) });
+    open.push(app);
+    const arriving = ["a", "b", "c", "d", "e", "f"].slice(0, PICTURES_HELD).map((member) => {
+      const { stream, end } = endless();
+      return { end, answer: send(member, stream) };
+    });
+    await Bun.sleep(10);
+    await leaves((app.server as { port: number }).port, "g");
+    const again = send("g");
+    await Bun.sleep(20);
+    // One place comes back: to the member who is still here.
+    arriving[0]?.end();
+    expect((await again).status).toBe(201);
+    for (const { end } of arriving.slice(1)) end();
+    await Promise.all(arriving.map(({ answer }) => answer));
+  });
+
+  test("a request that is cancelled while its picture arrives stops being read and frees the member", async () => {
+    const { send } = server(LONG_MS, async () => DRAFT);
+    const leaving = new AbortController();
+    const first = send("a", endless().stream, leaving.signal);
+    await Bun.sleep(10);
+    expect((await send("a")).status).toBe(503);
+    leaving.abort();
+    await first;
+    expect((await send("a")).status).toBe(201);
+  });
+
+  test("a member with nothing left of today's uploads is told so before any of the picture is read", async () => {
+    for (const [answer, status] of [
+      ["limited", 429],
+      ["unavailable", 503],
+    ] as const) {
+      const { send } = server(LONG_MS, async () => DRAFT, undefined, { allow: async () => answer });
+      const { seen, stream } = picture();
+      expect([(await send("a", stream)).status, seen.asked]).toEqual([status, 0]);
+    }
+  });
+
+  test("a picture that never became one gives back what it was charged, once", async () => {
+    const refunded: string[] = [];
+    const { send } = server(LONG_MS, async () => DRAFT, 100, {
+      allow: async () => "charged",
+      refund: async (did, action) => void refunded.push(`${did.at(-1)} ${action}`),
+    });
+    expect((await send("a", new Uint8Array(0))).status).toBe(422);
+    expect((await send("b", endless().stream)).status).toBe(400);
+    expect(refunded).toEqual(["a upload", "b upload"]);
+    expect((await send("c")).status).toBe(201);
+    expect(refunded).toHaveLength(2);
   });
 });

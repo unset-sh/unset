@@ -37,8 +37,9 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const rkey = form === null ? null : single(form, "rkey");
   const cid = form === null ? null : single(form, "cid");
   if (rkey === null || cid === null) return refused("pictures.not_found");
+  const deadline = AbortSignal.any([locals.deadline, request.signal]);
   const drafted = await services()
-    .accounts.libraryDraft(member.token, { rkey, cid }, uploadOrigin(request, locals.clientIp), locals.deadline)
+    .accounts.libraryDraft(member.token, { rkey, cid }, uploadOrigin(request, locals.clientIp), deadline)
     .catch(unavailable);
   return drafted.ok ? Response.json(drafted.draft, { status: 201 }) : refused(drafted.code);
 };

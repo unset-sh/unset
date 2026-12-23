@@ -55,6 +55,29 @@ describe("receiving a picture", () => {
     expect(seen[0]?.deadline.aborted).toBe(false);
   });
 
+  test("a member who leaves while backend works ends its call and gives the place back", async () => {
+    const leaving = new AbortController();
+    const inFlight = createInFlight();
+    const started = Promise.withResolvers<AbortSignal>();
+    const answer = receivePicture({
+      request: new Request(upload(), { signal: leaving.signal }),
+      did: "did:plc:a",
+      deadline: deadline(),
+      inFlight,
+      upload: (_picture, signal) => {
+        started.resolve(signal);
+        return new Promise((done) =>
+          signal.addEventListener("abort", () => done({ ok: false, code: "service.unavailable" })),
+        );
+      },
+    });
+    const signal = await started.promise;
+    expect(signal.aborted).toBe(false);
+    leaving.abort();
+    expect((await answer).status).toBe(503);
+    expect(inFlight).toEqual({ members: new Set(), size: 0 });
+  });
+
   test("a second upload from the same member is busy, and its body is never read", async () => {
     const inFlight = createInFlight();
     let finish = (_: { ok: true; draft: typeof DRAFT }) => {};
