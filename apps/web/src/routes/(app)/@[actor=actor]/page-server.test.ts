@@ -10,7 +10,6 @@ vi.mock("#lib/server/compose.ts", () => ({ services: () => ({ accounts }) }));
 vi.mock("#lib/server/bookmarks.ts", () => ({
   bookmarkAction: vi.fn(),
   bookmarkOf: vi.fn(() => Promise.resolve(null)),
-  cardBookmarksOf: vi.fn(() => Promise.resolve(null)),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: { publicOrigin: "https://unset.test" } }));
 vi.mock("#lib/server/seo.ts", () => ({ publicPageSeo: () => ({}) }));

@@ -11,7 +11,7 @@ import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
-import { bookmarkAction, bookmarkOf, cardBookmarksOf } from "#lib/server/bookmarks.ts";
+import { bookmarkAction, bookmarkOf, savedFromPage } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { OUTSIDE_DEFAULT } from "#lib/outside-content/choice.ts";
 import { SENSITIVE_DEFAULT } from "#lib/image-library/sensitive.ts";
@@ -47,7 +47,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   const member = locals.member;
   const others = member?.did !== read.profile.did;
   const deadline = extrasDeadline(locals.deadline);
-  const [relations, choices, bookmark, cardBookmarks] = await Promise.all([
+  const [relations, choices, saved] = await Promise.all([
     member === undefined || member.did === read.profile.did
       ? null
       : // No answer leaves the actions out, never the page.
@@ -58,10 +58,12 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     read.cards.some((card) => card.kind === "embed" || ("labels" in card && card.labels !== undefined))
       ? viewerChoicesOf(member, deadline)
       : { externalContent: OUTSIDE_DEFAULT, sensitivePictures: SENSITIVE_DEFAULT },
-    others ? bookmarkOf(member, pageSubject(read.profile.did), deadline) : null,
-    others && read.cards.some((card) => card.rkey !== undefined)
-      ? cardBookmarksOf(member, read.profile.did, deadline)
-      : null,
+    // One read says both; a page with no card to save asks for its own bookmark alone.
+    !others
+      ? { page: null, cards: null }
+      : read.cards.some((card) => card.rkey !== undefined)
+        ? savedFromPage(member, read.profile.did, deadline)
+        : bookmarkOf(member, pageSubject(read.profile.did), deadline).then((page) => ({ page, cards: null })),
   ]);
   locals.searchVisible = indexable;
   return {
@@ -76,9 +78,9 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
     /** How many of the member's own cards could not be shown; the API says it to them alone. */
     leftOut: read.leftOut ?? 0,
     signedIn: locals.member !== undefined,
-    bookmark,
+    bookmark: saved.page,
     /** The viewer's bookmarks of this page's public cards, card key to bookmark key; null shows no card buttons. */
-    cardBookmarks,
+    cardBookmarks: saved.cards,
     externalContent: choices.externalContent,
     sensitivePictures: choices.sensitivePictures,
     relations: relations?.ok

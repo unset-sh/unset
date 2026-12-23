@@ -24,7 +24,7 @@ export function createBookmarks(client: BackendClient) {
   return {
     /**
      * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
-     * `owner`, every card saved from that DID's page.
+     * `owner`, that DID's page and every card saved from it.
      */
     bookmarks: (
       token: string,

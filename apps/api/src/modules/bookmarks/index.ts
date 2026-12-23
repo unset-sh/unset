@@ -145,7 +145,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
           summary: "The caller's bookmarks, newest first",
           description:
             "Read from the caller's private space. With `subject`, only the bookmark of that page or card, if any; " +
-            "with `owner`, every card saved from that DID's page. " +
+            "with `owner`, that DID's page if saved and every card saved from it. " +
             "Each names who holds what was saved when their profile or community reads.",
           tags: ["bookmarks"],
         },
@@ -163,7 +163,9 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         if (query.owner !== undefined) {
           const owner = query.owner;
           return {
-            data: await present(held.value.filter(({ subject }) => subject?.did === owner && subject.kind === "card")),
+            data: await present(
+              held.value.filter(({ subject }) => subject?.did === owner && subject.kind !== "record"),
+            ),
           };
         }
         const from = Number(query.cursor ?? "0");

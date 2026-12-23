@@ -106,7 +106,7 @@ describe("bookmark routes", () => {
     expect(await (await api.handle(call("GET", filter))).json()).toEqual({ data: [] });
   });
 
-  test("the owner filter lists only the cards saved from that page", async () => {
+  test("the owner filter lists only that page and the cards saved from it", async () => {
     const api = app();
     const card = `at://${BEA}/sh.unset.card/3lzy2ji4nxx2k`;
     for (const subject of [page(BEA), card, `at://${GROUP}/sh.unset.card/3lzy2ji4nxx2k`]) {
@@ -116,7 +116,7 @@ describe("bookmark routes", () => {
       data: { subject: string }[];
       cursor?: string;
     };
-    expect(found.data.map((entry) => entry.subject)).toEqual([card]);
+    expect(found.data.map((entry) => entry.subject).toSorted()).toEqual([page(BEA), card].toSorted());
     expect(found.cursor).toBeUndefined();
   });
 

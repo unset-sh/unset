@@ -2,6 +2,7 @@
 // form action that saves it or removes it. Signed out, or when the read fails, the page shows no button.
 import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import { pageSubject } from "#lib/bookmarks/subject.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { services } from "#lib/server/compose.ts";
 import { refusalCode } from "#lib/server/route.ts";
@@ -47,18 +48,26 @@ export async function bookmarkAction({
   return { kind: "bookmark" as const, subject, bookmarked: "key" in done ? done.key : "" };
 }
 
-/** The cards the member saved from `owner`'s page, as card record key to bookmark key, or null when signed out or the read fails. */
-export async function cardBookmarksOf(member: Member | undefined, owner: string, deadline: AbortSignal) {
-  if (member === undefined) return null;
+/**
+ * What the member saved of `owner`'s page, from one read: the key of the page's own bookmark, "" when there is none, and
+ * of each saved card's by the card's record key. Null for both when the bookmarks cannot be read.
+ */
+export async function savedFromPage(member: Member | undefined, owner: string, deadline: AbortSignal) {
+  const unread = { page: null, cards: null };
+  if (member === undefined) return unread;
   try {
     const read = await services().accounts.bookmarks(member.token, { owner }, deadline);
-    return read.ok
-      ? Object.fromEntries(
-          read.bookmarks.flatMap((saved) => (saved.rkey === undefined ? [] : [[saved.rkey, saved.key]])),
-        )
-      : null;
+    if (!read.ok) return unread;
+    return {
+      page: read.bookmarks.find((saved) => saved.subject === pageSubject(owner))?.key ?? "",
+      cards: Object.fromEntries(
+        read.bookmarks.flatMap((saved) =>
+          saved.rkey === undefined || saved.kind !== "card" ? [] : [[saved.rkey, saved.key]],
+        ),
+      ),
+    };
   } catch {
-    return null;
+    return unread;
   }
 }
 
