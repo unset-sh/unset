@@ -35,4 +35,21 @@ describe("checkFounding", () => {
     });
     expect(checkFounding({ name: "support", displayName: "Admin" }, true)).toEqual({ ok: true, displayName: "Admin" });
   });
+
+  test("takes a name of plain text on one line, with no direction control or invisible character", () => {
+    for (const displayName of ["\u202Etesnu", "Ri\u2066ders", "Ri\u200Bders", "Ri\nders", "Ri\u0007ders"])
+      expect([displayName, checkFounding({ name: "riders", displayName }, false)]).toEqual([
+        displayName,
+        { ok: false, refusal: "invalid_request" },
+      ]);
+    // Joiners stay: emoji and Persian need them.
+    for (const displayName of ["👩‍🚀 Riders", "می\u200Cخواهم"])
+      expect(checkFounding({ name: "riders", displayName }, false)).toEqual({ ok: true, displayName });
+  });
+
+  test("takes a description of plain text, line breaks included", () => {
+    const about = (description: string) => checkFounding({ name: "a", displayName: "A", description }, false).ok;
+    expect(about("Bikes\nand hills")).toBe(true);
+    expect(about("Bikes\u0000")).toBe(false);
+  });
 });

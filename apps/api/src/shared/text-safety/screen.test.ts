@@ -3,7 +3,7 @@ import type { Did } from "../identity/index.ts";
 import { createLogger } from "../log/index.ts";
 import { listsFrom, type SafetyLists } from "./lists.ts";
 import { REASON_TYPES, type ServiceReport } from "../reports/report.ts";
-import { createTextSafety, type TextClassifier, type Written } from "./screen.ts";
+import { createTextSafety, saveScreened, type TextClassifier, type Written } from "./screen.ts";
 
 const AUTHOR = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const lists = listsFrom({
@@ -49,6 +49,19 @@ describe("refuses", () => {
       },
     ]);
     expect(reports[0]?.comment).not.toContain("blocked.example");
+  });
+
+  test("refuses a listed address wherever it stands and however its slashes are written", async () => {
+    const { screens } = setup();
+    const screen = screens({ author: AUTHOR, repo: AUTHOR });
+    for (const text of [
+      "https://ok.example/ see https://blocked.example/known-abuse",
+      "at:// see https://blocked.example/known-abuse",
+      "[a](https:blocked.example/known-abuse)",
+      "https:/blocked.example/known-abuse",
+    ])
+      expect([text, screen.refuses(card(text))]).toEqual([text, true]);
+    await screen.settled();
   });
 
   test("refuses a listed address written without a scheme", async () => {
@@ -173,5 +186,39 @@ describe("saved", () => {
       "bafyreicid",
     );
     expect(asked).toBe(0);
+  });
+});
+
+describe("saveScreened", () => {
+  const done = { ok: true, cid: "bafy" } as const;
+  const text = (words: string) => card(words);
+
+  test("does not save what is refused", async () => {
+    const { screens } = setup();
+    const screen = screens({ author: AUTHOR, repo: AUTHOR });
+    const save = () => Promise.reject(new Error("saved"));
+    expect(await saveScreened(screen, text("blocked.example/known-abuse"), save)).toBe("refused");
+    await screen.settled();
+  });
+
+  test("checks what was saved by its version, and nothing that was not", async () => {
+    const { screens, reports } = setup();
+    const screen = screens({ author: AUTHOR, repo: AUTHOR });
+    const write = text("an unset test abuse term");
+    expect(await saveScreened(screen, write, () => Promise.resolve({ ok: false }))).toEqual({ ok: false });
+    await screen.settled();
+    expect(reports).toEqual([]);
+    expect(
+      await saveScreened(
+        screen,
+        write,
+        () => Promise.resolve(done),
+        (saved) => saved.cid,
+      ),
+    ).toEqual(done);
+    await screen.settled();
+    expect(reports.map((report) => report.subject)).toEqual([
+      { kind: "record", uri: `at://${AUTHOR}/sh.unset.card/3jzfcijpj2z2a`, cid: "bafy" },
+    ]);
   });
 });

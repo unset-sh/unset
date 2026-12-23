@@ -41,6 +41,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "prefs.conflict": "This choice changed somewhere else since you opened this. Reload, then choose again.",
   "profile.invalid": "Something on your page could not be read. Check it and try again.",
   "profile.too_long": "Part of your page is too long.",
+  "profile.text_refused": "This text can't be saved as it is. Remove what you last added to it, then save again.",
   "profile.name_reserved": "That name is kept for unset's own accounts. Choose another.",
   "profile.conflict": "Your page changed somewhere else since you opened it. Reload to see it, then save again.",
   "profile.forbidden": "Your account is not allowed to see or change this page.",

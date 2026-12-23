@@ -34,6 +34,24 @@ const resolves = (path: string, query: URLSearchParams) =>
     : undefined;
 
 describe("a community as anyone sees it", () => {
+  test("a name is shown without direction controls, and one of nothing else as the handle", async () => {
+    for (const [stored, shown] of [
+      ["\u202Etesnu", "tesnu"],
+      ["Ri\u2066ders\u2069", "Riders"],
+      ["\u200B\u202E", "riders.c.unset.test"],
+    ] as const) {
+      const { community } = directory(
+        (path, query) =>
+          resolves(path, query) ??
+          Response.json({ group: { did: query.get("group"), handle: "riders.c.unset.test", displayName: stored } }),
+      );
+      expect(await community("riders.c.unset.test")).toMatchObject({
+        ok: true,
+        community: { about: { displayName: shown } },
+      });
+    }
+  });
+
   test("its about record and avatar CID, asked for by unset itself, for this host and getGroup", async () => {
     const { community, asked } = directory(
       (path, query) =>

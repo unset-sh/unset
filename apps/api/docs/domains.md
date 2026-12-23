@@ -474,7 +474,16 @@ holds.
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
 checks (`shared/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
-words, with or without `http(s)://`.
+words, with or without `http(s)://`, and with any number of slashes after the scheme, as browsers read them. A string
+counts as only an address, or as a record link, when all of it is one; otherwise its words are read too.
+
+The other texts a member shows to others pass the same checks through `saveScreened` (`screen.ts`): the profile's name
+and description, the search title and description, a new community's name and description, a community's join form,
+and the answers sent with a request to join. `app-tests/text-checks.test.ts` lists every route that takes free text, and
+fails on one that is neither checked nor listed with who reads its text.
+
+Only what a member sends is checked, when they send it. What was saved before stays as it is and stays readable: it
+is not checked again until its member changes that text, and a card changes place or audience without a new check.
 
 - **Known-abuse addresses** (`lists.ts`): an address that matches the list exactly, whatever its scheme (or none), host
   case, trailing dots on the host, leading `www.` or fragment, keeps the card from being written. The save refuses it
