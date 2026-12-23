@@ -278,7 +278,7 @@ async function overtaken(
   return Promise.all([sleeping, asked]);
 }
 
-const newMember = () => `did:plc:${"cdefghijlmnopqrst".charAt((members += 1) - 1).repeat(24)}` as Did;
+const newMember = () => `did:plc:${"cdefghijlmnopqrstuvwxyz234567".charAt((members += 1) - 1).repeat(24)}` as Did;
 const OK = { ok: true };
 /** Has `did` signed in here, so others may follow them. */
 const keepsSignIn = (did: Did) =>
