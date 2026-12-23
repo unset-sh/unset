@@ -145,15 +145,12 @@ OpenFGA, the identity services and Traefik, the database migration, then the API
 `Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
 PDS, because sign-in reads the permissions there.
 
-**The commit that brings migration `20261222205907_work_lease` needs the API stopped first.** `deploy.sh` replaces the
-API's two copies one after the other, and the older one does not see the newer one's turns at a member's page
-([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Stop both and see that none is left, then run
-`deploy.sh`, which starts two again. Do the same before going back to a commit from before it:
-
-```sh
-./cluster.sh kubectl -n unset scale deployment/api --replicas=0
-./cluster.sh kubectl -n unset wait --for=delete pod -l app=api --timeout=60s
-```
+The API's two copies are replaced one after the other, except when the commit takes turns at a member's data in another
+way than the running API does ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)): two such copies do not
+see each other's turns. The API's manifest names its way (`unset.sh/member-locks`). When the running one has another name,
+or none, `deploy.sh` stops both copies, waits until they are gone and only then starts the new ones, so the site answers
+with errors for a minute or so. The first commit with migration `20261222205907_work_lease` is such a change, and so is
+going back to one from before it. Use this `deploy.sh` for going back too: that commit's own does not stop them.
 
 ## Check it
 
@@ -204,7 +201,7 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. The API's copies can open 56 of the 84 connections the `backend` role may hold.
+  its own memory. The API's copies can open 80 of the 84 connections the `backend` role may hold.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, OpenFGA, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
 
@@ -285,7 +282,8 @@ the API is not ready beside one that answers. Going back and forth between two c
 restore has not.
 
 `deploy.sh` refuses a commit that still runs a plugin worker, before it changes anything. To go back to one, check it out
-and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
+and run its own `deploy.sh`, which brings back the worker's keys. Stop the API first, as that script does not:
+`./cluster.sh kubectl -n unset delete deployment/api --cascade=foreground --wait`. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
 `valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
 `plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
