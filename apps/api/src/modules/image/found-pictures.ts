@@ -1,9 +1,9 @@
 // The known-abuse screen for pictures unset did not make, avatars and those on cards: one another app wrote is matched against the same list as an
 // upload (safety.ts), by the hashes the image worker answers when it converts it. A match is not shown and unset's
 // moderators are told, once for each account and file. No evidence is sealed: the picture was not sent to unset, and
-// all that is known of the request is who looks at it. See docs/domains.md.
+// all that is known of the request is who looks at it. A WebP is shown stripped, not converted. See docs/domains.md.
 import { createHash } from "node:crypto";
-import { stripMetadata } from "@unset-sh/picture-metadata";
+import { stripFoundWebp } from "@unset-sh/picture-metadata";
 import type { Did } from "../../shared/identity/index.ts";
 import { isWebp } from "../../shared/records/image.ts";
 import type { FoundPictureScreen, PictureHashes } from "./contracts.ts";
@@ -42,7 +42,7 @@ export function createFoundPictures(deps: {
   };
 
   async function screened(list: HeldList, bytes: Uint8Array, account: Did, key: string): Promise<Shown> {
-    const stripped = isWebp(bytes) ? stripMetadata(bytes) : undefined;
+    const stripped = isWebp(bytes) ? stripFoundWebp(bytes) : undefined;
     if (stripped?.ok === false) return { ok: false, reason: "failed" };
     // ast-grep-ignore: no-silent-catch
     const known = await verdicts?.get(key).catch(() => undefined);

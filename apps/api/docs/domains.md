@@ -530,8 +530,10 @@ labels that count are the account's and those of a public copy under the same ke
 
 An avatar's file is read from its own server, so the known-abuse screen below sees it before anyone does
 (`modules/image/found-pictures.ts`), members' and communities' alike. The image worker converts it for its hashes. A PNG or
-JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in all (`libs/image-worker/kept.ts`); a WebP
-is shown as it is, without its metadata. One the worker cannot read, an animated one included, is not shown. The
+JPEG is shown as the WebP the worker made, kept in the API's memory, 32 MiB in all (`libs/image-worker/kept.ts`). A WebP
+is checked and shown as the other app encoded it, without its metadata and its colour profile: only what is uploaded
+here is always converted. Converting a found one takes the worker about 0.4 seconds, one at a time, and that memory
+holds some 70 of them, so a page of twelve would wait about five seconds after each restart. One the worker cannot read, an animated one included, is not shown. The
 worker hashes a WebP once: when it was cleared its hashes are kept in Postgres ([below](#the-known-abuse-screen)), from
 the upload for one uploaded here, so few reads need the worker. Avatars that do are converted one at a time: at most 16 are under way in an
 API process, each account has one of them, and one waits at most 5 seconds. The worker's two places are for uploads

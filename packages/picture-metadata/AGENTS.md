@@ -18,8 +18,10 @@ Use `test-engineer` for its tests and `code-security-reviewer` for a change to w
   say in the pull request what it can carry.
 - Fail closed: a file whose structure does not parse is refused as `unreadable`, never sent half-stripped. A moving
   picture (APNG, animated WebP, an AVIF sequence) is refused as `animated`, as the worker refuses it.
-- Known limits, covered by the worker's re-encode: a kept colour profile's own text (its description and copyright),
+- Known limits, covered by the worker's re-encode for an upload: a kept colour profile's own text (its description and copyright),
   AVIF item names, and AV1 metadata OBUs inside coded image data.
+- A WebP another app put on a member's server is shown stripped and not re-encoded, so `stripFoundWebp` drops its colour
+  profile too.
 - The image worker still re-encodes every upload without metadata. This package is the first line, not the only one:
   never relax the worker because of it.
 - No runtime dependencies, no I/O. No maintained library strips all four formats losslessly in a browser (npm search,
