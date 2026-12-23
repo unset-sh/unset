@@ -82,7 +82,7 @@ test.each([
   );
   const standings = createStandings(await postgres.connectAs(name, "backend"));
   const owners = [open, unrecorded, erased, outsider];
-  expect([...(await standings(owners)).values()]).toEqual(["member", "member", "closed", "outsider"]);
+  expect([...(await standings(owners)).values()]).toEqual(["member", "member", "leaving", "outsider"]);
 
   const migrator = new SQL({ adapter: "postgres", ...connection, max: 1 });
   try {
@@ -91,7 +91,7 @@ test.each([
     await migrator.close();
   }
 
-  expect([...(await standings(owners)).values()]).toEqual(["closed", "closed", "closed", "outsider"]);
+  expect([...(await standings(owners)).values()]).toEqual(["closed", "closed", "leaving", "outsider"]);
   expect(await postgres.sql(name, "SELECT did, visibility, verified FROM app.profile_level ORDER BY did")).toBe(
     [`${open}|owner-only|f`, `${unrecorded}|owner-only|f`].join("\n"),
   );

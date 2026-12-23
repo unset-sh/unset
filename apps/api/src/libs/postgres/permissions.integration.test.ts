@@ -30,6 +30,8 @@ import { silent } from "./test-log.ts";
 type Implementation = {
   /** Records what happened to `did`, as the running system would before the next decision. */
   record(did: Did, happened: Happened): Promise<void>;
+  /** `did`, whose account was erased, signs in and has not agreed to the terms yet. */
+  signInAgain(did: Did): Promise<void>;
   readonly authorizer: Pick<Authorizer, "may">;
   /** The same decision when what it decides from cannot be reached. */
   readonly down: Pick<Authorizer, "may">;
@@ -57,6 +59,10 @@ async function onPostgres(): Promise<Implementation> {
     log: silent,
   });
   return {
+    async signInAgain(did) {
+      await members.signIn(did);
+      await erased.returned(did, true);
+    },
     async record(did, happened) {
       if (happened === "signed in") {
         await members.signIn(did);
@@ -105,6 +111,8 @@ async function onPostgres(): Promise<Implementation> {
 const MEMBER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
 /** Signed in, while the host of their own account reports it inactive. */
 const INACTIVE_MEMBER = parseDid("did:plc:yyyyyyyyyyyyyyyyyyyyyyyy") as Did;
+/** Deleted their account and signed in again, without agreeing to the terms so far. */
+const UNAGREED_MEMBER = parseDid("did:plc:xxxxxxxxxxxxxxxxxxxxxxxx") as Did;
 let made = 0;
 /** A member no other case has touched, so no case sees another's facts. */
 const newMember = () =>
@@ -118,7 +126,7 @@ const newMember = () =>
 const principal = (asker: Asker, owner: Did): Principal =>
   asker === "visitor"
     ? principalOf(null)
-    : principalOf({ did: { owner, member: MEMBER, inactive: INACTIVE_MEMBER }[asker] });
+    : principalOf({ did: { owner, member: MEMBER, inactive: INACTIVE_MEMBER, unagreed: UNAGREED_MEMBER }[asker] });
 
 const resource = (owner: Did, { kind, plugin }: PermissionCase["asked"]): Resource => ({
   kind,
@@ -132,6 +140,9 @@ describe("permissions decided by Postgres", () => {
     await on.record(MEMBER, "signed in");
     await on.record(INACTIVE_MEMBER, "signed in");
     await on.record(INACTIVE_MEMBER, "inactive");
+    await on.record(UNAGREED_MEMBER, "signed in");
+    await on.record(UNAGREED_MEMBER, "erased");
+    await on.signInAgain(UNAGREED_MEMBER);
   });
   afterAll(() => on?.stop());
 
@@ -321,12 +332,13 @@ describe("reading a page whose own record says public", () => {
     expect(should.length).toBeGreaterThan(1);
   });
 
-  test("an inactive member reads as a visitor, whatever else closes their own page", async () => {
+  test("an inactive member and one whose account is erased read as a visitor, whatever else closes their own page", async () => {
     const wrong: object[] = [];
     for (const [reader, held] of owners) {
       if (!held.account) continue;
       const answer = await pages.readsAs(reader);
-      if (answer !== (held.inactive ? "visitor" : "member")) wrong.push({ answer, ...held });
+      if (answer !== (held.inactive || held.erased || held.erasing ? "visitor" : "member"))
+        wrong.push({ answer, ...held });
     }
     expect(wrong).toEqual([]);
   });

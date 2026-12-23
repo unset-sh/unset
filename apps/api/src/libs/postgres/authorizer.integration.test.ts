@@ -181,7 +181,7 @@ describe("a member being erased", () => {
         member: "deny",
         card: "deny",
         plugin: "deny",
-        standing: "closed",
+        standing: "leaving",
         theirs: ["allow", "allow"],
       });
       await admin(`DELETE FROM app.erasure_pending WHERE did = '${did}'`);

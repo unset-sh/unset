@@ -8,11 +8,12 @@ import type { Did } from "../identity/index.ts";
 
 /**
  * What unset.sh holds about whoever a page belongs to. `member`: an account that signed in here. `outsider`: nothing at
- * all, which a read has established: no account, no erasure done or under way, no level recorded. `closed`: erased or
- * being erased, back from it with their page not read again yet, a page nobody could read for a day, or traces without the account they
+ * all, which a read has established: no account, no erasure done or under way, no level recorded. `leaving`: erased
+ * or being erased, also once they signed in again, until they agree to the terms. `closed`: their page only: back from an
+ * erasure and not read again yet, one nobody could read for a day, or traces without the account they
  * belong to. `inactive`: a member whose account its host reports deactivated, suspended or taken down.
  */
-export type Standing = "member" | "outsider" | "closed" | "inactive";
+export type Standing = "member" | "outsider" | "leaving" | "closed" | "inactive";
 
 /** Whether an owner of this standing shows their page to anyone else at all; not known for one that was not read. */
 export function opens(standing: Standing | undefined): Decision {
@@ -20,6 +21,7 @@ export function opens(standing: Standing | undefined): Decision {
     case "member":
     case "outsider":
       return "allow";
+    case "leaving":
     case "closed":
     case "inactive":
       return "deny";
@@ -29,10 +31,10 @@ export function opens(standing: Standing | undefined): Decision {
   }
 }
 
-/** How someone of this standing, who is signed in, reads other people's pages: inactive, as a visitor does. */
+/** How someone of this standing, who is signed in, reads other people's pages: inactive or leaving, as a visitor does. */
 export function readerOf(standing: Standing | undefined): "member" | "visitor" | "unknown" {
   if (standing === undefined) return "unknown";
-  return standing === "inactive" ? "visitor" : "member";
+  return standing === "inactive" || standing === "leaving" ? "visitor" : "member";
 }
 
 export type PublicPages = {

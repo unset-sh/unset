@@ -35,8 +35,8 @@ type Facts = {
   readonly erasing: boolean;
   /** The host of their account reports it inactive: deactivated, suspended or taken down. */
   readonly inactive: boolean;
-  /** The same of the member who asks. */
-  readonly askerInactive: boolean;
+  /** The same of the member who asks, or theirs is erased or being erased; signed in again, until they agree to the terms. */
+  readonly askerOutside: boolean;
   readonly level: string | null;
   /** Whether the page's own record confirmed `level`; one it has not opens the page to nobody else. */
   readonly verified: boolean;
@@ -72,7 +72,8 @@ export function createPostgresAuthorizer({
           EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${owner}) AS erased,
           EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${owner}) AS erasing,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${owner} AND NOT active) AS inactive,
-          EXISTS (SELECT 1 FROM appview.account WHERE did = ${asker}::text AND NOT active) AS "askerInactive",
+          EXISTS (SELECT 1 FROM appview.account WHERE did = ${asker}::text AND NOT active)
+            OR EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${asker}::text) AS "askerOutside",
           l.visibility AS level, coalesce(l.verified, false) AS verified,
           EXISTS (SELECT 1 FROM app.plugin_installation
              WHERE did = ${owner} AND plugin = ${plugin}::text AND enabled
@@ -135,7 +136,7 @@ const OWNER_ACTIONS: {
  * agreed to the terms since they deleted theirs; what is being erased is closed to everyone but its owner, their
  * plugins included, then the owner's own, then the page's level. A member whose account is inactive keeps their account
  * and the sight of their own page: nothing is saved, no plugin may do anything for them, nobody else reads it, and they read others' as a
- * visitor does.
+ * visitor does, and so does whoever deleted their account and has not agreed to the terms again.
  */
 function allowed(
   principal: Principal,
@@ -154,7 +155,7 @@ function allowed(
       return isOwner && facts.granted;
     case "profile": {
       if (isOwner) return Object.hasOwn(OWNER_ACTIONS.profile, action) && !(facts.inactive && action === "update");
-      const asMember = principal.kind === "member" && !facts.askerInactive;
+      const asMember = principal.kind === "member" && !facts.askerOutside;
       const toMembers = asMember && (facts.level === "public" || facts.level === "signed-in");
       if (action === "read") return facts.level === "public" || toMembers;
       return action === "read_signed_in" && toMembers;
@@ -172,7 +173,7 @@ export const STANDING = sql`
           CASE
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
               AND EXISTS (SELECT 1 FROM appview.account WHERE did = o.did AND NOT active) THEN 'inactive'
-            WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'closed'
+            WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = o.did) THEN 'leaving'
             WHEN EXISTS (SELECT 1 FROM app.profile_level
               WHERE did = o.did AND NOT verified AND read_at > '-infinity') THEN 'closed'
             WHEN EXISTS (SELECT 1 FROM app.member WHERE did = o.did)
