@@ -36,7 +36,11 @@ beforeEach(() => {
 test.each<[string, string, () => Promise<unknown>]>([
   ["a block", `PUT /users/${DID}/block`, () => web.setSafety(TOKEN, DID, "block", true, deadline())],
   ["an unblock", `DELETE /users/${DID}/block`, () => web.setSafety(TOKEN, DID, "block", false, deadline())],
-  ["a cancelled deletion", "DELETE /me/account/deletion-request", () => web.cancelDeletion(TOKEN, deadline())],
+  [
+    "a cancelled deletion",
+    "DELETE /me/account/deletion-request?id=r1",
+    () => web.cancelDeletion(TOKEN, "r1", deadline()),
+  ],
   ["an ended session", "DELETE /me/sessions/s1", () => web.endDevice(TOKEN, "s1", deadline())],
 ])("%s whose answer is lost is sent once and is unavailable", async (_what, call, write) => {
   await web.chosen(TOKEN, deadline());

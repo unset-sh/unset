@@ -23,6 +23,7 @@ import {
   DELETE_WAIT_S,
   DELETE_WINDOW_S,
   DELETION_LIST,
+  type DeletionClaim,
   type DeletionRequest,
   type DeletionRequestsPort,
   type ExportPort,
@@ -32,9 +33,11 @@ import {
 const iso = (at: Date | null) => (at === null ? null : at.toISOString());
 
 const timesOf = (request: DeletionRequest) => ({
+  id: request.id,
   requestedAt: request.requestedAt.toISOString(),
   deletableFrom: request.deletableFrom.toISOString(),
   expiresAt: request.expiresAt.toISOString(),
+  begun: request.begun,
 });
 
 const exportBody = (held: MemberExport) => ({
@@ -164,6 +167,7 @@ export function plugin({
         authz: { resource: "account", action: "delete" },
         query: t.Object({ records: t.Optional(t.Literal("delete")) }),
         response: {
+          202: t.Object({ finished: t.Literal(false) }),
           204: t.Undefined(),
           401: DeleteRefused[401],
           403: DeleteRefused[403],
@@ -183,23 +187,35 @@ export function plugin({
             "minutes, else `sign_in_again`. A stolen session alone cannot delete the account. A member who cannot use " +
             "their way to confirm may instead use a deletion request (`POST /me/account/deletion-request`) once it has " +
             "waited, from a session signed in within ten minutes; before then, `deletion_waiting`. The request stays " +
-            "until the account is gone, so a failed try can be repeated. " +
-            "With `records=delete`, every record Unset wrote on the member's PDS is deleted first, while the grant still " +
-            "allows it; when that does not finish, nothing on unset.sh is deleted (`records_failed`). `failed`: a " +
-            "step did not finish; trying again is safe, after signing in again if this session has ended.",
+            "until the deletion has begun, so a try that never began can be repeated. With `records=delete` it begins " +
+            "before the first record goes: from then on the request cannot be cancelled and does not lapse, and the " +
+            "next try finishes it. " +
+            "With `records=delete`, what Unset wrote on the member's PDS is deleted first, while the grant still " +
+            "allows it; when that does not finish, nothing on unset.sh is deleted: `records_failed`, which " +
+            "may be tried again, or `records_refused` when the PDS does not let this sign-in delete them, which only " +
+            "a new sign-in can change. Without `records=delete` the account can be deleted either way. A notice to " +
+            "someone the member no longer follows, or who no longer follows them, may stay on the PDS. `failed`: the " +
+            "deletion did not start, and may be tried again. 202: it started, which ended every session and agent " +
+            "connection of the member, but a step did not finish; unset.sh finishes it by itself, and refuses a " +
+            "sign-in to the account until then.",
           tags: ["account"],
         },
       },
       async ({ request, query, status }) => {
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
-        const erase = () => accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined);
+        const erase = (claim?: DeletionClaim) =>
+          accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined, claim);
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
           switch (outcome) {
             case "ok":
               return status(204, undefined);
+            case "unfinished":
+              return status(202, { finished: false });
             case "no_session":
               return status(401, problem(401, outcome));
+            case "records_refused":
+              return status(403, problem(403, outcome));
             case "records_failed":
             case "failed":
               return status(503, problem(503, outcome));
@@ -214,7 +230,8 @@ export function plugin({
             if (waited.reason === "none") return status(403, problem(403, "passkey_required"));
             return status(403, problem(403, waited.reason === "waiting" ? "deletion_waiting" : "sign_in_again"));
           }
-          if (waited.result === "ok" && waited.email !== null) await deletionRequests.tellDeleted(waited.email);
+          if ((waited.result === "ok" || waited.result === "unfinished") && waited.email !== null)
+            await deletionRequests.tellDeleted(waited.email);
           return answer(waited.result);
         }
         if (gate !== null) return status(403, problem(403, gate));
@@ -239,7 +256,8 @@ export function plugin({
           summary: "The caller's pending deletion request, and what deletion removes",
           description:
             "`request` is null when none is pending. `waitS` and `windowS`: how long a new request waits before it " +
-            "can be used, and how long it stays usable after. `deleted` and `kept`: what deleting the account removes " +
+            "can be used, and how long it stays usable after. `begun`: a deletion with it started and stopped part-way; " +
+            "it can be finished, not cancelled. `deleted` and `kept`: what deleting the account removes " +
             "and what stays with the member's account provider. Readable from any of the member's sessions.",
           tags: ["account"],
         },
@@ -294,24 +312,29 @@ export function plugin({
       "/me/account/deletion-request",
       {
         authz: { resource: "account", action: "delete" },
+        query: t.Object({ id: t.String({ minLength: 1, maxLength: 64 }) }),
         response: {
           204: t.Undefined(),
           401: DeletionCancelRefused[401],
           403: DeletionCancelRefused[403],
           404: DeletionCancelRefused[404],
+          409: DeletionCancelRefused[409],
           503: DeletionCancelRefused[503],
           ...ALWAYS,
         },
         detail: {
-          summary: "Cancel the pending deletion request",
-          description: "From any of the member's sessions, however old. `not_found`: none is pending.",
+          summary: "Cancel one deletion request",
+          description:
+            "The one with this `id`, from any of the member's sessions, however old. `not_found`: it is no longer " +
+            "pending; a newer one stays. `deletion_begun`: the deletion has started and can no longer be stopped.",
           tags: ["account"],
         },
       },
-      async ({ request, status }) => {
-        const cancelled = await deletionRequests.cancel(request.headers);
+      async ({ request, query, status }) => {
+        const cancelled = await deletionRequests.cancel(request.headers, query.id);
         if (cancelled === "no_session") return status(401, problem(401, cancelled));
         if (cancelled === "not_found") return status(404, problem(404, cancelled));
+        if (cancelled === "begun") return status(409, problem(409, "deletion_begun"));
         return status(204, undefined);
       },
     );

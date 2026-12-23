@@ -184,6 +184,9 @@ export type Outcome<T = undefined> =
 
 export const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? (value as Record<string, unknown>)[key] : undefined;
+/** Whether a delivery still has something to do here. Any other only names whose inbox holds its notice (./follows.ts `notify`). */
+export const isUnfinished = (delivery: unknown): boolean =>
+  ["friend-accepted", "friend-ended", DECLINED].includes(String(field(delivery, "kind")));
 export const stateOf = (value: unknown): State =>
   field(value, "state") === "accepted" || field(value, "state") === undefined ? "accepted" : "pending";
 export const fail = (failure: Failure) => ({ ok: false as const, failure });

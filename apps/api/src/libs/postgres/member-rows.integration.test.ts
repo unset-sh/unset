@@ -8,6 +8,7 @@ import { createMemberRows } from "./member-rows.ts";
 import { eraseRows } from "./test-erasure.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import type { Pool } from "./pool.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -26,9 +27,11 @@ const admin = (text: string) => postgres.sql(database, text);
 
 /** One member's rows in every table erasure covers; the ids are synthetic. */
 async function seed(letter: string) {
+  const did = `did:plc:${letter.repeat(24)}` as Did;
+  const [userId = ""] = await signUp(admin, did);
   const member = {
-    userId: crypto.randomUUID(),
-    did: `did:plc:${letter.repeat(24)}` as Did,
+    userId,
+    did,
     sessionIds: [crypto.randomUUID(), crypto.randomUUID()],
   };
   const localpart = letter.repeat(24);
@@ -47,9 +50,9 @@ async function seed(letter: string) {
       VALUES ('did:plc:${"g".repeat(24)} ${member.did}', 'did:plc:${"g".repeat(24)}', '${member.did}', 's1.k1.AAAA', 'A', now());
     INSERT INTO app.page_narrowing (did, card, level, state, due_at) VALUES
       ('${member.did}', '', 'only-me', 'moving', now()), ('${member.did}', 'card', 'only-me', 'finished', now());
-    INSERT INTO app.access_ended (actor, other, action, asked_at) VALUES
-      ('${member.did}', 'did:plc:${"g".repeat(24)}', 'remove_chosen', now()),
-      ('did:plc:${"g".repeat(24)}', '${member.did}', 'block', now());
+    INSERT INTO app.access_ended (actor, other, action, asked_at, state) VALUES
+      ('${member.did}', 'did:plc:${"g".repeat(24)}', 'remove_chosen', now(), 'pending'),
+      ('did:plc:${"g".repeat(24)}', '${member.did}', 'unfollow', now(), 'settling');
     INSERT INTO app.page_unpublished (did) VALUES ('${member.did}');
     INSERT INTO appview.page_change (did, due_at) VALUES ('${member.did}', now() + interval '1 hour');
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
@@ -96,6 +99,28 @@ describe("member rows", () => {
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
     expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
+  });
+
+  test("what someone else took from them stays until that person's own lists say it, and what only waits for them goes", async () => {
+    const [gone, other] = [await seed("k"), `did:plc:${"g".repeat(24)}`];
+    await admin(`INSERT INTO app.access_ended (actor, other, action, asked_at, state) VALUES
+      ('${other}', '${gone.did}', 'block', now(), 'pending'),
+      ('${other}', '${gone.did}', 'end_friendship', now(), 'conflict'),
+      ('${other}', '${gone.did}', 'admit_chosen', now(), 'stale'),
+      ('${other}', '${gone.did}', 'admit_friends', now(), 'pending')`);
+    await eraseRows(backend, gone);
+    expect(
+      await admin(`SELECT action FROM app.access_ended WHERE '${gone.did}' IN (actor, other) ORDER BY action`),
+    ).toBe("admit_chosen\nblock\nend_friendship");
+  });
+
+  test("nothing goes while a community grant was stored since the erasure took the others, so that one is revoked too", async () => {
+    const gone = await seed("j");
+    const erasure = await admin(
+      `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${gone.did}', now()) RETURNING since::text`,
+    );
+    await expect(createMemberRows(backend).forget({ ...gone, erasure })).rejects.toThrow("community grant");
+    expect(await countsOf(gone)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
@@ -162,6 +187,7 @@ describe("member rows", () => {
       "appview.record.did",
     ];
     const exceptions: Record<string, string> = {
+      "app.account_leaving.did": "a view of the two tables erasure keeps",
       "app.oauth_session.did": "the AT Protocol token set, deleted when erasure ends the grant",
       "app.chat_session_end.session_id": "a session that no longer exists, deleted once the door ends it",
       "app.erased_member.did": "what erasure keeps, so people search stops listing the DID",

@@ -4,6 +4,7 @@ import type { ConfirmationsPort } from "../../modules/security/confirmation/cont
 import type { PasskeysPort } from "../../modules/security/passkey/contracts.ts";
 import type { SessionsPort } from "../../modules/session/contracts.ts";
 import type { InternalApiDeps } from "../../app.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { unused } from "./unused.ts";
 
 export type AccountOverrides = {
@@ -39,6 +40,11 @@ export function accountDeps(overrides: AccountOverrides) {
     create: unused("sessions.create"),
     complete: unused("sessions.complete"),
     current: unused("sessions.current"),
+    // One user for each member, unless the test says who.
+    viewer: async (headers) => {
+      const session = await sessions.current(headers);
+      return session === null ? null : asUser(session.did);
+    },
     email: unused("sessions.email"),
     legal: unused("sessions.legal"),
     acceptLegal: unused("sessions.acceptLegal"),

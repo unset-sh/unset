@@ -82,7 +82,7 @@ describe("someone back from a deletion, whose records are still on their PDS", (
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${member.did}')`);
     expect(await shown()).toBe(404);
     await app.signIn(member.did);
-    expect(await shown()).toBe("restricted");
+    expect(await shown()).toBe(404);
     await app.agree(member.did);
     expect(await shown()).toBe("open");
   });

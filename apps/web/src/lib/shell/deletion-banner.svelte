@@ -24,11 +24,20 @@
 
 <Alert.Root variant="destructive" role="region" aria-labelledby="deletion-banner-title" class="mb-6">
   <Icon name="warning" size={16} />
-  <Alert.Title id="deletion-banner-title">Someone asked to delete your account</Alert.Title>
+  <Alert.Title id="deletion-banner-title">
+    {request.begun ? "Deleting your account has begun" : "Someone asked to delete your account"}
+  </Alert.Title>
   <Alert.Description>
-    <p class="m-0">
-      Your unset account can be deleted from <strong>{from}</strong>. If you didn't ask for this,
-      <a href={resolve("/(app)/settings/account")} class="underline">cancel it in Settings › Account</a>.
-    </p>
+    {#if request.begun}
+      <p class="m-0">
+        It stopped part-way and can no longer be cancelled.
+        <a href={resolve("/(app)/settings/account")} class="underline">Finish it in Settings › Account</a>.
+      </p>
+    {:else}
+      <p class="m-0">
+        Your unset account can be deleted from <strong>{from}</strong>. If you didn't ask for this,
+        <a href={resolve("/(app)/settings/account")} class="underline">cancel it in Settings › Account</a>.
+      </p>
+    {/if}
   </Alert.Description>
 </Alert.Root>

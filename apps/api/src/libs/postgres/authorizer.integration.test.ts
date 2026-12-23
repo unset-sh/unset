@@ -4,6 +4,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { ownProfile, principalOf, type ProfileVisibility } from "../../shared/authz/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { createProfileVisibility } from "../../modules/profile/operations.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
@@ -102,11 +103,11 @@ describe("a decision beside a change", () => {
         id: `${did}/one`,
       });
     for (const change of [
-      (tx: Pool) => createPluginInstallations(tx).save(did, "one", { ...granted, operations: [] }),
-      (tx: Pool) => createPluginInstallations(tx).save(did, "one", { ...granted, enabled: false }),
+      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, operations: [] }),
+      (tx: Pool) => createPluginInstallations(tx).save(asUser(did), "one", { ...granted, enabled: false }),
       (tx: Pool) => createPluginInstallations(tx).remove(did, "one"),
     ]) {
-      await store.save(did, "one", granted);
+      await store.save(asUser(did), "one", granted);
       expect(await around(change, decide)).toEqual(["allow", "deny"]);
     }
   });
@@ -115,8 +116,9 @@ describe("a decision beside a change", () => {
     const did = await member("public");
     const decide = async () =>
       `${await read(did)} ${await authorizer.may(principalOf({ did }), "export", { kind: "account", id: did })}`;
+    await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${did}', now())`);
     expect(await around((tx) => tx`INSERT INTO app.erased_member (did) VALUES (${did})`, decide)).toEqual([
-      "allow allow",
+      "deny allow",
       "deny deny",
     ]);
   });
@@ -153,7 +155,7 @@ describe("a decision beside a change", () => {
 describe("a member being erased", () => {
   test("from the moment it is on record only they see anything of theirs, until it is off the record again", async () => {
     const did = await member("public");
-    await createPluginInstallations(pool).save(did, "one", {
+    await createPluginInstallations(pool).save(asUser(did), "one", {
       enabled: true,
       operations: ["sh.unset.plugin.notify"],
       author: "did:web:author.test",
@@ -171,9 +173,7 @@ describe("a member being erased", () => {
     const open = { visitor: "allow", member: "allow", card: "allow", plugin: "allow", standing: "member" } as const;
     expect(await seen()).toEqual({ ...open, theirs: ["allow", "allow"] });
     for (const kind of ["deletion", "abandoned"] as const) {
-      await createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
-        work(new AbortController().signal),
-      ).begin(did, kind);
+      await admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${did}', now(), '${kind}')`);
       // A step of it failed, so all their rows are still here and it waits for its retry.
       expect(await seen()).toEqual({
         visitor: "deny",
@@ -191,12 +191,20 @@ describe("a member being erased", () => {
   const erasures = () =>
     createErasedMembers(pool, { pool: lockPool, log }, (_did, work) => work(new AbortController().signal));
 
-  test("their page and account are closed as soon as their rows go, while the account itself is still there", async () => {
+  test("their page is closed as soon as their rows go, while the account is still there and theirs", async () => {
     const did = await member("public");
     await forget(did);
     expect(await admin(`SELECT count(*) FROM app.member WHERE did = '${did}'`)).toBe("1");
     expect(await read(did)).toBe("deny");
     expect(await authorizer.may(principalOf({ did }), "update", ownProfile(did))).toBe("deny");
+    // Signed up again and not agreed to the terms, they can still take their data or delete the account.
+    expect(await authorizer.may(principalOf({ did }), "delete", { kind: "account", id: did })).toBe("allow");
+    expect(
+      await authorizer.may(principalOf({ did: `did:plc:${"z".repeat(24)}` as Did }), "delete", {
+        kind: "account",
+        id: did,
+      }),
+    ).toBe("deny");
   });
 
   test("a level recorded after it is not kept; one that slipped in beside it never opens the page, even once they return", async () => {
@@ -208,6 +216,7 @@ describe("a member being erased", () => {
     expect(await read(did)).toBe("deny");
     const erased = erasures();
     await erased.returned(did, true);
+    await admin(`SELECT app.come_back('${did}')`);
     expect(await read(did)).toBe("deny");
     expect(await authorizer.may(principalOf({ did }), "update", ownProfile(did))).toBe("allow");
     // An ordinary sign-in, with no erasure behind it, keeps the level.
@@ -246,6 +255,7 @@ describe("a member being erased", () => {
       await members.signIn(did);
     }
     await erasures().returned(did, signedUp);
+    await admin(`SELECT app.come_back('${did}')`);
     resume.resolve(undefined);
     await syncing;
     expect(await read(did)).toBe("deny");
@@ -258,6 +268,7 @@ describe("a member being erased", () => {
     const did = await member("public");
     await forget(did);
     await erasures().returned(did, true);
+    await admin(`SELECT app.come_back('${did}')`);
     await record(did, "public");
     await levels.forgetMember(did);
     expect(await read(did)).toBe("allow");

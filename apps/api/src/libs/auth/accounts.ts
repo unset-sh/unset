@@ -10,6 +10,7 @@ import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { AccountsPort, DeleteOutcome } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { asCaller, type Auth, keepVerification, readSession } from "./better-auth.ts";
+import { deletingWith } from "./deletion-claim.ts";
 
 /** Long enough for the one call it is minted for; the erasure runs after the token is used up. */
 const DELETE_TOKEN_S = 60;
@@ -25,7 +26,7 @@ export function createAccounts(
   alone: <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>,
 ): AccountsPort {
   return {
-    async delete(headers, clearRecords) {
+    async delete(headers, clearRecords, claim) {
       const memberOf = async () => {
         const found = await readSession(auth, headers);
         const did = parseDid(found?.session.did ?? "");
@@ -38,9 +39,15 @@ export function createAccounts(
         // Another deletion may have had the account before this one's turn came.
         const member = await memberOf();
         if (member?.did !== asked.did) return "no_session";
-        const cleared = await clearRecords?.(member.did, lost);
+        const stop = claim === undefined ? lost : AbortSignal.any([lost, claim.lost]);
+        // What goes from the member's server does not come back, so from here on a cancel is told it is too late.
+        const request =
+          claim === undefined || clearRecords === undefined ? claim?.request : ((await claim.commit()) ?? undefined);
+        if (claim !== undefined && request === undefined) throw new Error("account: the deletion request is gone");
+        const cleared = await clearRecords?.(member.did, stop);
         if (cleared === "session_ended") return "no_session";
-        if (lost.aborted) throw new Error("account: sign-in lock lost");
+        if (stop.aborted) throw new Error("account: a lock is lost");
+        if (cleared === "refused") return "records_refused";
         if (cleared === "failed") return "records_failed";
         started = true;
         const token = randomBytes(32).toString("base64url");
@@ -49,7 +56,9 @@ export function createAccounts(
           value: member.userId,
           expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
         });
-        await asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } }));
+        await deletingWith({ request }, () =>
+          asCaller(auth, headers, () => auth.api.deleteUser({ headers, body: { token } })),
+        );
         return "ok";
       };
       try {
@@ -63,7 +72,7 @@ export function createAccounts(
         if (error instanceof ErasureIncomplete) {
           // The step only: no DID, user id or localpart.
           log.warn("account.erase_incomplete", { reason: error.step });
-          return "failed";
+          return error.step === "start" ? "failed" : "unfinished";
         }
         throw error;
       }

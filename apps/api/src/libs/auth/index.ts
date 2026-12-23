@@ -9,7 +9,7 @@ import {
   type EmailMember,
 } from "../../shared/identity/email.ts";
 import { deviceLabel, storedDevice } from "../../utils/device-label.ts";
-import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
 import type { SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { StartResult } from "../atproto/oauth/grant.ts";
@@ -117,12 +117,13 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // One session read per request: the authz macro's `current` and a route's own `email` share it, keyed by the
   // request's Headers object.
   const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
-  const get = (headers: Headers) => {
-    const known = reads.get(headers);
-    if (known !== undefined) return known;
-    const read = readSession(auth, headers);
+  const get = async (headers: Headers) => {
+    const read = reads.get(headers) ?? readSession(auth, headers);
     reads.set(headers, read);
-    return read;
+    const found = await read;
+    const viewer = found === null ? null : viewerOf(found);
+    if (viewer !== null) askedBy({ did: viewer.did, userId: viewer.userId });
+    return found;
   };
   const confirmation = createEmailConfirmation({
     ask: options.askEmail,

@@ -71,6 +71,25 @@ export const groupGrant = app.table(
 );
 
 /**
+ * What is left to revoke of the `group_grant`s of members whose account was deleted (apps/api
+ * libs/postgres/group-grant-ends.ts): the token, its key and the host, sealed to `id`, and nothing outside the seal
+ * that names a member or a community. A row goes once its host has answered, and by `expires_at` in any case.
+ */
+export const groupGrantEnd = app.table(
+  "group_grant_end",
+  {
+    id: uuid().primaryKey(),
+    sealed: sealed().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    nextAt: timestamp("next_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [index("group_grant_end_next_at").on(table.nextAt)],
+);
+
+/**
  * One inbox row, keyed by Better Auth's user id, which never leaves the API. No foreign key to `auth.user`: the
  * `backend` role cannot see the `auth` schema. No text a person typed is stored; a plugin's notice keeps the
  * plugin's own text.
@@ -201,13 +220,20 @@ export const chatSessionEnd = app.table("chat_session_end", {
 /**
  * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
  * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (modules/account
- * erasure.ts), and only until the account signs in again.
+ * erasure.ts), and only until its member signs up again and agrees to the terms (migration agreed_comes_back).
  */
 export const erasedMember = app.table("erased_member", {
   did: did().primaryKey(),
   erasedAt: timestamp("erased_at", { withTimezone: true, mode: "date" })
     .notNull()
     .default(sql`now()`),
+  /** What their plugins may have left was cleaned once more a day or later after `erasedAt`. */
+  settled: boolean().notNull().default(false),
+  /** The plugins they had installed, whose stored values that cleaning looks for; emptied once `settled`. */
+  plugins: text()
+    .array()
+    .notNull()
+    .default(sql`'{}'`),
 });
 
 /**
@@ -501,6 +527,17 @@ export const profileLevel = app.table(
 export const member = app
   .view("member", { did: text().notNull() })
   .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
+
+/**
+ * Whose account is erased (`gone`) or being erased (`going`): the one place that reads both tables together. Reads ask
+ * this. A write that names a member asks `app.hold_account` (migration account_leaving), which also keeps an erasure
+ * from passing it. `going` ends with the erasure's rows: from then on nothing of theirs may be kept, finished or not.
+ */
+export const accountLeaving = app.view("account_leaving", { did: text().notNull(), state: text().notNull() }).as(sql`
+  SELECT did, 'gone' AS state FROM app.erased_member
+  UNION ALL
+  SELECT p.did, 'going' FROM app.erasure_pending p
+   WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)`);
 
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");

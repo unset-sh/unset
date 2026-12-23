@@ -753,7 +753,7 @@ describe("erasing a member's records", () => {
         at,
         (written.get(at) ?? []).filter((key) => key !== rkey),
       );
-    const deleted: string[] = [];
+    const cleared: string[] = [];
     const json = (body: unknown, status = 200) => Response.json(body, { status });
     const fetchHandler = async (path: string, init: RequestInit) => {
       const url = new URL(path, "https://pds.example");
@@ -767,17 +767,19 @@ describe("erasing a member's records", () => {
             members: query("space") === own("sh.unset.space.followers") ? [{ did: CAT, read: true, write: false }] : [],
           });
         case "com.atproto.space.listRecords": {
-          if (query("space") === inbox(GONE)) return json({ error: "RepoNotFound", message: "gone" }, 400);
+          // A sign-in may not list there (authSpaces.json: create, update and delete).
+          if (!query("space").includes(DID)) return json({ error: "InsufficientScope", message: "read_self" }, 403);
           const keys = written.get(`${query("space")} ${query("collection")}`) ?? [];
           return json({
             records: query("cursor") === "" ? keys.map((rkey) => ({ rkey, cid: CID, value: values[rkey] })) : [],
             cursor: "end",
           });
         }
-        case "com.atproto.space.deleteRecord": {
-          const body = JSON.parse(init.body as string) as Record<string, string>;
-          deleted.push(`${body.space} ${body.collection}/${body.rkey}`);
-          drop(`${body.space} ${body.collection}`, String(body.rkey));
+        case "com.atproto.space.clearRecords": {
+          const { space, repo } = JSON.parse(init.body as string) as Record<string, string>;
+          expect(repo).toBe(DID);
+          cleared.push(String(space));
+          for (const at of written.keys()) if (at.startsWith(`${space} `)) written.set(at, []);
           return json({});
         }
         case "com.atproto.space.applyWrites": {
@@ -802,16 +804,7 @@ describe("erasing a member's records", () => {
     })) as never;
     expect(await createMemberRecordsCleanup(pdsCall)(DID)).toBe("ok");
     expect([...written.values()].flat()).toEqual([]);
-    expect(deleted.sort()).toEqual(
-      [
-        `${inbox(BOB)} sh.unset.graph.followRequest/self`,
-        `${inbox(BOB)} sh.unset.graph.notice/3n1`,
-        `${inbox(BOB)} sh.unset.graph.notice/3n2`,
-        `${inbox(CAT)} sh.unset.graph.notice/3n3`,
-        `${inbox(PENDING)} sh.unset.graph.notice/3n4`,
-        `${inbox(ODD)} sh.unset.graph.notice/3n5`,
-      ].sort(),
-    );
+    expect(cleared.sort()).toEqual([BOB, CAT, GONE, PENDING, ODD].map(inbox).sort());
   });
 });
 
@@ -834,13 +827,12 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
         case "com.atproto.space.listSpaces":
           return { spaces: query("spaceType") === "sh.unset.space.private" ? [{ space: PRIVATE }] : [] };
         case "com.atproto.space.listRecords":
-          if (query("space") === INBOX) return records(query("collection") === "sh.unset.graph.notice" ? notices : []);
           return records(query("collection") === "sh.unset.graph.follow" ? follows : []);
         case "com.atproto.space.applyWrites":
           follows = [];
           return {};
-        case "com.atproto.space.deleteRecord":
-          notices = notices.filter((rkey) => rkey !== body.rkey);
+        case "com.atproto.space.clearRecords":
+          if (body.space === INBOX) notices = [];
           return {};
         case "com.atproto.repo.describeRepo":
           return { handle: "a.test", did: DID, didDoc: {}, collections: ["sh.unset.card"], handleIsCorrect: true };
@@ -890,7 +882,7 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
   test.each([
     ["finding a space", "com.atproto.space.listSpaces", { notices: ["n1", "n2", "n3"], cards: 500 }],
     ["listing whom they wrote to", "com.atproto.space.listRecords", { notices: ["n1", "n2", "n3"], cards: 500 }],
-    ["the first delete in an inbox", "com.atproto.space.deleteRecord", { notices: ["n2", "n3"], cards: 500 }],
+    ["clearing an inbox", "com.atproto.space.clearRecords", { notices: [], cards: 500 }],
     ["listing their repo", "com.atproto.repo.listRecords", { notices: [], cards: 500 }],
     ["the first deletes in their repo", "com.atproto.repo.applyWrites", { notices: [], cards: 300 }],
   ])("lost at %s, no further call reaches the PDS", async (_when, at, left) => {

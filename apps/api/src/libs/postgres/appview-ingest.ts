@@ -75,7 +75,7 @@ async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit): Promise<b
       : await db.execute(sql`
           INSERT INTO appview.record (did, collection, rkey, cid, rev, value, indexed_at)
           SELECT ${did}, ${collection}, ${rkey}, ${write.cid}, ${rev}, ${sql.param(write.value)}::jsonb, now()
-          WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+          WHERE app.hold_account(${did}) <> 'gone'
           ON CONFLICT (did, collection, rkey) DO UPDATE
             SET cid = EXCLUDED.cid, rev = EXCLUDED.rev, value = EXCLUDED.value, indexed_at = now()
             WHERE appview.record.rev <= EXCLUDED.rev
@@ -151,7 +151,7 @@ export function createIndexWriter(pool: Pool) {
       await tx.execute(sql`
         INSERT INTO appview.account AS a (did, handle, active, status, updated_at)
         SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
+         WHERE app.hold_account(${event.did}) <> 'gone'
         ON CONFLICT (did) DO UPDATE
           SET handle = EXCLUDED.handle, updated_at = now(), check_attempts = 0,
             active = a.active AND EXCLUDED.active,

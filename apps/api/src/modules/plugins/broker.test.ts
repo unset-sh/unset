@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import {
   MAX_CALLS,
   MAX_DATA_BYTES,
@@ -14,6 +15,7 @@ import {
   type RunCall,
   type RunOutcome,
 } from "./broker.ts";
+import { createStoredValues } from "./stored.ts";
 import { heldAs, memoryData, neverOff } from "./test-ports.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 
@@ -309,13 +311,15 @@ describe("storage", () => {
   }) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const removed: string[] = [];
+    let enabled = true;
+    const catalog = { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] };
     const plugins = createPlugins({
-      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      catalog,
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
-        get: async () => ({ enabled: true, operations: options.granted ?? both, version: "1", author: AUTHOR }),
-        save: async () => {},
+        get: async () => ({ enabled, operations: options.granted ?? both, version: "1", author: AUTHOR }),
+        save: async (_who, _name, state) => void (enabled = state.enabled),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -341,7 +345,13 @@ describe("storage", () => {
         end: async () => (run.end(), await pending),
       };
     };
-    return { plugins, start, removed };
+    const storedValues = createStoredValues({
+      store: { list: async () => new Map() },
+      catalog,
+      data: options.data,
+      serialize: (_key, work) => work(),
+    });
+    return { plugins, storedValues, start, removed };
   };
   const memory = () => {
     const objects = new Map<string, Readonly<Record<string, object>>>();
@@ -399,7 +409,7 @@ describe("storage", () => {
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
     await Promise.all([alice.end(), bob.end()]);
-    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
 
@@ -429,41 +439,44 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
+    const down = setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } });
     expect(await down.plugins.settings(ALICE, "notes")).toBe("unavailable");
-    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
 
   test("forgetting a member deletes every offered plugin's values for them, and fails when the store is down", async () => {
     const { objects, data } = memory();
-    const { plugins, start } = setup({ data });
+    const { storedValues, start } = setup({ data });
     for (const did of [ALICE, BOB]) {
       const run = await start(did);
       await run.call(WRITE, { key: "k", value: {} });
       await run.end();
     }
-    await plugins.forget(ALICE);
+    await storedValues.forget(ALICE, async () => true);
     expect([...objects.keys()]).toEqual([`${BOB}/notes`]);
     const fail = async () => {
       throw new Error("down");
     };
     await expect(
-      setup({ data: { read: fail, create: fail, write: fail, remove: fail } }).plugins.forget(ALICE),
+      setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } }).storedValues.forget(
+        ALICE,
+        async () => true,
+      ),
     ).rejects.toThrow();
-    await setup({}).plugins.forget(ALICE);
+    await setup({}).storedValues.forget(ALICE, async () => true);
   });
 
   test("a member's export holds each plugin they installed and what it stored for them, never another's", async () => {
     const { data } = memory();
-    const { plugins, start } = setup({ data });
-    expect(await plugins.held(ALICE)).toEqual([]);
+    const { storedValues, start } = setup({ data });
+    expect(await storedValues.held(ALICE)).toEqual([]);
     const run = await start(ALICE);
     await run.call(WRITE, { key: "k", value: { n: 1 } });
     await run.end();
-    const held = await plugins.held(ALICE);
+    const held = await storedValues.held(ALICE);
     expect(held.map(({ name, values }) => ({ name, values }))).toEqual([{ name: "notes", values: { k: { n: 1 } } }]);
-    expect(await plugins.held(BOB)).toEqual([]);
+    expect(await storedValues.held(BOB)).toEqual([]);
   });
 
   test("two writes at once both land", async () => {
@@ -510,7 +523,7 @@ describe("storage", () => {
       return next;
     };
     const { plugins } = setup({ data, serialize: lock });
-    const removed = plugins.remove(ALICE, "notes");
+    const removed = plugins.remove(asUser(ALICE), "notes");
     expect(await Promise.race([removed, Bun.sleep(200).then(() => "stuck")])).toBe("removed");
   });
 
@@ -545,12 +558,12 @@ describe("storage", () => {
     const fail = async () => {
       throw new Error("down");
     };
-    const down = setup({ data: { read: fail, create: fail, write: fail, remove: fail } });
+    const down = setup({ data: { read: fail, create: fail, write: fail, version: fail, remove: fail } });
     const run = await down.start(ALICE);
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
     await run.end();
-    expect(await down.plugins.remove(ALICE, "notes")).toBe("data_unavailable");
+    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(down.removed).toEqual([]);
   });
 });
@@ -745,8 +758,8 @@ describe("a run whose member no longer has the plugin", () => {
       blockedBy: async () => false,
       mayOpen: async () => "allow",
     });
-    const remove = () => plugins.remove(ALICE, "notes");
-    const again = async () => (await remove(), await plugins.install(ALICE, "notes", [CHANGED], AUTHOR, true));
+    const remove = () => plugins.remove(asUser(ALICE), "notes");
+    const again = async () => (await remove(), await plugins.install(asUser(ALICE), "notes", [CHANGED], AUTHOR, true));
     const event = async () => {
       const version = heldAs(state)?.version ?? "";
       const release = (await plugins.release("notes")) ?? "";
@@ -793,18 +806,19 @@ describe("bookmarks", () => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
     const removed: string[] = [];
+    let enabled = true;
     const plugins = createPlugins({
       catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
       packages: { file: async () => "export default () => null;" },
       store: {
         list: async () => new Map(),
         get: async () => ({
-          enabled: true,
+          enabled,
           operations: granted as InstallationState["operations"],
           version: "1",
           author: AUTHOR,
         }),
-        save: async () => {},
+        save: async (_who, _name, state) => void (enabled = state.enabled),
         remove: async (_did, name) => void removed.push(name),
       },
       switches: neverOff,
@@ -890,14 +904,14 @@ describe("bookmarks", () => {
   test("removing the plugin clears the places in its page, and a failure leaves it installed", async () => {
     const cleared: string[] = [];
     const s = setup({ clearBookmarkPlaces: async (_m, plugin) => void cleared.push(plugin) });
-    expect(await s.plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await s.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect([cleared, s.removed]).toEqual([["notes"], ["notes"]]);
     const down = setup({
       clearBookmarkPlaces: async () => {
         throw new Error("down");
       },
     });
-    expect(await down.plugins.remove(ALICE, "notes")).toBe("data_unavailable");
+    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(down.removed).toEqual([]);
   });
 });
@@ -932,8 +946,8 @@ test("two installs at once are made one after the other, and the record holds wh
     mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
   });
-  const one = plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
-  const two = plugins.install(ALICE, "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
+  const one = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
+  const two = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
   await Bun.sleep(0);
   first.resolve();
   expect(await Promise.all([one, two])).toEqual([{ ok: true }, { ok: true }]);
@@ -994,7 +1008,7 @@ describe("an author change", () => {
     expect(listed?.authorChanged).toBe(true);
     expect(listed?.authorHandle).toBe("new.example");
 
-    expect(await plugins.install(ALICE, "hello", [], NEW, true)).toEqual({ ok: true });
+    expect(await plugins.install(asUser(ALICE), "hello", [], NEW, true)).toEqual({ ok: true });
     expect(row()?.author).toBe(NEW);
     expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(false);
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
@@ -1004,7 +1018,7 @@ describe("an author change", () => {
     const { plugins, row } = setup({ enabled: true, operations: [] });
     expect(await plugins.invoke(ALICE, "hello", null)).toBeNull();
     expect((await plugins.list(ALICE)).offered[0]?.authorChanged).toBe(true);
-    await plugins.install(ALICE, "hello", [], NEW, true);
+    await plugins.install(asUser(ALICE), "hello", [], NEW, true);
     expect(row()?.author).toBe(NEW);
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
   });
@@ -1060,7 +1074,7 @@ describe("an author change", () => {
   test("refuses to record an author other than the one offered, and leaves the record as it was", async () => {
     const earlier = { enabled: true, operations: [READ], author: OLD } as InstallationState;
     const { plugins, row } = setup(earlier);
-    expect(await plugins.install(ALICE, "hello", [READ, CHANGED], OLD, true)).toEqual({
+    expect(await plugins.install(asUser(ALICE), "hello", [READ, CHANGED], OLD, true)).toEqual({
       ok: false,
       reason: "author_changed",
     });

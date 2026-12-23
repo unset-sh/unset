@@ -24,6 +24,7 @@ import {
   field,
   grantGone,
   idOf,
+  isUnfinished,
   sameAttempt,
   spaceOf,
   withdrawn,
@@ -504,8 +505,9 @@ export function createInbox(
   async function sendPending(me: Did): Promise<Outcome<Sent>> {
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
+    const unfinished = deliveries.value.filter(({ value }) => isUnfinished(value));
     let pending = false;
-    for (const record of endingsFirst(deliveries.value)) {
+    for (const record of endingsFirst(unfinished)) {
       const held = await own.get(me, DELIVERY, record.rkey);
       if (!held.ok) return fail(held.failure);
       if (held.value === null) continue;
@@ -529,7 +531,7 @@ export function createInbox(
     }
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    return { ok: true, value: { space: space.value, waiting, delivered: deliveries.value.length > 0, pending } };
+    return { ok: true, value: { space: space.value, waiting, delivered: unfinished.length > 0, pending } };
   }
 
   /**

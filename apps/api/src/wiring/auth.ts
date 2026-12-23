@@ -1,7 +1,6 @@
 // Accounts and sign-in: Better Auth over its own database role, the member's AT Protocol grant, passkeys and
 // confirmations, account deletion and export, agents, and what a sign-in sets going for the member.
 import { isDevOrTest } from "@unset-sh/server-kit";
-import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
@@ -48,7 +47,7 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { plugins }: PluginWiring,
+  { storedValues }: PluginWiring,
 ) {
   const {
     config,
@@ -63,7 +62,7 @@ export function wireAuth(
     identity,
     memberUser,
   } = stores;
-  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { client, sessionStore, signInLock, groupGrantEnds, publicGuard } = stores;
   const grant = createGrant({
     client,
     dropTokenSet: (did) => signInLock.tokenSets.del(did),
@@ -81,15 +80,12 @@ export function wireAuth(
         chatAccounts,
         eraseChat: chatLifecycle?.erase,
         chatUnconfigured: () => log.warn("account.erase_chat_unconfigured", {}),
-        ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
+        forgetPlugins: (did, still) => storedValues.forget(did, still),
         rows: createMemberRows(pool),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
+        endGroupGrants: (did, erasure) => groupGrantEnds.retire(did, erasure),
         facts,
         forgetCaches: identity.forget,
       },
@@ -105,6 +101,7 @@ export function wireAuth(
     grant,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
+    deleting: (did) => erasedMembers.deleting(did),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
     drawChatAccount: async (did) => chatAccountMaker?.draw(did),
     clientMetadataFetch: guardedFetch(publicGuard, agentClientMetadata, {
@@ -171,12 +168,17 @@ export function wireAuth(
         },
         sendMail,
         mailFailed: (warning, result) => log.warn("account.deletion_mail_failed", { kind: warning, reason: result }),
-        alone: (userId, work) =>
-          withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.deletionRequest, userId, work, {
-            waitMs: 30_000,
-            holdMs: 90_000,
-            keepAlive: true,
-          }),
+        alone: (userId, work) => {
+          const lost = new AbortController();
+          return withAdvisoryLock(
+            { pool: outerLockPool, log },
+            LockNamespace.deletionRequest,
+            userId,
+            () => work(lost.signal),
+            { waitMs: 30_000, holdMs: 90_000, keepAlive: true, onLost: () => lost.abort() },
+          );
+        },
+        leaving: (did) => erasedMembers.leaving(did),
       }),
       exportOf: (did: Did, headers: Headers) =>
         exportMember(
@@ -185,7 +187,7 @@ export function wireAuth(
             userOf: memberUser,
             auth: createAuthExport(authDatabase),
             app: createMemberExport(pool),
-            plugins: async (member) => (plugins === undefined ? [] : plugins.held(member)),
+            plugins: (member) => storedValues.held(member),
             spaces: (member) => spacesOf(createSpaceFinder(pdsCall), spaceReader.visit().list, member),
             chatServer: warnOnFailure(log, "export.chat_server_failed", async (member: Did) => {
               const account = await chatAccounts.find(member);

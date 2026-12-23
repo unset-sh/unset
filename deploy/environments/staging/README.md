@@ -619,6 +619,10 @@ Compose file. Plugins run for events as jobs inside the API now. By hand on the 
 [OpenFGA is back](#take-openfga-away): stop the newer API, then deploy the older commit, which brings back the worker
 and its own pins. Members' hourly and daily grants do not come back; Hello's hourly run waits until a member ticks it again.
 
+**Switch plugins off** by unsetting `PLUGIN_RUNNER_URL` on `api`, and nothing else. The store's address and both keys
+stay: a member's data export and the end of their account read and delete what plugins stored through them. Without the
+`plugin-data-api` key, the export of a member with a plugin fails and their deletion waits until the key is back.
+
 **Move the plugin runner's pin when the API needs a newer runner**: the number in `apps/plugin-runner/protocol-version`
 is then above that of the pinned runner's commit. A runner that is too old answers every plugin call as unavailable, and
 its new image can only be built from the staging branch, so the order is merge, build, pin, deploy:
@@ -920,6 +924,16 @@ dc exec postgres psql -U postgres -d unset -c \
 dc exec postgres psql -U postgres -d unset -c \
   "SELECT did, attempts, due_at, owed_since FROM app.graph_due WHERE due_at <= now() OR attempts > 0 ORDER BY owed_since LIMIT 20"
 ```
+
+`grantsOverdue` counts what is left to revoke of deleted members' community grants past its 24 hours. A job drops each in
+time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
+`job: community-grant-ends`. The rows go by themselves in its next run.
+
+`leftoversOverdue` counts deleted members for whom the late cleaning of what their plugins stored has not succeeded within
+7 days. It runs hourly and is due a day after the deletion, so a number above 0 means that it has failed or not run for days:
+look at `queueAway`, and at `jobs.failed` with `job: plugin-leftovers`, most often the plugin store not answering. The
+number falls by itself in the next run that succeeds. Right after the release that brings this in, it can count everyone
+deleted earlier until the first run.
 
 Synapse serves Prometheus metrics on `synapse:9000/_synapse/metrics`. The port is not published or routed by Traefik, so
 only containers on the same internal network reach it. Nothing scrapes it yet.

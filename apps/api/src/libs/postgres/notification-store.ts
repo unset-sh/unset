@@ -19,7 +19,6 @@ import {
   RETIRED_REASONS,
 } from "../../shared/notifications.ts";
 import type { NoticePermission, NotificationStore, NotificationViewer } from "../../modules/notifications/store.ts";
-import { LockNamespace } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -79,20 +78,20 @@ async function insertIn(tx: Tx, userId: string, notification: Notification, sent
         INSERT INTO app.notification
           (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, older_sessions_only,
            requester_session_id, created_at, counted)
-        VALUES (
+        SELECT
           ${userId}::uuid,
-          ${notification.reason},
-          ${notification.topic ?? null},
-          ${aboutOf(notification)},
-          ${notification.text ?? null},
-          ${notification.plugin ?? null},
-          ${notification.place ?? null},
-          ${notification.dedupeKey ?? null},
-          ${notification.olderSessionsOnly ?? false},
+          ${notification.reason}::text,
+          ${notification.topic ?? null}::text,
+          ${aboutOf(notification)}::text,
+          ${notification.text ?? null}::text,
+          ${notification.plugin ?? null}::text,
+          ${notification.place ?? null}::text,
+          ${notification.dedupeKey ?? null}::text,
+          ${notification.olderSessionsOnly ?? false}::boolean,
           ${notification.requesterSessionId ?? null}::uuid,
           COALESCE(${at}::timestamptz, now()),
-          ${notification.counted ?? true}
-        )
+          ${notification.counted ?? true}::boolean
+         WHERE app.hold_user(${userId}::uuid) = 'here'
         ON CONFLICT (user_id, dedupe_key) DO NOTHING
       `);
 }
@@ -103,13 +102,13 @@ async function insertIn(tx: Tx, userId: string, notification: Notification, sent
  * between the same members never wait for each other.
  */
 async function isLeaving(tx: Tx, members: readonly Did[]): Promise<boolean> {
-  for (const did of members.toSorted())
-    await tx.execute(sql`SELECT pg_advisory_xact_lock_shared(${LockNamespace.memberRows}::int4, hashtext(${did}))`);
-  const [leaving] = await tx.execute<{ any: boolean }>(sql`
-    SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ANY(${sql.param(members)}::text[]))
-        OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ANY(${sql.param(members)}::text[])) AS any
-  `);
-  return leaving?.any !== false;
+  if (members.length === 0) return false;
+  // Asked as the inner query hands them out, which is in order.
+  const states = await tx.execute<{ state: string }>(sql`
+    SELECT app.hold_account(did) AS state
+      FROM (SELECT did FROM unnest(${sql.param(members.toSorted())}::text[]) WITH ORDINALITY AS held (did, place)
+             ORDER BY place OFFSET 0) AS held`);
+  return states.length !== members.length || states.some(({ state }) => state !== "here");
 }
 
 /** NotificationStore.insertUnder, inside the caller's transaction. */
@@ -143,10 +142,11 @@ async function insertUnderIn(
           `);
   const rows = await tx.execute<{ id: string }>(sql`
           INSERT INTO app.notification (user_id, reason, topic, about, text, plugin, plugin_place, dedupe_key, counted)
-          VALUES (${userId}::uuid, ${notification.reason}, ${notification.topic ?? null}, ${aboutOf(notification)},
-                  ${notification.text ?? null},
-                  ${notification.plugin ?? null}, ${notification.place ?? null}, ${notification.dedupeKey ?? null},
-                  ${notification.counted ?? true})
+          SELECT ${userId}::uuid, ${notification.reason}::text, ${notification.topic ?? null}::text,
+                 ${aboutOf(notification)}::text, ${notification.text ?? null}::text, ${notification.plugin ?? null}::text,
+                 ${notification.place ?? null}::text, ${notification.dedupeKey ?? null}::text,
+                 ${notification.counted ?? true}::boolean
+           WHERE app.hold_user(${userId}::uuid) = 'here'
           ON CONFLICT (user_id, dedupe_key) DO NOTHING
           RETURNING id
         `);
@@ -269,6 +269,7 @@ export function createNotificationStore(pool: Pool) {
              AND (NOT n.older_sessions_only OR n.created_at > ${at}::timestamptz)
              AND (n.requester_session_id IS DISTINCT FROM ${viewer.sessionId}::uuid
                   OR n.created_at <= now() - make_interval(hours => ${REQUESTER_HIDDEN_HOURS}::int))
+             AND app.hold_user(${viewer.userId}::uuid) = 'here'
         ), session_mark AS (
           INSERT INTO app.notification_session_seen (session_id, seen_at)
           SELECT ${viewer.sessionId}::uuid, shown.created_at FROM shown
