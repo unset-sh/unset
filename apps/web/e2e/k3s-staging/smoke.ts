@@ -1,9 +1,11 @@
 // The K3s staging cluster, proved from outside it (deploy/environments/k3s-staging/README.md): a new member signs up on
 // the cluster's own PDS, confirms their email, makes a profile, is shown to a signed-out visitor, signs in again from
 // another browser, uses a plugin, and a record written straight to the PDS reaches the page through Tap and the indexer.
+// On the way a listed picture is refused, and it and two reports reach the moderators' queue in Ozone.
 // NODE_IP names the node to use, BROWSER an installed Chromium when Playwright's own is not there.
 import { execFileSync, spawn } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { connect } from "node:tls";
 import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import { jpegWithMetadata } from "../no-js/picture.ts";
@@ -58,6 +60,31 @@ fetch("http://127.0.0.1:2583/xrpc/com.atproto.server.createInviteCode", {
   body: JSON.stringify({ useCount: 1 }),
 }).then((r) => r.json()).then(({ code }) => console.log(code));`;
 
+/** Who filed the reports Ozone holds about an account, asked inside its pod, where its password stays. */
+const reporters = (subject: string) =>
+  JSON.parse(
+    kubectl(
+      "exec",
+      "deploy/ozone",
+      "--",
+      "node",
+      "-e",
+      `const password = require("fs").readFileSync("/run/secrets/ozone_admin_password", "utf8").trim();
+const query = new URLSearchParams({ subject: process.argv[1], types: "tools.ozone.moderation.defs#modEventReport" });
+fetch("http://127.0.0.1:3000/xrpc/tools.ozone.moderation.queryEvents?" + query, {
+  headers: { authorization: "Basic " + btoa("admin:" + password) },
+}).then((r) => r.json()).then(({ events }) => console.log(JSON.stringify(events.map((each) => each.createdBy))));`,
+      subject,
+    ),
+  ) as string[];
+
+async function report(page: Page, subject: string) {
+  await page.goto(`${WEB}/report?${new URLSearchParams({ subject }).toString()}`);
+  await page.getByLabel("Spam", { exact: true }).check();
+  await button(page, "Send report").click();
+  await expect(page.getByText("Your report was sent to unset's moderators.")).toBeVisible({ timeout: 20_000 });
+}
+
 /** One call to the PDS by its public name, from a page on its origin. */
 const xrpc = (page: Page, method: string, body: unknown, token?: string): Promise<Record<string, string>> =>
   page.evaluate(
@@ -97,6 +124,8 @@ async function mailedCode(to: string): Promise<string> {
   }
 }
 
+const UNSET = "did:web:k3s.unset.sh";
+const started = new Date().toISOString();
 const done = (step: string) => process.stdout.write(`ok  ${step}\n`);
 const button = (page: Page, name: string | RegExp) => page.getByRole("button", { name });
 const name = `probe-${crypto.randomUUID().slice(0, 8)}`;
@@ -145,6 +174,30 @@ try {
   await page.waitForURL(`${WEB}/home`);
   done("made a profile with a picture");
 
+  // The one picture on staging's list of known abuse, which is synthetic. Sent whole, because the avatar's crop would
+  // make another picture of it.
+  const listed = new URL("../../../../deploy/environments/staging/screen-test-picture.png", import.meta.url);
+  const refusal = await page.evaluate(
+    async ({ did, bytes }) => {
+      const body = new FormData();
+      const picture = Uint8Array.from(atob(bytes), (each) => each.charCodeAt(0));
+      body.append("picture", new File([picture], "picture", { type: "image/png" }));
+      const response = await fetch(`/me/images?${new URLSearchParams({ member: did }).toString()}`, {
+        method: "POST",
+        body,
+      });
+      return `${response.status} ${await response.text()}`;
+    },
+    { did: session["did"] ?? "", bytes: readFileSync(listed).toString("base64") },
+  );
+  expect(refusal).toMatch(/^422 .*picture\.refused/);
+  const matches = kubectl("logs", "-l", "app=api", `--since-time=${started}`, "--tail=-1")
+    .split("\n")
+    .filter((line) => line.includes("picture.screen_matched"));
+  expect(matches.some((line) => line.includes("evidence_kept") && line.includes('"flagged"'))).toBe(true);
+  expect(reporters(session["did"] ?? "")).toEqual([UNSET]);
+  done("a listed picture was refused, its evidence kept and the moderators told");
+
   const visitor = await (await browser.newContext()).newPage();
   await visitor.goto(`${WEB}/@${handle}`);
   await expect(visitor.getByText(`Probe ${name}`).first()).toBeVisible();
@@ -165,6 +218,18 @@ try {
   }).toPass({ timeout: 30_000 });
   await expect(again.getByText(`Hi, Probe ${name}`)).toBeVisible();
   done("signed in again from another browser");
+
+  const other = await xrpc(pds, "com.atproto.server.createAccount", {
+    handle: `o-${handle}`,
+    email: `other-${name}@example.invalid`,
+    password,
+    inviteCode: kubectl("exec", "pds-0", "--", "node", "-e", INVITE),
+  });
+  await report(again, other["did"] ?? "");
+  expect(reporters(other["did"] ?? "")).toEqual([session["did"]]);
+  await report(visitor, session["did"] ?? "");
+  expect(reporters(session["did"] ?? "")).toEqual([UNSET, UNSET]);
+  done("a member's report and a visitor's reached the moderators");
 
   // The package comes from the object store, runs in the plugin runner, and reads the profile back through the API.
   await again.goto(`${WEB}/settings/plugins`);

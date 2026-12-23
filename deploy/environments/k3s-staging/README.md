@@ -9,7 +9,7 @@ private infrastructure repositories.
 
 ## What does not work yet
 
-- **Left out:** chat, Synapse, the group host, Ozone and reports, search, the simulated testers, and mail to the outside.
+- **Left out:** chat, Synapse, the group host, search, the simulated testers, and mail to the outside.
 - **No public address.** The names are in no public DNS, and the certificates come from the environment's own authority.
 - **No backup outside the cluster.** Losing the cluster loses its data.
 - **One copy of most services**, so [some node failures interrupt it](#when-a-node-stops).
@@ -36,6 +36,9 @@ flowchart LR
   api -->|plugin packages and data| store[(RustFS)]
   api -->|plugin runs| runner[Plugin runner]
   api -->|records and blobs| edge
+  api -->|reports, labels on pictures| ozone[Ozone]
+  edge -->|moderators sign in, reports from PDSs| ozone
+  ozone --> ozonedb[(Ozone Postgres)]
 ```
 
 The second shows what runs without a request, and how identity is resolved.
@@ -50,6 +53,9 @@ flowchart LR
   edge -->|plc name, cluster only| plc
   edge -->|changes in spaces, cluster only| web[Web x2]
   plc --> plcdb[(PLC Postgres)]
+  ozone[Ozone] -->|account documents| plc
+  ozone -->|takedowns, repositories| pds
+  ozone -->|unset's own identity, cluster only| edge
   api[API x2] -->|account documents| plc
   api -->|page, graph and plugin event jobs| queue[(Valkey: queue)]
   api -->|plugin runs for events| runner[Plugin runner]
@@ -68,21 +74,21 @@ included. No pod of the app can open a connection to the internet. The rules lea
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
-  a pod's connections to its node; the test shows it for the three pods below.
-- **The two databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
+  a pod's connections to its node; the test shows it for the four pods below.
+- **The three databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
 
 K3s also lets pings (ICMP echo requests) through before it looks at any rule. No rule can close that, so every pod's
 `net.ipv4.ping_group_range` names a group range that is empty: a process there gets no ping socket.
 
 Kubernetes starts a new pod about 0.2 s before K3s applies its rules, and a connection opened in that gap stays open.
-Three pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
+Four pods therefore start with an init container (`await-policy.ts`) that tries the node's kubelet and the Kubernetes API
 until both refuse, which takes about two seconds: the plugin runner and the image worker, which handle what strangers
-wrote, and the PDS, whose own guard is off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
+wrote, and the PDS and Ozone, whose own guards are off (below). If the rules never arrive, the pod stays at `Init:0/1`. The other pods
 have the gap.
 
 The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app and
 the edge, theirs have a user above 10000, a read-only root, no capabilities, the runtime's seccomp profile and no
-Kubernetes token. Only the pods of the two databases have a token, because CloudNativePG needs one: it reads the
+Kubernetes token. Only the pods of the three databases have a token, because CloudNativePG needs one: it reads the
 database's own Secrets, its certificate authority's key and its owner's password included, and no others. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
 asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
 Unset's own Hello plugin runs.
@@ -235,12 +241,14 @@ at most; older files are in `/var/log/pods` on the node. A backup of a node's sy
 
 `smoke.ts` signs up a new member on the PDS, confirms the mailed
 code, makes a profile with a picture, opens it signed out, signs in again, uses a plugin, and writes a record straight to
-the PDS until it shows on the page. It leaves that member behind. Set `BROWSER` to a Chromium when Playwright has none.
+the PDS until it shows on the page. It also sends the one picture on staging's list of known abuse, which is synthetic, and
+a report as a member and as a visitor, and asks Ozone whether each arrived. It leaves the member, a second account and
+three reports behind. Set `BROWSER` to a Chromium when Playwright has none.
 Many runs close together meet the app's own sign-in limit, and more than two pictures at once are told to try again.
 
 ## Open it
 
-None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
+None of the names is in public DNS. Point `k3s.unset.sh`, `k3s.unset.ac`, `ozone.k3s.unset.ac` and the handles `*.k3s.unset.name` at any node
 on the client, and give it the environment's CA:
 
 ```sh
@@ -255,9 +263,11 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 
 - **The PDS's SSRF guard is off** (`app/pds.env`). It refuses private addresses, and here every name has one. The PDS's
   network rule lets it open connections to the edge, Mailpit and the cluster's DNS only, and it starts once the rule holds. With a public address, remove the setting.
+- **Ozone runs in its development mode** (`app/ozone.env`), for the same reason and held the same way: in the pinned version the
+  mode switches off only its guard against private addresses and its demand for https. Its rule leaves the PDS, the PLC
+  directory, its database, the edge and DNS. With public addresses, remove the setting.
 - **Handles are verified by DNS** that `../../services/atproto/handle-dns.ts` answers from the PDS, because the API's
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
-- **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it: 6 at once and 2 a minute at each node, because each node's edge counts alone. The three
   together allow no more than staging's one. With another number of nodes, change it in `edge/routes.yaml`.
@@ -269,6 +279,29 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
+
+## Moderate
+
+[Ozone](../../services/ozone/README.md) runs here with staging's image and settings. Nobody can sign in to it until you say who
+moderates, by DID, which survives every later deployment:
+
+```sh
+./cluster.sh kubectl -n unset create configmap ozone-team --from-literal=OZONE_ADMIN_DIDS=<did>,<did>
+./cluster.sh kubectl -n unset rollout restart deployment/ozone
+```
+
+They sign in at `https://ozone.k3s.unset.ac` with their account here. Then set the priority of child-safety reports once
+([how](../../services/ozone/README.md#child-safety-reports-go-first)).
+
+A cluster from before Ozone has an edge certificate without its name. `secrets.sh` replaces no certificate, so take the old
+one out first, and restart the edge after the deployment:
+
+```sh
+./cluster.sh kubectl -n unset-keys patch secret material --type=json \
+  -p '[{"op":"remove","path":"/data/edge.crt"},{"op":"remove","path":"/data/edge.key"}]'
+./deploy.sh
+./cluster.sh kubectl -n unset-edge rollout restart daemonset/traefik
+```
 
 ## Approve a plugin, or switch it off
 

@@ -22,7 +22,7 @@ from() {
   else
     pod=$(running unset "$app" "")
   fi
-  if [[ $app == pds ]]; then run=(node --input-type=module-typescript -e); fi
+  if [[ $app == pds || $app == ozone ]]; then run=(node --input-type=module-typescript -e); fi
   kubectl -n "$namespace" exec "${pod% *}" -- "${run[@]}" "$program" "$@" 2>/dev/null || echo "the probe failed"
 }
 report() { echo "$1"; [[ $1 == ok* ]] || failed=1; }
@@ -55,8 +55,8 @@ postgres=$(address postgres-rw)
 api=$(address api)
 dns=$(address kube-dns kube-system)
 kubernetes=$(address kubernetes default)
-# The two that open no connection at all, and the PDS, whose own guard against private addresses is off.
-for app in plugin-runner image-worker pds; do
+# The two that open no connection at all, and the PDS and Ozone, whose own guards against private addresses are off.
+for app in plugin-runner image-worker pds ozone; do
   closed "$app" api web tcp "$api" 8080
   closed "$app" postgres api tcp "$postgres" 5432
   closed "$app" "Kubernetes API" control tcp "$kubernetes" 443
@@ -73,6 +73,12 @@ done
 opens pds "the edge" tcp "$(address edge unset-edge)" 443
 opens pds mailpit tcp "$(address mailpit)" 1025
 opens pds "cluster DNS over UDP" dns "$dns" 53
+opens ozone "the edge" tcp "$(address edge unset-edge)" 443
+opens ozone pds tcp "$(address pds)" 2583
+opens ozone "its database" tcp "$(address ozone-db-rw)" 5432
+closed ozone mailpit pds tcp "$(address mailpit)" 1025
+closed api "ozone's database" ozone tcp "$(address ozone-db-rw)" 5432
+closed web ozone api tcp "$(address ozone)" 3000
 closed web postgres api tcp "$postgres" 5432
 closed web internet control tcp "$internet" 443
 closed api tap indexer tcp "$(address tap)" 2480
