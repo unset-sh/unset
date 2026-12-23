@@ -1478,13 +1478,63 @@ describe("the profile", () => {
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    // The cookie it leaves is no way in and in nobody's way: the next sign-in takes its place.
-    const old = browser.jar.get("__Host-sid");
-    expect((await browser.call("/login")).body).toContain('name="handle"');
-    await browser.call("/login", { form: { handle: "alice.example.com" } });
-    await browser.call("/auth/callback?code=c&state=s");
-    expect(browser.jar.get("__Host-sid")).not.toBe(old);
-    expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  describe("the cookie of a session that is over stays, and blocks nothing", () => {
+    /** A browser whose session ended elsewhere, after a page read that said so. */
+    async function leftOver() {
+      const browser = await signedIn();
+      state.tokens.clear();
+      await browser.call("/home");
+      expect(browser.jar.has("__Host-sid")).toBe(true);
+      return browser;
+    }
+
+    test("every page reads as signed out, and no page sends the browser round in circles", async () => {
+      const browser = await leftOver();
+      const visitor = new Browser();
+      for (const start of ["/", "/login", "/home", "/settings/profile", "/setup/continue", "/no-such-page"]) {
+        const ends: string[] = [];
+        const visits: string[] = [];
+        for (const [who, seen] of [
+          [browser, ends],
+          [visitor, visits],
+        ] as const) {
+          let path = start;
+          let answer = await who.call(path);
+          for (; answer.status === 303 && seen.length < 5; answer = await who.call(path)) {
+            path = String(answer.headers.location ?? "");
+            seen.push(path.split("?")[0] ?? "");
+          }
+          seen.push(String(answer.status));
+          expect(answer.body).not.toContain('action="/logout');
+        }
+        expect([start, ...ends]).toEqual([start, ...visits]);
+      }
+    });
+
+    test.each([
+      ["the same account", DID],
+      ["another account", OTHER],
+    ])("%s signs in at the first try", async (_whose, did) => {
+      const browser = await leftOver();
+      const old = browser.jar.get("__Host-sid");
+      expect((await browser.call("/login")).body).toContain('name="handle"');
+      state.sessionDid = did;
+      const started = await browser.call("/login", { form: { handle: "alice.example.com" } });
+      expect(started.headers.location).toBe("/login/continue");
+      const back = await browser.call("/auth/callback?code=c&state=s");
+      expect(back.headers.location).toBe("/setup/continue");
+      expect(browser.jar.get("__Host-sid")).not.toBe(old);
+      expect((await browser.call("/settings/profile")).status).toBe(200);
+    });
+
+    test("signing out removes it", async () => {
+      const browser = await leftOver();
+      const answer = await browser.call("/logout", { form: {} });
+      expect([answer.status, answer.headers.location]).toEqual([303, "/signed-out"]);
+      expect(browser.jar.has("__Host-sid")).toBe(false);
+    });
   });
 
   test.each([500, 503] as const)(
