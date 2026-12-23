@@ -1,0 +1,4 @@
+# What the new release runs from another image than the old one (stack.sh).
+services:
+  indexer: { image: "unset-rehearsal-api:new" }
+  tap: { environment: { NO_PROXY: "pds:2583,plc-directory:2582" } }
