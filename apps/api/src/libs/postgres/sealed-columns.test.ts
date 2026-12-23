@@ -49,6 +49,7 @@ describe("sealed column contexts", () => {
       { "app.t.c": { rowKey: "Id" } },
       { "app.t.c": { rowKey: "id", form: "sealed" } },
       { "app.t.c": { rowKey: "id", extra: true } },
+      { "app.t.c": { rowKey: "id", retired: false } },
     ]) {
       expect(() => parseRegistry(bad), JSON.stringify(bad)).toThrow(/sealed-columns\.json/);
     }

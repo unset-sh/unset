@@ -31,7 +31,7 @@ import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oa
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import type { Localpart } from "../domains/chat/account.ts";
@@ -57,7 +57,7 @@ const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 
 let postgres: TestPostgres;
 let database: string;

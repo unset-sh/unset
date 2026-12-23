@@ -1,6 +1,7 @@
 // The sealed column registry. A seal context is never a free string: it comes only from a column
 // listed in sealed-columns.json and that row's key, so two call sites can never share or drift on one. Every column of
-// type `types.sealed` (migration 0004) has a row; a row with a `form` registers a text or bytea column that names a
+// type `types.sealed` (migration 0004) or `types.jwe` (`sign_in_jwe`) has a row; a `retired` one is no longer read
+// (jwe-row.ts); a row with a `form` registers a text or bytea column that names a
 // stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
 import { type SealContext, sealContext } from "@unset-sh/seal";
@@ -8,7 +9,7 @@ import type { Pool } from "./pool.ts";
 import registry from "./sealed-columns.json" with { type: "json" };
 
 export type SealedForm = "sealStream" | "sealToStream" | "sealTo";
-export type SealedRow = { readonly rowKey: string; readonly form?: SealedForm };
+export type SealedRow = { readonly rowKey: string; readonly form?: SealedForm; readonly retired?: true };
 export type SealedRegistry = Readonly<Record<string, SealedRow>>;
 /** A registered column, `<schema>.<table>.<column>`: the keys of sealed-columns.json, typed with no generator. */
 export type SealedColumnId = keyof typeof registry;
@@ -22,10 +23,11 @@ const FORMS: readonly string[] = ["sealStream", "sealToStream", "sealTo"];
 function rowProblem(key: string, row: unknown): string | undefined {
   if (!COLUMN.test(key)) return `${key} is not <schema>.<table>.<column>`;
   if (typeof row !== "object" || row === null) return `${key} has no row`;
-  const { rowKey, form, ...rest } = row as Record<string, unknown>;
+  const { rowKey, form, retired, ...rest } = row as Record<string, unknown>;
   if (typeof rowKey !== "string" || !ROW_KEY.test(rowKey)) return `${key} needs a rowKey column name`;
   if (form !== undefined && (typeof form !== "string" || !FORMS.includes(form))) return `${key} has an unknown form`;
-  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey and form`;
+  if (retired !== undefined && retired !== true) return `${key} is retired or has no such field`;
+  if (Object.keys(rest).length > 0) return `${key} has a field other than rowKey, form and retired`;
   return undefined;
 }
 
@@ -52,19 +54,18 @@ export function contextIn(registry_: SealedRegistry, column: string, rowKey: str
 export const sealedContext = (column: SealedColumnId, rowKey: string): SealContext =>
   contextIn(SEALED_COLUMNS, column, rowKey);
 
-export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "text" | "bytea" };
+export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "jwe" | "text" | "bytea" };
 
-/** Columns of tables in every schema that are `types.sealed`, or plain text or bytea a `form` row may name. */
+/** Columns of tables in every schema that are `types.sealed` or `types.jwe`, or plain text or bytea a `form` row may name. */
 export function sealedColumns(pool: Pool): Promise<CatalogColumn[]> {
   return pool`
     SELECT n.nspname || '.' || c.relname || '.' || a.attname AS key,
-           CASE WHEN t.typname = 'sealed' AND t.typnamespace = 'types'::regnamespace THEN 'sealed' ELSE t.typname END
-             AS type
+           t.typname AS type
       FROM pg_catalog.pg_attribute a
       JOIN pg_catalog.pg_class c ON c.oid = a.attrelid
       JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
       JOIN pg_catalog.pg_type t ON t.oid = a.atttypid
-     WHERE ((t.typname = 'sealed' AND t.typnamespace = 'types'::regnamespace)
+     WHERE ((t.typname IN ('sealed', 'jwe') AND t.typnamespace = 'types'::regnamespace)
             OR t.oid IN ('text'::regtype, 'bytea'::regtype))
        AND c.relkind IN ('r', 'p')
        AND a.attnum > 0 AND NOT a.attisdropped

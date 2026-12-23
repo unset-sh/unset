@@ -1,13 +1,13 @@
 // `bun run seal:rewrap`: moves every value of the API's sealed columns onto the keyring's active key, so an old key can
 // be retired once a run reports none left. It runs as `backend` with the API's own keyring. The door's columns are
 // sealed under the door's keyring and moved by its own command (apps/chat-door/src/rewrap.ts); a column with a `form`
-// holds no keyring value and is skipped. Exit 0 when nothing is left, 1 otherwise; a configuration problem exits 78.
-import { createSealer, type Keyring, type RewrapStore, rewrapColumn, sealedUnder, sealFields } from "@unset-sh/seal";
+// holds no keyring value and a `retired` one is no longer read, so both are skipped. Exit 0 when nothing is left, 1 otherwise; a configuration problem exits 78.
+import { createJweSealer, jweUnder, type Keyring, type RewrapStore, resealColumn, sealFields } from "@unset-sh/seal";
 import { bootOrExit, defineConfig, oneOf, str } from "@unset-sh/server-kit";
 import { createLogger, type Logger } from "../../shared/log/index.ts";
 import { connectionOf, postgresFields } from "./config.ts";
 import { createPool, type Pool } from "./pool.ts";
-import { SEALED_COLUMNS, type SealedRegistry } from "./sealed-columns.ts";
+import { contextIn, SEALED_COLUMNS, type SealedRegistry } from "./sealed-columns.ts";
 
 const DOOR_SCHEMA = "door.";
 
@@ -26,7 +26,7 @@ export function columnStore(pool: Pool, column: string, rowKey: string): RewrapS
   return {
     stale: (active, after, limit) => pool`
       SELECT ${key}::text AS key, ${value}::text AS value FROM ${table}
-       WHERE NOT starts_with(${value}::text, ${sealedUnder(active)}) AND ${key}::text > ${after}
+       WHERE NOT starts_with(${value}::text, ${jweUnder(active)}) AND ${key}::text > ${after}
        ORDER BY 1 LIMIT ${limit}`,
     swap: async (row, next) =>
       (
@@ -37,7 +37,7 @@ export function columnStore(pool: Pool, column: string, rowKey: string): RewrapS
     left: async (active) =>
       (
         (await pool`
-        SELECT count(*)::int AS left FROM ${table} WHERE NOT starts_with(${value}::text, ${sealedUnder(active)})`) as [
+        SELECT count(*)::int AS left FROM ${table} WHERE NOT starts_with(${value}::text, ${jweUnder(active)})`) as [
           { left: number },
         ]
       )[0].left,
@@ -51,16 +51,23 @@ export async function rewrapSealedColumns(options: {
   readonly log: Logger;
   readonly registry?: SealedRegistry;
 }): Promise<number> {
-  const { pool, keyring, log, registry = SEALED_COLUMNS } = options;
-  const sealer = createSealer(keyring);
+  const { pool, log, registry = SEALED_COLUMNS } = options;
+  // The names the API seals under (wiring/atproto-runtime.ts).
+  const keyring = options.keyring.namedByKey();
+  const sealer = createJweSealer(keyring);
   let left = 0;
-  for (const [column, { rowKey, form }] of Object.entries(registry)) {
+  for (const [column, { rowKey, form, retired }] of Object.entries(registry)) {
     if (column.startsWith(DOOR_SCHEMA)) continue;
-    if (form !== undefined) {
-      log.info("seal.rewrap_skipped", { column, kind: form });
+    if (form !== undefined || retired) {
+      log.info("seal.rewrap_skipped", { column, kind: form ?? "retired" });
       continue;
     }
-    const counts = await rewrapColumn(columnStore(pool, column, rowKey), sealer, keyring.active);
+    const counts = await resealColumn(
+      columnStore(pool, column, rowKey),
+      sealer,
+      (key) => contextIn(registry, column, key),
+      keyring.active,
+    );
     for (const [kid, count] of counts.rewrapped) log.info("seal.rewrap_moved", { column, kid, count });
     for (const [kid, count] of counts.failed) log.warn("seal.rewrap_failed", { column, kid, count });
     if (counts.raced > 0) log.info("seal.rewrap_raced", { column, count: counts.raced });

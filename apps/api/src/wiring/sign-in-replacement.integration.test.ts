@@ -457,3 +457,36 @@ describe("an accepted sign-in", () => {
     expect(await sessions(otherDid)).toEqual(["bob"]);
   });
 });
+
+describe("a grant an earlier release stored", () => {
+  /** What that release wrote: a value only it reads, in the column only it reads. */
+  const asBefore = () => sql("UPDATE app.oauth_session SET sealed = 's1.k1.x', jwe = NULL");
+  const row = () => sql("SELECT sealed, jwe FROM app.oauth_session");
+
+  test("the member is asked to sign in again; nothing of theirs is deleted", async () => {
+    const api = await signedIn();
+    await asBefore();
+    expect(await api.works()).toBe("auth_dead");
+    expect(await row()).toBe("s1.k1.x|null");
+    expect(await sessions()).toEqual(["first"]);
+    expect(server.revoked).toEqual([]);
+  });
+
+  test("a new sign-in takes its place, and the member's other browser works again", async () => {
+    const api = await signedIn();
+    await asBefore();
+    expect(await api.finish(await api.start(), "second")).toBe("signed in");
+    expect(await api.works()).toBe("ok");
+    expect(await sessions()).toEqual(["first", "second"]);
+    // What it held is not known, so it is not ended at the server, and not kept to be ended later.
+    expect(await sql("SELECT count(*) FROM app.replaced_grant")).toBe("0");
+  });
+
+  test("the last sign-out removes it", async () => {
+    const api = await signedIn();
+    await asBefore();
+    await api.end();
+    expect(await row()).toBe("");
+    expect(await sessions()).toEqual([]);
+  });
+});

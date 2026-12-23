@@ -3,15 +3,15 @@
 // something to go by. A value is sealed to its own row here, not to the row it came from.
 import { asc, eq, sql } from "drizzle-orm";
 import { compile, createDb, replacedGrant } from "@unset-sh/db";
-import type { Sealer } from "@unset-sh/seal";
+import type { JweSealer } from "@unset-sh/seal";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
-import { failingAsStore, opened } from "./oauth-stores.ts";
+import { createJweRows } from "./jwe-row.ts";
+import { failingAsStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
-import { sealedContext } from "./sealed-columns.ts";
 
-/** One replaced grant. `open` throws when its key is not in the ring. */
-export type ReplacedGrant<V> = { readonly id: string; readonly did: Did; readonly open: () => V };
+/** One replaced grant. `open` rejects when its key is not in the ring. */
+export type ReplacedGrant<V> = { readonly id: string; readonly did: Did; readonly open: () => Promise<V> };
 
 export type ReplacedGrantStore<V> = {
   /** Every grant of `did` that is still to end. */
@@ -25,18 +25,22 @@ export type ReplacedGrantStore<V> = {
 
 export function createReplacedGrantStore<V>(options: {
   readonly pool: Pool;
-  readonly sealer: Sealer;
+  readonly sealer: JweSealer;
   readonly log: Logger;
 }): ReplacedGrantStore<V> {
   const { pool, sealer, log } = options;
   const db = createDb(pool);
-  type Row = { readonly id: string; readonly did: Did; readonly sealed: string };
-  const columns = { id: replacedGrant.id, did: replacedGrant.did, sealed: replacedGrant.sealed };
-  const grantOf = ({ id, did, sealed }: Row): ReplacedGrant<V> => ({
-    id,
-    did,
-    open: () =>
-      opened<V>(log, "session", () => sealer.unsealJson(sealed, sealedContext("app.replaced_grant.sealed", id))),
+  const values = createJweRows<V>({ kind: "replaced", sealer, log });
+  type Row = { readonly id: string; readonly did: Did; readonly jwe: string };
+  const columns = {
+    id: replacedGrant.id,
+    did: replacedGrant.did,
+    jwe: replacedGrant.jwe,
+  };
+  const grantOf = (row: Row): ReplacedGrant<V> => ({
+    id: row.id,
+    did: row.did,
+    open: () => values.openJwe(row.id, row.jwe),
   });
   return failingAsStore({
     async of(did) {

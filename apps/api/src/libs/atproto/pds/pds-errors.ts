@@ -12,6 +12,7 @@ import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/
 import { identityErrorIn } from "../../../shared/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
 import { isBusy } from "../../../shared/busy.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 
 export function className(error: unknown): string {
   return error instanceof Error && error.name !== "" ? error.name : "Error";
@@ -49,7 +50,9 @@ export function isLockTimeout(error: unknown): boolean {
 }
 
 /** What `client.restore` did. `unexpected` is still not a logout: the caller logs the class and returns transient. */
-export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "unavailable" | "unexpected" {
+export function restoreOutcome(
+  error: unknown,
+): "auth_dead" | "old_format" | "lock_timeout" | "unavailable" | "unexpected" {
   if (
     error instanceof TokenRefreshError ||
     error instanceof TokenRevokedError ||
@@ -61,6 +64,8 @@ export function restoreOutcome(error: unknown): "auth_dead" | "lock_timeout" | "
   ) {
     return "auth_dead";
   }
+  // Only a new sign-in replaces it. It is not dead: nothing is known of the grant, so nothing ends it.
+  if (error instanceof StoreError && error.code === "store.old_format") return "old_format";
   if (isLockTimeout(error)) return "lock_timeout";
   // A renewal asks for the member's identity afresh first, so an outage there comes before any token is spent.
   if (isUnreachable(error) || identityErrorIn(error)?.kind === "unavailable") return "unavailable";

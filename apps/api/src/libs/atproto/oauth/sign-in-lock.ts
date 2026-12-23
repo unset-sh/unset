@@ -8,6 +8,7 @@
 // its requests. A set of another key is a newer sign-in's: such a session is not handed it, so it can't spend or delete it.
 import { AsyncLocalStorage } from "node:async_hooks";
 import { StoreError } from "../../../shared/store-error.ts";
+import type { Replaceable } from "../../postgres/oauth-stores.ts";
 
 /**
  * `requestLock` as the OAuth library calls it: runs `fn` holding the named lock in every replica. `fn` gets a function
@@ -30,11 +31,13 @@ type VersionedStore<V> = TokenSetStore<V> & {
   versionOf(value: V): string | undefined;
   /** The version stored for `did`, read without opening it. */
   current(did: string): Promise<string | undefined>;
+  /** What a sign-in is about to replace: its version, and its value unless it is in a form no longer read. */
+  replaceable(did: string): Promise<Replaceable<V> | undefined>;
   /**
-   * Stores a sign-in's `value` over `old`, as `get` read it, which is kept to be ended; without one, where nothing is
-   * stored. Throws when something else is.
+   * Stores a sign-in's `value` over `old`, whose value is kept to be ended; without one, where nothing is stored. Throws
+   * when something else is.
    */
-  setOver(did: string, old: V | undefined, value: V): Promise<void>;
+  setOver(did: string, old: Replaceable<V> | undefined, value: V): Promise<void>;
   /** Stores a renewed `value` over one of `known`, trying again for some seconds; throws when another or none is stored. */
   renew(did: string, known: readonly string[], value: V): Promise<void>;
   /** Deletes `did`'s token set if it is one of `known`. */
@@ -80,8 +83,8 @@ export function createSignInLock<V>(options: {
   tokenSets: TokenSetStore<V>;
   requestLock: NamedLock;
   during: <T>(fn: () => Promise<T>) => Promise<T>;
-  stored: (did: string) => Promise<V | undefined>;
-  replace: (did: string, old: V | undefined, value: V) => Promise<boolean>;
+  stored: (did: string) => Promise<Replaceable<V> | undefined>;
+  replace: (did: string, old: Replaceable<V> | undefined, value: V) => Promise<boolean>;
   drop: (did: string) => Promise<void>;
   exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   attempt: <T>(fn: () => Promise<T>, key?: string) => Promise<T>;
@@ -253,11 +256,11 @@ export function createSignInLock<V>(options: {
    * Inside `during`: takes the account's turn and reads the token set a sign-in would replace. A failure to read it is
    * never "there is none": the member's other browsers may be using it.
    */
-  async function stored(did: string): Promise<V | undefined> {
+  async function stored(did: string): Promise<Replaceable<V> | undefined> {
     const scope = signIn();
     await stillHold(scope, lockName(did));
-    const old = await store.get(did);
-    scope.known = versions(old);
+    const old = await store.replaceable(did);
+    scope.known = old === undefined ? [] : [old.version];
     return old;
   }
 
@@ -266,13 +269,14 @@ export function createSignInLock<V>(options: {
    * none. False when it is known not to have landed. Throws when that cannot be known: then either set may be the stored
    * one, and neither may be ended.
    */
-  async function replace(did: string, old: V | undefined, value: V): Promise<boolean> {
+  async function replace(did: string, old: Replaceable<V> | undefined, value: V): Promise<boolean> {
     const scope = signIn();
     if (scope.lost.signal.aborted) return false;
     try {
       await store.setOver(did, old, value);
     } catch {
-      if ((await store.current(did)) !== store.versionOf(value)) return false;
+      const version = store.versionOf(value);
+      if (version === undefined || (await store.current(did)) !== version) return false;
     }
     scope.known = versions(value);
     return true;

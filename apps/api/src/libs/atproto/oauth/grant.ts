@@ -5,6 +5,7 @@ import { timingSafeEqual } from "node:crypto";
 import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient, NewGrant, SavedSession } from "./oauth-client.ts";
+import type { Replaceable } from "../../postgres/oauth-stores.ts";
 import type { ReplacedGrant, ReplacedGrantStore } from "../../postgres/replaced-grants.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";
 import {
@@ -109,8 +110,8 @@ export type Grant = {
 /** The sign-in lock's scopes (sign-in-lock.ts), whose `tokenSets` and `requestLock` the client was built with. */
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
-  readonly stored: (did: string) => Promise<SavedSession | undefined>;
-  readonly replace: (did: string, old: SavedSession | undefined, value: SavedSession) => Promise<boolean>;
+  readonly stored: (did: string) => Promise<Replaceable<SavedSession> | undefined>;
+  readonly replace: (did: string, old: Replaceable<SavedSession> | undefined, value: SavedSession) => Promise<boolean>;
   readonly drop: (did: string) => Promise<void>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
@@ -156,7 +157,7 @@ export function createGrant(options: GrantOptions): Grant {
   async function endOne(old: ReplacedGrant<SavedSession>, deadline: AbortSignal): Promise<boolean> {
     try {
       const limit = AbortSignal.any([deadline, AbortSignal.timeout(END_OLD_MS)]);
-      await withRevokeTimeout(options.endSaved(old.did, old.open()), limit);
+      await withRevokeTimeout(options.endSaved(old.did, await old.open()), limit);
       await options.replaced.ended(old.id);
       return true;
     } catch (cause) {
@@ -202,7 +203,7 @@ export function createGrant(options: GrantOptions): Grant {
   async function keep<T>(did: Did, grant: NewGrant, admit: (did: Did) => Promise<Admitted<T>>) {
     let known = true;
     const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
-    const store = async (old: SavedSession | undefined) => {
+    const store = async (old: Replaceable<SavedSession> | undefined) => {
       const saved = grant.saved();
       known = false;
       const stored = await options.scopes.replace(did, old, saved);

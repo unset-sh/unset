@@ -934,14 +934,16 @@ one ([keyring parser](../../../packages/seal/src/keyring.ts)). The two keyrings 
    still on the old keyring cannot open what the others seal and keeps sealing under the old kid.
 2. Rewrap: `docker exec <api> bun src/libs/postgres/rewrap-cli.ts` and `docker exec <chat-door> bun src/rewrap.ts`
    (the `seal:rewrap` scripts' entry points; package scripts fail with `MissingShell` in the distroless images). Each run
-   re-wraps every sealed value's data key under the active kid without decrypting the data, logs
+   moves every sealed value to the active key, logs
    `seal.rewrap_moved`, `seal.rewrap_failed` and `seal.rewrap_left` per column and kid, and exits 0 only when nothing
-   is left under another kid. A run can be interrupted and run again.
+   is left under another key. The API's run opens each value and seals it again, and its log names a key by the start of
+   the key's hash; the door's re-wraps the data key alone and names the kid. A run can be interrupted and run again.
 3. Retire: remove the old kid only after a run reports zero left. Removing it earlier makes those values unreadable.
 
-What a run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
+What the door's run does not prove: it does not check the data's AEAD tag, so a value is shown readable only when the
 service later unseals it. Form columns (the API's evidence packages) are skipped: those are sealed to Alex's offline
-box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them.
+box key (`sealTo`), not to the keyring, so no keyring rotation touches them and a run cannot report on them. A run also skips `sealed` of the API's OAuth tables, which it no
+longer reads.
 
 ### Chat envelope signing keys
 

@@ -209,6 +209,8 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       } catch (error: unknown) {
         const outcome = restoreOutcome(error);
         if (outcome === "auth_dead") return authDead(ctx, did);
+        // The member signs in again, which replaces it; until then it stays, for a release that can read it.
+        if (outcome === "old_format") return dead(ctx);
         if (outcome === "lock_timeout") return { ...notSent, code: "lock_timeout" } as const;
         if (outcome === "unexpected") deps.log.warn("pds.unexpected", { kind: className(error) });
         return notSent;

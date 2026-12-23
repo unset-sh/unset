@@ -467,6 +467,26 @@ one database, and [`outage.integration.test.ts`](../src/libs/postgres/outage.int
 [`second-sign-in.check.ts`](../src/wiring/second-sign-in.check.ts) runs second sign-ins against a real PDS, by hand.
 Specification: [OAuth for AT Protocol](https://atproto.com/specs/oauth).
 
+### How a token set is stored (`libs/postgres/jwe-row.ts`)
+
+The OAuth state, the members' token sets and the community grants are each a JWE in the column `jwe`, bound to their row.
+The header names the key by the start of the key's own hash, not by its name in the keyring file, so a wrong key reads as
+a missing one. Neither deletes a row: the call answers `store.unavailable`, and the member can try again.
+
+`sealed`, the column of the releases before, stays for as long as one of them may run again. This release writes a mark
+there that names no key, new with each write, and it is the version a renewal compares.
+
+| Who reads                | what                   | gets                                                                        |
+| ------------------------ | ---------------------- | --------------------------------------------------------------------------- |
+| a release before         | a row with a mark      | "try again"; the row stays. A sign-in there writes over it                  |
+| this release             | a row without a mark   | `store.old_format`: the member signs in again, which replaces it            |
+| this release, going on   | a state without a mark | nothing: that sign-in is `expired`                                          |
+| this release, at erasure | a grant without a mark | nothing to revoke: it is deleted, and lives at the server until it runs out |
+
+So the first start of this release asks every member to sign in again, and going back answers "try again" to whoever
+signed in since. A community grant is made when the community is founded, and a sign-in does not make it
+again. A later migration drops `sealed`.
+
 ## Founding a community (`libs/atproto/group-host/provision.ts`)
 
 The group host starts groups only for its founders and takes unset's word for who one is: an admission unset signs with

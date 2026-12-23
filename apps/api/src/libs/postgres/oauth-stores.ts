@@ -1,5 +1,5 @@
 // The OAuth client's state and session stores, in the get/set/del shape the library takes (`SimpleStore`). Each value
-// is sealed with the context of its own row (sealed-columns.json), so a dump yields nothing usable and a value moved
+// is sealed with the context of its own row (jwe-row.ts), so a dump yields nothing usable and a value moved
 // to another row does not open. A row that does not open is kept and the read fails as unavailable: a wrong key and a
 // damaged value look alike, and a corrected key ring would open the first. A member's next sign-in replaces theirs.
 // Every other failure is thrown as `store.unavailable` too, whatever the driver threw: the library deletes a token set
@@ -7,12 +7,12 @@
 import type { Did } from "../../shared/identity/index.ts";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
-import { SealError, type Sealer } from "@unset-sh/seal";
+import type { JweSealer } from "@unset-sh/seal";
 import { compile, createDb, type Db, oauthSession, oauthState, replacedGrant } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { untilAbort } from "./until-abort.ts";
-import { sealedContext } from "./sealed-columns.ts";
+import { createJweRows, isMarked, type JweRow } from "./jwe-row.ts";
 
 /**
  * `get`'s second argument is the simple-store `GetOptions` (`{ signal?: AbortSignal }`). The library passes `set` and
@@ -23,7 +23,7 @@ export type SealedStore<V> = {
   set(key: string, value: V): Promise<void>;
   del(key: string, options?: { readonly signal?: AbortSignal }): Promise<void>;
 };
-type Options = { readonly pool: Pool; readonly sealer: Sealer; readonly log: Logger };
+type Options = { readonly pool: Pool; readonly sealer: JweSealer; readonly log: Logger };
 
 /** One try at storing a token set again and again ends after this long, so a silent Postgres counts as failing. */
 const TRY_MS = 2_000;
@@ -31,17 +31,6 @@ const TRY_EVERY_MS = 200;
 
 /** How long an authorization may take, from the redirect to the callback. */
 const STATE_TTL_S = 600;
-
-/** What `open` gives, or `store.unavailable` when the value does not open; the log says whether a key is missing. */
-export function opened<V>(log: Logger, kind: "state" | "session" | "group_grant", open: () => unknown): V {
-  try {
-    return open() as V;
-  } catch (error) {
-    if (!(error instanceof SealError)) throw error;
-    log.warn(error.code === "seal.unknown_kid" ? "oauth.unseal_key_missing" : "oauth.unseal_failed", { kind });
-    throw new StoreError("store.unavailable", { cause: error });
-  }
-}
 
 /** `store`, whose every failure is a StoreError: one that is not yet becomes the cause of `store.unavailable`. */
 export function failingAsStore<S extends Record<string, (...args: never[]) => Promise<unknown>>>(store: S): S {
@@ -68,41 +57,39 @@ export type OAuthStateStore<V> = SealedStore<V> & {
 export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
   const { pool } = options;
   const db = createDb(pool);
-  const context = (key: string) => sealedContext("app.oauth_state.sealed", key);
+  const rows = createJweRows<V>({ kind: "state", sealer: options.sealer, log: options.log });
+  /** A sign-in an earlier release started is over: its browser starts another. */
+  const openedState = (key: string, row: JweRow | undefined) =>
+    row === undefined || !isMarked(row.sealed) ? undefined : rows.open(key, row);
   const del = async (key: string, read?: { readonly signal?: AbortSignal }) => {
     await untilAbort(compile(pool, db.delete(oauthState).where(eq(oauthState.key, key))), read?.signal);
   };
   return failingAsStore({
     async get(key, read) {
-      const rows = await untilAbort(
-        compile<{ sealed: string }[]>(
+      const [row] = await untilAbort(
+        compile<JweRow[]>(
           pool,
           db
-            .select({ sealed: oauthState.sealed })
+            .select({ sealed: oauthState.sealed, jwe: oauthState.jwe })
             .from(oauthState)
             .where(and(eq(oauthState.key, key), sql`${oauthState.expiresAt} > now()`)),
         ),
         read?.signal,
       );
-      const sealed = rows[0]?.sealed;
-      if (sealed === undefined) return undefined;
-      return opened<V>(options.log, "state", () => options.sealer.unsealJson(sealed, context(key)));
+      return openedState(key, row);
     },
     async take(key) {
-      const rows = await compile<{ sealed: string }[]>(
+      const [row] = await compile<JweRow[]>(
         pool,
         db
           .delete(oauthState)
           .where(and(eq(oauthState.key, key), sql`${oauthState.expiresAt} > now()`))
-          .returning({ sealed: oauthState.sealed }),
+          .returning({ sealed: oauthState.sealed, jwe: oauthState.jwe }),
       );
-      const sealed = rows[0]?.sealed;
-      if (sealed === undefined) return undefined;
-      return opened<V>(options.log, "state", () => options.sealer.unsealJson(sealed, context(key)));
+      return openedState(key, row);
     },
     async set(key, value) {
-      const sealed = options.sealer.sealJson(value, context(key));
-      await compile(pool, stateUpsert(db, key, sealed));
+      await compile(pool, stateUpsert(db, key, await rows.seal(key, value)));
     },
     del,
     /**
@@ -119,17 +106,17 @@ export function createOAuthStateStore<V>(options: Options): OAuthStateStore<V> {
   });
 }
 
-function stateUpsert(db: Db, key: string, sealed: string) {
+function stateUpsert(db: Db, key: string, value: { readonly sealed: string; readonly jwe: string }) {
   return db
     .insert(oauthState)
     .values({
       key,
-      sealed,
+      ...value,
       expiresAt: sql`now() + make_interval(secs => ${STATE_TTL_S}::int)`,
     })
     .onConflictDoUpdate({
       target: oauthState.key,
-      set: { sealed: sql`excluded.sealed`, expiresAt: sql`excluded.expires_at` },
+      set: { sealed: sql`excluded.sealed`, jwe: sql`excluded.jwe`, expiresAt: sql`excluded.expires_at` },
     });
 }
 
@@ -149,17 +136,22 @@ export async function keepTrying<T>(until: number, work: (signal: AbortSignal) =
 /** What the session store reads of a token set: the client key id the library bound it to (`authMethod.kid`). */
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
+/** A stored token set as a sign-in finds it: its version, and its value unless an earlier release wrote it. */
+export type Replaceable<V> = { readonly version: string; readonly value: V | undefined };
+
 export type OAuthSessionStore<V> = SealedStore<V> & {
-  /** The ciphertext `value` was read from or last written as, landed or not. No two are alike, so it is a version. */
+  /** The mark `value` was read with or last written with, landed or not. No two are alike, so it is a version. */
   versionOf(value: V): string | undefined;
   /** The version in the row, unopened. */
   current(did: string): Promise<string | undefined>;
+  /** What a sign-in is about to replace. */
+  replaceable(did: string): Promise<Replaceable<V> | undefined>;
   /**
-   * Stores a sign-in's `value`: in place of `old`, as it was read, or in a new row without one. `old` goes to
+   * Stores a sign-in's `value`: in place of `over`, or in a new row without one. The value of `over` goes to
    * `app.replaced_grant` in the same statement, where it waits to be ended. When the row holds something else, or
-   * `old` is gone (a sign-out, a deleted account), `store.superseded`.
+   * `over` is gone (a sign-out, a deleted account), `store.superseded`.
    */
-  setOver(did: string, old: V | undefined, value: V): Promise<void>;
+  setOver(did: string, over: Replaceable<V> | undefined, value: V): Promise<void>;
   /**
    * Stores `value` in the row while it holds a version in `known`, trying again when Postgres fails, until `until` on
    * `performance.now()`'s clock or for one try's time.
@@ -174,7 +166,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
   const { pool } = options;
   const db = createDb(pool);
   const sealedAs = new WeakMap<V, string>();
-  const context = (did: string) => sealedContext("app.oauth_session.sealed", did);
+  const stored = createJweRows<V>({ kind: "session", sealer: options.sealer, log: options.log });
   const del = async (did: string, read?: { readonly signal?: AbortSignal }) => {
     await untilAbort(compile(pool, db.delete(oauthSession).where(eq(oauthSession.did, did))), read?.signal);
   };
@@ -185,22 +177,23 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       db.delete(oauthSession).where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known]))),
     );
   };
-  /** The row for `value`, whose version is known before any of it reaches Postgres. */
-  const rowOf = (did: string, value: V) => {
-    const sealed = options.sealer.sealJson(value, context(did));
+  /** The columns for `value`, whose version is known before any of it reaches Postgres. */
+  const columnsOf = async (did: string, value: V) => {
+    const { sealed, jwe } = await stored.seal(did, value);
     sealedAs.set(value, sealed);
-    return { did, sealed, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` };
+    return { sealed, jwe, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` };
   };
-  const replaceRow = (row: { did: string; sealed: string; clientKid: string }, old: V) => {
+  const replacedRows = createJweRows<V>({ kind: "replaced", sealer: options.sealer, log: options.log });
+  const replaceRow = async (did: string, columns: Awaited<ReturnType<typeof columnsOf>>, over: Replaceable<V>) => {
+    const update = db
+      .update(oauthSession)
+      .set(columns)
+      .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, over.version)));
+    // What is not read cannot be ended at its server.
+    if (over.value === undefined) return compile<{ count: number }>(pool, update);
     const id = crypto.randomUUID();
-    const kept = options.sealer.sealJson(old, sealedContext("app.replaced_grant.sealed", id));
-    const replaced = db.$with("replaced").as(
-      db
-        .update(oauthSession)
-        .set({ sealed: row.sealed, clientKid: row.clientKid, updatedAt: sql`now()` })
-        .where(and(eq(oauthSession.did, row.did), eq(oauthSession.sealed, sealedAs.get(old) ?? "")))
-        .returning({ did: oauthSession.did }),
-    );
+    const jwe = await replacedRows.sealJwe(id, over.value);
+    const replaced = db.$with("replaced").as(update.returning({ did: oauthSession.did }));
     return compile<{ count: number }>(
       pool,
       db
@@ -211,7 +204,7 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
             .select({
               id: sql<string>`${id}::uuid`.as("id"),
               did: replaced.did,
-              sealed: sql<string>`${kept}::types.sealed`.as("sealed"),
+              jwe: sql<string>`${jwe}::types.jwe`.as("jwe"),
               replacedAt: sql<Date>`now()`.as("replaced_at"),
             })
             .from(replaced),
@@ -220,22 +213,23 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
   };
   const written = {
     sealed: sql`excluded.sealed`,
+    jwe: sql`excluded.jwe`,
     clientKid: sql`excluded.client_kid`,
     updatedAt: sql`excluded.updated_at`,
   };
+  const rowFor = async (did: string, signal?: AbortSignal): Promise<JweRow | undefined> => {
+    const query = db
+      .select({ sealed: oauthSession.sealed, jwe: oauthSession.jwe })
+      .from(oauthSession)
+      .where(eq(oauthSession.did, did));
+    return (await untilAbort(compile<JweRow[]>(pool, query), signal))[0];
+  };
   const store = failingAsStore({
     async get(did, read) {
-      const rows = await untilAbort(
-        compile<{ sealed: string }[]>(
-          pool,
-          db.select({ sealed: oauthSession.sealed }).from(oauthSession).where(eq(oauthSession.did, did)),
-        ),
-        read?.signal,
-      );
-      const sealed = rows[0]?.sealed;
-      if (sealed === undefined) return undefined;
-      const value = opened<V>(options.log, "session", () => options.sealer.unsealJson(sealed, context(did)));
-      sealedAs.set(value, sealed);
+      const row = await rowFor(did, read?.signal);
+      if (row === undefined) return undefined;
+      const value = await stored.open(did, row);
+      sealedAs.set(value, row.sealed);
       return value;
     },
     async set(did, value) {
@@ -243,9 +237,14 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
         pool,
         db
           .insert(oauthSession)
-          .values(rowOf(did, value))
+          .values({ did, ...(await columnsOf(did, value)) })
           .onConflictDoUpdate({ target: oauthSession.did, set: written }),
       );
+    },
+    async replaceable(did) {
+      const row = await rowFor(did);
+      if (row === undefined) return undefined;
+      return { version: row.sealed, value: isMarked(row.sealed) ? await stored.open(did, row) : undefined };
     },
     del,
     delKnown,
@@ -256,19 +255,22 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       );
       return rows[0]?.sealed;
     },
-    async setOver(did, old, value) {
-      const { sealed, clientKid, updatedAt } = rowOf(did, value);
-      const stored =
-        old === undefined
+    async setOver(did, over, value) {
+      const columns = await columnsOf(did, value);
+      const landed =
+        over === undefined
           ? await compile<{ count: number }>(
               pool,
-              db.insert(oauthSession).values({ did, sealed, clientKid, updatedAt }).onConflictDoNothing(),
+              db
+                .insert(oauthSession)
+                .values({ did, ...columns })
+                .onConflictDoNothing(),
             )
-          : await replaceRow({ did, sealed, clientKid }, old);
-      if (stored.count === 0) throw new StoreError("store.superseded");
+          : await replaceRow(did, columns, over);
+      if (landed.count === 0) throw new StoreError("store.superseded");
     },
     async renew(did, known, value, until = performance.now() + TRY_MS) {
-      const { sealed, clientKid, updatedAt } = rowOf(did, value);
+      const columns = await columnsOf(did, value);
       // Our own new version counts as stored: an earlier try may have landed although its answer was lost.
       const renewed = await keepTrying(until, (signal) =>
         untilAbort(
@@ -276,8 +278,8 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
             pool,
             db
               .update(oauthSession)
-              .set({ sealed, clientKid, updatedAt })
-              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known, sealed]))),
+              .set(columns)
+              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known, columns.sealed]))),
           ),
           signal,
         ),

@@ -1,7 +1,7 @@
 // Work that takes one lock while it holds another, through the pools and locks the API really builds: it must always
 // end, however many members do it at once. Fails, never skips, without Postgres.
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { keyOfSet, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
@@ -16,6 +16,7 @@ import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
@@ -27,7 +28,7 @@ import { wirePlugins } from "./plugins.ts";
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 const members = [..."abcdefghijklmnopqrstuvwxy"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
 
 let postgres: TestPostgres;
@@ -181,15 +182,22 @@ test.each([
       `INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member}', 'public', true)`,
     );
     const sessionStore = createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log });
+    const signInLock = signInLockOf(pools);
     const { routes } = wireAuth(
       {
         ...pools,
         log,
         authDatabase,
         config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
-        client: { revoke: () => sessionStore.del(member) },
         sessionStore,
-        signInLock: signInLockOf(pools),
+        signInParts: {
+          client: { revoke: () => sessionStore.del(member) },
+          replaced: createReplacedGrantStore({ pool: pools.pool, sealer, log }),
+          dropTokenSet: () => sessionStore.del(member),
+          scopes: signInLock,
+          log,
+        },
+        signInLock,
         groupGrants: { toEnd: async () => ({ groups: [], store: {} }) },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },

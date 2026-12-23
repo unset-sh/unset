@@ -22,14 +22,19 @@ import {
 
 const app = pgSchema("app");
 
-// The domains migrations 0003 and 0004 create in schema `types`. Their checks live in the database; the column type
+// The domains migrations 0003, 0004 and `sign_in_jwe` create in schema `types`. Their checks live in the database; the column type
 // is the domain's name, so a column that holds a DID or a seal envelope is found by type in pg_catalog.
 const did = customType<{ data: string }>({ dataType: () => "types.did" });
 const sealed = customType<{ data: string }>({ dataType: () => "types.sealed" });
+const jwe = customType<{ data: string }>({ dataType: () => "types.jwe" });
+
+// The OAuth tables hold their value in `jwe`. Where there is a `sealed` too, it is from the releases before it: a row without the mark that
+// libs/postgres/jwe-row.ts puts there was last written by one of those, and its `jwe`, if any, is out of date.
 
 export const oauthState = app.table("oauth_state", {
   key: text().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   expiresAt: timestamp("expires_at", {
     withTimezone: true,
     mode: "date",
@@ -39,6 +44,7 @@ export const oauthState = app.table("oauth_state", {
 export const oauthSession = app.table("oauth_session", {
   did: did().primaryKey(),
   sealed: sealed().notNull(),
+  jwe: jwe(),
   clientKid: text("client_kid").notNull(),
   updatedAt: timestamp("updated_at", {
     withTimezone: true,
@@ -53,7 +59,7 @@ export const oauthSession = app.table("oauth_session", {
 export const replacedGrant = app.table("replaced_grant", {
   id: uuid().primaryKey(),
   did: did().notNull(),
-  sealed: sealed().notNull(),
+  jwe: jwe().notNull(),
   replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
 });
 
@@ -69,6 +75,7 @@ export const groupGrant = app.table(
     groupDid: did("group_did").notNull(),
     memberDid: did("member_did").notNull(),
     sealed: sealed().notNull(),
+    jwe: jwe(),
     clientKid: text("client_kid").notNull(),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,

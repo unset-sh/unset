@@ -4,13 +4,13 @@
 // to the member who approved, so two members' grants on one group never meet.
 import { and, desc, eq, gt, inArray, min, sql } from "drizzle-orm";
 import { compile, createDb, groupGrant } from "@unset-sh/db";
-import type { Sealer } from "@unset-sh/seal";
+import type { JweSealer } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
-import { failingAsStore, keepTrying, opened, type SealedStore } from "./oauth-stores.ts";
+import { failingAsStore, keepTrying, type SealedStore } from "./oauth-stores.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
-import { sealedContext } from "./sealed-columns.ts";
+import { createJweRows, isMarked, type JweRow } from "./jwe-row.ts";
 
 type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid?: string } };
 
@@ -31,7 +31,8 @@ export type GroupGrantStores<V> = {
   forMember(member: string): GroupGrantStore<V>;
   /**
    * The member's grants as `erasure` (modules/account/erasure.ts) finds them, for revoking them: its store hands out and
-   * deletes only those. Throws when that erasure is not the one on record.
+   * deletes only those. One an earlier release stored is left out: it cannot be read to be revoked, and goes with the
+   * member's other rows. Throws when that erasure is not the one on record.
    */
   toEnd(member: string, erasure: string): Promise<{ groups: readonly string[]; store: GroupGrantStore<V> }>;
   /** Up to `limit` members who hold a grant on the group, by DID, past `after` when given. */
@@ -42,36 +43,35 @@ export type GroupGrantStores<V> = {
 
 export function createGroupGrantStores<V extends BoundToKey>(options: {
   readonly pool: Pool;
-  readonly sealer: Sealer;
+  readonly sealer: JweSealer;
   readonly log: Logger;
 }): GroupGrantStores<V> {
   const { pool, sealer, log } = options;
   const db = createDb(pool);
   const keyOf = (group: string, member: string) => `${group} ${member}`;
-  const context = (key: string) => sealedContext("app.group_grant.sealed", key);
+  const stored = createJweRows<V>({ kind: "group_grant", sealer, log });
 
   /**
-   * `known` holds the ciphertexts each group's grant was last read as here and written as since: no two are alike.
+   * `known` holds the marks (jwe-row.ts) each group's grant was last read as here and written as since: no two are alike.
    * `fixed`: it was given, and another grant than those is not handed out.
    */
   const storeOf = (member: string, known: Map<string, readonly string[]>, fixed: boolean): GroupGrantStore<V> =>
     failingAsStore({
       async get(group) {
         const key = keyOf(group, member);
-        const rows = await compile<{ sealed: string }[]>(
+        const [row] = await compile<JweRow[]>(
           pool,
-          db.select({ sealed: groupGrant.sealed }).from(groupGrant).where(eq(groupGrant.key, key)),
+          db.select({ sealed: groupGrant.sealed, jwe: groupGrant.jwe }).from(groupGrant).where(eq(groupGrant.key, key)),
         );
-        const sealed = rows[0]?.sealed;
-        if (sealed === undefined) return undefined;
-        if (fixed && known.get(group)?.includes(sealed) !== true) throw new StoreError("store.superseded");
-        const value = opened<V>(log, "group_grant", () => sealer.unsealJson(sealed, context(key)));
-        known.set(group, [sealed]);
+        if (row === undefined) return undefined;
+        if (fixed && known.get(group)?.includes(row.sealed) !== true) throw new StoreError("store.superseded");
+        const value = await stored.open(key, row);
+        known.set(group, [row.sealed]);
         return value;
       },
       async set(group, value, until = performance.now() + SAVE_MS) {
         const key = keyOf(group, member);
-        const sealed = sealer.sealJson(value, context(key));
+        const { sealed, jwe } = await stored.seal(key, value);
         const clientKid = value.authMethod.kid ?? "";
         const replaces = known.get(group);
         // Before the first try: one may land although its answer was lost, and then counts as stored.
@@ -79,8 +79,8 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         const send = (): PromiseLike<{ count: number }> & { cancel(): unknown } =>
           replaces === undefined
             ? pool`
-                  INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
-                  SELECT ${key}, ${group}, ${member}, ${sealed}, ${clientKid}, now()
+                  INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
+                  SELECT ${key}, ${group}, ${member}, ${sealed}, ${jwe}, ${clientKid}, now()
                    WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${member})
                   ON CONFLICT (key) DO UPDATE SET updated_at = excluded.updated_at
                    WHERE group_grant.sealed = excluded.sealed`
@@ -88,11 +88,11 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
                 pool,
                 db
                   .update(groupGrant)
-                  .set({ sealed, clientKid, updatedAt: sql`now()` })
+                  .set({ sealed, jwe, clientKid, updatedAt: sql`now()` })
                   .where(and(eq(groupGrant.key, key), inArray(groupGrant.sealed, [...replaces, sealed]))),
               );
-        const stored = await keepTrying(until, (signal) => untilAbort(send(), signal));
-        if (stored.count === 0) throw new StoreError("store.superseded");
+        const landed = await keepTrying(until, (signal) => untilAbort(send(), signal));
+        if (landed.count === 0) throw new StoreError("store.superseded");
       },
       async del(group) {
         const only = known.get(group) ?? (fixed ? [] : undefined);
@@ -115,7 +115,9 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
         sealed: string;
       }[];
       if (rows.length === 0) throw new Error("erasure: not on record");
-      const known = new Map(rows.flatMap(({ group, sealed }) => (group === null ? [] : [[group, [sealed]] as const])));
+      const known = new Map(
+        rows.flatMap(({ group, sealed }) => (group === null || !isMarked(sealed) ? [] : [[group, [sealed]] as const])),
+      );
       return { groups: [...known.keys()], store: storeOf(member, known, true) };
     },
     async holdersOf(group, limit, after) {

@@ -31,6 +31,7 @@ import { eraseMember } from "../modules/account/erasure.ts";
 import { exportMember, spacesOf } from "../modules/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { INBOX } from "../modules/graph/graph.ts";
+import { StoreError } from "../shared/store-error.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
@@ -140,7 +141,14 @@ export function wireAuth(
     routes: {
       oauthClientMetadata: () => stores.oauthClientMetadata,
       serviceDidDocument: () => stores.serviceIdentity?.document(),
-      signInServer: async (did: Did) => (await sessionStore.get(did))?.tokenSet.iss ?? null,
+      signInServer: async (did: Did) => {
+        const grant = await sessionStore.get(did).catch((error: unknown) => {
+          // Not read any more, and the member signs in again: no grant, as far as this answer goes.
+          if (error instanceof StoreError && error.code === "store.old_format") return undefined;
+          throw error;
+        });
+        return grant?.tokenSet.iss ?? null;
+      },
       sessions: {
         ...sessions,
         ...(sessionEnds ? endingChatDevices(sessions, sessionEnds) : {}),

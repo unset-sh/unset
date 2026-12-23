@@ -2,7 +2,7 @@
   "type": "diff",
   "version": "10",
   "dialect": "postgres",
-  "id": "fb704c92-2ccf-404a-95b6-9653108ca1f7",
+  "id": "cbbbf3e6-3beb-4275-af38-50d514d9a5d0",
   "prevIds": [
     "e138b493-998a-43b5-a6e7-2cf84feb08a6",
     "ff33d6b9-2d18-461f-8e01-5a1a51515b4b",
@@ -27,6 +27,60 @@
       "reads": [
         "n|sch|app"
       ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "group_grant",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.group_grant.jwe",
+        "n|col|app.group_grant.jwe",
+        "e|col|app.group_grant.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.group_grant",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_session",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.oauth_session.jwe",
+        "n|col|app.oauth_session.jwe",
+        "e|col|app.oauth_session.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_session",
+        "n|sch|app"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "oauth_state",
+        "jwe"
+      ],
+      "writes": [
+        "s|col|app.oauth_state.jwe",
+        "n|col|app.oauth_state.jwe",
+        "e|col|app.oauth_state.jwe"
+      ],
+      "reads": [
+        "n|tbl|app.oauth_state",
+        "n|sch|app"
+      ]
     }
   ],
   "deltas": [
@@ -37,6 +91,54 @@
         "name": "replaced_grant",
         "isRlsEnabled": false,
         "entityType": "tables"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "group_grant",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "oauth_session",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "oauth_state",
+        "name": "jwe",
+        "type": "types.jwe",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
       }
     },
     {
@@ -76,8 +178,8 @@
       "row": {
         "schema": "app",
         "table": "replaced_grant",
-        "name": "sealed",
-        "type": "types.sealed",
+        "name": "jwe",
+        "type": "types.jwe",
         "typeSchema": null,
         "notNull": true,
         "dimensions": 0,

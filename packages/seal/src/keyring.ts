@@ -1,5 +1,6 @@
 // The seal keyring: the key-encryption keys, by key id, and which one seals. Read once at boot from
 // the secret file SEAL_KEYRING_FILE, never from plain env; a malformed keyring refuses boot (ConfigError).
+import { createHash } from "node:crypto";
 import { inspect } from "node:util";
 import type { Field } from "@unset-sh/server-kit";
 
@@ -26,6 +27,16 @@ export class Keyring {
   /** The key for `kid`, or undefined when the keyring does not hold it. */
   key(kid: string): Buffer | undefined {
     return this.#keys.get(kid);
+  }
+
+  /**
+   * The same keys, each named by the start of its own hash, whatever the file calls it. A wrong key then has another
+   * name than the right one, so a value sealed under the right one reads as missing its key and never as damaged.
+   */
+  namedByKey(): Keyring {
+    const name = (key: Buffer) => createHash("sha256").update("unset key id\0").update(key).digest("hex").slice(0, 16);
+    const named = new Map([...this.#keys.values()].map((key) => [name(key), key]));
+    return new Keyring(name(this.#keys.get(this.active) as Buffer), named);
   }
 
   /** True when any key value is held by both keyrings, whatever its kid: two purposes must never share a key. */

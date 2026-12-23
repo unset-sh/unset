@@ -26,7 +26,7 @@ import {
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
-import { createSealer, type Sealer } from "@unset-sh/seal";
+import { createJweSealer, type JweSealer } from "@unset-sh/seal";
 import { oauthRedirectUri, type BackendConfig } from "../config.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
@@ -34,7 +34,7 @@ import { timedStep } from "../shared/log/steps.ts";
 /** Token restoration, sealing, refresh locks, network policy and the one identity resolver. */
 export async function createAtprotoRuntime(config: BackendConfig, pools: GrantPools, log: Logger) {
   const { pool, lockPool, signInLockPool } = pools;
-  const sealer = createSealer(config.SEAL_KEYRING);
+  const sealer = createJweSealer(config.SEAL_KEYRING.namedByKey());
   const guard = createNetGuard({
     internalHosts: config.INTERNAL_HOSTS,
     allowLoopback: false,
@@ -80,7 +80,7 @@ type MemberGrantsOptions = Pick<
   OAuthClientOptions,
   "redirectUri" | "signingKeyset" | "fetch" | "identityResolver" | "knownPds" | "log"
 > &
-  GrantPools & { readonly sealer: Sealer };
+  GrantPools & { readonly sealer: JweSealer };
 
 /** The members' OAuth grants over Postgres: their stores and locks, the client on them, and the calls that use them. */
 export async function createMemberGrants(options: MemberGrantsOptions) {

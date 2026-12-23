@@ -2,16 +2,17 @@
 // runs, so it takes no connection.
 import { describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 import { sealedContext } from "./sealed-columns.ts";
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const MARK = "s1.jwe.0.x.x.x";
 
 /** A stand-in for Bun.sql's tagged function: each query is lazy, and running one is counted. */
 function countingPool(rows: unknown[] = []) {
@@ -52,17 +53,20 @@ describe("oauth stores", () => {
   test("unknown_key_id_keeps_the_row_and_reads_as_unavailable", async () => {
     const other = parseKeyring(JSON.stringify({ active: "k2", keys: { k2: Buffer.alloc(32, 9).toString("base64") } }));
     if (other === undefined) throw new Error("test keyring did not parse");
-    const sealed = createSealer(other).sealJson({ verifier: "v" }, sealedContext("app.oauth_state.sealed", "state-1"));
-    const { pool, counts } = countingPool([{ sealed }]);
+    const jwe = await createJweSealer(other).sealJson(
+      { verifier: "v" },
+      sealedContext("app.oauth_state.jwe", "state-1"),
+    );
+    const { pool, counts } = countingPool([{ sealed: MARK, jwe }]);
     const state = createOAuthStateStore({ pool, sealer, log });
     await expect(state.get("state-1")).rejects.toMatchObject({ code: "store.unavailable" });
     expect(counts.ran).toBe(1); // the select only: no delete
 
-    const sessionSealed = createSealer(other).sealJson(
+    const sessionJwe = await createJweSealer(other).sealJson(
       { authMethod: { method: "none" } },
-      sealedContext("app.oauth_session.sealed", DID),
+      sealedContext("app.oauth_session.jwe", DID),
     );
-    const session = countingPool([{ sealed: sessionSealed }]);
+    const session = countingPool([{ sealed: MARK, jwe: sessionJwe }]);
     await expect(createOAuthSessionStore({ pool: session.pool, sealer, log }).get(DID)).rejects.toMatchObject({
       code: "store.unavailable",
     });
@@ -74,16 +78,16 @@ describe("oauth stores", () => {
     const wrong = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 9).toString("base64") } }));
     if (wrong === undefined) throw new Error("test keyring did not parse");
     const value = { authMethod: { method: "none" } };
-    const sealed = createSealer(wrong).sealJson(value, sealedContext("app.oauth_session.sealed", DID));
-    for (const stored of [sealed, "s1.k1.not-a-seal"]) {
-      const { pool, counts } = countingPool([{ sealed: stored }]);
+    const jwe = await createJweSealer(wrong).sealJson(value, sealedContext("app.oauth_session.jwe", DID));
+    for (const stored of [jwe, "not-a-token"]) {
+      const { pool, counts } = countingPool([{ sealed: MARK, jwe: stored }]);
       await expect(createOAuthSessionStore({ pool, sealer, log }).get(DID)).rejects.toMatchObject({
         code: "store.unavailable",
       });
       expect(counts.ran).toBe(1); // the select only: no delete
     }
     // The key corrected, the same row opens.
-    const { pool } = countingPool([{ sealed }]);
-    expect(await createOAuthSessionStore({ pool, sealer: createSealer(wrong), log }).get(DID)).toEqual(value);
+    const { pool } = countingPool([{ sealed: MARK, jwe }]);
+    expect(await createOAuthSessionStore({ pool, sealer: createJweSealer(wrong), log }).get(DID)).toEqual(value);
   });
 });

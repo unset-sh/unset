@@ -50,7 +50,7 @@ export function createGrantChecks(
         continue;
       }
       if (run.aborted) break;
-      if (outcome === "unavailable") waits.set(did, now() + WAIT_MS);
+      if (outcome === "unavailable" || outcome === "old_format") waits.set(did, now() + WAIT_MS);
       log.warn("session.grant_check", { reason: outcome });
     }
     return refused;

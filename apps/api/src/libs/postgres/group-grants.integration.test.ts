@@ -2,7 +2,7 @@
 // their row, and never read across members.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Logger } from "../../shared/log/index.ts";
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { createGroupGrantStores } from "./group-grants.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
@@ -21,7 +21,7 @@ beforeEach(() => postgres.empty(database));
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
-const sealer = createSealer(keyring);
+const sealer = createJweSealer(keyring);
 const log: Logger = { info: () => undefined, warn: () => undefined, error: () => undefined, logError: () => undefined };
 
 const GROUP = "did:plc:gggggggggggggggggggggggg";
@@ -44,7 +44,7 @@ describe("group grants", () => {
     expect(await grants.forMember(ALICE).get(GROUP)).toEqual(grant("alice-refreshed"));
     expect(await grants.forMember(BOB).get(GROUP)).toBeUndefined();
     expect(await grants.holdersOf(GROUP, 9)).toEqual([ALICE]);
-    expect(await postgres.sql(database, "SELECT sealed FROM app.group_grant")).not.toContain("alice-refreshed");
+    expect(await postgres.sql(database, "SELECT sealed, jwe FROM app.group_grant")).not.toContain("alice-refreshed");
 
     await grants.forMember(ALICE).del(GROUP);
     expect(await grants.holdersOf(GROUP, 9)).toEqual([]);
@@ -142,11 +142,28 @@ describe("group grants", () => {
       .set(GROUP, { authMethod: { method: "private_key_jwt", kid: "A" }, tokenSet: { access: "a" } });
     await postgres.sql(
       database,
-      `INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
-       SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
+      `INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
+       SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, jwe, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
     );
     await expect(grants.forMember(BOB).get(GROUP)).rejects.toMatchObject({ code: "store.unavailable" });
   });
+
+  test("a grant an earlier release stored is not read, stays, and is left out of what an erasure revokes", async () => {
+    const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
+    await postgres.sql(
+      database,
+      `INSERT INTO app.group_grant (key, group_did, member_did, sealed, client_kid, updated_at)
+         VALUES ('${GROUP} ${ALICE}', '${GROUP}', '${ALICE}', 's1.k1.x', 'A', now())`,
+    );
+    await expect(grants.forMember(ALICE).get(GROUP)).rejects.toMatchObject({ code: "store.old_format" });
+    expect(await grants.holdersOf(GROUP, 9)).toEqual([ALICE]);
+    const erasure = await postgres.sql(
+      database,
+      `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${ALICE}', now()) RETURNING since::text`,
+    );
+    expect((await grants.toEnd(ALICE, erasure)).groups).toEqual([]);
+  });
+
   test("lists each group once, newest first grant first, up to the limit", async () => {
     const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     const OLD = "did:plc:oooooooooooooooooooooooo";

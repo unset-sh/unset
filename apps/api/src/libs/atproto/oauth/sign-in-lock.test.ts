@@ -28,9 +28,14 @@ function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
     versionOf: (value: string) => value,
     keyOf: (value: string) => value,
     current: async (did: string) => rows.get(did),
-    setOver: async (did: string, old: string | undefined, value: string) => {
+    replaceable: async (did: string) => {
+      log.push("get");
+      const value = rows.get(did);
+      return value === undefined ? undefined : { version: value, value };
+    },
+    setOver: async (did: string, old: { version: string } | undefined, value: string) => {
       if (options.failSet) throw new Error("write timed out");
-      if (rows.get(did) !== old) throw new Error("superseded");
+      if (rows.get(did) !== old?.version) throw new Error("superseded");
       log.push(`set ${value}`);
       rows.set(did, value);
     },

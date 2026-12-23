@@ -1,5 +1,5 @@
 // An API process's grants for one member, for member-grants.integration.test.ts and the process it starts.
-import { createSealer, parseKeyring } from "@unset-sh/seal";
+import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import type { Identity } from "../libs/atproto/identity.ts";
 import {
   identity as homeIdentity,
@@ -18,7 +18,7 @@ export function sealerWith(kid: string, fill: number) {
     JSON.stringify({ active: kid, keys: { [kid]: Buffer.alloc(32, fill).toString("base64") } }),
   );
   if (keyring === undefined) throw new Error("test keyring did not parse");
-  return createSealer(keyring);
+  return createJweSealer(keyring);
 }
 export const sealer = sealerWith("k1", 7);
 

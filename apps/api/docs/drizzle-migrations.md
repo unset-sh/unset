@@ -58,7 +58,7 @@ database or its applied history.
 `schema-catalog.integration.test.ts` does compare them with a database: it migrates a disposable one and checks each
 table's columns (type, `NOT NULL`, whether a default exists), primary key, unique constraints, indexes, foreign keys
 and check names against the Drizzle schemas, in both directions. The hand-written migrations (0003 to 0008) are the
-source of truth for the auth tables and the `types.did`/`types.sealed` domains. The migration `align_schema_snapshot`
+source of truth for the auth tables and the `types.did`/`types.sealed` domains, and `sign_in_jwe` for `types.jwe`. The migration `align_schema_snapshot`
 changes no table; it only moves the snapshot baseline to the corrected schemas, so its SQL is `SELECT 1`. Do not
 copy that pattern for a real change.
 
