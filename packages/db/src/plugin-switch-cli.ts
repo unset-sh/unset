@@ -68,12 +68,12 @@ export function readChange(args: readonly string[]): PluginSwitchChange | null {
 const APPROVED_LIST = join(import.meta.dir, "../../plugins/approved.json");
 
 /** Whether the list names exactly this author's plugin with this package; false when there is no list to read. */
-function isListed(author: string, plugin: string, approved: string): boolean {
+function isListed(list: string, author: string, plugin: string, approved: string): boolean {
   try {
-    const list: unknown = JSON.parse(readFileSync(APPROVED_LIST, "utf8"));
+    const entries: unknown = JSON.parse(readFileSync(list, "utf8"));
     return (
-      Array.isArray(list) &&
-      list.some(
+      Array.isArray(entries) &&
+      entries.some(
         (entry: Record<string, unknown> | null) =>
           entry?.author === author && entry?.name === plugin && entry?.hash === approved,
       )
@@ -84,31 +84,41 @@ function isListed(author: string, plugin: string, approved: string): boolean {
   }
 }
 
-if (import.meta.main) {
-  const change = readChange(process.argv.slice(2));
-  if (change === null) {
-    process.stderr.write(USAGE);
-    process.exit(2);
-  }
-  if (change.package !== null && !isListed(change.author, change.plugin, change.package)) {
-    process.stderr.write(
-      "plugin-switch: not approved, nothing was changed; this image's packages/plugins/approved.json has no such author, plugin and package id\n",
-    );
-    process.exit(1);
-  }
-  const client = await connect(connectionOf(bootOrExit(migrateConfig)), "plugin-switch");
-  if (client === null) {
-    process.stderr.write("plugin-switch: not switched; the database cannot be reached\n");
-    process.exit(1);
-  }
+/** How the command ended: its exit code and the line it says, an error's on stderr. */
+export type SwitchEnd = { readonly exit: 0 | 1 | 2; readonly says: string };
+
+/**
+ * Does what the command line asks for. `database` is opened only for a change that may be made, and answers null when it
+ * cannot be reached; `list` is the approved list to go by.
+ */
+export async function runSwitch(
+  args: readonly string[],
+  database: () => Promise<SQL | null>,
+  list = APPROVED_LIST,
+): Promise<SwitchEnd> {
+  const change = readChange(args);
+  if (change === null) return { exit: 2, says: USAGE };
+  if (change.package !== null && !isListed(list, change.author, change.plugin, change.package))
+    return {
+      exit: 1,
+      says: "plugin-switch: not approved, nothing was changed; this image's packages/plugins/approved.json has no such author, plugin and package id\n",
+    };
+  const client = await database();
+  if (client === null) return { exit: 1, says: "plugin-switch: not switched; the database cannot be reached\n" };
   const state = change.package === null ? "off" : "on";
   try {
     const made = await switchPlugin(client, change);
-    process.stdout.write(made === null ? `already ${state}\n` : `${state}, change ${made}\n`);
+    return { exit: 0, says: made === null ? `already ${state}\n` : `${state}, change ${made}\n` };
   } catch {
-    process.stderr.write("plugin-switch: not switched; check the names, then run it again\n");
-    process.exitCode = 1;
+    return { exit: 1, says: "plugin-switch: not switched; check the names, then run it again\n" };
   } finally {
     await client.close();
   }
+}
+
+if (import.meta.main) {
+  const database = () => connect(connectionOf(bootOrExit(migrateConfig)), "plugin-switch");
+  const { exit, says } = await runSwitch(process.argv.slice(2), database);
+  (exit === 0 ? process.stdout : process.stderr).write(says);
+  process.exitCode = exit;
 }

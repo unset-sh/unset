@@ -1,11 +1,11 @@
 // Approving a plugin's package and switching it off for everyone (plugin-switch-cli.ts) against real Postgres: each change is a row
 // that names who and why, two at once never lose one, and the API's role can read them and nothing more.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SQL } from "bun";
-import { type PluginSwitchChange, readChange, switchPlugin } from "./plugin-switch-cli.ts";
+import { type PluginSwitchChange, readChange, runSwitch, switchPlugin } from "./plugin-switch-cli.ts";
 import { adminConnection, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const AUTHOR = "did:web:unset.sh";
@@ -112,56 +112,84 @@ const HELLO = (JSON.parse(readFileSync(LIST, "utf8")) as { author: string; name:
   ({ name }) => name === "hello",
 ) ?? { author: "", name: "", hash: "" };
 
-test("the command switches with the migrator's credentials, and says how it ended", async () => {
+const WHY = ["--by", "an operator", "--reason", "it answers wrongly"];
+/** The command in this process, on its own connection; `list` in place of the image's. */
+const ends = async (args: readonly string[], list?: string) => {
+  const { exit, says } = await runSwitch(args, () => Promise.resolve(adminConnection(database)), list);
+  return `${exit} ${says.trim()}`;
+};
+
+test("only a package in the image's list, under its author and name, can be approved", async () => {
+  expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY])).toBe("0 on, change 1");
+  expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY])).toBe("0 already on");
+  for (const [author, plugin, approved] of [
+    [HELLO.author, "hello", PACKAGE],
+    ["did:web:other.example", "hello", HELLO.hash],
+    [HELLO.author, "command", HELLO.hash],
+  ] as const)
+    expect(await ends(["on", author, plugin, approved, ...WHY])).toStartWith("1 plugin-switch: not approved");
+  expect(await rows("hello")).toMatchObject([{ change: 1, package: HELLO.hash }]);
+  expect(await rows("command")).toEqual([]);
+});
+
+test("without a list that can be read nothing is approved, and a plugin can still be switched off", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
+  writeFileSync(join(folder, "broken.json"), "[");
+  writeFileSync(join(folder, "none.json"), "{}");
+  try {
+    for (const list of ["missing.json", "broken.json", "none.json"].map((name) => join(folder, name))) {
+      expect(await ends(["on", HELLO.author, "hello", HELLO.hash, ...WHY], list)).toStartWith(
+        "1 plugin-switch: not approved",
+      );
+      expect(await ends(["off", AUTHOR, "unlisted", ...WHY], list)).toStartWith("0 ");
+    }
+    expect(await rows("unlisted")).toMatchObject([{ change: 1, off: true }]);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+test("a change the table refuses, or a database that is away, is said to have failed", async () => {
+  expect(await ends(["off", "not a did", "refused", ...WHY])).toStartWith("1 plugin-switch: not switched; check");
+  expect(await runSwitch(["off", AUTHOR, "away", ...WHY], () => Promise.resolve(null))).toEqual({
+    exit: 1,
+    says: "plugin-switch: not switched; the database cannot be reached\n",
+  });
+});
+
+test("the command itself runs with the migrator's credentials, and exits by how it ended", async () => {
   const folder = mkdtempSync(join(tmpdir(), "unset-switch-"));
   writeFileSync(join(folder, "password"), postgres.migratorPassword);
-  const runIn = async (source: string, ...args: string[]) => {
-    const child = Bun.spawn([process.execPath, "--no-env-file", join(source, "plugin-switch-cli.ts"), ...args], {
-      env: {
-        UNSET_ENV: "test",
-        UNSET_COMMIT: "0".repeat(40),
-        PG_HOST: postgres.host,
-        PG_PORT: String(postgres.port),
-        PG_DATABASE: database,
-        PG_USER: "migrator",
-        PG_PASSWORD_FILE: join(folder, "password"),
-        PG_SSLMODE: "disable",
+  const run = async (...args: string[]) => {
+    const child = Bun.spawn(
+      [process.execPath, "--no-env-file", join(import.meta.dir, "plugin-switch-cli.ts"), ...args],
+      {
+        env: {
+          UNSET_ENV: "test",
+          UNSET_COMMIT: "0".repeat(40),
+          PG_HOST: postgres.host,
+          PG_PORT: String(postgres.port),
+          PG_DATABASE: database,
+          PG_USER: "migrator",
+          PG_PASSWORD_FILE: join(folder, "password"),
+          PG_SSLMODE: "disable",
+        },
+        stdout: "pipe",
+        stderr: "pipe",
       },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
-    const said = (await new Response(child.stdout).text()) + (await new Response(child.stderr).text());
-    return `${await child.exited} ${said.trim()}`;
-  };
-  const run = (...args: string[]) => runIn(import.meta.dir, ...args);
-  const why = ["--by", "an operator", "--reason", "it answers wrongly"];
-  try {
-    expect(await run("off", AUTHOR, "command")).toStartWith("2 usage:");
-    expect(await run("off", AUTHOR, "command", ...why)).toBe("0 off, change 1");
-    expect(await run("off", AUTHOR, "command", ...why)).toBe("0 already off");
-    expect(await run("on", AUTHOR, "command", ...why)).toStartWith("2 usage:");
-    expect(await run("on", HELLO.author, "hello", HELLO.hash, ...why)).toBe("0 on, change 1");
-    // A package the image does not hold, under another author or name too, changes nothing.
-    for (const [author, plugin, approved] of [
-      [HELLO.author, "hello", PACKAGE],
-      ["did:web:other.example", "hello", HELLO.hash],
-      [HELLO.author, "command", HELLO.hash],
-    ] as const)
-      expect(await run("on", author, plugin, approved, ...why)).toStartWith("1 plugin-switch: not approved");
-    expect(await rows("hello")).toMatchObject([{ change: 1, package: HELLO.hash }]);
-    expect(await rows("command")).toHaveLength(1);
-    // Without a list nothing can be approved, and a plugin can still be switched off.
-    const source = join(folder, "packages/db/src");
-    cpSync(import.meta.dir, source, { recursive: true });
-    symlinkSync(join(import.meta.dir, "../node_modules"), join(folder, "packages/db/node_modules"));
-    expect(await runIn(source, "on", HELLO.author, "hello", HELLO.hash, ...why)).toStartWith(
-      "1 plugin-switch: not approved",
     );
-    expect(await runIn(source, "off", HELLO.author, "hello", ...why)).toBe("0 off, change 2");
-    expect(await run("off", "not a did", "command", ...why)).toStartWith("1 plugin-switch: not switched");
-    expect(
-      await postgres.sql(database, "SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = 'command'"),
-    ).toBe("migrator");
+    const [out, err] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    return { exit: await child.exited, out: out.trim(), err: err.trim() };
+  };
+  try {
+    const unclear = await run("off", AUTHOR, "itself");
+    expect(unclear).toMatchObject({ exit: 2, out: "" });
+    expect(unclear.err).toStartWith("usage:");
+    expect(await run("on", AUTHOR, "itself", PACKAGE, ...WHY)).toMatchObject({ exit: 1, out: "" });
+    expect(await run("off", AUTHOR, "itself", ...WHY)).toEqual({ exit: 0, out: "off, change 1", err: "" });
+    expect(await postgres.sql(database, "SELECT DISTINCT db_user FROM app.plugin_switch WHERE plugin = 'itself'")).toBe(
+      "migrator",
+    );
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
