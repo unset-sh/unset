@@ -214,8 +214,9 @@ it, nothing is requested from that site.
   (`apps/api/src/modules/plugins/consents.ts`). An operation the plugin stopped asking for leaves the consent, so a later
   version that asks again is given it only by the member. A plugin that is no longer approved is marked: when it comes
   back it is off until the member adds it again, and what it stored is kept for it. While a package cannot be read
-  nothing is marked. After a restored backup every installation is marked the same way
-  (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since.
+  nothing is marked. After a restored backup every installation is marked the same way and every plugin is switched
+  off for everyone (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since,
+  or an approval withdrawn since. An operator approves each plugin again before anyone can use it.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the
@@ -266,6 +267,10 @@ has no password (`pg_plugin_operator_password` is not given to the migration), `
   together in that file of the image it runs in, so run it from the image whose plugin you approve.
 - `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
   off everywhere, whatever its package. It needs no list.
+
+These commands are the only way to add such a row. The check against the list is the command's, not the database's: do
+not write rows by hand with that login. A row for an id in no image's list lets nothing run with `PLUGIN_SOURCE=bundle`,
+since the API offers only the packages in its own image.
 
 Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
 login can only read them. The last row counts. Every API process compares the package in its own image with the approved id

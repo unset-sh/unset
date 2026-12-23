@@ -3,7 +3,7 @@
 // switch and the command that writes it are the real ones.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { adminConnection } from "@unset-sh/db/test-database";
-import { askAllAgain } from "@unset-sh/db/plugin-restore";
+import { holdPlugins } from "@unset-sh/db/plugin-restore";
 import { switchPlugin } from "@unset-sh/db/plugin-switch";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
@@ -317,16 +317,31 @@ test("while the switch cannot be read a call is unavailable and nothing is writt
   }
 });
 
-test("after a restore every plugin stays off until its member accepts it again", async () => {
-  await install(ALICE);
-  const { plugins } = process(0);
-  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
-  expect(await askAllAgain(operator)).toBe(1);
-  expect(await askAllAgain(operator)).toBe(0);
-  expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
-  expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, false)).toMatchObject({ reason: "unconfirmed" });
-  expect(await plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, true)).toEqual({ ok: true });
-  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+describe("after a restore", () => {
+  test("no plugin runs until an operator approves it and its member accepts it, and doing it twice changes nothing", async () => {
+    const approvalRequired = true;
+    await install(ALICE);
+    await turn(false);
+    await turn(true, "did:web:someone.else");
+    const { plugins } = process(0, { approvalRequired });
+    const accept = (confirmed: boolean) => plugins.install(asUser(ALICE), "notes", [READ], AUTHOR, confirmed);
+    expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+    expect(await holdPlugins(operator)).toEqual({ plugins: 1, installations: 1 });
+    expect(await holdPlugins(operator)).toEqual({ plugins: 0, installations: 0 });
+    expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
+    expect(await accept(true)).toMatchObject({ reason: "switched_off" });
+    await turn(false);
+    expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
+    expect(await accept(false)).toMatchObject({ reason: "unconfirmed" });
+    expect(await accept(true)).toEqual({ ok: true });
+    expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+  });
+
+  test("a plugin that ran without ever being approved is off as well, while it comes from the package store", async () => {
+    await install(ALICE);
+    expect(await holdPlugins(operator)).toEqual({ plugins: 1, installations: 1 });
+    expect((await process(0).plugins.list(ALICE)).offered[0]?.switchedOff).toBe(true);
+  });
 });
 
 describe("a consent that lapses while its member saves the same permissions", () => {
