@@ -204,7 +204,7 @@ jobs:
         if: always()
         run: docker compose -p unset-communities down -v
 
-  # What a member closes, ends or deletes, and what a sign-in may do, on the PDS unset runs (its public image, by the
+  # What a member closes, ends or deletes, what a sign-in may do, and what one visit reads, on the PDS unset runs (its public image, by the
   # digest in deploy/services/atproto/compose.yaml). Each check is a step, so the run names the one that failed.
   members:
     runs-on: ubuntu-24.04
@@ -269,6 +269,14 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: local-only
         run: bun run check:audiences
+      - name: How often one visit asks a PDS and Postgres
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:page-reads
       - name: Stop Postgres and remove its volumes
         if: always()
         run: docker compose -p unset-members down -v

@@ -166,7 +166,8 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
   return {
     of: (did) => Promise.resolve(holding(did)),
     between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
-    begin: ({ actions, records = {}, ...ask }) => {
+    begin: ({ actions, records = {}, since, ...ask }) => {
+      if (since !== undefined && since !== versionsOf(ask.actor, ask.other)) return Promise.resolve(null);
       for (const [key, each] of admissions)
         for (const action of actions) {
           const { own, theirs } = GIVES_UP[action];
@@ -188,7 +189,7 @@ export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
       versions.set(ask.actor, crypto.randomUUID());
       ahead.add(ask.actor);
       const finished = () => Promise.resolve(void ahead.delete(ask.actor));
-      return Promise.resolve({ ended, kept: true, finished });
+      return Promise.resolve({ ended, kept: true, since: versionsOf(ask.actor, ask.other), finished });
     },
     versions: (one, other) => Promise.resolve(versionsOf(one, other)),
     admitting: ({ since, ...ask }) => {

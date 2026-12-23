@@ -218,6 +218,21 @@ describe.each(installing)("apps/%s/Dockerfile's frozen install", (app) => {
   });
 });
 
+/** Every test, check run by hand, fake and helper of theirs, by the names they follow. */
+const testFiles = ["apps", "packages"]
+  .flatMap((folder) => [...new Bun.Glob(`${folder}/*/src/**/*.ts`).scanSync({ cwd: ROOT, dot: true })])
+  .filter((path) => /\.(test|check|fake)\.ts$|\/(test|fake)-[^/]*\.ts$/.test(path));
+
+test.each(installing)("%s's build context holds no test, check or fake", (app) => {
+  const ignore = readFileSync(join(ROOT, "apps", app, "Dockerfile.dockerignore"), "utf8")
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "" && !line.startsWith("#"));
+  expect(testFiles).toContain("packages/server-kit/src/test-net.ts");
+  expect(testFiles.filter((path) => inContext(ignore, path))).toEqual([]);
+  expect(inContext(ignore, "packages/server-kit/src/load.ts")).toBe(true);
+});
+
 /** Every file or folder brand's build reads (packages/brand/scripts/build.mjs): its sources, and each hashed input. */
 const brandInputs = (() => {
   const brand = join(ROOT, "packages", "brand");

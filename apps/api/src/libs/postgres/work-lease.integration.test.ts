@@ -10,6 +10,7 @@ import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 import { type Said, startReplica } from "./test-lease-process.ts";
 import { type Lease, LeaseError, sweepLeases, withLease } from "./work-lease.ts";
+import { silent } from "./test-log.ts";
 
 const PAGE = LockNamespace.pageAudience;
 /** The API's pool on staging (deploy/environments/staging, PG_POOL_MAX). */
@@ -43,7 +44,13 @@ function logInto(lines: Line[]): Logger {
 /** This process as one more replica, with `max` connections, reaching Postgres through `port` if one is given. */
 function replica({ max = 2, port = connection.port }: { max?: number; port?: number } = {}) {
   const logged: Line[] = [];
-  const pool = createPool({ connection: { ...connection, port }, service: "test", max, connectTimeoutS: 5 });
+  const pool = createPool({
+    connection: { ...connection, port },
+    service: "test",
+    max,
+    connectTimeoutS: 5,
+    log: silent,
+  });
   open.push(pool);
   return { pool, log: logInto(logged), logged };
 }

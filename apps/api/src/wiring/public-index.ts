@@ -25,7 +25,7 @@ export function wirePublicIndex(
   };
   // Of the role's ten connections each copy of the API takes two, and a third to read the channel.
   const poolOf = (max: number) =>
-    createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
+    createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
   const pool = poolOf(2);
   const comparison = wireIndexComparison(
     {

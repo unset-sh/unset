@@ -8,6 +8,7 @@ import { LockError, LockNamespace, type LockPool, withAdvisoryLock } from "./loc
 import { MIGRATE_LOCK_ID } from "@unset-sh/db/migrate";
 import { createPool, type Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { silent } from "./test-log.ts";
 
 let postgres: TestPostgres;
 let database: string;
@@ -427,6 +428,7 @@ describe("advisory lock", () => {
       service: "test",
       max: 1,
       connectTimeoutS: 5,
+      log: silent,
     });
     let told = 0;
     try {
