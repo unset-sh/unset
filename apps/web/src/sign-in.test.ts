@@ -1209,11 +1209,20 @@ describe("signing in", () => {
     }
   });
 
-  test("a_callback_in_a_browser_that_started_no_sign_in_never_reaches_backend", async () => {
-    const answer = await new Browser().call("/auth/callback?code=c&state=s");
-    expect(answer.headers.location).toBe("/login?error=login.state_mismatch");
-    expect(state.calls).toEqual([]);
-  });
+  // Backend ends the sign-in it answers, so the address of this page finishes nothing in the browser that started it.
+  test.each([null, "not a nonce"])(
+    "a_callback_in_a_browser_without_a_nonce_reaches_backend_as_one: %s",
+    async (held) => {
+      const browser = new Browser();
+      if (held !== null) browser.jar.set("__Host-oauth_nonce", held);
+      const answer = await browser.call("/auth/callback?code=c&state=s");
+      expect(answer.headers.location).toBe("/login?error=login.state_mismatch");
+      expect(browser.jar.has("__Host-sid")).toBe(false);
+      const asked = state.calls.find((call) => call.path === "/auth/sign-in/atproto/callback");
+      expect(asked?.body).toMatchObject({ query: "code=c&state=s" });
+      expect(asked?.body).not.toHaveProperty("nonce");
+    },
+  );
 
   test("a_callback_with_another_browser's_nonce_is_refused_and_this_browser's_nonce_stays", async () => {
     const browser = new Browser();
@@ -1406,13 +1415,13 @@ describe("the profile", () => {
     state.sessionDid = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
   });
 
-  test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
+  test("a_visitor_goes_to_sign_in_and_so_does_a_stale_cookie_which_stays", async () => {
     expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
     stale.jar.set("__Host-sid", `${"g".repeat(32)}.${"s".repeat(43)}=`);
     const answer = await stale.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    expect(cookieLine(answer, "__Host-sid")).toContain("max-age=0");
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
   test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
@@ -1469,7 +1478,13 @@ describe("the profile", () => {
     state.tokens.clear();
     const answer = await browser.call("/settings/profile");
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
-    expect(browser.jar.has("__Host-sid")).toBe(false);
+    // The cookie it leaves is no way in and in nobody's way: the next sign-in takes its place.
+    const old = browser.jar.get("__Host-sid");
+    expect((await browser.call("/login")).body).toContain('name="handle"');
+    await browser.call("/login", { form: { handle: "alice.example.com" } });
+    await browser.call("/auth/callback?code=c&state=s");
+    expect(browser.jar.get("__Host-sid")).not.toBe(old);
+    expect((await browser.call("/settings/profile")).status).toBe(200);
   });
 
   test.each([500, 503] as const)(
@@ -2148,8 +2163,14 @@ describe("the app shell", () => {
 describe("signing out", () => {
   test("ends_this_browser's_session_only", async () => {
     const [here, there] = [await signedIn(), await signedIn()];
+    // The page, the agent and the chat hop a sign-in was on its way to: not the next member's.
+    const waiting = ["__Host-login_next", "__Host-agent_request", "__Host-chat_return"];
+    here.jar.set("__Host-login_next", "/me/bookmarks");
+    here.jar.set("__Host-agent_request", "agent");
+    here.jar.set("__Host-chat_return", "c".repeat(43));
     const answer = await here.call("/logout", { form: {} });
     expect(answer.status).toBe(303);
+    expect(waiting.filter((name) => here.jar.has(name))).toEqual([]);
     expect(answer.headers.location).toBe("/signed-out");
     expect(answer.headers["clear-site-data"]).toBe('"cache", "storage"');
     expect(here.jar.has("__Host-sid")).toBe(false);
@@ -2454,7 +2475,7 @@ describe("appearance POST responses", () => {
     const page = readPage(answer.body, `${ORIGIN}/`);
     expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
     expect(page.leadsTo("Go to your home")).toBeUndefined();
-    expect(browser.jar.has("__Host-sid")).toBe(false);
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {
@@ -2693,13 +2714,13 @@ describe("a window opened for one member, after another signed in", () => {
     ]);
   });
 
-  test("a tab that asks and hears that nobody is signed in leaves the cookie to the next page read", async () => {
+  test("a tab that asks and hears that nobody is signed in leaves the cookie, and so does the next page read", async () => {
     const browser = await signedIn();
     // Its answer can arrive after another tab has signed in, whose cookie has the same name.
     state.tokens.clear();
     const answer = await browser.call("/session", { headers: { [OPENED_FOR_HEADER]: DID } });
     expect([answer.status, setCookies(answer)]).toEqual([401, []]);
-    expect(setCookies(await browser.call("/home")).join()).toMatch(/__Host-sid=;.*max-age=0/i);
+    expect(setCookies(await browser.call("/home")).join()).not.toContain("__Host-sid");
   });
 
   test("asks whether its member is still signed in: yes, somebody else is, or nobody", async () => {

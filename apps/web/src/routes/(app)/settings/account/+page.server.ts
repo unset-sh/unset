@@ -10,7 +10,7 @@ import type { Trust } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
 import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
-import { dropCookie } from "#lib/server/sign-in/cookies.ts";
+import { dropSignedIn } from "#lib/server/sign-in/cookies.ts";
 import type { Member } from "#lib/server/sign-in/session.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
@@ -116,9 +116,7 @@ export const actions = {
     services().log.info("auth.account_deleted", {});
     // As at sign-out: the browser clears this origin's storage and cache too (Clear-Site-Data).
     setHeaders({ "clear-site-data": '"cache", "storage"' });
-    dropCookie(cookies, "session");
-    dropCookie(cookies, "nonce");
-    dropCookie(cookies, "target");
+    dropSignedIn(cookies);
     redirect(303, `${deleted.finished ? DELETED_PATH : DELETING_PATH}${deleted.recordsLeft ? "&records=left" : ""}`);
   },
 } satisfies Actions;

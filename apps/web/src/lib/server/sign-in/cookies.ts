@@ -81,12 +81,14 @@ export function dropCookie(cookies: Cookies, cookie: BrowserCookie): void {
   cookies.delete(COOKIES[cookie].name, attributes(cookie));
 }
 
-/** The `Set-Cookie` line that sets the session cookie until `expires`, or removes it, for an answer SvelteKit adds no cookies to. */
-export const sessionCookieLine = (cookies: Cookies, session: { token: string; expires: Date } | null): string =>
-  cookies.serialize(COOKIES.session.name, session?.token ?? "", {
-    ...attributes("session"),
-    ...(session === null ? { maxAge: 0 } : { expires: session.expires }),
-  });
+/** Removes all this browser keeps of its member and of a sign-in on its way, so the next member starts with none of it. */
+export function dropSignedIn(cookies: Cookies): void {
+  for (const cookie of ["session", "nonce", "target", "next", "agent", "chat"] as const) dropCookie(cookies, cookie);
+}
+
+/** The `Set-Cookie` line that sets the session cookie until `expires`, for an answer SvelteKit adds no cookies to. */
+export const sessionCookieLine = (cookies: Cookies, { token, expires }: { token: string; expires: Date }): string =>
+  cookies.serialize(COOKIES.session.name, token, { ...attributes("session"), expires });
 
 /** The value of `cookie`, URI-decoded, when exactly one is sent and it has the cookie's shape, else null. */
 export function cookieValue(header: string | null, cookie: BrowserCookie): string | null {
