@@ -21,7 +21,7 @@ const page = { $type: PAGE_COLLECTION, cards: [{ uri: NOTE }] };
 const note = (text: string) => ({ $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text } });
 
 /** `ungranted`: the methods the member's sign-in holds no rpc scope for, which their PDS will not sign. */
-function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly string[] = []) {
+function tabs(host: (query: URLSearchParams) => Response | Promise<Response>, ungranted: readonly string[] = []) {
   const asked: { auth: string | null; query: URLSearchParams }[] = [];
   const signed: string[] = [];
   const pdsCall = (async (_ctx, did, op) => {
@@ -115,6 +115,28 @@ describe("a community's tabs", () => {
       ok: false,
       failure: "host_unreachable",
     });
+  });
+
+  test("the page and the cards are asked for side by side, and neither is shown without the other", async () => {
+    const both = Promise.withResolvers<void>();
+    const answers = (failing?: string) => async (query: URLSearchParams) => {
+      const collection = query.get("collection");
+      if (collection === CARD_COLLECTION) both.resolve();
+      // The page is answered only once the cards are asked for too.
+      else await both.promise;
+      if (collection === failing) return new Response("", { status: 503 });
+      const [rkey, value] = collection === PAGE_COLLECTION ? ["self", page] : ["3jzfcijpj2z2a", note("Welcome.")];
+      return Response.json({ records: [inSpace("public", GROUP, collection ?? "", rkey as string, value)] });
+    };
+    expect(await tabs(answers()).read(GROUP, { tab: "public" })).toMatchObject({
+      ok: true,
+      value: [{ text: "Welcome." }],
+    });
+    for (const failing of [PAGE_COLLECTION, CARD_COLLECTION])
+      expect(await tabs(answers(failing)).read(GROUP, { tab: "public" })).toEqual({
+        ok: false,
+        failure: "host_unreachable",
+      });
   });
 
   test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {

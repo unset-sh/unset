@@ -104,8 +104,7 @@ export async function readTab(
     return "done" as const;
   };
   try {
-    for (const collection of collections) {
-      const listed = await list(collection);
+    for (const listed of await Promise.all(collections.map(list))) {
       if (listed === "empty") return { ok: true, exists: false, records: new Map() };
       if (listed !== "done") return { ok: false, failure: listed };
     }
