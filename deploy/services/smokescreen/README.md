@@ -50,5 +50,7 @@ python3 -c "import urllib.request as u; o=u.build_opener(u.ProxyHandler({'https'
 python3 -c "import urllib.request as u; o=u.build_opener(u.ProxyHandler({'http':'http://smokescreen:4750'})); o.open('http://169.254.169.254/', timeout=5)"   # 407
 ```
 
-On Kubernetes the same limit is two NetworkPolicies: SearXNG may reach only Smokescreen and DNS; Smokescreen may reach
-`0.0.0.0/0` except the private ranges.
+On Kubernetes ([manifest](kubernetes.yaml)) the same limit is two rules in the
+[K3s staging's network.yaml](../../environments/k3s-staging/app/network.yaml): SearXNG may reach only Smokescreen and DNS;
+Smokescreen may reach ports 80 and 443 of `0.0.0.0/0` except the private and reserved ranges. `network-test.sh` there
+makes these checks. Tap has no instance on K3s: its rule lets it reach nothing outside.

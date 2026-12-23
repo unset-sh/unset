@@ -1,7 +1,8 @@
 // The K3s environment's manifests (deploy/environments/k3s-staging) keep Compose's hardening and networks. They are
 // read as files, because CI has no kubectl to render them; the app namespace's `restricted` policy and network-test.sh
 // check the running pods.
-import { expect, test } from "bun:test";
+import { BlockList } from "node:net";
+import { describe, expect, test } from "bun:test";
 import { Glob, YAML } from "bun";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -21,7 +22,7 @@ type Pod = {
 };
 type Manifest = {
   kind: string;
-  metadata: { name: string };
+  metadata: { name: string; namespace?: string };
   spec: {
     replicas?: number;
     ingress?: Rule[];
@@ -88,8 +89,9 @@ test("the databases' pods can send no ping, and keep what the operator would set
   const clusters = [
     ...(await read("deploy/services/postgres/kubernetes.yaml")),
     ...(await read("deploy/services/atproto/kubernetes.yaml")),
+    ...(await read("deploy/services/ozone/kubernetes.yaml")),
   ].filter(({ kind }) => kind === "Cluster");
-  expect(clusters).toHaveLength(2);
+  expect(clusters).toHaveLength(3);
   for (const { spec } of clusters)
     expect(spec).toMatchObject({ podSecurityContext: { runAsNonRoot: true, fsGroup: 26, sysctls: noPing } });
 });
@@ -119,13 +121,40 @@ test("the network is closed unless a rule opens it, and no rule opens it to ever
   for (const { metadata, spec } of policies) {
     // The databases' instance managers call the Kubernetes API, whose address is each node's own.
     const open = (spec.egress ?? []).filter(({ to }) => to === undefined).flatMap(({ ports }) => ports ?? []);
-    const allowed = ["postgres", "plc-db"].includes(metadata.name) ? [{ port: 6443 }] : [];
+    const allowed = ["postgres", "plc-db", "ozone-db"].includes(metadata.name) ? [{ port: 6443 }] : [];
     expect(open, metadata.name).toEqual(allowed);
     expect(
       (spec.ingress ?? []).every(({ from }) => from !== undefined),
       metadata.name,
     ).toBe(true);
   }
+});
+
+test("the way to the internet waits for its day, and opens no private address", async () => {
+  const [rule, ...others] = await read("deploy/environments/k3s-staging/public-egress.yaml");
+  expect(others).toEqual([]);
+  // Applied by hand only: no phase, no list of resources and no script names it but the one that tests it.
+  expect(rule?.metadata).toEqual({ name: "public-egress", namespace: "unset" });
+  const scripts = [...new Glob("deploy/environments/k3s-staging/{*.sh,app/*.yaml,edge/*.yaml}").scanSync(root)];
+  for (const path of scripts)
+    expect(await Bun.file(root + path).text(), path).not.toMatch(/apply.*public-egress|- .*public-egress\.yaml/);
+  const [way, ...more] = rule?.spec.egress ?? [];
+  expect(more).toEqual([]);
+  expect(way?.ports).toEqual([{ port: 443 }]);
+  const [to] = way?.to as { ipBlock: { cidr: string; except: string[] } }[];
+  const closed = new BlockList();
+  for (const range of to?.ipBlock.except ?? []) {
+    const [net = "", bits] = range.split("/");
+    closed.addSubnet(net, Number(bits));
+  }
+  // The edges of each range a home network, the cluster (10.42 and 10.43) or a cloud's metadata can have.
+  for (const address of [
+    ...["10.0.0.0", "10.42.0.1", "10.43.0.1", "10.255.255.255", "172.16.0.0", "172.31.255.255", "192.168.0.0"],
+    ...["192.168.255.255", "100.64.0.0", "100.127.255.255", "169.254.169.254", "127.0.0.1", "0.0.0.0", "224.0.0.1"],
+  ])
+    expect(closed.check(address), address).toBe(true);
+  for (const address of ["1.1.1.1", "172.15.255.255", "172.32.0.0", "100.63.255.255", "192.167.255.255"])
+    expect(closed.check(address), address).toBe(false);
 });
 
 test("while OpenFGA leaves, only the API reaches it and only it is let into Postgres beside the rest", async () => {
@@ -186,20 +215,22 @@ test("the plugin runner and the image worker open no connection", () => {
   }
 });
 
-test("they and the PDS start only once their network rules hold", () => {
-  for (const name of ["plugin-runner", "image-worker", "pds"]) {
+test("they, the PDS, Ozone and SearXNG start only once their network rules hold", () => {
+  for (const name of ["plugin-runner", "image-worker", "pds", "ozone", "searxng"]) {
     expect(named(workloads, name).template?.spec.initContainers, name).toMatchObject([
       {
         name: "await-policy",
-        image: name === "pds" ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string) : `unset/${name}:release`,
+        image: ["pds", "ozone", "searxng"].includes(name)
+          ? (expect.stringMatching(/^oven\/bun:.*@sha256:/) as string)
+          : `unset/${name}:release`,
         securityContext: locked,
       },
     ]);
   }
 });
 
-test("the two that handle what strangers wrote are nobody on the node", () => {
-  for (const name of ["plugin-runner", "image-worker"]) {
+test("those that handle what strangers wrote are nobody on the node", () => {
+  for (const name of ["plugin-runner", "image-worker", "searxng", "smokescreen"]) {
     expect(named(workloads, name).template?.spec.hostUsers, name).toBe(false);
   }
 });
@@ -212,7 +243,7 @@ test("no database logs a statement's text, its values or a refusal that quotes t
   const databases = ((await Promise.all(files.map(read))).flat() as Database[]).filter(
     ({ kind }) => kind === "Cluster",
   );
-  expect(databases).toHaveLength(2);
+  expect(databases).toHaveLength(3);
   for (const { spec } of databases) {
     expect(spec.postgresql?.parameters).toMatchObject({
       log_min_duration_statement: "-1",
@@ -225,7 +256,7 @@ test("no database logs a statement's text, its values or a refusal that quotes t
 });
 
 test("what this cluster runs beside our images is what Compose runs", async () => {
-  for (const service of ["valkey", "mailpit", "traefik", "rustfs"]) {
+  for (const service of ["valkey", "mailpit", "traefik", "rustfs", "ozone", "searxng", "smokescreen"]) {
     const compose = YAML.parse(await Bun.file(`${root}deploy/services/${service}/compose.yaml`).text()) as {
       services: Record<string, { image?: string }>;
     };
@@ -297,4 +328,123 @@ test("one indexer reads Tap", () => {
       from: [{ podSelector: { matchLabels: { app: "indexer" } } }],
     },
   ]);
+});
+
+describe("search", () => {
+  const dns = {
+    ports: [{ port: 53, protocol: "UDP" }, { port: 53 }],
+    to: [
+      {
+        namespaceSelector: { matchLabels: { "kubernetes.io/metadata.name": "kube-system" } },
+        podSelector: { matchLabels: { "k8s-app": "kube-dns" } },
+      },
+    ],
+  };
+
+  test("only the API reaches SearXNG, which opens nothing but Smokescreen and DNS", () => {
+    expect(named(policies, "searxng") as object).toEqual({
+      podSelector: { matchLabels: { app: "searxng" } },
+      policyTypes: ["Ingress", "Egress"],
+      ingress: [{ ports: [{ port: 8080 }], from: [{ podSelector: { matchLabels: { app: "api" } } }] }],
+      egress: [{ ports: [{ port: 4750 }], to: [{ podSelector: { matchLabels: { app: "smokescreen" } } }] }, dns],
+    });
+  });
+
+  test("only SearXNG reaches Smokescreen, which opens the web's ports at public addresses only", () => {
+    expect(named(policies, "smokescreen") as object).toEqual({
+      podSelector: { matchLabels: { app: "smokescreen" } },
+      policyTypes: ["Ingress", "Egress"],
+      ingress: [{ ports: [{ port: 4750 }], from: [{ podSelector: { matchLabels: { app: "searxng" } } }] }],
+      egress: [
+        {
+          ports: [{ port: 80 }, { port: 443 }],
+          to: [
+            {
+              ipBlock: {
+                cidr: "0.0.0.0/0",
+                // Private, shared, local, multicast and reserved (https://www.iana.org/assignments/iana-ipv4-special-registry/).
+                except: [
+                  "0.0.0.0/8",
+                  "10.0.0.0/8",
+                  "100.64.0.0/10",
+                  "127.0.0.0/8",
+                  "169.254.0.0/16",
+                  "172.16.0.0/12",
+                  "192.0.0.0/24",
+                  "192.168.0.0/16",
+                  "198.18.0.0/15",
+                  "224.0.0.0/3",
+                ],
+              },
+            },
+          ],
+        },
+        dns,
+      ],
+    });
+  });
+
+  test("no other pod is let out to addresses instead of pods", () => {
+    const out = policies.filter(({ spec }) => JSON.stringify(spec.egress ?? []).includes("ipBlock"));
+    expect(out.map(({ metadata }) => metadata.name)).toEqual(["smokescreen"]);
+  });
+
+  test("both run as Compose runs them: the same limits on the way out, the same settings and plugins", async () => {
+    type Service = { command?: string[]; entrypoint?: string[]; volumes?: string[] };
+    const compose = async (name: string) => {
+      const file = YAML.parse(await Bun.file(`${root}deploy/services/${name}/compose.yaml`).text()) as {
+        services: Record<string, Service>;
+      };
+      return file.services[name];
+    };
+    type Running = { command?: string[]; args?: string[]; volumeMounts?: { mountPath: string; subPath?: string }[] };
+    const running = (name: string) => named(workloads, name).template?.spec.containers[0] as Running | undefined;
+
+    expect(running("smokescreen")?.args).toEqual((await compose("smokescreen"))?.command ?? []);
+    const searxng = await compose("searxng");
+    // Compose reads `$` as its own, so its file doubles it.
+    expect(running("searxng")?.command).toEqual((searxng?.entrypoint ?? []).map((each) => each.replaceAll("$$", "$")));
+    const mounted = (running("searxng")?.volumeMounts ?? []).flatMap(({ mountPath, subPath }) =>
+      subPath === undefined ? [] : [mountPath],
+    );
+    expect(mounted.toSorted()).toEqual((searxng?.volumes ?? []).map((each) => each.split(":")[1] ?? "").toSorted());
+    const app = await Bun.file(`${root}deploy/environments/k3s-staging/app/kustomization.yaml`).text();
+    for (const each of searxng?.volumes ?? [])
+      expect(app).toContain(`../../../services/searxng/${each.split(":")[0]?.slice(2)}\n`);
+  });
+
+  test("the API is told where it is", async () => {
+    const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+    expect(settings.split("\n")).toContain("SEARXNG_URL=http://searxng:8080");
+  });
+});
+
+describe("mail", () => {
+  test("the PDS and the API hand it to the catcher over TLS, and nobody else may", async () => {
+    expect(named(policies, "mailpit").ingress).toEqual([
+      {
+        ports: [{ port: 1025 }],
+        from: [{ podSelector: { matchLabels: { app: "pds" } } }, { podSelector: { matchLabels: { app: "api" } } }],
+      },
+    ]);
+    expect(named(policies, "mailpit").egress).toBeUndefined();
+    expect(named(workloads, "mailpit").template?.spec.containers[0]?.env).toContainEqual({
+      name: "MP_SMTP_REQUIRE_STARTTLS",
+      value: "true",
+    });
+    const settings = await Bun.file(`${root}deploy/environments/k3s-staging/app/api.env`).text();
+    expect(settings.split("\n")).toContain("MAIL_SMTP_URL_FILE=/run/secrets/mail_smtp_url");
+  });
+
+  test("its way to a provider is no part of the app, and opens the two mail ports at public addresses only", async () => {
+    expect(await Bun.file(`${root}deploy/environments/k3s-staging/app/kustomization.yaml`).text()).not.toContain(
+      "mail/",
+    );
+    const outside = await read("deploy/environments/k3s-staging/mail/network.yaml");
+    expect(outside.map(({ metadata }) => metadata.name)).toEqual(["mailpit-outside"]);
+    const [mail, dns] = named(outside, "mailpit-outside").egress ?? [];
+    const [web, sameDns] = named(policies, "smokescreen").egress ?? [];
+    expect(mail).toEqual({ ports: [{ port: 465 }, { port: 587 }], to: web?.to ?? [] });
+    expect(dns).toEqual(sameDns as Rule);
+  });
 });
