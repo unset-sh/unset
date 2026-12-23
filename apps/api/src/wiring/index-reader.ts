@@ -4,7 +4,7 @@
 import type { NetGuard } from "../libs/egress/index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { LockError, LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createLeftRepos } from "../libs/postgres/left-repos.ts";
+import { type Added, createLeftRepos } from "../libs/postgres/left-repos.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { type ConsumeLog, consume, type Store } from "../libs/tap/consume.ts";
 import { createTapRepos } from "../libs/tap/repos.ts";
@@ -23,8 +23,10 @@ const AWAY_MS = 60_000;
 const REREAD_QUIET_MS = 30_000;
 /** How often the reader looks for members who deleted their account or came back since. */
 const LEFT_EVERY_MS = 30_000;
-/** For how long a member who is back is looked at: far longer than a removal given up after 10 s can still take. */
+/** For how long at least a member who is back is asked after. Tap gives no limit for a removal given up here. */
 const RETURN_WATCHED_MS = 10 * 60_000;
+/** How long one round of asking after them lasts, so that removals and returns get their turn. */
+const RETURN_CHECK_MS = 10_000;
 /** Repos named to Tap in one request. */
 const LEFT_BATCH = 100;
 
@@ -49,6 +51,7 @@ export type IndexReaderOptions = {
   readonly rereadQuietMs?: number;
   readonly leftEveryMs?: number;
   readonly returnWatchedMs?: number;
+  readonly returnCheckMs?: number;
 };
 
 export function createIndexReader(options: IndexReaderOptions) {
@@ -98,16 +101,28 @@ export function createIndexReader(options: IndexReaderOptions) {
   /**
    * Looks whether Tap does follow members who are back. A removal it was too slow to answer may happen after they were
    * added, so they are added again when it does not. Nobody is let go before Tap has read their whole repo, something of
-   * it has come in here, and no such removal can still be under way.
+   * it has come in here and ten minutes have gone by. A removal even later goes unnoticed until the member's next write.
    */
   async function checkBack(signal: AbortSignal): Promise<void> {
+    const round = AbortSignal.any([signal, AbortSignal.timeout(options.returnCheckMs ?? RETURN_CHECK_MS)]);
     const added = await left.added(checkedTo, LEFT_BATCH, options.returnWatchedMs ?? RETURN_WATCHED_MS);
-    checkedTo = added.length < LEFT_BATCH ? "" : (added.at(-1)?.did ?? "");
     for (const member of added) {
-      const { follows, whole, records } = await repos.state(member.did, signal);
-      if (!follows) await left.lost([member]);
-      else if (whole && member.long && (member.seen || records === 0)) await left.followed([member]);
+      // Passed over whatever the answer, so that one Tap cannot answer for holds up nobody behind them.
+      checkedTo = member.did;
+      await check(member, round).catch((error: unknown) => failed(signal, error));
+      if (round.aborted) return;
     }
+    if (added.length < LEFT_BATCH) checkedTo = "";
+  }
+
+  async function check(member: Added, signal: AbortSignal): Promise<void> {
+    const { follows, whole, records } = await repos.state(member.did, signal);
+    if (!follows) await left.lost([member]);
+    else if (whole && member.long && (member.seen || records === 0)) await left.followed([member]);
+  }
+
+  function failed(signal: AbortSignal, error: unknown): void {
+    if (!signal.aborted) log.warn("index.repos_failed", { kind: error instanceof Error ? error.name : typeof error });
   }
 
   /** All three again and again until `signal`. What Tap or Postgres fails is tried the next time, and holds up no other. */
@@ -115,10 +130,7 @@ export function createIndexReader(options: IndexReaderOptions) {
     const ended = new Promise<void>((resolve) => signal.addEventListener("abort", () => resolve(), { once: true }));
     while (!signal.aborted) {
       for (const tell of [forgetLeft, checkBack, followBack])
-        await tell(signal).catch((error: unknown) => {
-          if (!signal.aborted)
-            log.warn("index.repos_failed", { kind: error instanceof Error ? error.name : typeof error });
-        });
+        await tell(signal).catch((error: unknown) => failed(signal, error));
       await Promise.race([Bun.sleep(options.leftEveryMs ?? LEFT_EVERY_MS), ended]);
     }
   }

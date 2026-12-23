@@ -417,3 +417,19 @@ test("a removal that happens after all of a returned member's records came in is
   tap.removeLate(DID);
   await until(() => tap.told.filter((what) => what === `add ${DID}`).length === 2);
 });
+
+test.each([
+  ["fails", (did: string) => tap.refuse(did)],
+  ["never comes", (did: string) => tap.silentAbout(did)],
+])("one member whose answer always %s keeps no other from being settled, nor a removal", async (_what, spoil) => {
+  const [LAST, GONE] = ["did:plc:cccccccccccccccccccccccc", "did:plc:dddddddddddddddddddddddd"];
+  for (const did of [DID, OTHER, LAST])
+    await postgres.sql(database, `INSERT INTO appview.left_repo (did, added_at) VALUES ('${did}', now())`);
+  for (const did of [OTHER, LAST]) tap.follow(did);
+  spoil(DID);
+  await start({ leftEveryMs: 50, returnCheckMs: 200 });
+  await until(async () => (await kept()) === "1");
+  expect(await postgres.sql(database, "SELECT did FROM appview.left_repo")).toBe(DID);
+  await erase(GONE);
+  await until(() => tap.told.includes(`remove ${GONE}`));
+});

@@ -10,7 +10,7 @@ type Leaving = { readonly dids: readonly string[]; readonly at: string };
 /** A member who is back; `leftAt` names the deletion they are back from. */
 type Back = { readonly did: string; readonly leftAt: string };
 /** Tap was told to follow the repo, `long` ago or not; `seen`: it has sent something of it since. */
-type Added = Back & { readonly seen: boolean; readonly long: boolean };
+export type Added = Back & { readonly seen: boolean; readonly long: boolean };
 
 /** Has the reader see to what Tap keeps of `did`: run it in the transaction that writes app.erased_member. */
 export const repoLeft = (did: string) => sql`

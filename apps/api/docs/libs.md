@@ -750,7 +750,9 @@ signatures and structure, backfills a repo when it is added and resends each eve
 - Once the member is back, and their row in `app.erased_member` gone, Tap is told to remove the repo and to follow it from
   the start. Tap may carry out a removal long after the reader gave up on its answer, so the reader goes on asking Tap
   about the repo (`/info/<did>`) and adds it again if it is gone. It stops ten minutes after the repo was added, and not
-  before Tap has read it whole and something of it has come in. A removal Tap refuses holds up nobody who is back.
+  before Tap has read it whole and something of it has come in. A removal Tap carries out later than that is not noticed:
+  Tap then follows the repo again only at the member's next write. One account Tap refuses or does not answer for holds up
+  nobody else, and a round of asking ends after ten seconds; the next goes on from there.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not

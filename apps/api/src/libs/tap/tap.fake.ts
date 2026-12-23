@@ -13,6 +13,7 @@ export function fakeTap() {
   const follows = new Map<string, number>();
   const holds = new Map<string, number>();
   let reading = false;
+  let silent: string | undefined;
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
@@ -31,6 +32,8 @@ export function fakeTap() {
       }
       if (pathname.startsWith("/info/")) {
         const did = pathname.slice("/info/".length);
+        if (did === refusing) return new Response(null, { status: 500 });
+        if (did === silent) return await new Promise<Response>(() => undefined);
         const records = follows.get(did);
         if (records === undefined) return new Response(null, { status: 404 });
         return Response.json({ did, state: reading ? "resyncing" : "active", records });
@@ -70,10 +73,14 @@ export function fakeTap() {
     told,
     /** Whether it answers those with an error: all of them, or each that names this account. */
     refuse: (what: boolean | string) => void (refusing = what),
+    /** Whose repo it never answers for when it is asked about it. */
+    silentAbout: (did: string) => void (silent = did),
     /** How many records the repo of `did` has, once it follows it. */
     holds: (did: string, records: number) => void holds.set(did, records),
     /** Whether it is still reading the repos it follows. */
     reading: (now: boolean) => void (reading = now),
+    /** It follows this repo already, and has read it. */
+    follow: (did: string) => void follows.set(did, 0),
     /** A removal it was told of earlier happens only now. */
     removeLate: (did: string) => void follows.delete(did),
     /** Ends every connection, as a Tap that restarts. */
