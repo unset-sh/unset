@@ -506,6 +506,8 @@ test("a level nobody confirmed opens nothing until the page is read, whatever it
 const READER = parseDid("did:plc:zzzzzzzzzzzzzzzzzzzzzzzz") as Did;
 
 describe("a page nobody can read", () => {
+  /** Each goes through a day try by try, on both stores: seconds of work, and nothing waited for. */
+  const HOUR_BY_HOUR_MS = 30_000;
   /** A member whose page was public when last read, two days ago, and whose PDS has been down since it was queued. */
   async function unreadable() {
     const did = await member();
@@ -534,66 +536,86 @@ describe("a page nobody can read", () => {
       write: { action: "update", cid: "bafy", value: { visibility } },
     });
 
-  test("stays as it was while its PDS is down for some hours, and takes what the page says after", async () => {
-    const did = await unreadable();
-    await triesFor(20);
-    expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
-    putPage(did, "owner-only");
-    expect(await workerPass()).toBe(1);
-    expect(await open(did)).toEqual(CLOSED);
-    expect(await workerPass()).toBe(0);
-  });
+  test(
+    "stays as it was while its PDS is down for some hours, and takes what the page says after",
+    async () => {
+      const did = await unreadable();
+      await triesFor(20);
+      expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
+      putPage(did, "owner-only");
+      expect(await workerPass()).toBe(1);
+      expect(await open(did)).toEqual(CLOSED);
+      expect(await workerPass()).toBe(0);
+    },
+    HOUR_BY_HOUR_MS,
+  );
 
   test.each([
     ["public", OPEN],
     ["owner-only", CLOSED],
-  ] as const)("is closed after a day, until it can be read again and says %s", async (level, then) => {
-    const did = await unreadable();
-    await triesFor(26);
-    expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
-    await triesFor(100);
-    putPage(did, level);
-    expect(await workerPass()).toBe(1);
-    expect([await open(did), await standing(did)]).toEqual([then, "member"]);
-    expect(await workerPass()).toBe(0);
-  });
+  ] as const)(
+    "is closed after a day, until it can be read again and says %s",
+    async (level, then) => {
+      const did = await unreadable();
+      await triesFor(26);
+      expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
+      await triesFor(100);
+      putPage(did, level);
+      expect(await workerPass()).toBe(1);
+      expect([await open(did), await standing(did)]).toEqual([then, "member"]);
+      expect(await workerPass()).toBe(0);
+    },
+    HOUR_BY_HOUR_MS,
+  );
 
-  test("is not closed when it was read within the day by someone else", async () => {
-    const did = await unreadable();
-    await triesFor(20);
-    await record(did, "public");
-    await triesFor(26);
-    expect(await open(did)).toEqual(OPEN);
-  });
+  test(
+    "is not closed when it was read within the day by someone else",
+    async () => {
+      const did = await unreadable();
+      await triesFor(20);
+      await record(did, "public");
+      await triesFor(26);
+      expect(await open(did)).toEqual(OPEN);
+    },
+    HOUR_BY_HOUR_MS,
+  );
 
-  test("is closed after a day although its member keeps changing it, each change arriving from the network", async () => {
-    const did = await unreadable();
-    for (const [hours, rev, level] of [
-      [6, "3n3pfgfshrz22", "signed-in"],
-      [12, "3n3pfgfshrz23", "public"],
-      [18, "3n3pfgfshrz24", "signed-in"],
-    ] as const) {
-      await triesFor(hours);
-      await arrive(did, rev, level);
-    }
-    expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
-    await triesFor(26);
-    expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
-  });
+  test(
+    "is closed after a day although its member keeps changing it, each change arriving from the network",
+    async () => {
+      const did = await unreadable();
+      for (const [hours, rev, level] of [
+        [6, "3n3pfgfshrz22", "signed-in"],
+        [12, "3n3pfgfshrz23", "public"],
+        [18, "3n3pfgfshrz24", "signed-in"],
+      ] as const) {
+        await triesFor(hours);
+        await arrive(did, rev, level);
+      }
+      expect([await open(did), await standing(did)]).toEqual([OPEN, "member"]);
+      await triesFor(26);
+      expect([await open(did), await standing(did)]).toEqual([CLOSED, "closed"]);
+    },
+    HOUR_BY_HOUR_MS,
+  );
 
-  test("is given its day again once it was read, though it stays queued for a card", async () => {
-    const did = await unreadable();
-    await triesFor(20);
-    await arrive(did, "3n3pfgfshrz22", "public");
-    putPage(did, "public");
-    expect(await workerPass({ cards: async () => 1 })).toBe(1);
-    await sql(`UPDATE app.profile_level SET read_at = read_at - interval '2 days' WHERE did = '${did}'`);
-    waited = 0;
-    await triesFor(20);
-    expect(await open(did)).toEqual(OPEN);
-    await triesFor(26);
-    expect(await open(did)).toEqual(CLOSED);
-  });
+  test(
+    "is given its day again once it was read, though it stays queued for a card",
+    async () => {
+      const did = await unreadable();
+      await triesFor(20);
+      await arrive(did, "3n3pfgfshrz22", "public");
+      putPage(did, "public");
+      expect(await workerPass({ cards: async () => 1 })).toBe(1);
+      await sql(`UPDATE app.profile_level SET read_at = read_at - interval '2 days' WHERE did = '${did}'`);
+      waited = 0;
+      await triesFor(20);
+      expect(await open(did)).toEqual(OPEN);
+      await triesFor(26);
+      expect(await open(did)).toEqual(CLOSED);
+    },
+    HOUR_BY_HOUR_MS,
+  );
 
   test("of someone who never signed in here leaves the queue, and nothing recorded about them", async () => {
     const did = parseDid(`did:plc:${"z".repeat(24)}`) as Did;

@@ -54,29 +54,6 @@ COPY packages/lexicons/scripts/sort-generated.ts packages/lexicons/scripts/
 COPY packages/lexicons/src packages/lexicons/src
 RUN bun run --cwd packages/lexicons generate
 
-# @unset-sh/rendering exports its compiled dist/ (its package.json `exports`), which this stage builds from its sources
-# with the package's own pinned TypeScript, a dev dependency the production tree above leaves out. Only dist/ moves on.
-FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS rendering
-WORKDIR /app
-COPY --from=deps /app /app
-RUN bun install --frozen-lockfile --ignore-scripts --filter @unset-sh/rendering
-COPY tsconfig.base.json ./
-COPY packages/rendering/tsconfig.json packages/rendering/tsconfig.build.json packages/rendering/
-COPY packages/rendering/scripts/clean.ts packages/rendering/scripts/
-COPY packages/rendering/src packages/rendering/src
-RUN bun run --filter @unset-sh/rendering build
-# Brand's dist/, which rendering reads at run time, built from its sources with brand's devDependencies from the install
-# above.
-COPY packages/brand/src /app/packages/brand/src
-COPY packages/brand/scripts/build.mjs /app/packages/brand/scripts/
-COPY packages/brand/scripts/lib /app/packages/brand/scripts/lib
-COPY packages/brand/provenance/assets.json packages/brand/provenance/selection.md /app/packages/brand/provenance/
-COPY docs/decisions/0005-brand-contract-and-guide.md docs/decisions/0007-brand-design-system-carry-back.md /app/docs/decisions/
-COPY packages/brand/fonts /app/packages/brand/fonts
-COPY packages/brand/icons /app/packages/brand/icons
-COPY packages/brand/logo /app/packages/brand/logo
-RUN bun /app/packages/brand/scripts/build.mjs
-
 FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2 AS runtime
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
@@ -106,14 +83,6 @@ COPY --from=lexicons /app/packages/lexicons/src/gen /app/packages/lexicons/src/g
 COPY packages/picture-metadata/src /app/packages/picture-metadata/src
 # The plugin operation registry and manifest rules the API checks plugins against (@unset-sh/plugin-contract).
 COPY packages/plugin-contract/index.ts packages/plugin-contract/generated.ts packages/plugin-contract/manifest.ts packages/plugin-contract/operations.ts packages/plugin-contract/settings.ts /app/packages/plugin-contract/
-# The generated avatar the profile's first save draws (src/libs/avatar): @unset-sh/avatar's sources, and
-# @unset-sh/rendering's build with the brand files it reads at run time (its colours, fonts and marks). The install
-# above holds rendering's own dependencies, the Takumi renderer's native binary for this platform among them.
-COPY packages/avatar/src /app/packages/avatar/src
-COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist
-COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist
-COPY packages/brand/fonts /app/packages/brand/fonts
-COPY packages/brand/logo /app/packages/brand/logo
 # The base runs as root; no process needs it.
 USER 65532:65532
 EXPOSE 8080

@@ -35,13 +35,6 @@ export function storedObject(existing: unknown): Readonly<Record<string, unknown
     : {};
 }
 
-/** The lexicon's known value for how the pictures were drawn. */
-export const AVATAR_SCHEME = "ascii-framed-v1";
-
-/** The four pictures, by the lexicon's field names: both shapes, both themes. */
-type Picture = "circleDark" | "circleLight" | "squareDark" | "squareLight";
-export type Pictures<T> = { readonly [P in Picture]: T };
-
 /** A blob as a record's JSON names it (https://atproto.com/specs/data-model, "blob"). */
 export type StoredBlob = {
   readonly $type: "blob";
@@ -49,9 +42,6 @@ export type StoredBlob = {
   readonly mimeType: string;
   readonly size: number;
 };
-
-/** `generatedAvatar` as the record holds it. */
-export type GeneratedAvatar = { readonly scheme: typeof AVATAR_SCHEME } & Pictures<StoredBlob>;
 
 /** The lexicon's `avatar.maxSize`: a library picture's, so any picture draft can become the avatar. */
 export const MAX_AVATAR_BYTES = 1_500_000;
@@ -64,6 +54,15 @@ const blobLink = (value: unknown): string | undefined => {
 };
 
 /**
+ * The dark circle of a record's `generatedAvatar`, which is also its `avatar` until the member chooses a picture. Unset
+ * no longer writes one, but older profiles hold it. Undefined when there is none or it names no file.
+ */
+export function generatedCircle(stored: unknown): StoredBlob | undefined {
+  const generated = storedObject(storedObject(stored).generatedAvatar);
+  return blobLink(generated.circleDark) === undefined ? undefined : (generated.circleDark as StoredBlob);
+}
+
+/**
  * The CID of the picture the member chose as their avatar, or undefined when `avatar` is absent or the generated
  * circle. Readers re-encode a PNG or JPEG another app wrote.
  */
@@ -73,10 +72,5 @@ export function chosenAvatar(stored: unknown): string | undefined {
   const link = blobLink(avatar);
   const type = (avatar as { mimeType?: unknown } | undefined)?.mimeType;
   if (link === undefined || (type !== "image/webp" && type !== "image/png" && type !== "image/jpeg")) return undefined;
-  const generated = record.generatedAvatar;
-  const circle =
-    typeof generated === "object" && generated !== null
-      ? (generated as { circleDark?: unknown }).circleDark
-      : undefined;
-  return link === blobLink(circle) ? undefined : link;
+  return link === blobLink(generatedCircle(record)) ? undefined : link;
 }

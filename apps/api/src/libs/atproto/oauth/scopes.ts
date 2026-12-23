@@ -4,9 +4,6 @@
 //
 // A sign-in needs `atproto` (the library's check) and private spaces (pds/private-space-check.ts). Any other scope a
 // member leaves out, or signed in before, stops only what needs it, with `scope_missing` until they sign in again.
-//
-// `blob:image/png` lets the API upload generated avatar pictures (pds/blob-upload.ts); without it the profile is
-// saved without the avatar. A blob scope names MIME types only.
 import { IncludeScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
 import { sh } from "@unset-sh/lexicons";
 
@@ -15,10 +12,10 @@ export const PROFILE_NSID = "sh.unset.actor.profile";
 /** The collections the API writes for a member: the profile, the main page, and the cards the page lists. */
 export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"] as const;
 
-/** The generated avatar's pictures, uploaded as PNG blobs. */
-export const AVATAR_BLOB_SCOPE = "blob:image/png";
-
-/** Card pictures (shared/documents/own-documents.ts): a draft's WebP file and the library image record that holds it. */
+/**
+ * Card pictures (shared/documents/own-documents.ts): a draft's WebP file, which a chosen avatar is too, and the library
+ * image record that holds it. A blob scope names MIME types only.
+ */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
 /** The member's encrypted chat key copy (pds/space-repo.ts createChatKeyCopies): a JSON ciphertext blob named by a record in their private space. */
@@ -108,7 +105,6 @@ export const GROUP_SCOPE = "atproto";
 export const SCOPE = [
   "atproto",
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
-  AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
   STYLE_SCOPE,
   KEY_COPY_BLOB_SCOPE,

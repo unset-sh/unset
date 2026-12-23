@@ -482,11 +482,12 @@ inside the API.
 
 Three tables remember what is left; the queue holds DIDs and nothing else.
 
-| Table                  | A row means                                             | Ends when                                                          |
-| ---------------------- | ------------------------------------------------------- | ------------------------------------------------------------------ |
-| `appview.page_change`  | Look at this page                                       | A try that began after the last ask found it right                 |
-| `app.page_narrowing`   | A change to fewer people is unfinished, or was finished | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page          | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| Table                  | A row means                                                                                    | Ends when                                                          |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
+| `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
+| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
 flowchart TD
@@ -574,6 +575,60 @@ flowchart TD
 - **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
+
+### What a member ended
+
+Taking someone off the people chosen or the followers, unfollowing, withdrawing or ending a friendship, and
+blocking is recorded in `app.access_ended` before anything else
+([0025](../../../docs/decisions/0025-ended-access-holds-before-the-records-say-so.md)). `modules/graph/ended.ts` says who
+is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgres/access-ended.ts` stores it.
+
+- The row, a visit in a minute and a new version of the page are one transaction, made before the lock is asked for.
+- The request then changes the records under the member's lock. When that fails it answers `waiting`, and the visit goes on.
+- Until then every read of a relationship holds to the row: whose page someone may read, both sides of a follow, who
+  counts as a follower and the public copies.
+- Each ask gives the member who made it a new version, in `app.page_narrowing` under `/ended`, which stays when the row is
+  gone. A step that lets someone in reads both people's versions before it waits for the lock and compares them inside
+  it. So what was asked for last holds even when it is finished by then. An unrelated end by one of the two in that moment
+  stops the step as well, and the member tries again.
+- `admit` (`modules/graph/context.ts`) is the only way onto a list; the type of `members` has no `add` for anything else.
+  In one transaction it compares the versions once more, sees that neither account is erased, and writes a row
+  `admit_followers`, `admit_friends` or `admit_chosen` with the list's owner as `actor`. After the write to the list it
+  forgets the row, or takes the person off again when the row is `stale`.
+- Each ending makes the rows it contradicts `stale`, in its own transaction (`GIVES_UP` in `contracts.ts`). A `stale` row
+  closes that list to that person like an ending. One that is not stale changes nothing for readers.
+- A row that stays was left by a process that died, by an answer that never came or by a write that was sent twice. The
+  owner's next visit reads the list and both people's records and takes off who is not wanted. The write may still land,
+  as a PDS goes on with one whose sender is gone. So the row stays, and the list is looked at again 45 seconds, ten minutes
+  and a day after the write began (`LOOKS_S`). The last of these forgets the row, unless it was ended meanwhile.
+- Which record the member meant is read before the ask is recorded and kept in the row's `record`. Every try leaves any
+  other record alone, whatever its date. The read waits two seconds at most; without it a record made after the ask is
+  another.
+- Asking again for an unfollow whose own record is gone keeps the record named before, so the other member's list is still
+  seen to.
+- PDS 0.6.0 takes no condition on a write to a space (`swapRecord` is not read by its `space.deleteRecord`, `putRecord` or
+  `applyWrites`). A record that another app writes between the last read and the delete goes with it.
+- An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
+  the row is `settling` until their own visit has.
+- A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
+  decides, and a row never ends because it is old.
+- Neither person's erasure can miss a row: both take a short lock on the account in one order, and nothing is recorded
+  about an account that is erased or being erased. The end is then carried out at once or fails.
+- Whoever was taken off the followers may follow again at once, which ends the removal.
+- A follow made in another app after an unfollow, before that is finished, is a `conflict`: the record stays, and through
+  unset it counts for nothing until the member follows, or unfollows, again.
+- A friendship that ended is `settling` once the member's own records say so, by the id of its request, until the other
+  member's records do. A new request is a new friendship and is not held up. The other member's visit ends their side
+  from the row when the notice did not.
+- A block is three rows in one transaction: the block, the member's unfollow and the end of the friendship. Each is
+  finished by itself. While the block's row stands every read of who is blocked counts it, so it hides what a recorded
+  block hides and in the same direction. The blocked person's new follow or request looks sent, as after the block.
+- An unblock finishes the block first, and then brings back what it always did.
+- The chat side of a block is written by the request alone. When that fails the member is told, and their next chat ticket
+  adds it.
+- A visit finishes what its member ended before it does anything else.
+- Each look at who is due adds members whom something unfinished waits for, who have a grant but no visit. That is how one
+  who signs in again after losing the grant is found.
 
 [`graph-job.integration.test.ts`](../src/wiring/graph-job.integration.test.ts) kills and doubles the process, empties the
 queue, takes the other member's host away and shifts the clock.

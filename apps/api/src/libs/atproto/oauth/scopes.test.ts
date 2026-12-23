@@ -104,9 +104,9 @@ describe("scopes", () => {
     ).toBe(false);
   });
 
-  test("only_the_collections_written_today_png_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
+  test("only_the_collections_written_today_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
-      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
+      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
@@ -174,9 +174,9 @@ describe("scopes", () => {
     expect(permissions.allowsAccount({ attr: "repo", action: "read" })).toBe(false);
   });
 
-  test("the_blob_scopes_allow_png_and_webp_uploads_and_nothing_else", () => {
+  test("the_blob_scopes_allow_webp_uploads_and_no_other_picture", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
-    expect(permissions.allowsBlob({ mime: "image/png" })).toBe(true);
+    expect(permissions.allowsBlob({ mime: "image/png" })).toBe(false);
     expect(permissions.allowsBlob({ mime: "image/webp" })).toBe(true);
     expect(permissions.allowsBlob({ mime: "image/jpeg" })).toBe(false);
     expect(permissions.allowsRepo({ collection: "sh.unset.embed.image", action: "create" })).toBe(true);

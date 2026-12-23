@@ -1,0 +1,6 @@
+id: listener-names-body-cap
+valid:
+  - "Bun.serve({ port: 1, maxRequestBodySize: 1024, fetch: answer });"
+invalid:
+  - "Bun.serve({ port: 1, fetch: answer });"
+  - "const probe = Bun.serve({ hostname, fetch: (request) => answer(request) });"

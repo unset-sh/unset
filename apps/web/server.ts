@@ -5,9 +5,15 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { once } from "node:events";
-import { AGENT_MAX_BODY, AGENT_PATHS, type AgentLane } from "./src/lib/server/agents/paths.ts";
+import { AGENT_BODY_MS, AGENT_PATHS, type AgentLane, MCP_PATH } from "./src/lib/server/agents/paths.ts";
 import { BODY_CAP } from "./src/lib/server/http/body-cap.ts";
-import { bootOrExit, exitOnConfigError, hstsHeader, onProcessEvents } from "@unset-sh/server-kit";
+import {
+  bootOrExit,
+  exitOnConfigError,
+  hstsHeader,
+  MAX_REQUEST_BODY_BYTES,
+  onProcessEvents,
+} from "@unset-sh/server-kit";
 import { schema } from "./src/lib/server/config/web.ts";
 import { STATIC_CSP } from "./src/lib/server/http/csp.ts";
 import {
@@ -103,12 +109,12 @@ const REFUSED_BODY_BYTES = 4 * 1024 * 1024;
 const REFUSED_BODY_MS = 5_000;
 
 /**
- * Answers 413, then reads on for a while and throws it away: a connection closed on a caller who is still sending
+ * Answers `status`, then reads on for a while and throws it away: a connection closed on a caller who is still sending
  * loses them the answer.
  */
-async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<void> {
-  res.writeHead(413, { "content-type": "text/plain; charset=utf-8", connection: "close" });
-  res.write("http.payload_too_large\n");
+async function refuseBody(req: IncomingMessage, res: ServerResponse, status: 403 | 413, code: string): Promise<void> {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+  res.write(`${code}\n`);
   await new Promise<void>((done) => {
     let left = REFUSED_BODY_BYTES;
     const late = setTimeout(done, REFUSED_BODY_MS);
@@ -121,18 +127,37 @@ async function refuseBody(req: IncomingMessage, res: ServerResponse): Promise<vo
 }
 
 /**
- * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to AGENT_MAX_BODY,
- * and the answer streams back, as an MCP answer may be an event stream.
+ * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to
+ * MAX_REQUEST_BODY_BYTES and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
+  // A page of another site, or one that rebinds its name to ours: MCP 2025-11-25, basic/transports, Security Warning.
+  if (pathOf(req) === MCP_PATH && req.headers.origin !== undefined && req.headers.origin !== config.ORIGIN)
+    return refuseBody(req, res, 403, "http.forbidden_origin");
   const chunks: Buffer[] = [];
   let size = 0;
+  const late = Promise.withResolvers<"late">();
+  const timer = setTimeout(() => late.resolve("late"), AGENT_BODY_MS);
+  res.once("close", () => clearTimeout(timer));
   // Leaving this loop keeps the request open, which its default would close.
-  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
+  const parts = (req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>)[Symbol.asyncIterator]();
+  for (;;) {
+    const part = await Promise.race([parts.next(), late.promise]);
+    if (part === "late") {
+      res.writeHead(408, { "content-type": "text/plain; charset=utf-8", connection: "close" });
+      res.end("http.request_timeout\n");
+      return;
+    }
+    if (part.done === true) break;
+    const chunk = part.value;
     size += chunk.length;
-    if (size > AGENT_MAX_BODY) return refuseBody(req, res);
+    if (size > MAX_REQUEST_BODY_BYTES) {
+      await parts.return?.();
+      return refuseBody(req, res, 413, "http.payload_too_large");
+    }
     chunks.push(chunk);
   }
+  clearTimeout(timer);
   const headers = new Headers();
   for (const [name, value] of Object.entries(req.headers)) {
     for (const one of Array.isArray(value) ? value : value === undefined ? [] : [value]) headers.append(name, one);

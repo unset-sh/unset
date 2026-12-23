@@ -11,6 +11,14 @@ describe("a person found", () => {
     expect(personOf({ did: ADA, value: { displayName: 3 } }, { status: "invalid" })).toEqual({ did: ADA });
   });
 
+  test("shows a chosen picture, and none for a stored generated avatar", () => {
+    const blob = (link: string) => ({ $type: "blob", ref: { $link: link }, mimeType: "image/png", size: 10 });
+    const generatedAvatar = { scheme: "ascii-framed-v1", circleDark: blob("bafkreicircle") };
+    const find = (avatar: unknown) => personOf({ did: ADA, value: { generatedAvatar, avatar } }, { status: "invalid" });
+    expect(find(blob("bafkreicircle"))).toEqual({ did: ADA });
+    expect(find(blob("bafkreichosen"))).toEqual({ did: ADA, avatar: "bafkreichosen" });
+  });
+
   test("is named only by a handle that verifies", () => {
     const row = { did: ADA, value: {} };
     const handle = "ada.unset.sh" as Handle;

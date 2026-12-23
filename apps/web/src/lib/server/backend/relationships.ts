@@ -104,7 +104,7 @@ export function createRelationships(client: BackendClient) {
         (data) => ({ members: data.members }),
       ),
 
-    /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
+    /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it; `waiting` as in `setChosen`. */
     relate: (token: string, did: string, kind: "follow" | "friend", ask: boolean, deadline: AbortSignal) =>
       answer(
         () => {
@@ -112,10 +112,10 @@ export function createRelationships(client: BackendClient) {
           return ask ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
         },
         GRAPH,
-        ({ state }) => ({ state }),
+        ({ state, waiting }) => (waiting ? { state, waiting } : { state }),
       ),
 
-    /** Blocks or mutes `did` (`on: true`), or lifts it. */
+    /** Blocks or mutes `did` (`on: true`), or lifts it; `waiting` as in `setChosen`. */
     setSafety: (token: string, did: string, which: "block" | "mute", on: boolean, deadline: AbortSignal) =>
       answer(
         () => {
@@ -123,7 +123,7 @@ export function createRelationships(client: BackendClient) {
           return on ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
         },
         GRAPH,
-        (data) => ({ on: data.on }),
+        (data) => (data.waiting ? { on: data.on, waiting: data.waiting } : { on: data.on }),
       ),
 
     /** Reports an account (DID) or one record (at:// URI) to unset's moderators, as the member. */
@@ -143,12 +143,19 @@ export function createRelationships(client: BackendClient) {
     visitorReport: (report: Api["visitor-reports"]["post"]["body"], deadline: AbortSignal) =>
       answer(() => api["visitor-reports"].post(report, { fetch: { signal: deadline } }), VISITOR_REPORT),
 
-    /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
+    /**
+     * Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. `waiting`: it holds on
+     * unset, and the member's data server is still to be told.
+     */
     setChosen: (token: string, did: string, on: boolean, deadline: AbortSignal) =>
-      answer(() => {
-        const at = api.me.chosen({ did });
-        return on ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
-      }, GRAPH),
+      answer(
+        () => {
+          const at = api.me.chosen({ did });
+          return on ? at.put(undefined, as(token, deadline)) : at.delete(undefined, as(token, deadline));
+        },
+        GRAPH,
+        ({ waiting }) => (waiting ? { waiting } : {}),
+      ),
 
     /** Approves or denies one friend request. */
     answer: (token: string, did: string, approved: boolean, deadline: AbortSignal) =>

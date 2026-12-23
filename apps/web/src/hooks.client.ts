@@ -1,8 +1,10 @@
-// The browser's error hooks: an error no page handled is reported to /client-errors by route, class and status, at most five a page load.
+// What starts with SvelteKit's client: the guard on what this window reads (#lib/shell/window-reads.svelte.ts), and the
+// error hooks. An error no page handled is reported to /client-errors by route, class and status, at most five a page load.
 import type { ClientInit, HandleClientError } from "@sveltejs/kit/hooks";
 import { page } from "$app/state";
 import { kindOf, REPORT_PATH, reportBody, UNMATCHED_ROUTE } from "#lib/client-errors/report.ts";
 import { messageForString, messageOf } from "#lib/errors/index.ts";
+import { guardReads } from "#lib/shell/window-reads.svelte.ts";
 
 const MAX_REPORTS = 5;
 let reports = 0;
@@ -18,6 +20,7 @@ function report(route: string | null, error: unknown, status: number): void {
 }
 
 export const init: ClientInit = () => {
+  guardReads();
   window.addEventListener("error", (event) => report(page.route.id, event.error, 0));
   window.addEventListener("unhandledrejection", (event) => report(page.route.id, event.reason, 0));
 };

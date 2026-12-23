@@ -49,7 +49,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/atproto/group-host/tab-images.ts", "modules/communities/tabs.ts"],
   ["libs/atproto/group-host/tab-store.ts", "modules/communities/join-form.ts"],
   ["libs/atproto/group-host/tab-store.ts", "modules/communities/tabs.ts"],
-  ["libs/atproto/pds/blob-upload.ts", "modules/profile/generated-avatar.ts"],
   ["libs/atproto/pds/page-store.ts", "modules/profile/operations.ts"],
   ["libs/atproto/pds/profile-store.ts", "modules/profile/operations.ts"],
   ["libs/atproto/pds/space-repo.ts", "modules/graph/graph.ts"],
@@ -60,7 +59,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/auth/accounts.ts", "modules/account/erasure.ts"],
   ["libs/auth/member-user.ts", "modules/account/export.ts"],
   ["libs/auth/user-erasure.ts", "modules/account/erasure.ts"],
-  ["libs/avatar/draw.ts", "modules/profile/generated-avatar.ts"],
   ["libs/image-worker/index.ts", "modules/image/upload.ts"],
   ["libs/image-worker/kept.ts", "modules/image/upload.ts"],
   ["libs/ozone/index.ts", "modules/image/upload.ts"],
@@ -123,15 +121,6 @@ module.exports = {
       comment: "The auth adapter reaches packages/db only for Better Auth's tables (src/auth-schema.ts).",
       from: { path: "^src/libs/auth/" },
       to: { path: "^\\.\\./\\.\\./packages/db/", pathNot: "^\\.\\./\\.\\./packages/db/src/auth-schema\\.ts$" },
-    },
-    {
-      name: "avatar-home",
-      severity: "error",
-      comment:
-        "packages/avatar and packages/rendering (the generated avatar and its native renderer) are reached only " +
-        "through the avatar adapter, which implements the profile domain's drawing port.",
-      from: { path: "^(src|scripts)/", pathNot: "^src/libs/avatar/" },
-      to: { path: "^\\.\\./\\.\\./packages/(avatar|rendering)/" },
     },
     {
       name: "bun-home",
@@ -214,11 +203,11 @@ module.exports = {
       name: "modules-through-ports",
       severity: "error",
       comment:
-        "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, its " +
+        "A feature module is handed the clients it uses (its plugin's parameters) and never imports a lib, the " +
         "config or the wiring; its tests may take fakes from src/libs/testing/.",
       from: { path: "^src/modules/" },
       to: {
-        path: "^src/(libs|wiring)/|^src/main\\.ts$",
+        path: "^src/(libs|wiring)/|^src/(main|config)\\.ts$",
         pathNot: "^src/libs/testing/index\\.ts$",
       },
     },

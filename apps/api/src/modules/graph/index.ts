@@ -2,7 +2,7 @@
 // pages. Each route acts as the caller, on their own records and the other account's inbox (src/modules/graph).
 import { Elysia } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
-import { CHOSEN_LIMIT, type Failure } from "./graph.ts";
+import { CHOSEN_LIMIT, type Failure, type Removed } from "./graph.ts";
 import type { Did, HandleNames } from "../../shared/identity/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
@@ -71,6 +71,8 @@ function limitRefusal<S extends (code: never, body: never) => unknown>(status: S
     : send(503, problem(503, "trust_unavailable"));
 }
 
+const waitingOf = ({ waiting }: Removed) => (waiting ? { waiting: true as const } : {});
+
 /** How long a list of accounts waits for one's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 5_000;
 const UNREAD_PROFILE = { ok: false, reason: "unavailable" } as const;
@@ -135,13 +137,14 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
             "Kept private, in the caller's own space. Bars the account from the caller's inbox, takes it out of the " +
             "caller's followers, friends and people chosen, takes its friend request out of the caller's " +
             "notifications, and ends the caller's follow and friendship with it. " +
-            "The caller's public page stays public. Safe to repeat.",
+            "The caller's public page stays public. Holds from the moment it is asked for; `waiting` says that a data " +
+            "server is still to be told. Safe to repeat.",
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const done = await graph.block(session.did, params.actor as Did);
-        return done.ok ? { on: true } : refusal(status, done.failure);
+        return done.ok ? { on: true, ...waitingOf(done.value) } : refusal(status, done.failure);
       },
     )
     .delete(
@@ -227,13 +230,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Withdraw a request, unfollow, or end a friendship",
-          description: "An accepted follow or friendship ends with a notice in the other account's inbox.",
+          description:
+            "An accepted follow or friendship ends with a notice in the other account's inbox. Unfollowing holds from " +
+            'now on, as taking someone off "People I choose" does.',
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const ended = await graph.end(session.did, params.actor as Did, params.kind);
-        return ended.ok ? { state: "none" as const } : refusal(status, ended.failure);
+        return ended.ok ? { state: "none" as const, ...waitingOf(ended.value) } : refusal(status, ended.failure);
       },
     )
     .get(
@@ -293,12 +298,13 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: StateBody, ...refusals },
         detail: {
           summary: "Stop an account following the caller",
+          description: 'Holds from now on, as taking someone off "People I choose" does. They can follow again.',
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const removed = await graph.removeFollower(session.did, params.did as Did);
-        return removed.ok ? { state: "none" as const } : refusal(status, removed.failure);
+        return removed.ok ? { state: "none" as const, ...waitingOf(removed.value) } : refusal(status, removed.failure);
       },
     )
     .get(
@@ -395,12 +401,15 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
         response: { 200: SafetyBody, ...refusals },
         detail: {
           summary: 'Take an account off the caller\'s "People I choose"',
+          description:
+            "Holds from now on, also when the caller's data server does not answer: then `waiting`, and unset tells it " +
+            "once it does.",
           tags: ["graph"],
         },
       },
       async ({ session, params, status }) => {
         const done = await graph.choose(session.did, params.did as Did, false);
-        return done.ok ? { on: false } : refusal(status, done.failure);
+        return done.ok ? { on: false, ...waitingOf(done.value) } : refusal(status, done.failure);
       },
     );
 }
