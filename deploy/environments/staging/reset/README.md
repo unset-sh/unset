@@ -10,6 +10,7 @@ folder does it once, on the release that runs before the move, and refuses a dat
 | [spaces.ts](spaces.ts)             | Deletes the members' unset spaces, inside the PDS's image, on its stopped volume                  |
 | [plugin-data.sh](plugin-data.sh)   | Empties the bucket `plugin-data`                                                                  |
 | [database.sql](database.sql)       | Empties the members' tables, in one transaction                                                   |
+| [restore.sh](restore.sh)           | Goes back: puts every database and volume as the backup has them                                  |
 
 ## Run it
 
@@ -34,6 +35,17 @@ As root on the VM, from a checkout of the reviewed commit, with the backup insta
 It prints numbers, never whose. If it stops half way, run the same command again: the database goes last, because it
 says who the members are.
 
+## Going back
+
+After the reset the way back is the whole backup, with the old release and its keys:
+
+1. Stop everything in the project except the containers of the databases.
+2. `restore.sh --target unset-staging --backup <snapshot id>` says what it would do; `--run` does it. It uses the `targets`
+   the backup was made with, so keep the old file (it names `openfga`) until going back is no longer wanted. It first saves
+   who is recorded as deleted, because the backup can bring those people back, and says where.
+3. Start the old release: its own commit and its own digests, never the old release on the new data.
+4. Delete again everybody in the file of step 2.
+
 ## What stays
 
 - **Chat**: the chat server, `app.chat_*`, `door.*`, and each member's encrypted copy of their chat keys. That copy lives
@@ -48,6 +60,6 @@ server keep the spaces there, which this cannot reach.
 
 ## Tests
 
-- `scripts/staging-reset.test.ts`: what the command refuses, and the order.
+- `scripts/staging-reset.test.ts`: what both commands refuse, and the order.
 - `packages/db/src/staging-reset.integration.test.ts`: the database part on the old schema.
 - `bun run with:pds bun test ./deploy/environments/staging/reset/spaces.check.ts`: the spaces, on a real PDS. By hand.

@@ -58,6 +58,9 @@ for service in web api indexer graph-worker plugin-worker pds tap; do
   for id in $(of "$service" -a); do stops+=("$(docker inspect -f '{{.State.FinishedAt}}' "$id")"); done
 done
 pds=$(one pds -a)
+# The PDS's own user, so the files keep their owner.
+pds_user=$(docker inspect -f '{{.Config.User}}' "$pds")
+[[ -n $pds_user ]] || pds_user=0:0
 
 # 2. The named backup is this stack's, from after the site was closed, and holds what the reset takes away.
 if [[ $run == on ]]; then
@@ -76,7 +79,7 @@ in_database() {
 }
 spaces() {
   in_database -At -c "SELECT \"accountId\" FROM auth.account WHERE \"providerId\" = 'atproto'" |
-    docker run --rm -i --network none --user 1000:1000 --read-only --tmpfs /tmp \
+    docker run --rm -i --network none --user "$pds_user" --read-only --tmpfs /tmp \
       -v "${target}_pds-data:/home/node" -v "$parts/spaces.ts:/app/reset-spaces.ts:ro" -w /app \
       -e PDS_HOSTNAME -e PDS_DATA_DIRECTORY=/home/node -e PDS_BLOBSTORE_DISK_LOCATION=/home/node/blocks \
       -e PDS_JWT_SECRET -e PDS_ADMIN_PASSWORD -e PDS_PLC_ROTATION_KEY_K256_PRIVATE_KEY_HEX -e LOG_ENABLED=false \

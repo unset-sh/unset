@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { refusal } from "../deploy/environments/staging/reset/fresh-backup.ts";
 
 const reset = join(import.meta.dir, "..", "deploy", "environments", "staging", "reset", "reset.sh");
+const restore = join(reset, "..", "restore.sh");
 const SNAPSHOT = "0123abcd";
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -35,6 +36,11 @@ const did = (what) => appendFileSync(process.env.STUB_DONE, what + "\\n");
 const line = args.join(" ");
 if (args[0] === "ps") {
   const service = /service=(\\S+)/.exec(line)?.[1];
+  const volume = /volume=practice_(\\S+)-data/.exec(line)?.[1];
+  if (service === undefined) {
+    console.log((volume === undefined ? stack.running : stack.running.filter((one) => one === volume)).join("\\n"));
+    process.exit(0);
+  }
   const all = args.includes("-a") ? [...stack.running, ...stack.stopped] : stack.running;
   if (line.includes("project=practice") && all.includes(service)) console.log(service);
 } else if (args[0] === "inspect") {
@@ -49,7 +55,11 @@ if (args[0] === "ps") {
     stdio: ["inherit", "inherit", "inherit"],
   });
   process.exit(exitCode);
-} else if (line.includes("reset-spaces.ts")) did(args.includes("--run") ? "spaces" : "count spaces");
+} else if (/ dump \\S+ \\/data/.test(line)) console.log("-- a dump");
+else if (line.includes("pg_restore")) did("load a database");
+else if (line.includes(" restore ")) did("volume " + args.at(-4));
+else if (line.includes("_valkey-queue-data:")) did("queue");
+else if (line.includes("reset-spaces.ts")) did(args.includes("--run") ? "spaces" : "count spaces");
 else if (args[0] === "exec" && args.includes("rustfs")) did(args.includes("--run") ? "plugin-data" : "count plugin-data");
 else if (line.includes("_tap-data:")) did("tap");
 else if (line.includes("end=COMMIT")) did("database");
@@ -89,11 +99,11 @@ beforeAll(() => {
 });
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-async function run(args: readonly string[], stack = closedSite()) {
+async function run(args: readonly string[], stack = closedSite(), script = reset) {
   const [file, done] = [join(work, "stack.json"), join(work, "done")];
   writeFileSync(file, JSON.stringify(stack));
   writeFileSync(done, "");
-  const child = Bun.spawn(["bash", reset, ...args], {
+  const child = Bun.spawn(["bash", script, ...args], {
     env: {
       PATH: `${work}:${process.env.PATH ?? ""}`,
       BACKUP_SCRIPTS: work,
@@ -161,4 +171,48 @@ test("a backup older than six hours is refused, however long the site has been c
   expect(at("2026-12-24T07:00:00.5+01:00")).toBeNull();
   expect(at("2026-12-24T05:59:00Z")).toContain("six hours");
   expect(refusal([], "practice", ["2026-12-24T01:00:00Z"], now)).toContain("no single backup");
+});
+
+const databasesOnly = (): Stack => {
+  const { running, stopped, ...rest } = closedSite();
+  const files = ["unset", "synapse", "plc", "ozone"].map((name) => `/data/dumps/${name}.dump`);
+  const volumes = [
+    "pds",
+    "group-host",
+    "rustfs",
+    ...["maya", "kenji", "amara", "jordan"].map((who) => `personas-${who}`),
+  ];
+  return {
+    ...rest,
+    running: ["postgres", "synapse", "plc", "ozone"],
+    stopped: [...stopped, ...running],
+    files: [...files, ...volumes.map((name) => `/data/${name}`)],
+  };
+};
+const BACK = ["--target", "practice", "--backup", SNAPSHOT];
+
+test("going back changes nothing unless it is told to run", async () => {
+  expect(await run(BACK, databasesOnly(), restore)).toMatchObject({ code: 0, did: [] });
+});
+
+test("going back loads every database and volume, then empties what the old release cannot read", async () => {
+  const { code, did } = await run([...BACK, "--run"], databasesOnly(), restore);
+  expect(code).toBe(0);
+  expect(did.filter((one) => one === "load a database")).toHaveLength(4);
+  expect(did.filter((one) => one.startsWith("volume "))).toHaveLength(7);
+  expect(did.slice(-2)).toEqual(["queue", "tap"]);
+});
+
+test.each<[string, Partial<Stack>, string]>([
+  ["something else runs", { running: [...databasesOnly().running, "pds"] }, "more than the databases runs"],
+  [
+    "the backup is another stack's",
+    { backup: { hostname: "other", time: minutesAgo(30) } },
+    "not a backup of practice",
+  ],
+  ["the backup lacks a volume", { files: databasesOnly().files.slice(0, -1) }, "the backup has no personas-jordan"],
+])("going back refuses when %s", async (_, change, says) => {
+  const { code, error, did } = await run([...BACK, "--run"], { ...databasesOnly(), ...change }, restore);
+  expect({ code, did }).toEqual({ code: 1, did: [] });
+  expect(error).toContain(says);
 });
