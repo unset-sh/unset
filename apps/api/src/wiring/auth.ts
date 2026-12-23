@@ -64,7 +64,7 @@ export function wireAuth(
     identity,
     memberUser,
   } = stores;
-  const { clientFor, sessionStore, signInParts, signInLock, groupGrantEnds, publicGuard } = stores;
+  const { sessionStore, signInParts, signInLock, groupGrantEnds, publicGuard } = stores;
   const grant = createGrant({
     ...signInParts,
     resolveHandle: identity.resolve,
