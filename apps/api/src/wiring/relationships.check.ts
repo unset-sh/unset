@@ -72,6 +72,8 @@ async function pair() {
     ana,
     ben,
     ports,
+    /** The same ports over another connection. */
+    over: (send: typeof keptLoopbackFetch) => realPorts(placed, servers.directory, pool, send).ports,
     one,
     two,
     set: (me: Did, what: "follow" | "friend" | "block", yes = true, api = one) =>
@@ -305,6 +307,42 @@ test("a friend whose place on the list failed gets it on the next visit, and not
     await visits(p);
   }
 }, 300_000);
+
+test.each(["put", "refuseLate"] as const)(
+  "a block's removal that was sent before a later %s and arrives after it is refused",
+  async (later) => {
+    const { ana, ben, ports, over } = await pair();
+    const block = (createdAt: string) => ({ $type: BLOCK, subject: ben, createdAt });
+    const [older, newer] = [block("2026-12-01T00:00:00.000Z"), block("2026-12-02T00:00:00.000Z")];
+    expect(await ports.own.put(ana, BLOCK, ben, older)).toMatchObject({ ok: true });
+    const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let batches = 0;
+    const answers: number[] = [];
+    const held = over(async (input, init) => {
+      if (!(input instanceof Request ? input.url : String(input)).includes("space.applyWrites"))
+        return keptLoopbackFetch(input, init);
+      batches += 1;
+      // The lease is asked before each batch leaves, and is gone by the second.
+      if (batches > 1) throw new Error("write lease lost");
+      left.resolve();
+      await arrives.promise;
+      const answer = await keptLoopbackFetch(input, init);
+      answers.push(answer.status);
+      return answer;
+    });
+    const late = held.own.remove(ana, BLOCK, ben);
+    await left.promise;
+    const done = later === "put" ? ports.own.put(ana, BLOCK, ben, newer) : ports.own.refuseLate(ana);
+    expect(await done).toMatchObject({ ok: true });
+    arrives.resolve();
+    expect((await late).ok).toBe(false);
+    expect(answers).toEqual([400]);
+    expect(await ports.own.get(ana, BLOCK, ben)).toMatchObject({
+      ok: true,
+      value: { value: later === "put" ? newer : older },
+    });
+  },
+);
 
 test("a server that does not answer holds up no block while a visit asks it about a request", async () => {
   const p = await pair();
