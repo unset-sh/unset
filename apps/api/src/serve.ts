@@ -1,6 +1,16 @@
 // Starts the HTTP server for the internal API and writes one log line per response. The line holds the route
 // template, never the raw path, so a handle or DID in a URL never reaches the log (shared/log).
-import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withRequestId } from "@unset-sh/server-kit";
+import {
+  BodyTooLargeError,
+  MAX_REQUEST_BODY_BYTES,
+  NO_BODY_BYTES,
+  onProcessEvents,
+  probeAnswer,
+  readCapped,
+  requestIdOf,
+  watchCertificate,
+  withRequestId,
+} from "@unset-sh/server-kit";
 import { type AnyElysia, Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "./modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
@@ -16,18 +26,15 @@ const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIO
 type Method = typeof METHODS extends Set<infer M> ? M : never;
 const isMethod = (value: string): value is Method => (METHODS as Set<string>).has(value);
 
-/**
- * Ordinary JSON bodies fit in 32 KiB. Larger schema-limited bodies have route-specific caps below. The OAuth callback query
- * (4096 bytes) plus a nonce. A passkey answer is the other large one: web allows 8 KiB for that form, and the
- * WebAuthn JSON field is capped at 16 KiB, so 32 KiB covers the field, the ceremony and the name together.
- * That replaces Bun's 128 MiB default (`maxRequestBodySize`). A declared Content-Length above this is a
- * problem document. Bun answers a larger socket body with an empty 413 before the application runs.
- */
-export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
-
 const UPLOAD = "POST /me/images";
 
 /**
+ * Ordinary JSON bodies fit in MAX_REQUEST_BODY_BYTES, 32 KiB, which replaces Bun's 128 MiB default
+ * (`maxRequestBodySize`). The OAuth callback query is 4096 bytes plus a nonce. A passkey answer is the other large one:
+ * web allows 8 KiB for that form, and the WebAuthn JSON field is capped at 16 KiB, so the field, the ceremony and the
+ * name fit together. A declared Content-Length above the cap is a problem document. Bun answers a larger socket body
+ * with an empty 413 before the application runs.
+ *
  * Larger bodies: a picture upload (modules/image), preferences source overrides (modules/preferences), and the chat
  * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
  * each can arrive at all; the gate below holds every other route to MAX_REQUEST_BODY_BYTES.
@@ -53,32 +60,20 @@ function declaredBodyLength(request: Request): number | undefined {
   return Number.isSafeInteger(length) ? length : Number.POSITIVE_INFINITY;
 }
 
+/** How long an ordinary body may take to arrive. Web and the chat door send theirs whole, over the internal network. */
+export const BODY_MS = 10_000;
+
 /**
- * Bytes the application would read. A declared Content-Length is trusted: the socket has already framed the body,
- * and Bun does not deliver a request whose declaration exceeds `maxRequestBodySize`. The in-process dispatcher
- * leaves that header unset, so that path measures a clone and stops once the cap is passed.
+ * `request` with its whole body read, or why it cannot be: over `cap`, or not here in time. Bytes are counted as they
+ * arrive, since a chunked body declares no length and Elysia would read all of it.
  */
-async function bodyLength(request: Request, cap: number): Promise<number | undefined> {
-  const declared = declaredBodyLength(request);
-  if (declared !== undefined) return declared;
-  if (request.body === null) return undefined;
+async function withBody(request: Request, cap: number, bodyMs: number): Promise<Request | "too_large" | "incomplete"> {
+  if (request.body === null) return request;
   try {
-    const reader = request.clone().body?.getReader();
-    if (reader === undefined) return undefined;
-    let total = 0;
-    while (true) {
-      const { done, value } = await (reader.read() as Promise<
-        ReadableStreamDefaultReadValueResult<Uint8Array> | ReadableStreamDefaultReadDoneResult
-      >);
-      if (done) return total;
-      total += value.byteLength;
-      if (total > cap) {
-        await reader.cancel();
-        return total;
-      }
-    }
-  } catch {
-    return Number.POSITIVE_INFINITY;
+    const body = await readCapped(request, cap, AbortSignal.timeout(bodyMs));
+    return new Request(request.url, { method: request.method, headers: request.headers, body, signal: request.signal });
+  } catch (error) {
+    return error instanceof BodyTooLargeError ? "too_large" : "incomplete";
   }
 }
 
@@ -88,49 +83,32 @@ const underRequestId =
   (request: Request, ...rest: unknown[]) =>
     withRequestId(requestIdOf(request.headers), () => withSteps(() => handle(request, ...rest)));
 
-/**
- * The internal API with its request log, not yet listening. An upload waits up to `waitMs` for its turn, and its body
- * then has `bodyMs` to arrive.
- */
+/** The internal API with its request log, not yet listening. `limits`: how long an upload waits and a body may take. */
 export function createServer(deps: InternalApiDeps, log: Logger, limits?: { waitMs?: number; bodyMs?: number }) {
-  const uploads = createUploadPlaces(limits?.waitMs, limits?.bodyMs);
   const started = new WeakMap<Request, number>();
-  const api = internalApi(deps, log);
+  const api = internalApi(deps, log, createUploadPlaces(limits));
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
     .wrap(underRequestId)
-    // Around the whole request, so an answer, an error and a caller who left all give the place back.
-    .wrap((handle) => async (request: Request, ...rest: unknown[]) => {
-      try {
-        return await handle(request, ...rest);
-      } finally {
-        uploads.giveBack(request);
-      }
-    })
     .onRequest(async (context) => {
-      const { set, status } = context;
-      let { request } = context;
+      const { request, set, status } = context;
       const begun = performance.now();
       started.set(request, begun);
-      // Bun streams a body and Elysia reads it after this hook, so an upload that waits here holds none of it. Elysia
-      // reads `context.request` (dist/adapter/web-standard/parse.mjs, 2.0.0-rc.6), so the one whose body ends in time
-      // takes its place.
-      if (endpointOf(request) === UPLOAD) {
-        const placed = await uploads.take(request);
-        if (placed === null) {
-          set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
-          return status(503, problem(503, "busy"));
-        }
-        request = placed;
-        context.request = placed;
-        started.set(placed, begun);
-      }
       const cap = bodyCap(request);
-      const length = await bodyLength(request, cap);
-      if (length !== undefined && length > cap) {
+      const refuse = (code: 400 | 413) => {
         set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
-        return status(413, problem(413, "payload_too_large"));
-      }
+        return code === 413
+          ? status(413, problem(413, "payload_too_large"))
+          : status(400, problem(400, "invalid_request"));
+      };
+      if ((declaredBodyLength(request) ?? 0) > cap) return refuse(413);
+      // The picture route reads its own body, once it knows whose it is (shared/http/upload-places.ts).
+      if (endpointOf(request) === UPLOAD) return;
+      const whole = await withBody(request, cap, limits?.bodyMs ?? BODY_MS);
+      if (typeof whole === "string") return refuse(whole === "too_large" ? 413 : 400);
+      // Elysia parses `context.request` (dist/adapter/web-standard/parse.mjs, 2.0.0-rc.10).
+      context.request = whole;
+      started.set(whole, begun);
     })
     .onAfterResponse(({ request, route, path, set }) => {
       const begun = started.get(request);
@@ -203,7 +181,12 @@ export function serve(
   let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert, counts) });
+    probe = Bun.serve({
+      hostname: "127.0.0.1",
+      port: ports.probe,
+      maxRequestBodySize: NO_BODY_BYTES,
+      fetch: probeAnswer(ready, tls?.cert, counts),
+    });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);

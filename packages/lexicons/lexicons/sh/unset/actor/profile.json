@@ -19,12 +19,12 @@
             "type": "blob",
             "accept": ["image/png", "image/jpeg", "image/webp"],
             "maxSize": 1500000,
-            "description": "Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar."
+            "description": "Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. Absent when the account chose none: readers show their own default. When it is generatedAvatar's dark circle, the account chose none either; any other picture is one it chose, and readers show it in every frame, round or square."
           },
           "generatedAvatar": {
             "type": "ref",
             "ref": "#generatedAvatar",
-            "description": "The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field."
+            "description": "The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh no longer writes it and draws the avatar itself; profiles from before hold it, with the dark circle in avatar too, for readers that know only that field."
           },
           "description": {
             "type": "string",

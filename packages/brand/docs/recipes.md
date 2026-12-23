@@ -52,6 +52,6 @@ type's widest size (`data-columns` 1 to 5, default 3).
 The `ascii-framed-v1` avatar is an inline SVG marked `data-generated-avatar` whose glyphs are `<text>`
 elements. It carries both drawings of one build, `data-variant="square"` and `data-variant="circle"`, and
 takes the shape of the element it sits in: the circle inside a round container (`.rounded-full`), otherwise the
-square, whose corner follows the drawn size (`data-corner` small below 24px, medium to 63px, large from 64px).
+square, also through a frame marked `data-avatar` that lays a photo over it, whose corner follows the drawn size (`data-corner` small below 24px, medium to 63px, large from 64px).
 The consumer picks the ink (`data-ink` 1 to 5, the chart colours). Frame glyphs, the ring and dots are
 `data-part="frame"`; accent glyphs are `data-part="accent"`.

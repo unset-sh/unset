@@ -9,6 +9,7 @@ import { showsImage } from "../../shared/documents/public-page.ts";
 import { holds, type Narrowings, pictureFile } from "../../shared/documents/narrowing.ts";
 import type { ImageUploads } from "./upload.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import type { UploadPlaces } from "../../shared/http/upload-places.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import { isIP } from "node:net";
 import { deviceLabel } from "../../utils/device-label.ts";
@@ -43,6 +44,7 @@ export type ImageDeps = {
   readonly narrowings: Pick<Narrowings, "of">;
   readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
+  readonly uploadPlaces: UploadPlaces;
 };
 
 const USER_AGENT_MAX = 512;
@@ -74,6 +76,7 @@ export function plugin({
   narrowings,
   members,
   trust,
+  uploadPlaces,
 }: ImageDeps) {
   /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
   const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
@@ -162,10 +165,6 @@ export function plugin({
     if (now.every((row) => known.some((each) => each.version === row.version))) return file;
     return again ? memberAvatar(owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
-  // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
-  // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
-  // is read (shared/http/upload-places.ts), and web's receive.ts holds one body per member.
-  const uploading = new Set<string>();
   // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
   const stillSignedIn = (did: Did, headers: Headers) => async () =>
     (await sessions.current(new Headers(headers)))?.did === did;
@@ -288,11 +287,8 @@ export function plugin({
       "/me/images",
       {
         authz: { resource: "profile", action: "update" },
-        parse: "arrayBuffer",
-        body: t.ArrayBuffer({
-          minByteLength: 1,
-          maxByteLength: MAX_UPLOAD_BYTES,
-        }),
+        // Read below, once the caller is known and has a place, so nobody else's bytes are taken in.
+        parse: "none",
         response: {
           201: DraftBody,
           401: UploadRefused[401],
@@ -314,54 +310,83 @@ export function plugin({
             "ended while the picture was converted, and then no draft is kept. `uploads_off`: this deployment takes " +
             "no uploads (no picture check or known-abuse screen is mounted). `refused`: a check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
-            "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: an upload is already " +
-            "running for the caller, this process has as many as it takes at once, or the worker is full; try again.",
+            "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: a picture is already " +
+            "under way for the caller, this process has as many as it takes at once, or the worker is full; try again. " +
+            "`invalid_request`: no picture was sent, or it did not arrive in time.",
           tags: ["images"],
+          requestBody: {
+            required: true,
+            content: { "application/octet-stream": { schema: { type: "string", format: "binary" } } },
+          },
         },
       },
-      async ({ session, body, request, status }) => {
+      async ({ session, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
-        if (uploading.has(session.did)) return status(503, problem(503, "busy"));
         const at = new Date();
-        const allowed = await trust.allow(session.did, "upload", at);
-        if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
-        if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
-        uploading.add(session.did);
-        try {
-          const result = await images.upload(
-            session.did,
-            new Uint8Array(body),
-            uploadContext(request.headers),
-            stillSignedIn(session.did, request.headers),
-          );
-          if (result.ok) return status(201, { ...result.draft });
-          const { code } = result;
-          // The picture was not at fault: a check's refusal stays charged.
-          const blameless = code === "busy" || code === "unavailable" || code === "too_many";
-          if (allowed === "charged" && blameless) await trust.refund(session.did, "upload", at);
-          switch (code) {
-            case "no_session":
-              return status(401, problem(401, code));
-            case "uploads_off":
-              return status(403, problem(403, code));
-            case "too_large":
-              return status(413, problem(413, code));
-            case "refused":
-            case "unsupported":
-            case "animated":
-            case "unreadable":
-            case "too_detailed":
-              return status(422, problem(422, code));
-            case "too_many":
-              return status(429, problem(429, code));
+        let charged = false;
+        const taken = await uploadPlaces.take(
+          session.did,
+          request,
+          MAX_UPLOAD_BYTES,
+          async () => {
+            const allowed = await trust.allow(session.did, "upload", at);
+            charged = allowed === "charged";
+            if (allowed === "limited") return "new_member_limit" as const;
+            return allowed === "unavailable" ? ("trust_unavailable" as const) : undefined;
+          },
+          async (picture) => {
+            if (picture.byteLength === 0) return "empty";
+            const result = await images.upload(
+              session.did,
+              picture,
+              uploadContext(request.headers),
+              stillSignedIn(session.did, request.headers),
+            );
+            return result.ok ? result.draft : result.code;
+          },
+        );
+        // No picture was judged: it never came whole, or found no room. A check's refusal stays charged.
+        const blameless =
+          !taken.ok || ["empty", "busy", "unavailable", "too_many"].some((code) => code === taken.value);
+        if (charged && blameless) await trust.refund(session.did, "upload", at);
+        if (!taken.ok) {
+          switch (taken.reason) {
             case "busy":
-            case "unavailable":
-              return status(503, problem(503, code));
+              return status(503, problem(503, "busy"));
+            case "too_large":
+              return status(413, problem(413, "payload_too_large"));
+            case "incomplete":
+              return status(400, problem(400, "invalid_request"));
             default:
-              return unreachable(code);
+              return unreachable(taken.reason);
           }
-        } finally {
-          uploading.delete(session.did);
+        }
+        const answer = taken.value;
+        if (typeof answer !== "string") return status(201, { ...answer });
+        switch (answer) {
+          case "empty":
+            return status(422, problem(422, "invalid_request"));
+          case "no_session":
+            return status(401, problem(401, answer));
+          case "uploads_off":
+            return status(403, problem(403, answer));
+          case "too_large":
+            return status(413, problem(413, answer));
+          case "refused":
+          case "unsupported":
+          case "animated":
+          case "unreadable":
+          case "too_detailed":
+            return status(422, problem(422, answer));
+          case "too_many":
+          case "new_member_limit":
+            return status(429, problem(429, answer));
+          case "busy":
+          case "unavailable":
+          case "trust_unavailable":
+            return status(503, problem(503, answer));
+          default:
+            return unreachable(answer);
         }
       },
     )
@@ -389,52 +414,66 @@ export function plugin({
             "with no metadata is not converted, so a save stores the very same file and reuses the store's record of " +
             "it; one with metadata, or not a WebP, is converted as an upload is. " +
             "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
-            "refused it now. `no_session`, `uploads_off`, `too_many`, `unavailable`: as for an upload.",
+            "refused it now. `no_session`, `uploads_off`, `too_many`, `busy`, `unavailable`: as for an upload, which takes " +
+            "the caller's same one place.",
           tags: ["images"],
         },
       },
       async ({ session, body, request, status }) => {
-        let read: Awaited<ReturnType<LibraryImagesPort["read"]>> = await libraryImages.read(
+        const taken = await uploadPlaces.reuse(
           session.did,
-          body.rkey,
-          body.cid,
+          request.signal,
+          async () => {
+            let read: Awaited<ReturnType<LibraryImagesPort["read"]>> = await libraryImages.read(
+              session.did,
+              body.rkey,
+              body.cid,
+            );
+            if (!read.ok && read.reason === "not_found")
+              read = await privateImages.read(session.did, body.rkey, body.cid, session.did);
+            if (!read.ok) return { ok: false, answer: read.reason === "not_found" ? "not_found" : "unavailable" };
+            if (read.pixels === undefined) return { ok: false, answer: "unavailable" };
+            return { ok: true, picture: { webp: read.bytes, ...read.pixels } };
+          },
+          async (picture) => {
+            const result = await images.reuse(
+              session.did,
+              picture,
+              uploadContext(request.headers),
+              stillSignedIn(session.did, request.headers),
+            );
+            return result.ok ? result.draft : result.code;
+          },
         );
-        if (!read.ok && read.reason === "not_found")
-          read = await privateImages.read(session.did, body.rkey, body.cid, session.did);
-        if (!read.ok) {
-          return read.reason === "not_found"
-            ? status(404, problem(404, "not_found"))
-            : status(503, problem(503, "unavailable"));
+        if (!taken.ok) {
+          return taken.reason === "busy"
+            ? status(503, problem(503, "busy"))
+            : status(400, problem(400, "invalid_request"));
         }
-        if (read.pixels === undefined) return status(503, problem(503, "unavailable"));
-        const result = await images.reuse(
-          session.did,
-          { webp: read.bytes, ...read.pixels },
-          uploadContext(request.headers),
-          stillSignedIn(session.did, request.headers),
-        );
-        if (result.ok) return status(201, { ...result.draft });
-        const { code } = result;
-        switch (code) {
+        const answer = taken.value;
+        if (typeof answer !== "string") return status(201, { ...answer });
+        switch (answer) {
+          case "not_found":
+            return status(404, problem(404, answer));
           case "no_session":
-            return status(401, problem(401, code));
+            return status(401, problem(401, answer));
           case "uploads_off":
-            return status(403, problem(403, code));
+            return status(403, problem(403, answer));
           case "refused":
           case "unsupported":
           case "animated":
           case "unreadable":
           case "too_detailed":
-            return status(422, problem(422, code));
+            return status(422, problem(422, answer));
           case "too_many":
-            return status(429, problem(429, code));
+            return status(429, problem(429, answer));
           case "too_large":
             return status(422, problem(422, "unsupported"));
           case "busy":
           case "unavailable":
-            return status(503, problem(503, code));
+            return status(503, problem(503, answer));
           default:
-            return unreachable(code);
+            return unreachable(answer);
         }
       },
     );

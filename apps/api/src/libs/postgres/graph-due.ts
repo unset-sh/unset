@@ -24,12 +24,13 @@ export type GraphVisit = {
   readonly dueAt: string;
 };
 
-/** A visit asked for before the work that would need it; `was`: when the member was due anyway. */
+/** A visit asked for before the work that would need it; `was` and `wasVersion`: when the member was due anyway. */
 export type GraphAhead = {
   readonly did: Did;
   readonly version: string;
   readonly dueAt: string;
   readonly was: string | null;
+  readonly wasVersion: string | null;
 };
 
 /**
@@ -43,6 +44,26 @@ const DOUBLINGS = 7;
 const AHEAD_MS = 60_000;
 
 export type GraphDue = ReturnType<typeof createGraphDue>;
+
+/**
+ * Has a member visited once the caller must have finished, in case it does not; null when a failure is waited out. In
+ * `sql`, which may be a transaction that records what the visit is for (access-ended.ts).
+ */
+export async function askAhead(sql: Pool, did: Did): Promise<GraphAhead | null> {
+  const [row] = (await sql`
+    INSERT INTO app.graph_due AS held (did, due_at, owed_since)
+    SELECT ${did}::text, at, at FROM (SELECT clock_timestamp() + ${AHEAD_MS} * interval '1 millisecond' AS at) AS asked
+     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+       AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+    ON CONFLICT (did) DO UPDATE
+    SET due_at = LEAST(held.due_at, EXCLUDED.due_at), version = pg_catalog.gen_random_uuid()
+    WHERE held.attempts = 0
+    RETURNING version, due_at::text AS "dueAt", old.due_at::text AS was, old.version AS "wasVersion"`) as Omit<
+    GraphAhead,
+    "did"
+  >[];
+  return row === undefined ? null : { did, ...row };
+}
 
 export function createGraphDue(pool: Pool) {
   return {
@@ -128,28 +149,19 @@ export function createGraphDue(pool: Pool) {
           version = pg_catalog.gen_random_uuid()
         WHERE held.attempts = 0`;
     },
-    /** Has a member visited once the caller must have finished, in case it does not; null when a failure is waited out. */
-    ahead: async (did: Did): Promise<GraphAhead | null> => {
-      const [row] = (await pool`
-        INSERT INTO app.graph_due AS held (did, due_at, owed_since)
-        SELECT ${did}::text, at, at FROM (SELECT clock_timestamp() + ${AHEAD_MS} * interval '1 millisecond' AS at) AS asked
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
-        ON CONFLICT (did) DO UPDATE
-        SET due_at = LEAST(held.due_at, EXCLUDED.due_at), version = pg_catalog.gen_random_uuid()
-        WHERE held.attempts = 0
-        RETURNING version, due_at::text AS "dueAt", old.due_at::text AS was`) as Omit<GraphAhead, "did">[];
-      return row === undefined ? null : { did, ...row };
-    },
-    /** Takes back what `ahead` asked for, unless someone asked or a visit began since. */
-    finished: async ({ did, version, dueAt, was }: GraphAhead): Promise<void> => {
+    ahead: (did: Did): Promise<GraphAhead | null> => askAhead(pool, did),
+    /**
+     * Takes back what `ahead` asked for, unless someone asked or a visit began since. The version from before comes back
+     * too, so one asked for within another's work does not keep that one from being taken back.
+     */
+    finished: async ({ did, version, dueAt, was, wasVersion }: GraphAhead): Promise<void> => {
       if (was === null)
         await pool`
           DELETE FROM app.graph_due
           WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
       else
         await pool`
-          UPDATE app.graph_due SET due_at = ${was}::timestamptz
+          UPDATE app.graph_due SET due_at = ${was}::timestamptz, version = ${wasVersion}::uuid
           WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
     },
     /** Queues every signed-in member: what no callback or request told of is found this way. */

@@ -4,6 +4,7 @@
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import { resolve } from "$app/paths";
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import type { Attachment } from "svelte/attachments";
   import type { PageProps } from "./$types";
 
@@ -43,7 +44,7 @@
     </Alert.Root>
   {/if}
   {#snippet actions()}
-    <form method="POST" class="grid">
+    <form method="POST" action={asOpened("")} class="grid">
       <Button type="submit" class="h-12">Agree and continue</Button>
     </form>
     <form method="POST" action="/logout" class="grid">

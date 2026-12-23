@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -16,9 +17,13 @@ const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError:
 
 let postgres: TestPostgres;
 let pool: Pool;
+/** Its own pool, as in wiring/graph.ts: work under a lock queries the other one. */
+let lockPool: Pool;
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  pool = await postgres.connectAs(await postgres.migratedDatabase(), "backend", 2);
+  const database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend", 2);
+  lockPool = await postgres.connectAs(database, "backend", 2);
 });
 afterAll(() => postgres.stop());
 
@@ -31,12 +36,13 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
   const done = async () => ok(undefined);
   const at = (did: Did) => (did === SLOW || did === SLOWER ? gate : Promise.resolve());
   const ports: GraphPorts = {
-    serialize: (did, work) => withAdvisoryLock({ pool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) =>
+      withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
     own: { get: async (did) => (await at(did), ok(null)), list: async () => ok([]), put: done, remove: done },
     foreign: { put: done, remove: done },
     members: {
       ensure: async () => ok(""),
-      add: done,
+      add: async () => ok({ repeated: false }),
       remove: done,
       list: async () => ok([]),
       bar: done,
@@ -55,6 +61,7 @@ function graphWith(gate: Promise<void>, listsAtOnce: boolean) {
       },
       writers: async () => ({ ok: true, repos: [] }),
     },
+    ended: createAccessEnded(pool),
     isMember: async () => true,
     tell: async () => undefined,
     newKey: () => "k",
