@@ -180,6 +180,7 @@ type Sent = {
 
 export function createInbox(
   {
+    ports,
     own,
     members,
     now,
@@ -571,29 +572,34 @@ export function createInbox(
   }
 
   /**
-   * The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. Not
-   * `active`, it sends only the endings, and makes no inbox.
+   * The first part of `reconcile`, under the member's lock: retries what the member's side still has to send. Whether
+   * their account is active is asked before each step: from when it is not, only endings are sent and no inbox is made.
    */
-  async function sendPending(me: Did, active = true): Promise<Outcome<Sent>> {
+  async function sendPending(me: Did): Promise<Outcome<Sent>> {
+    let active = true;
+    const stillActive = async () => (active &&= await ports.active(me));
     const deliveries = await own.list(me, DELIVERY);
     if (!deliveries.ok) return fail(deliveries.failure);
-    const unfinished = deliveries.value.filter(
-      ({ value }) => isUnfinished(value) && (active || ENDINGS.has(field(value, "kind"))),
-    );
     let pending = false;
-    for (const record of endingsFirst(unfinished)) {
+    let delivered = false;
+    const onlyEndings = (): Outcome<Sent> => ({
+      ok: true,
+      value: { active: false, space: spaceOf(me, INBOX), waiting: [], delivered, pending },
+    });
+    for (const record of endingsFirst(deliveries.value.filter(({ value }) => isUnfinished(value)))) {
+      const ends = ENDINGS.has(field(record.value, "kind"));
+      if (!ends && !(await stillActive())) continue;
       const held = await own.get(me, DELIVERY, record.rkey);
       if (!held.ok) return fail(held.failure);
       if (held.value === null) continue;
+      delivered = true;
       const sent = await deliver(me, record.rkey, held.value.value);
+      // Theirs to send on their return, and no reason to leave the endings.
+      if (!sent.delivered && !ends && !(await stillActive())) continue;
       if (!sent.delivered) pending = true;
       if (!sent.local.ok) return sent.local;
     }
-    if (!active)
-      return {
-        ok: true,
-        value: { active, space: spaceOf(me, INBOX), waiting: [], delivered: unfinished.length > 0, pending },
-      };
+    if (!(await stillActive())) return onlyEndings();
     const friends = await own.list(me, FRIEND);
     if (!friends.ok) return fail(friends.failure);
     const waiting: { other: Did; request: string }[] = [];
@@ -602,15 +608,17 @@ export function createInbox(
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
+        if (!(await stillActive())) return onlyEndings();
         waiting.push({ other: record.rkey as Did, request: id });
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && grantGone(sent.failure)) return sent;
         if (!sent.ok) pending = true;
       }
     }
+    if (!(await stillActive())) return onlyEndings();
     const space = await ensureInbox(me);
     if (!space.ok) return space;
-    return { ok: true, value: { active, space: space.value, waiting, delivered: unfinished.length > 0, pending } };
+    return { ok: true, value: { active, space: space.value, waiting, delivered, pending } };
   }
 
   /**

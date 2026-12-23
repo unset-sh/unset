@@ -8,7 +8,7 @@ import { createNotificationChoices } from "../libs/postgres/notification-choices
 import { signUp } from "../libs/postgres/test-account.ts";
 import { chose, nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
-import type { NotificationViewer } from "../modules/notifications/store.ts";
+import type { NotificationViewer } from "../modules/notifications/contracts.ts";
 import { createCommunityNotices } from "../modules/communities/notices.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";

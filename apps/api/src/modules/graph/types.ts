@@ -57,6 +57,8 @@ export type Access = {
   /** The viewer's own sides; a failure leaves the people chosen, whose list is the owner's alone. */
   readonly sides: Outcome<Readonly<Record<Kind, State>>>;
 };
+/** All one member keeps about another. */
+export type Relationship = Readonly<Record<Kind, State>> & { readonly blocked: boolean; readonly muted: boolean };
 /** A notice that changes the recipient's side and is never shown to them. */
 export const DECLINED = "friend-declined";
 /** `follow-accepted` is only read, for one an earlier version left: follows need no answer. */
@@ -136,14 +138,14 @@ export type GraphPorts = {
   };
   /** Records the member writes into another account's space. */
   readonly foreign: {
-    /** Writes it where there is nothing. A key that is taken keeps what is there, and that is no failure. */
+    /** Writes it where there is nothing. A key that is taken keeps what is there: false, and that is no failure. */
     create(
       did: Did,
       space: string,
       collection: string,
       rkey: string,
       record: Readonly<Record<string, unknown>>,
-    ): Done<unknown>;
+    ): Done<boolean>;
     put(
       did: Did,
       space: string,

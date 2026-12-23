@@ -830,7 +830,13 @@ describe("clearing a member's records once their sign-in lock is lost", () => {
           if (body.space === INBOX) notices = [];
           return {};
         case "com.atproto.repo.describeRepo":
-          return { handle: "a.test", did: DID, didDoc: {}, collections: ["sh.unset.card"], handleIsCorrect: true };
+          return {
+            handle: "a.test",
+            did: DID,
+            didDoc: {},
+            collections: cards.length > 0 ? ["sh.unset.card"] : [],
+            handleIsCorrect: true,
+          };
         case "com.atproto.repo.listRecords":
           return {
             records: cards.map((rkey) => ({ uri: `at://${DID}/sh.unset.card/${rkey}`, cid: FILE_CID, value: {} })),

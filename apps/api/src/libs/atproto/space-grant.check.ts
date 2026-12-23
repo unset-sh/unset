@@ -159,7 +159,16 @@ describe("a sign-in, with our lexicons published nowhere", () => {
     const m = await signedIn(SCOPE);
     // The PDS writes out who `authority` is when we leave it out; the rest is granted as asked.
     const granted = m.granted.replaceAll(`authority=${m.did}&`, "");
-    expect(granted.split(" ").sort()).toEqual(SCOPE.split(" ").sort());
+    // The PDS may name what a permission holds in another order, which says nothing: its matcher only asks what is there.
+    const held = (scope: string) =>
+      scope
+        .split(" ")
+        .map((each) => {
+          const [name, query = ""] = each.split("?");
+          return `${name}?${query.split("&").sort().join("&")}`;
+        })
+        .sort();
+    expect(held(granted)).toEqual(held(SCOPE));
     for (const type of TYPES) {
       expect(await firstCard(m.space(type), m.did)).toMatchObject({ ok: true });
       expect(await keysOf(m.space(type), m.did, FENCE_COLLECTION)).toHaveLength(2);
@@ -359,9 +368,10 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
   };
 
   /** `failed` may be tried again, as a member would; a busy PDS costs a try. */
-  const cleaned = async (m: Awaited<ReturnType<typeof signedIn>>) => {
-    let outcome = await m.cleanUp();
-    for (let tries = 1; tries < 5 && outcome === "failed"; tries += 1) outcome = await m.cleanUp();
+  const cleaned = async (m: Awaited<ReturnType<typeof signedIn>>, asked = SCOPE) => {
+    const cleanUp = createMemberRecordsCleanup(m.pdsCall, undefined, undefined, asked);
+    let outcome = await cleanUp(m.did);
+    for (let tries = 1; tries < 5 && outcome === "failed"; tries += 1) outcome = await cleanUp(m.did);
     return outcome;
   };
 
@@ -456,59 +466,158 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
     SLOW,
   );
 
-  // docs/decisions/0034: written only while its switch is on, by a sign-in that asks for these two as well.
-  const PORTABLE = ["sh.unset.friendship.request", "sh.unset.friendship.response"] as const;
-  /** Writes one of each in `space`, as the whole account may. */
-  const portable = async (did: Did, space: string) => {
-    for (const collection of PORTABLE) {
-      const record = { $type: collection, createdAt: AT };
-      const answer = await agentOf(did).fetchHandler("/xrpc/com.atproto.space.putRecord", {
+  /** Writes `collection` as the whole account may, which another app or an earlier unset did. */
+  const written = async (did: Did, collection: string, space?: string) => {
+    const answer = await agentOf(did).fetchHandler(
+      `/xrpc/com.atproto.${space === undefined ? "repo" : "space"}.putRecord`,
+      {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ space, repo: did, collection, rkey: KEY, record, validate: false }),
-      });
-      expect(answer.status).toBe(200);
-    }
-    const there = await held(did, space);
-    expect(PORTABLE.filter((collection) => !there.includes(`${collection}/${KEY}`))).toEqual([]);
+        body: JSON.stringify({
+          ...(space === undefined ? {} : { space }),
+          repo: did,
+          collection,
+          rkey: KEY,
+          record: { $type: collection, createdAt: AT },
+          validate: false,
+        }),
+      },
+    );
+    expect(answer.status).toBe(200);
+  };
+  const follows = async (m: Awaited<ReturnType<typeof signedIn>>) => {
+    const { did: other } = await newAccount();
+    const record = { $type: FOLLOW, subject: other, createdAt: AT };
+    await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+    return other;
   };
 
+  describe("goes on past what no sign-in of ours may delete, and says that it is left", () => {
+    const BOOKMARK = "sh.unset.bookmark";
+    const RETIRED = ["sh.unset.actor.preferences", "sh.unset.notification.settings"];
+
+    test.each<[string, readonly string[]]>([
+      ["types of ours that belong elsewhere", [NOTICE, "sh.unset.graph.friendRequest"]],
+      ["types we no longer have", RETIRED],
+      ["bookmarks, which are kept elsewhere now", [BOOKMARK]],
+    ])(
+      "in the member's private space: %s",
+      async (_what, stays) => {
+        const m = await signedIn(SCOPE);
+        await follows(m);
+        const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
+        for (const collection of stays) await written(m.did, collection, own);
+        expect(await cleaned(m)).toEqual({ left: stays.length });
+        expect(await held(m.did, own)).toEqual(stays.map((collection) => `${collection}/${KEY}`).sort());
+      },
+      SLOW,
+    );
+
+    test(
+      "types we no longer have go with a sign-in from when we asked for them",
+      async () => {
+        const before = SCOPE.replaceAll(`&collection=${FOLLOW}`, (each) =>
+          [each, ...[...RETIRED, BOOKMARK].map((collection) => `&collection=${collection}`)].join(""),
+        );
+        const m = await signedIn(before);
+        const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
+        await follows(m);
+        for (const collection of [...RETIRED, BOOKMARK]) await written(m.did, collection, own);
+        expect(await cleaned(m)).toBe("ok");
+        expect(await held(m.did, own)).toEqual([]);
+      },
+      SLOW,
+    );
+
+    test(
+      "in the member's public repo",
+      async () => {
+        const m = await signedIn(SCOPE);
+        await follows(m);
+        for (const collection of ["sh.unset.gallery", CARD_COLLECTION]) await written(m.did, collection);
+        expect(await cleaned(m)).toEqual({ left: 1 });
+        const { data } = await agentOf(m.did).com.atproto.repo.describeRepo({ repo: m.did });
+        expect(data.collections.filter((name) => name.startsWith("sh.unset."))).toEqual(["sh.unset.gallery"]);
+        expect(await held(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
+      },
+      SLOW,
+    );
+
+    test(
+      "in another person's inbox, where ours go all the same",
+      async () => {
+        const m = await signedIn(SCOPE);
+        const other = await follows(m);
+        const inbox = inboxOf(other);
+        const foreign = createForeignSpaceWrites(m.pdsCall);
+        const about = { subject: other, createdAt: AT };
+        await sent(() => foreign.put(m.did, inbox, REQUEST, "self", { $type: REQUEST, ...about }));
+        const notice = { $type: NOTICE, ...about, kind: "follow-ended" };
+        await sent(() => foreign.put(m.did, inbox, NOTICE, KEY, notice));
+        const delivery = { $type: DELIVERY, ...about, kind: "follow-ended" };
+        await sent(() => createPrivateRecords(m.pdsCall).put(m.did, DELIVERY, KEY, delivery));
+        await written(m.did, "com.example.note", inbox);
+        expect(await cleaned(m)).toEqual({ left: 1 });
+        expect(await held(m.did, inbox)).toEqual([`com.example.note/${KEY}`]);
+        expect(await held(m.did, `at:space/${m.did}/${PRIVATE_SPACE}/self`)).toEqual([]);
+      },
+      SLOW,
+    );
+  });
+
   test(
-    "is not stopped by friendship records another app keeps in the member's own spaces",
+    "stops for a new sign-in when it lacks a permission today's asks for",
     async () => {
-      const m = await signedIn(SCOPE);
-      const { did: other } = await newAccount();
-      const record = { $type: FOLLOW, subject: other, createdAt: AT };
-      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
+      const m = await signedIn(SCOPE.replaceAll("&collection=sh.unset.graph.mute", ""));
+      await follows(m);
       const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
-      await portable(m.did, own);
-      expect(await cleaned(m)).toBe("ok");
-      expect(await held(m.did, own)).toEqual(PORTABLE.map((collection) => `${collection}/${KEY}`));
+      await written(m.did, "sh.unset.graph.mute", own);
+      expect(await cleaned(m)).toBe("refused");
+      expect(await held(m.did, own)).toContain(`sh.unset.graph.mute/${KEY}`);
     },
     SLOW,
   );
 
-  test.each([
-    ["with", "ok", []],
-    ["without", "refused", PORTABLE.map((collection) => `${collection}/${KEY}`)],
-  ] as const)(
-    "of friendship records in another's inbox, by a sign-in %s the permission for them: %s",
-    async (which, outcome, stays) => {
-      const coming: readonly string[] = COMING_SPACE_SCOPES;
-      const before = SCOPE.split(" ")
-        .filter((scope) => !coming.includes(scope))
-        .join(" ");
-      expect(before).not.toBe(SCOPE);
-      const m = await signedIn(which === "with" ? SCOPE : before);
-      const { did: other } = await newAccount();
-      const record = { $type: FOLLOW, subject: other, createdAt: AT };
-      await sent(() => createPrivateRecords(m.pdsCall).put(m.did, FOLLOW, other, record));
-      await portable(m.did, inboxOf(other));
-      expect(await cleaned(m)).toBe(outcome);
-      expect(await held(m.did, inboxOf(other))).toEqual([...stays]);
-    },
-    SLOW,
-  );
+  // docs/decisions/0034: written only while its switch is on, by a sign-in that asks for these two as well.
+  describe("friendship records of the kind that is switched off", () => {
+    const PORTABLE = ["sh.unset.friendship.request", "sh.unset.friendship.response"];
+    const stay = PORTABLE.map((collection) => `${collection}/${KEY}`);
+    const coming: readonly string[] = COMING_SPACE_SCOPES;
+    /** Of a sign-in from before it asked for them. */
+    const BEFORE = SCOPE.split(" ")
+      .filter((scope) => !coming.includes(scope))
+      .join(" ");
+
+    test(
+      "do not stop it in the member's own spaces, and are left",
+      async () => {
+        const m = await signedIn(SCOPE);
+        await follows(m);
+        const own = `at:space/${m.did}/${PRIVATE_SPACE}/self`;
+        for (const collection of PORTABLE) await written(m.did, collection, own);
+        expect(await cleaned(m)).toEqual({ left: 2 });
+        expect(await held(m.did, own)).toEqual(stay);
+      },
+      SLOW,
+    );
+
+    test.each<[string, string, string, "ok" | "refused" | { left: number }, readonly string[]]>([
+      ["go with the permission for them", SCOPE, SCOPE, "ok", []],
+      ["are left while no sign-in asks for it", BEFORE, BEFORE, { left: 1 }, stay],
+      ["wait for a new sign-in once one asks for it", BEFORE, SCOPE, "refused", stay],
+    ])(
+      "in another's inbox %s",
+      async (_what, scope, today, outcome, stays) => {
+        expect(BEFORE).not.toBe(SCOPE);
+        const m = await signedIn(scope);
+        const inbox = inboxOf(await follows(m));
+        for (const collection of PORTABLE) await written(m.did, collection, inbox);
+        expect(await cleaned(m, today)).toEqual(outcome);
+        expect(await held(m.did, inbox)).toEqual([...stays]);
+      },
+      SLOW,
+    );
+  });
 
   type Case = {
     own?: string;

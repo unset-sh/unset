@@ -133,6 +133,7 @@ export function wirePageCards(
         narrowings,
         private: createSpaceCardRepo(pdsCall, PRIVATE_SPACE, pageLease.spaces),
         audiences: audienceStores,
+        active,
       });
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();

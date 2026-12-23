@@ -63,7 +63,7 @@ export function world(chatKeeps = true, portable = PORTABLE.on) {
       create: (did, space, c, r, v) => {
         const at = `${space} ${did} ${c} ${r}`;
         if (refused.has(r)) return Promise.resolve({ ok: false, failure: "failed" });
-        return lacks(did, c) ?? ok(spaces.has(at) ? undefined : spaces.set(at, v));
+        return lacks(did, c) ?? ok(!spaces.has(at) && spaces.set(at, v) !== undefined);
       },
       put: (did, space, c, r, v) => lacks(did, c) ?? ok(spaces.set(`${space} ${did} ${c} ${r}`, v)),
       remove: (did, space, c, r) => lacks(did, c) ?? ok(spaces.delete(`${space} ${did} ${c} ${r}`)),

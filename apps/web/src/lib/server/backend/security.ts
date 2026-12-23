@@ -256,6 +256,7 @@ export function createSecurity(client: BackendClient) {
      * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
      * With `records`, what unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
      * `finished: false`: the member is signed out everywhere and the rest is deleted without them.
+     * `recordsLeft`: some records stay on the member's PDS, or in others' spaces, that unset may not delete.
      */
     deleteAccount: (token: string, deadline: AbortSignal, records: boolean) =>
       call(async () => {
@@ -264,7 +265,9 @@ export function createSecurity(client: BackendClient) {
           query: records ? { records: "delete" } : {},
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
-        return { ok: true as const, finished: result.status !== 202 };
+        // A 204 has no body.
+        const recordsLeft = typeof result.data === "object" && result.data?.recordsLeft === true;
+        return { ok: true as const, finished: result.status !== 202, recordsLeft };
       }),
 
     /**

@@ -58,7 +58,13 @@ function world() {
     },
     withdraw: (did) => withdrawAudience(did, audiences),
     publish: (did) =>
-      publishPage(did, { pages: { cardsLevel: async () => "public" }, narrowings, private: own.repo, audiences }),
+      publishPage(did, {
+        pages: { cardsLevel: async () => "public" },
+        narrowings,
+        private: own.repo,
+        audiences,
+        active: async () => true,
+      }),
   });
   const app = internalApi(
     testDeps({

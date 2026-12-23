@@ -11,6 +11,7 @@
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
 import type { Did } from "../../shared/identity/index.ts";
+import { asOneView } from "../../shared/one-view.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";
@@ -74,6 +75,7 @@ export function createGraph(ports: GraphPorts) {
   const graph = {
     side: follows.side,
     access: follows.access,
+    relationship: follows.relationship,
 
     /**
      * Follows `other`, or asks them to be friends. Anyone may follow anyone: the follow is made at
@@ -139,6 +141,8 @@ export function createGraph(ports: GraphPorts) {
       locked(async () => {
         const first = await removals.finishFirst(me, other, action);
         if (!first.ok) return first;
+        // Whoever asked was active then, and may no longer be after the wait for the lock.
+        if (!(await ports.active(me))) return fail("failed");
         // Asked after that: one that began just before it was finished and forgotten there with the earlier one.
         return (await watching.unchanged()) ? operation(me, other, watching, ...args) : fail("failed");
       })(me);
@@ -161,6 +165,11 @@ export function createGraph(ports: GraphPorts) {
     follow: lettingIn("unfollow", publishing(graph.ask)),
     friend: lettingIn("end_friendship", publishing(graph.ask)),
   } as const;
+  const sync = reading(async (me: Did, other: Did): Promise<Outcome> => {
+    const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
+    if (!left.ok) return left;
+    return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
+  });
   return {
     side: reading(graph.side),
     /** What the viewer holds and what ended, for a page to say which audience spaces to ask. */
@@ -194,6 +203,8 @@ export function createGraph(ports: GraphPorts) {
     },
     hidden: locked(graph.hidden),
     safety: reading(graph.safety),
+    /** Whether the member blocked `other`, from the moment they asked. */
+    blocked: reading(ctx.blocked),
     /** Blocks `other`, on the chat side too. */
     block: async (me: Did, other: Did): Promise<Outcome<Removed>> => {
       const blocked = await shutOut(me, other);
@@ -209,11 +220,14 @@ export function createGraph(ports: GraphPorts) {
      * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
      * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
      */
-    sync: reading(async (me: Did, other: Did): Promise<Outcome> => {
-      const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
-      if (!left.ok) return left;
-      return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
-    }),
+    sync,
+    /** All the member keeps about `other`, brought up to date first; when that fails it is as it was. */
+    relationship: reading((me: Did, other: Did) =>
+      asOneView(async () => {
+        await sync(me, other);
+        return graph.relationship(me, other);
+      }),
+    ),
     /**
      * Lifts a block. First it is finished, whoever made it: what it ends would come back with the next visit. The block
      * stays when that does not work, and when either ended anything after this was asked: these are several turns with the
@@ -250,12 +264,11 @@ export function createGraph(ports: GraphPorts) {
     async reconcile(me: Did, place?: string): Promise<Visit> {
       // What the member ended goes before anything that could let someone in.
       const removed = await locked(removals.finishAll)(me);
-      const active = await ports.active(me).catch(() => null);
-      if (active === null) return fail("failed");
-      const sent = await locked(graph.sendPending)(me, active);
+      const sent = await locked(graph.sendPending)(me);
+      const active = sent.ok && sent.value.active;
       const read = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
       const fetched = active ? read : onlyEndings(me, read);
-      const accepted = active && sent.ok && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
+      const accepted = active && fetched.ok ? await inbox.fetchAcceptances(me, sent.value) : [];
       let next = place;
       let againMs: number | null = null;
       const settle = async (): Promise<Outcome<string | null>> => {
@@ -265,7 +278,11 @@ export function createGraph(ports: GraphPorts) {
           next = undefined;
           return fetched;
         }
-        const visit = await inbox.settleNext(me, sent.value, fetched.value, accepted, place);
+        // Asked again: other people's servers were read meanwhile, and the lock was waited for.
+        const still = active && (await ports.active(me));
+        const visit = still
+          ? await inbox.settleNext(me, sent.value, fetched.value, accepted, place)
+          : await inbox.settleNext(me, { ...sent.value, active: false }, endingsIn(fetched.value), [], place);
         next = visit.place;
         return visit;
       };
