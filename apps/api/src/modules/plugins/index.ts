@@ -58,38 +58,37 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           description:
             "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
             "An installation whose author changed since the caller consented runs nothing until they install it again. " +
-            "`withdrawn` names the caller's installations of plugins Core does not offer now: all of them while plugins are switched off.",
+            "One that is not `enabled` is off because its removal did not finish. `withdrawn` names the caller's installations of plugins Core does not offer now: all of them while plugins are switched off.",
           tags: ["plugins"],
         },
       },
-      async ({ session }) => ({
-        data: (plugins === undefined ? [] : await plugins.list(session.did)).map(
-          ({ manifest, ui, installation, authorChanged, switchedOff, authorHandle }) => ({
-            name: manifest.name,
-            version: manifest.version,
-            title: manifest.title,
-            description: manifest.description,
-            author: manifest.author,
-            ...(authorHandle === null ? {} : { authorHandle }),
-            operations: manifest.operations.map((id) => ({
-              id,
-              consent: consentOf(id),
-            })),
-            ui,
-            switchedOff,
-            ...(installation === null
-              ? {}
-              : {
-                  installation: {
-                    enabled: installation.enabled,
-                    operations: [...installation.operations],
-                    authorChanged,
-                  },
-                }),
-          }),
-        ),
-        withdrawn: await (plugins ?? pluginsWhenOff).withdrawn(session.did),
-      }),
+      async ({ session }) => {
+        const { offered, withdrawn } = await (plugins ?? pluginsWhenOff).list(session.did);
+        const data = offered.map(({ manifest, ui, installation, authorChanged, switchedOff, authorHandle }) => ({
+          name: manifest.name,
+          version: manifest.version,
+          title: manifest.title,
+          description: manifest.description,
+          author: manifest.author,
+          ...(authorHandle === null ? {} : { authorHandle }),
+          operations: manifest.operations.map((id) => ({
+            id,
+            consent: consentOf(id),
+          })),
+          ui,
+          switchedOff,
+          ...(installation === null
+            ? {}
+            : {
+                installation: {
+                  enabled: installation.enabled,
+                  operations: [...installation.operations],
+                  authorChanged,
+                },
+              }),
+        }));
+        return { data, withdrawn: [...withdrawn] };
+      },
     )
     .put(
       "/me/plugins/:name",
@@ -116,16 +115,17 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
             "operation left out is revoked. A plugin switched off for everyone is given nothing (`switched_off`). Installing, enabling, granting an " +
             "operation it did not hold, or consenting to an author not yet recorded needs a confirmation from the last " +
             "five minutes, as deleting the account does (`passkey_required`, or `sign_in_again` for a member with no " +
-            "way to confirm); revoking alone does not.",
+            "way to confirm); revoking alone does not. One whose removal did not finish is `removal_unfinished` unless " +
+            "`again` is true: what it kept is then deleted first, and it starts anew.",
           tags: ["plugins"],
         },
       },
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const { operations, author } = body;
+        const { operations, author, again } = body;
         const install = (confirmed: boolean) =>
-          plugins.install(session.did, params.name, operations, author, confirmed);
+          plugins.install(session.did, params.name, operations, author, confirmed, again);
         let result = await install(false);
         if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
@@ -135,8 +135,12 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
         }
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
-        if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
-        if (result.reason === "switched_off") return status(409, problem(409, "switched_off"));
+        if (
+          result.reason === "author_changed" ||
+          result.reason === "removal_unfinished" ||
+          result.reason === "switched_off"
+        )
+          return status(409, problem(409, result.reason));
         if (result.reason === "not_requested") return status(400, problem(400, "not_requested"));
         return status(503, problem(503, "authorization_unavailable"));
       },

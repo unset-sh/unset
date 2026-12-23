@@ -195,7 +195,7 @@ export function wirePlugins(
         async (did) =>
           plugins === undefined
             ? []
-            : (await plugins.list(did))
+            : (await plugins.list(did)).offered
                 .filter(
                   (plugin) =>
                     plugin.installation?.enabled === true &&

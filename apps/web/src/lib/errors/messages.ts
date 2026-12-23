@@ -151,6 +151,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.switched_off":
     "That plugin is switched off for everyone right now, so it can't be added or given more permissions.",
   "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
+  "plugins.removal_unfinished":
+    "Removing this plugin has not finished, so your permissions were not saved and it stays off. Remove it again, or choose to add it again.",
   "plugins.forbidden": "You can't change plugins from this session.",
   "plugins.unavailable": "Plugins can't be reached right now. Try again.",
   "agents.expired": "This request has expired or was already answered. Start connecting again from the app.",

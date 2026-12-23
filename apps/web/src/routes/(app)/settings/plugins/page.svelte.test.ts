@@ -38,7 +38,7 @@ test("a plugin switched off for everyone says so; it cannot be added, and an ins
 });
 
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
-  const withdrawn = [{ name: "notes", author: "did:web:unset.sh" }];
+  const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
   render(Page, { props: { data: { plugins: [], withdrawn } as never, params: {}, form: null } });
   const section = within(screen.getByRole("region", { name: /notes/ }));
   expect(section.getByText(/isn't offered right now/)).toBeInTheDocument();

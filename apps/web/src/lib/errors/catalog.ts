@@ -158,6 +158,7 @@ export const ERROR_CODES = {
   "plugins.not_requested": { status: 400, public: true },
   "plugins.switched_off": { status: 409, public: true },
   "plugins.author_changed": { status: 409, public: true },
+  "plugins.removal_unfinished": { status: 409, public: true },
   "plugins.forbidden": { status: 403, public: true },
   "plugins.unavailable": { status: 503, public: true },
   "agents.expired": { status: 400, public: true },

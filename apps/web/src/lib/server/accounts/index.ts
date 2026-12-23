@@ -154,6 +154,10 @@ export type Plugin = Answer<Api["me"]["plugins"]["get"]>["data"][number];
 export const isOpenable = (plugin: Plugin): boolean =>
   !plugin.switchedOff && plugin.installation?.enabled === true && !plugin.installation.authorChanged;
 
+/** Whether removing the plugin was begun and did not finish: it is off, and what it stored may be left. */
+export const isRemovalUnfinished = (plugin: Plugin): boolean =>
+  plugin.installation?.enabled === false && !plugin.installation.authorChanged;
+
 /** Who wrote the plugin, as shown beside its name: the verified handle, or the DID. */
 export const authorLabel = (plugin: Plugin): string =>
   plugin.authorHandle === undefined ? plugin.author : `@${plugin.authorHandle}`;

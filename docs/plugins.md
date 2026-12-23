@@ -220,10 +220,11 @@ it, nothing is requested from that site.
   only if the plugin offered is still by that author, checked under the install lock. An installation that names no
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
 - **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
-  one write and is all or nothing. Removing
-  answers 204 only once the plugin and what it stored are gone, and 404 when it was not installed. An API running
-  without plugins cannot reach the stored values: it switches the plugin off and answers 503, and removing it again
-  with plugins on finishes. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
+  one write and is all or nothing. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
+  was not installed. A removal that cannot finish answers 503 and leaves the plugin off; Settings then says so and offers
+  to try again. Saving permissions does not turn it on (`removal_unfinished`): the member has to choose to add it again,
+  and what it kept is deleted first. An API running without plugins cannot reach the stored values, so there a removal
+  always ends that way. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
 

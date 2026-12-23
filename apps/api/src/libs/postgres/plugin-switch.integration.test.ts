@@ -156,7 +156,7 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   values.set(`${ALICE}/notes`, { note: NOTE.value });
   await turn(true);
   const { plugins, store } = process(1);
-  expect((await plugins.list(ALICE))[0]).toMatchObject({ switchedOff: true, authorChanged: false });
+  expect((await plugins.list(ALICE)).offered[0]).toMatchObject({ switchedOff: true, authorChanged: false });
   expect(await plugins.install(BOB, "notes", [READ], AUTHOR, true)).toEqual({ ok: false, reason: "switched_off" });
   expect(await store.get(BOB, "notes")).toBeNull();
   expect(await plugins.install(ALICE, "notes", [READ], AUTHOR, false)).toEqual({ ok: true });
@@ -165,6 +165,15 @@ test("while it is off it is listed as off, gives back grants, exports and is rem
   expect((await plugins.held(ALICE))[0]).toMatchObject({ name: "notes", values: { note: NOTE.value } });
   expect(await plugins.remove(ALICE, "notes")).toBe("removed");
   expect(values.size).toBe(0);
+});
+
+test("while it is off a removal that did not finish is not undone, and adding it again is refused", async () => {
+  await process(0).store.save(ALICE, "notes", { enabled: false, operations: [READ], author: AUTHOR });
+  await turn(true);
+  const { plugins, store } = process(1);
+  expect(await plugins.install(ALICE, "notes", [], AUTHOR, true)).toMatchObject({ reason: "removal_unfinished" });
+  expect(await plugins.install(ALICE, "notes", [], AUTHOR, true, true)).toMatchObject({ reason: "switched_off" });
+  expect((await store.get(ALICE, "notes"))?.enabled).toBe(false);
 });
 
 test("another author's plugin of the same name is not switched with it", async () => {
