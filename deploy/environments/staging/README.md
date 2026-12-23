@@ -536,7 +536,9 @@ API's name for its way is `unset.sh/member-locks` in [kubernetes.yaml](../../ser
 between the running commit and the next (`git diff <running> <next> -- deploy/services/unset/kubernetes.yaml`). It is
 new with migration `20261223000500_work_lease`, and an API from before that has none. Two copies that differ do not see
 each other's turns ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)), so both could change one page or
-spend one refresh token at once. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+spend one refresh token at once. An API from before `inbox-choices` was in the name lists senders that the new one hides,
+and leaves the member's row in `app.notification_choices` behind when it deletes their account
+([0031](../../../docs/decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)). Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
 answers with errors in between. Do it after step 1 above:
 
 1. Stop and remove the old API and check that none is left:
