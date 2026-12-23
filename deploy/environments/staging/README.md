@@ -528,7 +528,8 @@ it the `backend` role runs out of connections during a rolling restart.
 2. Only when an older image has run since that migration, as after a rollback: stop the older API in the same way
    (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it. The reset runs
    before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
-3. Deploy. Migrations run first, then the new API starts. It looks at every signed-in member once, whatever the worker left.
+3. Deploy. Migrations run first, then the new API starts. It looks at once at every page whose level is not
+   confirmed or that the index does not have, and compares the others with their PDS.
 
 **Stop every old API copy before the new one starts when the two take turns at a member's data in different ways.** The
 API's name for its way is `unset.sh/member-locks` in [kubernetes.yaml](../../services/unset/kubernetes.yaml); compare it

@@ -3,6 +3,7 @@
 // login of role `indexer` for this alone, so what answers requests cannot write the index.
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { connectionOf } from "../libs/postgres/config.ts";
+import { createPageChanges } from "../libs/postgres/page-changes.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import { wireIndexComparison } from "./index-comparison.ts";
 import { createIndexReader } from "./index-reader.ts";
@@ -11,7 +12,7 @@ import { wirePublicRepos } from "./public-repos.ts";
 import type { Stores } from "./stores.ts";
 
 export function wirePublicIndex(
-  { config, log, guard, identity }: Pick<Stores, "config" | "log" | "guard" | "identity">,
+  { config, log, pool: requests, guard, identity }: Pick<Stores, "config" | "log" | "pool" | "guard" | "identity">,
   jobs: JobsWiring,
 ) {
   const { TAP_URL, TAP_ADMIN_PASSWORD, PG_INDEXER_PASSWORD } = config;
@@ -27,7 +28,13 @@ export function wirePublicIndex(
     createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
   const [pool, lockPool] = [poolOf(2), poolOf(1)];
   const comparison = wireIndexComparison(
-    { log, writer: createIndexWriter(pool), publicRepos: wirePublicRepos(guard, identity).publicRepos },
+    {
+      log,
+      writer: createIndexWriter(pool),
+      publicRepos: wirePublicRepos(guard, identity).publicRepos,
+      // Whether a member is signed in is not the indexer's to read.
+      doubt: createPageChanges(requests).doubt,
+    },
     jobs,
   );
   const reader = createIndexReader({

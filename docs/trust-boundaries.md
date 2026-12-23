@@ -59,9 +59,9 @@ people after it, so a process that dies in between leaves the page closed to tho
 it still says. It then writes the page record.
 
 **A change made in another app.** The indexer queues the page when it sees its visibility change on the network, each
-sign-in of someone who has agreed to the terms reads the page again, as does agreeing, and once a day every signed-in
-member's page is queued. Until then unset goes by what it
-last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
+sign-in of someone who has agreed to the terms reads the page again, as does agreeing. What Tap missed is found once a
+day and after Tap was away, by comparing the index with each PDS; a page that cannot be compared, or that the index does
+not have, is read from its PDS instead. Until then unset goes by what it last read. Someone another app took off a space's list, or out of a community, is still given the answer under way, for
 30 seconds at most, and is refused with their next request. A card another app closed on the private page can stay
 readable in its copies for longer; [0030](decisions/0030-a-card-keeps-the-store-it-came-from.md) says when.
 
@@ -73,7 +73,8 @@ decision cannot be had, a reader gets an error, never the page.
 
 **When the page cannot be read**, because the member's PDS is down, the recorded level may be one the member has
 since changed in another app. The page keeps that level for a day from the first try that failed, so an outage of some hours
-closes nothing. After a day it is closed to everyone but its owner (`page.closed_unread`), and the job goes on looking. Only a read of the page starts a new day; a change that arrives
+closes nothing. When what Tap delivered of it is for fewer people than the recorded level, the page is held to that at
+once; what is for more people waits for the PDS. After a day it is closed to everyone but its owner (`page.closed_unread`), and the job goes on looking. Only a read of the page starts a new day; a change that arrives
 meanwhile does not. The copy in the AppView index does not keep the page open: it can be as old as the level.
 
 **Two standings are decided before the level or a space is asked**

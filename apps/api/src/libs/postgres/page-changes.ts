@@ -8,6 +8,7 @@ import { createDb } from "@unset-sh/db";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { appviewPageChange } from "@unset-sh/db/schema";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Pool } from "./pool.ts";
 
 /** One try at a page. `tries` counts it. */
@@ -101,18 +102,32 @@ export function createPageChanges(pool: Pool) {
           set: { dueAt: sql`now()`, version: sql`pg_catalog.gen_random_uuid()` },
         });
     },
+    /** Queues the page of a member who is signed in, unless it is queued: nobody can say what it is now. */
+    doubt: async (did: Did): Promise<void> => {
+      await db.execute(sql`
+        INSERT INTO appview.page_change (did)
+        SELECT DISTINCT did FROM app.oauth_session o
+         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
+        ON CONFLICT (did) DO NOTHING`);
+    },
     /**
-     * Queues every signed-in member's page, and each page whose level its own record has not confirmed: it is closed to
-     * everyone but its owner until it was read, whether they are signed in or not.
+     * Queues the pages whose changes nothing else would find. `compared`: the index is compared with every PDS each day
+     * (wiring/index-comparison.ts), which finds the changes of those it has. Left then are a page it does not have, one
+     * whose host does not serve the account, and one whose level its own record has not confirmed: that is closed to
+     * everyone but its owner until it was read, whether they are signed in or not. Without that, every signed-in member's.
      */
-    sweep: async (): Promise<void> => {
+    sweep: async (compared: boolean): Promise<void> => {
       await db.execute(sql`
         INSERT INTO appview.page_change (did)
         SELECT did FROM app.oauth_session o
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
+           AND (NOT ${compared}::boolean OR EXISTS (SELECT 1 FROM appview.account a WHERE a.did = o.did AND NOT a.active))
         UNION
         SELECT m.did FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
-         WHERE l.verified IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+           AND (l.verified IS NOT TRUE OR (${compared}::boolean AND NOT EXISTS (
+             SELECT 1 FROM appview.record r
+              WHERE r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE})))
         ON CONFLICT (did) DO NOTHING`);
     },
     /**

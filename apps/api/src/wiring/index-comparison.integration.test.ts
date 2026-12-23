@@ -1,7 +1,7 @@
 // The comparison of the index with members' PDSes as it runs: over real Postgres and the real queue, with the PDSes
 // standing in. What a comparison changes in the index is in libs/postgres/appview-ingest.integration.test.ts. Fails,
 // never skips, without them (PGHOST, PGUSER, VALKEY_URL, VALKEY_PASSWORD).
-import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -10,6 +10,7 @@ import { clientOf } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
 import { storedUnder } from "../libs/valkey/test-stored.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { createIndexComparison, wireIndexComparison } from "./index-comparison.ts";
 
@@ -20,6 +21,7 @@ const [ADA, BEA, CAT] = ["a", "b", "c"].map((each) => parseDid(`did:plc:${each.r
 const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
 const [OLD, NOW, NEXT] = ["3n3nteahpxc2d", "3n3pfgfshrz2d", "3n3pfgfshrz2e"];
 const [KEPT, GONE] = ["3n3nteahpxc2a", "3n3nteahpxc2b"];
+const PAGE = { $type: PAGE_COLLECTION, visibility: "public" };
 const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "hi" } };
 
 let postgres: TestPostgres;
@@ -32,6 +34,11 @@ beforeAll(async () => {
 }, 60_000);
 afterAll(() => postgres?.stop());
 afterEach(() => postgres.sql(database, "DELETE FROM appview.record; DELETE FROM appview.account"));
+
+/** Whose page the page job is asked to look at. */
+let doubted: Did[] = [];
+beforeEach(() => void (doubted = []));
+const doubt = async (did: Did) => void doubted.push(did);
 
 /** `dids` in the index, each with a card its PDS still has and one it deleted. */
 async function indexed(...dids: Did[]) {
@@ -53,7 +60,7 @@ async function indexed(...dids: Did[]) {
 const left = (did: Did) =>
   postgres.sql(database, `SELECT string_agg(rkey, ',' ORDER BY rkey) FROM appview.record WHERE did = '${did}'`);
 
-/** Every member's PDS: it has the kept card alone. `revs`, when given, are its next answers for the repo's revision. */
+/** Every member's PDS: it has the kept card alone, and the page. `revs`, when given, are its next answers for the repo's revision. */
 function pds({ revs = [], away = [] }: { revs?: string[]; away?: Did[] } = {}) {
   const asked: string[] = [];
   const fetch = async (input: string | URL | Request) => {
@@ -62,7 +69,11 @@ function pds({ revs = [], away = [] }: { revs?: string[]; away?: Did[] } = {}) {
     asked.push(did);
     if (away.includes(did)) return new Response(null, { status: 502 });
     if (pathname.endsWith("getLatestCommit")) return Response.json({ cid: CID, rev: revs.shift() ?? NOW });
-    return Response.json({ records: [{ uri: `at://${did}/${CARD.$type}/${KEPT}`, cid: CID, value: CARD }] });
+    const has =
+      searchParams.get("collection") === PAGE_COLLECTION ? { rkey: "self", value: PAGE } : { rkey: KEPT, value: CARD };
+    return Response.json({
+      records: [{ uri: `at://${did}/${has.value.$type}/${has.rkey}`, cid: CID, value: has.value }],
+    });
   };
   return { asked, publicRepos: { fetch, pdsOf: async () => new URL("https://pds.example") } };
 }
@@ -75,9 +86,13 @@ function logged() {
 test("a repo written to while it is read is read again, and its deleted card goes", async () => {
   const { lines, log } = logged();
   const { publicRepos } = pds({ revs: [NOW, NEXT] });
-  await createIndexComparison({ log, writer: await indexed(ADA), publicRepos })(ADA, new AbortController().signal);
+  await createIndexComparison({ log, writer: await indexed(ADA), publicRepos, doubt })(
+    ADA,
+    new AbortController().signal,
+  );
   expect(await left(ADA)).toBe(KEPT);
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
+  expect(doubted).toEqual([]);
 });
 
 test("a PDS that does not answer changes nothing, and nor does one nobody can find", async () => {
@@ -85,12 +100,14 @@ test("a PDS that does not answer changes nothing, and nor does one nobody can fi
   const writer = await indexed(ADA);
   const { publicRepos } = pds({ away: [ADA] });
   const signal = new AbortController().signal;
-  await createIndexComparison({ log, writer, publicRepos })(ADA, signal);
+  await createIndexComparison({ log, writer, publicRepos, doubt })(ADA, signal);
   const pdsOf = () => Promise.reject(new Error("no such account"));
-  await createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf } })(ADA, signal);
+  await createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf }, doubt })(ADA, signal);
   expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
   const failed: [string, unknown] = ["index.compare_failed", { reason: "unavailable" }];
   expect(lines).toEqual([failed, failed]);
+  // What the index has of their page may be from before what Tap missed.
+  expect(doubted).toEqual([ADA, ADA]);
 });
 
 test("an account that moves while it is read, or whose PDS cannot be found again, changes nothing", async () => {
@@ -101,7 +118,7 @@ test("an account that moves while it is read, or whose PDS cannot be found again
   const old = new URL("https://pds.example");
   let answers: (() => Promise<URL>)[] = [];
   const pdsOf = () => (answers.shift() ?? (() => Promise.resolve(old)))();
-  const compare = createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf } });
+  const compare = createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf }, doubt });
   answers = [() => Promise.resolve(old), () => Promise.resolve(new URL("https://new.example"))];
   await compare(ADA, signal);
   answers = [() => Promise.resolve(old), () => Promise.reject(new Error("the directory is away"))];
@@ -111,9 +128,30 @@ test("an account that moves while it is read, or whose PDS cannot be found again
     ["index.compare_failed", { reason: "moved" }],
     ["index.compare_failed", { reason: "unavailable" }],
   ]);
+  expect(doubted).toEqual([ADA, ADA]);
   await compare(ADA, signal);
   expect(await left(ADA)).toBe(KEPT);
+  expect(doubted).toEqual([ADA, ADA]);
 });
+
+test.each([
+  { page: OLD, asks: false },
+  { page: NOW, asks: false },
+  { page: NEXT, asks: true },
+])(
+  "a page here of revision $page, with its repo at an earlier one or not, is asked about: $asks",
+  async ({ page, asks }) => {
+    const writer = await indexed(ADA);
+    const write = { action: "create", cid: CID, value: PAGE } as const;
+    const { apply } = await writer.takeTurn(async () => true);
+    await apply({ id: 1, type: "record", did: ADA, collection: PAGE_COLLECTION, rkey: "self", rev: page, write });
+    await createIndexComparison({ log: logged().log, writer, publicRepos: pds().publicRepos, doubt })(
+      ADA,
+      new AbortController().signal,
+    );
+    expect(doubted).toEqual(asks ? [ADA] : []);
+  },
+);
 
 test("a search for the PDS that does not end is over with the time, before the reading and after it", async () => {
   const writer = await indexed(ADA);
@@ -128,7 +166,7 @@ test("a search for the PDS that does not end is over with the time, before the r
             options?.signal?.addEventListener("abort", () => reject(new Error("over")));
             over.abort();
           });
-    const compare = createIndexComparison({ log: logged().log, writer, publicRepos: { ...publicRepos, pdsOf } });
+    const compare = createIndexComparison({ log: logged().log, writer, publicRepos: { ...publicRepos, pdsOf }, doubt });
     const ended = compare(ADA, over.signal).then(
       () => "whole",
       () => "ended",
@@ -136,6 +174,7 @@ test("a search for the PDS that does not end is over with the time, before the r
     expect(await Promise.race([ended, Bun.sleep(3_000).then(() => "still waiting")])).toBe("ended");
   }
   expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
+  expect(doubted).toEqual([ADA, ADA]);
 });
 
 test("everyone is compared at start and whenever asked, but for accounts their host does not serve", async () => {
@@ -147,7 +186,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   ).apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
-    const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);
+    const comparison = wireIndexComparison({ log, writer, publicRepos, doubt }, jobs);
     const gone = async (did: Did) => {
       const deadline = performance.now() + 10_000;
       while ((await left(did)) !== KEPT && performance.now() < deadline) await Bun.sleep(20);
@@ -191,7 +230,7 @@ test("a job left for a member who deleted their account asks nobody, and the que
     restoreEveryMs: 500,
   });
   try {
-    const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);
+    const comparison = wireIndexComparison({ log, writer, publicRepos, doubt }, jobs);
     // The queue answers: the comparison of everyone at the start is over.
     await until(async () => (await left(BEA)) === KEPT);
     comparison.one(ADA);

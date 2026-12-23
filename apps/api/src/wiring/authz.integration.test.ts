@@ -812,7 +812,7 @@ describe("everybody gets the answer the rules require", () => {
 
     for (const { story, did } of told)
       expect({ story, ...(await answers(did)) }).toEqual({ story, ...required(story, false) });
-    await changes.sweep();
+    await changes.sweep(false);
     await workerFinishes();
     for (const { story, did } of told)
       expect({ story, ...(await answers(did)) }).toEqual({ story, ...required(story, true) });
@@ -828,7 +828,7 @@ describe("everybody gets the answer the rules require", () => {
         SELECT unnest(ARRAY['${copied}', '${closed}', '${away}']), 'public', false, '-infinity'`);
     for (const did of [copied, missing, closed, away]) expect(await open(did)).toBe("deny");
 
-    await changes.sweep();
+    await changes.sweep(false);
     await workerPass({
       store: {
         loadPage: async (did) =>

@@ -3,6 +3,7 @@
 // memory, or a real one with SPACES_PDS set (libs/atproto/accounts.check.ts). Fails, never skips, without PGHOST,
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { recordCid } from "@unset-sh/lexicons";
 import type { Connection } from "@unset-sh/server-kit";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
@@ -10,18 +11,23 @@ import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
 import type { LevelTimes } from "../modules/page/level-turns.ts";
-import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
+import { PAGE_COLLECTION, readVisibility } from "../shared/documents/visibility.ts";
+import { principalOf } from "../shared/authz/index.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import { handle } from "../libs/tap/consume.ts";
+import { createIndexComparison } from "./index-comparison.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { createProfileLevels } from "../libs/postgres/authorizer.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -122,6 +128,11 @@ async function member() {
     const saved = await store.applyWrites(did, writes, head.cid);
     if (!saved.ok) throw new Error(saved.failure);
   };
+  const pageNow = async () => {
+    const loaded = await stores.open.loadPage(did);
+    if (!loaded.ok) throw new Error(loaded.failure);
+    return loaded;
+  };
   const page = (more: object) => ({ $type: PAGE_COLLECTION, createdAt: NOW, ...more });
   await batch(stores.open, [
     { op: "create", collection: PAGE_COLLECTION, rkey: "self", record: page({ visibility: "public" }) },
@@ -135,6 +146,11 @@ async function member() {
       record: page({ cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${KEY}`, visibility: "friends" }] }),
     },
   ]);
+  const words = async (store: CardRepo) => {
+    const listed = await store.listRecords(did, CARD_COLLECTION);
+    if (!listed.ok) throw new Error(listed.failure);
+    return listed.records.map(({ value }) => (value as ReturnType<typeof card>).content.text);
+  };
   const owe = async () => {
     await createPageUnpublished(pool).expect(did);
     await createPageChanges(pool).enqueue(did);
@@ -154,17 +170,29 @@ async function member() {
           record: page({ visibility, cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${OPEN_KEY}` }] }),
         },
       ]),
+    /** Has the page say `visibility` and nothing else new, as another app may write it. */
+    nowSays: async (visibility: unknown) => {
+      const { value } = await pageNow();
+      const { visibility: _was, ...rest } = value as Record<string, unknown>;
+      const record = visibility === undefined ? rest : { ...rest, visibility };
+      await batch(stores.open, [{ op: "update", collection: PAGE_COLLECTION, rkey: "self", record }]);
+    },
+    /** The revision the public repo is at. */
+    rev: async () => {
+      const head = await stores.open.latestCommit(did);
+      if (!head.ok || head.rev === undefined) throw new Error("no revision");
+      return head.rev;
+    },
+    /** The words of each card in the public repo, and in the member's private space. */
+    publicHas: () => words(stores.open),
+    privateHas: () => words(stores.closed),
     /** The member's new words, saved as far as that. */
     save: async (text: string) => {
       await batch(stores.closed, [{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card(text) }]);
       await owe();
     },
     /** What the friends' space holds: each card's words. */
-    friendsHave: async () => {
-      const listed = await stores.friends.listRecords(did, CARD_COLLECTION);
-      if (!listed.ok) throw new Error(listed.failure);
-      return listed.records.map(({ value }) => (value as ReturnType<typeof card>).content.text);
-    },
+    friendsHave: () => words(stores.friends),
   };
 }
 type Member = Awaited<ReturnType<typeof member>>;
@@ -671,6 +699,233 @@ test.each(["public", "owner-only"])(
   },
   60_000,
 );
+
+/** Tells the index what the member's repo has now, as Tap does, and answers the revision. `rev`: as of an earlier one. */
+async function tapReports(who: Member, visibility: unknown, rev?: string) {
+  const of = rev ?? (await who.rev());
+  const value = { $type: PAGE_COLLECTION, createdAt: NOW, ...(visibility === undefined ? {} : { visibility }) };
+  const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
+  const write = { action: "update", cid: await recordCid(value), value } as const;
+  await indexer.apply({
+    id: 1,
+    type: "record",
+    did: who.did,
+    collection: PAGE_COLLECTION,
+    rkey: "self",
+    rev: of,
+    write,
+  });
+  return of;
+}
+/** Their level is recorded once from the PDS. */
+async function confirmed(who: Member, app: ReturnType<typeof start>) {
+  await createPageChanges(pool).enqueue(who.did);
+  await app.prompt(who.did);
+  await until(async () => !(await queued(who)));
+}
+
+/** What a visitor who is not signed in may do with the page as the index has it, as whoever shows it asks. */
+async function visitorSees({ did }: Member) {
+  const page = await createAppviewIndex(pool).read(did, PAGE_COLLECTION, "self");
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 5_000 });
+  const pages = createPublicPages({ authorizer, standings: createStandings(pool, 5_000) });
+  // Whoever shows it holds it to the stricter of the two.
+  const says = readVisibility(page.state === "found" ? page.value : null);
+  return says === "public" ? pages.mayRead(principalOf(null), did, says) : "deny";
+}
+/** A page that is public here and on its PDS, with everyone's look at the start of a process over. */
+async function publicPage(visibility: string | undefined = "public") {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  if (visibility === undefined) await alice.nowSays(undefined);
+  await tapReports(alice, visibility);
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+  return alice;
+}
+/** Later than every revision there is. */
+const LATER = "3zzzzzzzzzz2z";
+
+test.each([
+  { from: "public", to: "owner-only", held: "owner-only" },
+  { from: "owner-only", to: "public", held: "public" },
+  { from: "public", to: { everyone: true }, held: "owner-only" },
+])(
+  "a page another app takes from $from to $to is held to $held once Tap reports it",
+  async ({ from, to, held }) => {
+    const alice = await member();
+    await alice.saysInPublic(from);
+    await signedOut(alice);
+    const app = start("only");
+    await confirmed(alice, app);
+    expect(await level(alice)).toBe(`${from} true`);
+    await alice.nowSays(to);
+    await tapReports(alice, to);
+    await until(async () => !(await queued(alice)));
+    expect(await level(alice)).toBe(`${held} true`);
+  },
+  60_000,
+);
+
+test("what Tap reports late, from before the level that was read, opens nothing", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const early = await alice.rev();
+  await alice.nowSays("owner-only");
+  await signedOut(alice);
+  const app = start("only");
+  await confirmed(alice, app);
+  expect(await level(alice)).toBe("owner-only true");
+  await tapReports(alice, "public", early);
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+}, 60_000);
+
+test.each(["public", undefined])(
+  "a page of level %p whose new visibility Tap's reader cannot keep is closed at once, with its PDS away too",
+  async (before) => {
+    const alice = await publicPage(before);
+    const bad = { everyone: true };
+    await alice.nowSays(bad);
+    pds.setDown(true);
+    const record = { $type: PAGE_COLLECTION, createdAt: NOW, visibility: bad, note: "a\0b" };
+    const cid = await recordCid({ $type: PAGE_COLLECTION, createdAt: NOW });
+    const event = { live: true, did: alice.did, rev: LATER, collection: PAGE_COLLECTION };
+    const store = await createIndexWriter(indexerPool).takeTurn(async () => true);
+    const raw = JSON.stringify({
+      id: 9,
+      type: "record",
+      record: { ...event, rkey: "self", action: "update", cid, record },
+    });
+    expect(await handle(raw, store, () => {})).toBe('{"type":"ack","id":9}');
+    expect(await visitorSees(alice)).toBe("deny");
+    start("only");
+    await until(async () => (await level(alice)) === "owner-only true");
+    pds.setDown(false);
+    await makeDue();
+    await until(async () => !(await queued(alice)));
+    expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+  },
+  90_000,
+);
+
+test("a page closed in a repo that was put back is not opened by a later revision from before that", async () => {
+  const alice = await publicPage();
+  await alice.nowSays("owner-only");
+  const app = start("only");
+  await confirmed(alice, app);
+  await tapReports(alice, "owner-only");
+  await until(async () => !(await queued(alice)));
+  await tapReports(alice, "public", LATER);
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+}, 60_000);
+
+test("a page closed in a repo that was put back is closed here, though the index has a later public one", async () => {
+  const alice = await publicPage();
+  await tapReports(alice, "public", LATER);
+  await alice.nowSays("owner-only");
+  // Tap reports it, of a revision before the one the index has.
+  await tapReports(alice, "owner-only");
+  const app = start("only", { indexCompared: true });
+  await until(() => app.logged("authz.levels").length > 0);
+  await until(async () => !(await queued(alice)));
+  expect(await level(alice)).toBe("public true");
+  const compare = createIndexComparison({
+    log,
+    writer: createIndexWriter(indexerPool),
+    publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+    doubt: createPageChanges(pool).doubt,
+  });
+  await compare(alice.did, new AbortController().signal);
+  await until(async () => (await level(alice)) === "owner-only true");
+  expect(await visitorSees(alice)).toBe("deny");
+}, 60_000);
+
+test("a page the index never had, closed while Tap was away, is closed by the daily look", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+  await alice.nowSays("owner-only");
+  start("only", { indexCompared: true });
+  await until(async () => (await level(alice)) === "owner-only true");
+  expect(await visitorSees(alice)).toBe("deny");
+}, 60_000);
+
+test("with its PDS away a page is closed as Tap reports it, and its card moves once the PDS is back", async () => {
+  const alice = await publicPage();
+  await alice.nowSays("owner-only");
+  await tapReports(alice, "owner-only");
+  pds.setDown(true);
+  const second = start("second");
+  await until(async () => (await level(alice)) === "owner-only true");
+  await until(() => second.logged("page.sync_failed").length > 0);
+  expect(second.logged("page.sync_failed")[0]).toMatchObject({ reason: "unread" });
+  pds.setDown(false);
+  await makeDue();
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+}, 90_000);
+
+test("with its PDS away a page Tap reports as open to more stays as it was", async () => {
+  const alice = await member();
+  await alice.saysInPublic("signed-in");
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  await alice.nowSays("public");
+  await tapReports(alice, "public");
+  pds.setDown(true);
+  const app = start("only");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["signed-in true", "deny"]);
+  pds.setDown(false);
+  await makeDue();
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+}, 90_000);
+
+test("a card is opened by what the page says now, not by an earlier page Tap reports", async () => {
+  const alice = await member();
+  await alice.saysInPublic("owner-only");
+  const app = start("only");
+  await confirmed(alice, app);
+  expect(await alice.publicHas()).toEqual([]);
+  await alice.nowSays("public");
+  const opened = await alice.rev();
+  await alice.nowSays("owner-only");
+  await tapReports(alice, "public", opened);
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+  await tapReports(alice, "owner-only");
+  await until(async () => !(await queued(alice)));
+  expect(await level(alice)).toBe("owner-only true");
+}, 60_000);
+
+test("a member's own unfinished change to fewer people holds against a wider page Tap reports", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const app = start("only");
+  await confirmed(alice, app);
+  await createPageNarrowings(pool).begin(alice.did, {
+    card: "",
+    level: "only-me",
+    ownLevel: null,
+    withPage: false,
+    sourceCid: null,
+  });
+  await alice.nowSays("public");
+  // The change cannot be written, so the level is recorded beside it.
+  pds.refuse("com.atproto.repo.applyWrites", "InvalidRequest");
+  await tapReports(alice, "public");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect(await level(alice)).toBe("owner-only true");
+}, 60_000);
 
 test("what only a member's grant can finish waits for their sign-in, and calls for nobody meanwhile", async () => {
   const alice = await member();
