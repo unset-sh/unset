@@ -90,12 +90,12 @@ export async function latestRev(client: Client, space: string): Promise<string |
   }
 }
 
-/** The bytes of a file a record of the account names, or null when the PDS refuses it. */
+/** The bytes of a file a record of the account names, or null when the PDS says it has no such file. */
 export async function readFile(client: Client, space: string, cid: string): Promise<Uint8Array | null> {
   const params = { space, repo: client.assertDid, cid } as lexicons.com.atproto.space.getBlob.$Params;
   const answer = await client.xrpcSafe(spaces.getBlob, { params });
   if (answer.success) return answer.body;
-  if ("status" in answer) return null;
+  if (isRefusal(answer, notFound("BlobNotFound"))) return null;
   throw answer;
 }
 
@@ -289,17 +289,19 @@ export const isNotFound = (error: unknown): boolean =>
   isRefusal(error, notFound("RecordNotFound")) || isRefusal(error, notFound("RepoNotFound"));
 
 /** One record of the member's own repo in their space, or null when it, or the space, is not there. */
-export async function getRecord(
+export const getRecord = async (
   client: Client,
   did: Did,
   collection: string,
   rkey: string,
   type: SpaceType = PRIVATE_SPACE,
-) {
-  const space = await findSpace(client, did, type);
+) => recordIn(client, await findSpace(client, did, type), { collection, rkey });
+
+/** One record of the account's repo in `space`, or null when it, or the space, is not there. */
+export async function recordIn(client: Client, space: string | undefined, at: RecordKey) {
   if (space === undefined) return null;
   try {
-    return await readRecord(client, space, { collection, rkey });
+    return await readRecord(client, space, at);
   } catch (error) {
     if (isNotFound(error)) return null;
     throw error;

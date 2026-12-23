@@ -21,6 +21,8 @@ export const PluginList = closed({
       operations: t.Array(closed({ id: Operation, consent: t.String() })),
       /** The SHA-256 of its UI page, which names the page for as long as it is the one installed. */
       ui: t.String({ pattern: "^[0-9a-f]{64}$" }),
+      /** Switched off for everyone: it does nothing and cannot be added; one that is installed can be removed. */
+      switchedOff: t.Boolean(),
       /**
        * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
        * it again. Not `enabled` under the same author: its removal did not finish.
@@ -70,7 +72,7 @@ export const InstallBody = closed({
   author: t.String({ maxLength: 2048 }),
   again: t.Optional(t.Boolean()),
 });
-export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished"]);
+export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished", "switched_off"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
 export const InvokeBody = closed({ input: t.Unknown() });

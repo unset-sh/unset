@@ -7,6 +7,11 @@
    (https://tailwindcss.com/docs/detecting-classes-in-source-files#safelisting-specific-utilities). The columns match
    each board's, the rows ROW_CLASSES and the spans the card types' largest; placement.test.ts checks that they agree. */
 @source inline("col-start-{1..5} col-span-{1..5} row-start-{1..100} row-span-{1..4} @max-[930px]:col-start-{1..3} @max-[930px]:col-span-{1..3} @max-[930px]:row-start-{1..100} @max-[930px]:row-start-auto @max-[930px]:row-span-{1..4} @max-[590px]:col-start-{1..2} @max-[590px]:col-span-{1..2} @max-[590px]:row-start-{1..100} @max-[590px]:row-start-auto @max-[590px]:row-span-{1..4}");
+/* A page whose member may be signed out by now, dialogs and all (#lib/shell/cover.ts). Unlayered, so no class wins. */
+html[data-covered] body > :not([data-cover]) {
+  display: none !important;
+}
+
 /* In Tailwind's base layer, so a utility class on an element wins over these defaults: an unlayered rule would beat
    every layered utility (https://tailwindcss.com/docs/adding-custom-styles#adding-base-styles), and a link drawn as a
    button or a menu row would keep the link colour. */

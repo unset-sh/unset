@@ -36,6 +36,7 @@ import {
   CardVisibilityParams,
   PageBody,
   PageEditBody,
+  LevelRefused,
   PageRefused,
   NewPictureAnswer,
   NewPictureBody,
@@ -52,9 +53,11 @@ import {
   DocumentEditBody,
   namesEachCardOnce,
   OwnedDocumentsBody,
+  savedBody,
   SavedDocumentsBody,
 } from "../../shared/http/document-schema.ts";
-import type { PagesPort } from "./contracts.ts";
+import type { PagesPort, Visibility } from "./contracts.ts";
+import type { Chosen } from "./level-turns.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
 
 export type PageDeps = {
@@ -79,8 +82,24 @@ export type PageDeps = {
     readonly withdraw: (did: Did) => Promise<boolean>;
     /** Records that a change needing no withdrawal owes them a publication; false when it must not be made. */
     readonly expect: (did: Did) => Promise<boolean>;
-    /** Same owner lock as sign-in backfill; held across withdrawal, source mutation and publication. */
+    /**
+     * The owner's page lease, which every write to the page needs; held across withdrawal, source mutation and
+     * publication. Throws when the page stays busy (shared/busy.ts), which the server answers with 503 `busy`.
+     */
     run<T>(did: Did, operation: () => Promise<T>): Promise<T>;
+    /**
+     * As `run`, for the caller's choice of who sees their page: one for fewer people holds before its turn comes, and a
+     * later choice stops an earlier one (level-turns.ts). `leave` is called when the page job has something left to do.
+     * Throws as `run` does when nothing of it holds.
+     */
+    choose<T>(
+      did: Did,
+      visibility: Visibility,
+      change: () => Promise<T>,
+      leave: () => Promise<void>,
+    ): Promise<Chosen<T>>;
+    /** Whether the work `run` started still has the page's lease. */
+    readonly held: () => boolean;
   };
   /** A card's pictures move with it between the repo and the space, read from wherever they are now. */
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
@@ -135,6 +154,7 @@ export function plugin({
     shownLevel,
     withdraw: audiences.withdraw,
     now: () => new Date().toISOString(),
+    held: audiences.held,
   };
   return new Elysia({ name: "page" })
     .use(authz({ sessions, authorizer }))
@@ -371,7 +391,9 @@ export function plugin({
             "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
+            "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
+            "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
+            "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
@@ -427,15 +449,8 @@ export function plugin({
             return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
           });
           return {
-            saved: result.saved.map((document) => ({ ...document })),
-            deleted: result.deleted.map((document) => ({ ...document })),
-            conflicts: result.conflicts.map((document) => ({ ...document })),
-            refused: result.refused.map((document) => ({ ...document })),
-            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...savedBody(published ? result : { ...result, stopped: result.stopped ?? "pds_unreachable" }),
             ...(undeleted.length === 0 ? {} : { undeleted }),
-            ...(result.stopped === undefined && published
-              ? {}
-              : { stopped: result.stopped ?? ("pds_unreachable" as const) }),
           };
         }),
     )
@@ -496,7 +511,7 @@ export function plugin({
           403: PageRefused[403],
           409: WriteConflict,
           502: WriteFailed,
-          503: PageRefused[503],
+          503: LevelRefused,
           ...ALWAYS,
           // After ALWAYS: the same `invalid_request` problem, kept with this route's name.
           400: BadBody,
@@ -508,7 +523,10 @@ export function plugin({
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
             "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
-            "goes on with it. One to more people is refused while the PDS does not answer (503), and " +
+            "goes on with it. It holds without waiting for another change to the page that is under way, which stops. " +
+            "The answer comes within about 22 seconds, however long the change takes; `outcome_unknown` when it could not be " +
+            "told by then what holds. `conflict` also says that a later " +
+            "choice of the caller's is what holds. One to more people is refused while the PDS does not answer (503), and " +
             "reaches the authorizer last; `authorization_unavailable` then means trying again. `late` says that it is " +
             "saved and the copies for the audiences are not published yet; the server does that later. Unset answers the profile's cards only to the callers the level allows " +
             "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
@@ -516,9 +534,9 @@ export function plugin({
           tags: ["page"],
         },
       },
-      async ({ session, body, status }) =>
-        audiences.run(session.did, async () => {
-          const { did } = session;
+      async ({ session, body, status }) => {
+        const { did } = session;
+        const change = async () => {
           const result = await pages.set(did, body.visibility, audiences.withdraw);
           if (result.ok) {
             // The page's level bounds every card's: cards it now makes private, or public again, move to match.
@@ -544,7 +562,7 @@ export function plugin({
           const { reason } = result;
           if (result.narrowing !== undefined && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
-            return { visibility: body.visibility, unfinished: "moving" as const };
+            return { visibility: result.narrowing.level, unfinished: "moving" as const };
           }
           switch (reason) {
             case "session_ended":
@@ -561,7 +579,30 @@ export function plugin({
             default:
               return unreachable(reason);
           }
-        }),
+        };
+        // What is left is the page job's: to write the choice, to move the cards, or to write the level from before back.
+        const chosen = await audiences.choose(did, body.visibility, change, () => pageChanges.enqueue(did));
+        switch (chosen.kind) {
+          case "done":
+            return chosen.value;
+          case "held":
+            return { visibility: body.visibility, unfinished: "moving" as const };
+          case "opened":
+            // A card with a change of its own can need the member's choice, so it is never only late.
+            return {
+              visibility: body.visibility,
+              ...(chosen.waiting > 0 ? { unmoved: chosen.waiting } : { late: true as const }),
+            };
+          case "replaced":
+            return status(409, problem(409, "conflict"));
+          case "stopped":
+            return status(503, problem(503, "pds_unreachable"));
+          case "unknown":
+            return status(503, problem(503, "outcome_unknown"));
+          default:
+            return unreachable(chosen);
+        }
+      },
     )
     .get(
       "/me/pictures",
@@ -634,7 +675,9 @@ export function plugin({
         },
       },
       async ({ session, body, status }) => {
-        const result = await addPicture(privateCards, images, session.did, body.draft, new Date().toISOString());
+        const result = await audiences.run(session.did, () =>
+          addPicture(privateCards, images, session.did, body.draft, new Date().toISOString()),
+        );
         if (result.ok) return status(201, result.record);
         if ("code" in result) {
           const { code } = result;

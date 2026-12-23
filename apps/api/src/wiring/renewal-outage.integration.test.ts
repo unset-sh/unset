@@ -91,12 +91,13 @@ const guarded = (request: Request): Promise<Response> => {
 
 /** A signed-in member whose access token has run out, so that the next call renews it. */
 async function memberToRenew() {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool);
-  const grants = await memberGrants({ pool, lockPool }, { answer: guarded });
+  open.push(pool, lockPool, signInLockPool);
+  const grants = await memberGrants({ pool, lockPool, signInLockPool }, { answer: guarded });
   await grants.client.authorize(PDS, { scope: SCOPE });
   await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
   const saved = await grants.sessionStore.get(did);

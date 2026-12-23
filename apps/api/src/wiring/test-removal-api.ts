@@ -3,14 +3,16 @@
 // memory (access-removal.integration.test.ts) or real (access-removal.check.ts).
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import type { Did } from "../shared/identity/index.ts";
+import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import type { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { didDocument, online, plcAnswering } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import type { Sessions } from "../libs/auth/index.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createStandings } from "../libs/postgres/authorizer.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -38,8 +40,7 @@ export function removalApi(options: RemovalApiOptions) {
   const { ports, pool, lockPool, sessions, tokens, owner, reader, audiencePages, picture, pictureRead } = options;
   const graph = createGraph({
     ...ports,
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
   });
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   const app = internalApi(
@@ -57,9 +58,21 @@ export function removalApi(options: RemovalApiOptions) {
       discoverability: { get: () => Promise.resolve({ searchEngines: false, aiSearch: false } as never) },
       narrowings: createPageNarrowings(pool),
       members: createMembers(pool),
-      privatePages: { read: () => Promise.resolve({ ok: true, cards: [] }) },
+      // The owner's page lists the card of each audience's space, by the audience's name; none is for signed-in members.
+      privatePages: {
+        read: (did) => {
+          const listed = Object.keys(AUDIENCE_SPACES).map((level) => ({
+            uri: `at://${did}/${CARD_COLLECTION}/${level}`,
+            rkey: level,
+            visibility: level,
+          }));
+          return Promise.resolve({ ok: true, cards: [], listed });
+        },
+      },
       audiencePages,
-      libraryImages: {
+      // The picture is on a card for an audience, so its file is in the owner's private space and nowhere else.
+      libraryImages: { read: () => Promise.resolve({ ok: false, reason: "not_found" }) } as never,
+      privateImages: {
         read: async () => {
           await pictureRead();
           return { ok: true, bytes: new Uint8Array([1]) };

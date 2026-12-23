@@ -14,6 +14,7 @@ import {
   int,
   isDevOrTest,
   list,
+  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
@@ -279,8 +280,8 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "backend_auth" }),
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
-  /** The advisory lock's own pool (lock.ts), so waiting on a lock never takes a connection from queries. */
-  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
+  /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
+  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 3 }),
   ...publicIndexFields,
   ...sealFields,
   /**
@@ -359,6 +360,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
+  /**
+   * Where the plugins Core offers come from: `store` reads PLUGIN_PACKAGES from the package store; `bundle` reads the
+   * approved packages in the image (packages/plugins/approved.json), each only while the database holds its id as the
+   * approved one, and PLUGIN_PACKAGES is not used. `store` goes with the package store, once the plugin release passed.
+   */
+  PLUGIN_SOURCE: oneOf(["store", "bundle"], { default: "store" }),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */

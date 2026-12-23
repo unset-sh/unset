@@ -6,7 +6,7 @@ import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -54,6 +54,13 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
         const value = records.get(at(did, type, key));
         return ok(value === undefined ? null : { value });
       },
+      getAll: (did, keys) =>
+        ok(
+          keys.map(([type, key]) => {
+            const value = records.get(at(did, type, key));
+            return value === undefined ? null : { value };
+          }),
+        ),
       list: (did, type) => ok(under(at(did, type))),
       put: (did, type, key, value) => ok(records.set(at(did, type, key), value)),
       remove: (did, type, key) => ok(records.delete(at(did, type, key))),
@@ -135,7 +142,7 @@ beforeEach(async () => {
       graph: createGraph({
         ...servers(),
         ended: createAccessEnded(pool),
-        serialize: (did, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work),
+        serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
         ...graphNotices({
           log,

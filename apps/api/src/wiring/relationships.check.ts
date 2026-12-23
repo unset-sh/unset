@@ -249,7 +249,7 @@ test("what someone did while blocked lets them in nowhere after the unblock, unt
   expect((await p.set(p.ben, "friend")).body).toEqual({ state: "pending" });
   await visits(p);
   await p.set(p.ana, "block", false);
-  const looks = { ana: NONE, ben: { ...PENDING, follow: "accepted" } };
+  const looks = { ana: NONE, ben: { ...PENDING, follow: "accepted" } } as const;
   expect(await p.state()).toEqual(looks);
   await visits(p);
   // The asker's visit did send it, and the owner is not shown it.
@@ -271,7 +271,7 @@ test("lifting a block another app made ends the friendship and the follow first,
   await p.set(p.ana, "follow");
   await p.set(p.ben, "follow");
   await visits(p);
-  const both = { follow: "accepted", friend: "accepted", followers: true, friends: true };
+  const both = { follow: "accepted", friend: "accepted", followers: true, friends: true } as const;
   expect(await p.state()).toEqual({ ana: both, ben: both });
   const block = { $type: BLOCK, subject: p.ben, createdAt: new Date().toISOString() };
   expect((await p.ports.own.put(p.ana, BLOCK, p.ben, block)).ok).toBe(true);

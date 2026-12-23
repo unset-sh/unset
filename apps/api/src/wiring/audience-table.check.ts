@@ -50,6 +50,7 @@ let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
 let locks: Pool;
+let pageLocks: Pool;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let servers: Awaited<ReturnType<typeof startTwoPds>>;
 const sql = (text: string) => postgres.sql(database, text);
@@ -59,6 +60,7 @@ beforeAll(async () => {
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
   locks = await postgres.connectAs(database, "backend");
+  pageLocks = await postgres.connectAs(database, "backend");
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
   servers = await startTwoPds(keptLoopbackFetch);
 }, SLOW);
@@ -85,8 +87,24 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
     recordProfileVisibility: (...level: Parameters<typeof levels.record>) => levels.record(...level),
   };
   const images = { libraryImages: noPicture, privateImages: noPicture };
-  const cards = wirePageCards({ log, pool, pageLockPool: locks, pdsCall, facts } as never, images as never);
-  const publicProfiles = createPublicProfiles({
+  const cards = wirePageCards(
+    {
+      log,
+      pool,
+      lockPool: locks,
+      memberServerLockPool: pageLocks,
+      // Every grant here can write the fence.
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall,
+      facts,
+      publicProfiles: {
+        shownLevel: (...asked: Parameters<ReturnType<typeof createPublicProfiles>["shownLevel"]>) =>
+          publicProfiles.shownLevel(...asked),
+      },
+    } as never,
+    images as never,
+  );
+  const publicProfiles: ReturnType<typeof createPublicProfiles> = createPublicProfiles({
     fetch: keptLoopbackFetch,
     identity: {
       resolve: (did: string) => Promise.resolve({ did, handle: { status: "unknown" }, pds: gateOf(did) }),
@@ -99,7 +117,7 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
       narrowings: cards.narrowings,
       shownLevel: (...asked) => publicProfiles.shownLevel(...asked),
@@ -107,7 +125,12 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
       dropAvatar: cards.dropAvatar,
       cards: cards.pageCards.public,
       privateCards: cards.pageCards.private,
-      audiences: { ...cards.copies, run: cards.pageLease.run },
+      audiences: {
+        ...cards.copies,
+        run: cards.pageLease.run,
+        choose: cards.levelTurns.choose,
+        held: cards.pageLease.held,
+      },
       pageChanges: { enqueue: cards.pageChanges.enqueue },
       members: createMembers(pool),
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },

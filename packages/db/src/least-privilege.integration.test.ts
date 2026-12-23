@@ -1,5 +1,5 @@
 // Who may change the schema: only `migrator`. Each runtime role connects as its process does and is refused, by the
-// command and by Postgres itself.
+// command and by Postgres itself. And who may touch the leases of running work: only `backend`, within what a lease needs.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { MIGRATIONS, migrate } from "./migrate.ts";
@@ -27,6 +27,19 @@ const CHANGES = [
   ["becomes migrator", "SET ROLE migrator"],
 ] as const;
 
+/** What Postgres says to `statement` as `role`: `allowed`, or the SQLSTATE it refused with. */
+async function answerTo(role: (typeof ROLES)[number], statement: string): Promise<unknown> {
+  const client = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(database, role)), max: 1 });
+  try {
+    return await client.unsafe(statement).then(
+      () => "allowed",
+      (error: unknown) => (error as { errno?: unknown }).errno,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
 describe.each(ROLES)("%s", (role) => {
   test("is refused by the migration command", async () => {
     const log = createMigrateLogger({
@@ -44,16 +57,41 @@ describe.each(ROLES)("%s", (role) => {
   });
 
   test.each(CHANGES)("is refused by Postgres when it %s", async (_what, statement) => {
-    const client = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(database, role)), max: 1 });
-    try {
-      const refused: unknown = await client.unsafe(statement).then(
-        () => "allowed",
-        (error: unknown) => (error as { errno?: unknown }).errno,
-      );
-      expect(refused).toBe("42501");
-    } finally {
-      await client.close();
-    }
+    expect(await answerTo(role, statement)).toBe("42501");
+  });
+});
+
+describe("the leases of running work", () => {
+  const HOLDER = "'00000000-0000-4000-8000-000000000000'";
+  const USES = [
+    ["reads", "SELECT holder, generation, expires_at FROM app.work_lease"],
+    [
+      "takes",
+      `INSERT INTO app.work_lease (namespace, key, holder, expires_at) VALUES (1, 'k', ${HOLDER}, now())
+       ON CONFLICT (namespace, key) DO UPDATE SET holder = EXCLUDED.holder, generation = DEFAULT, expires_at = now()`,
+    ],
+    ["renews", "UPDATE app.work_lease SET expires_at = now() WHERE key = 'k'"],
+    ["clears", "DELETE FROM app.work_lease WHERE key = 'k'"],
+  ] as const;
+
+  test.each(USES)("backend %s them", async (_what, statement) => {
+    expect(await answerTo("backend", statement)).toBe("allowed");
+  });
+
+  test.each(ROLES.filter((role) => role !== "backend").flatMap((role) => USES.map((use) => [role, ...use] as const)))(
+    "%s never %s them",
+    async (role, _what, statement) => {
+      expect(await answerTo(role, statement)).toBe("42501");
+    },
+  );
+
+  test.each([
+    ["gives a lease to other work", "UPDATE app.work_lease SET key = 'other'", "42501"],
+    ["empties the table", "TRUNCATE app.work_lease", "42501"],
+    ["turns the generations back", "SELECT setval('app.work_lease_generation_seq', 1)", "42501"],
+    ["chooses a generation", "UPDATE app.work_lease SET generation = 1", "428C9"],
+  ])("backend never %s", async (_what, statement, refusal) => {
+    expect(await answerTo("backend", statement)).toBe(refusal);
   });
 });
 

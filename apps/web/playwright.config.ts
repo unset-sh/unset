@@ -4,7 +4,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { defineConfig, devices } from "@playwright/test";
 import { EDGE_PROXY_PORT } from "./e2e/phone/edge-proxy.ts";
 
-// Both suites run against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
+// These suites run against deploy/environments/chatbrowser (its up.sh), never a dev server. The browser maps
 // both sites and the PDS names to the edge's one port and trusts the edge's certificate (from the local CA) by its key,
 // nothing else: Chromium matches the pin against the chain the server sends, which is the edge's certificate alone.
 // Without the stack's certificate (a checkout that never ran up.sh, or a tool reading this file) there is no pin, and
@@ -45,7 +45,7 @@ export default defineConfig({
   projects: [
     {
       name: "chat",
-      testIgnore: ["no-js/**", "phone/**"],
+      testIgnore: ["no-js/**", "phone/**", "built-web/**"],
       outputDir: "../../.agents/artifacts/private-chat/browser/results",
       use: desktop,
     },

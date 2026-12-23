@@ -58,7 +58,7 @@ async function picture(viewer: Did, labels: readonly string[] | "down"): Promise
           style: DEFAULT_STYLE,
         }),
       },
-      privatePages: { read: async () => ({ ok: true, cards: [{ type: "image", image } as never] }) },
+      privatePages: { read: async () => ({ ok: true, cards: [{ type: "image", image } as never], listed: [] }) },
     }),
   );
   return (await app.handle(new Request(`http://backend/users/${OWNER}/images/${RKEY}/${VERSION}`))).status;

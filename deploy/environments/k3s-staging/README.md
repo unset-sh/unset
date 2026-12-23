@@ -100,6 +100,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
 | `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
 | `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
+| `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
 | `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
 | `network-test.sh`, `network-control.yaml` | Shows from the running pods which paths are open and which are refused                         |
 | `exposure-test.sh`                        | Shows which of the nodes' ports answer from where it runs                                      |
@@ -143,6 +144,39 @@ secrets come from your checkout. One build and one deployment run at a time.
 the identity services and Traefik, the database migration, then the API and the rest. It ends with
 `Deployed <commit>`. When a commit changes the lexicons, it also publishes them to this environment's PDS and restarts the
 PDS, because sign-in reads the permissions there.
+
+The API's two copies are replaced one after the other, except when the commit takes turns at a member's data in another
+way than the running API does ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)): two such copies do not
+see each other's turns. The API's manifest names its way (`unset.sh/member-locks`). When the running one has another name,
+or none, `deploy.sh` stops both copies, waits until they are gone and only then starts the new ones, so the site answers
+with errors for a minute or so. The first commit with migration `20261223000500_work_lease` is such a change, and so is
+going back to one from before it. Use this `deploy.sh` for going back too: that commit's own does not stop them.
+
+### Keep room on the nodes
+
+Each node here has two disks: the system disk, which holds the unpacked images, and the volume disk, which holds a copy of
+every volume. Measured on one build of six images, and by removing 63 old ones from one node:
+
+| Where                      | What one commit takes                                                                      | When it goes                                  |
+| -------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------------- |
+| Volume disk, each node     | About 4 GiB while `images.sh` runs, and 12 GiB that Longhorn must still be able to promise | When the build ends                           |
+| Registry volume, each node | About 0.14 GiB, of 20                                                                      | Never: nothing deletes images there           |
+| System disk                | About 0.8 GiB on a node that runs every image, less elsewhere                              | When the kubelet clears old images, or you do |
+
+- **Keep 10 GiB of the system disk free on each node,** and look before each deployment: `df -h /`. The kubelet starts to
+  delete unused images only when the disk is 85 per cent full, and stops pods to make room when 5 per cent is left
+  (https://kubernetes.io/docs/concepts/architecture/garbage-collection/, and this cluster's own kubelet settings).
+- **Keep 12 GiB for Longhorn to promise.** It counts the full size of each volume, not what is in it, and also volumes that
+  nothing uses. With less, the builder may get no volume, and then `images.sh` gives up after five minutes. Longhorn's
+  own page shows it per node, as does `./cluster.sh kubectl -n longhorn-system get nodes.longhorn.io -o yaml`.
+
+To make room on a system disk, remove images on that node, never in the registry, so that each can be pulled again:
+
+1. Note the digests in `local/releases/` of the commit that runs and of the one you would go back to. Keep those.
+2. List this environment's images, and what containers use: `sudo crictl images --digests --no-trunc | grep /unset/` and
+   `sudo crictl ps -a`. Keep what a container uses, a finished one included.
+3. Remove the others one by one, by full name: `sudo crictl rmi localhost:30500/unset/<name>@sha256:<digest>`. Do not use
+   `--prune`: it takes the images of the way back too.
 
 ## Check it
 
@@ -198,9 +232,33 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
   at the PDS counts by it, as on staging.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
-  its own memory. The API's copies can open 72 of the 84 connections the `backend` role may hold.
+  its own memory. Each copy of the API can open 27 connections, and the `backend` role may hold 112: enough for two
+  new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
+  to 150 of the 200 Postgres admits. A rollout stops the second copy 50 seconds after the first new one is ready, so
+  that there are seldom more than three. It takes about 100 seconds longer than the copies need to start; so does
+  going back to an earlier commit.
 - **Between nodes** the pod network is not encrypted. Postgres, Valkey, the API and the image worker use TLS
   themselves; the edge to web and the PDS, the API to the plugin runner and RustFS, and Tap's connections do not.
+
+## Approve a plugin, or switch it off
+
+The API offers the plugins in its image (`PLUGIN_SOURCE=bundle`), each only once its package id is approved in the
+database, so on a new cluster, and after a deployment with another version of one, it is off until this is done. The id is
+its `hash` in `packages/plugins/approved.json` of the deployed commit. [What the two commands do](../../../docs/plugins.md#approving-a-plugin-and-switching-it-off-for-everyone).
+This runs one of them as the `migrate` Job runs, with its image and login; for `off`, leave out the id:
+
+```sh
+./cluster.sh kubectl -n unset get job migrate -o json | jq '{apiVersion, kind,
+  metadata: {name: "plugin-switch", namespace: .metadata.namespace},
+  spec: {backoffLimit: 0, template: {metadata: {labels: {app: "migrate"}}, spec: (.spec.template.spec
+    | .containers[0].args = ["/app/packages/db/src/plugin-switch-cli.ts"] + $ARGS.positional)}}}' \
+  --args -- on did:web:unset.sh hello <package id> --by <your name> --reason "<why>" > local/plugin-switch.json
+./cluster.sh kubectl -n unset delete job plugin-switch --ignore-not-found
+./cluster.sh kubectl apply -f local/plugin-switch.json
+./cluster.sh kubectl -n unset logs -f job/plugin-switch
+```
+
+It has not been run on a cluster yet. `smoke.ts` uses the Hello plugin, so approve it first.
 
 ## When a node stops
 
@@ -225,20 +283,20 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 
 ## Recover
 
-| What you see                                                   | What to do                                                                                                                                                                                                                                                                  |
-| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                                  |
-| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                                   |
-| The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart.                  |
-| The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                                  |
-| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                                        |
-| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                                           |
-| A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                                     |
-| Saving fails with `too many connections`                       | The pools ask for more than the 84 connections the `backend` role may hold. `bun test scripts/k3s-staging.test.ts`, from the repository root, adds them up.                                                                                                                 |
-| Saving fails after ten seconds, `LockError` in the log         | More than eight members change their pages at once. Each API copy has four connections for that (`page-lock` in `libs/postgres/create.ts`) and holds one for the whole change. Nothing was saved; try again. Adding connections needs a higher limit on the `backend` role. |
-| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                                         |
-| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                                            |
-| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                                         |
+| What you see                                                   | What to do                                                                                                                                                                                                                                                 |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                 |
+| The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                  |
+| The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart. |
+| The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                 |
+| Uploads are refused while the cache Valkey is away             | Bring it back. Uploads work again within seconds, without a restart.                                                                                                                                                                                       |
+| Pages do not follow what members change                        | Check `tap-0` and the indexer. After Tap returns, the indexer may take a minute to connect again.                                                                                                                                                          |
+| A pod stays at `ImagePullBackOff`                              | Check `./cluster.sh kubectl -n unset-build get pods`. The pull is tried again once the registry runs. If the registry lost its images, run `./images.sh <commit> --again` and `./deploy.sh <commit>`, with the commit that is deployed.                    |
+| Saving fails with `too many connections`                       | The pools ask for more than the 112 connections the `backend` role may hold. `bun test scripts/staging-connection-budget.test.ts`, from the repository root, adds them up.                                                                                 |
+| Saving a page answers `busy`                                   | Another change to that page was still running after five seconds, or an API copy was killed in the middle of one: its turn ends within 15 seconds. Nothing was saved; try again.                                                                           |
+| `plugin-runner`, `image-worker` or `pds-0` stays at `Init:0/1` | Its network rules are not in force. `./cluster.sh kubectl -n unset logs <pod> -c await-policy` says so. Check `./cluster.sh kubectl -n unset get networkpolicy` and K3s on that node; the pod starts by itself once the rules hold.                        |
+| `deploy.sh` or `images.sh` says another one runs               | Wait for it. If it was cut off, remove what it left, with the command it prints.                                                                                                                                                                           |
+| A secret is missing                                            | Run `deploy.sh`. `secrets.sh` makes what is missing and never replaces what exists, so it does not rotate a secret.                                                                                                                                        |
 
 ### Start a new database
 
@@ -277,8 +335,14 @@ version can use the newer database. The queue Valkey does not go back below 9.2.
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
+An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
+version is approved again. A commit from before approvals does not ask for one: read
+[going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins) first.
+
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
-refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`, which brings back the worker's keys. The first deployment without the worker removes it and
+refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
+which brings back the worker's keys. Stop the API first, as that script does not:
+`./cluster.sh kubectl -n unset delete deployment/api --cascade=foreground --wait`. The first deployment without the worker removes it and
 its Secret, and drops the events that still waited in its stream. A cluster that had one keeps the worker's user in
 `valkey-queue.conf` and its keys in `material`. When you will not go back, delete `valkey-queue.conf`,
 `plugin-worker.crt`, `plugin-worker.key`, `plugin_worker_signing_key`, `plugin_worker_public_key` and
@@ -292,28 +356,28 @@ still runs it goes in this order. Write down what the comparisons print, with th
 1. Compare for a day with `AUTHZ_MODE=compare`, then deploy that release with `AUTHZ_MODE=postgres`, both with its own scripts.
    [Steps 1 and 2 of the staging page](../staging/README.md#take-openfga-away) say when to go on. The log is
    `./cluster.sh kubectl -n unset logs -l app=api --prefix=false --tail=-1`. It goes with the pods, so read it first.
-2. Compare once more with nothing changing. Stop web and the indexer, wait as step 3 of that page says, then stop the API
-   and let one pod with its settings compare:
+2. Compare once more with nothing changing, and switch only if both hold the same. Do not leave this out: step 1 shows only
+   what somebody asked for.
 
    ```sh
-   ./cluster.sh kubectl -n unset scale deployment/web deployment/indexer --replicas=0
-   ./cluster.sh kubectl -n unset exec <the primary> -c postgres -- psql -d unset -c \
-     "SELECT (SELECT count(*) FROM appview.page_change) AS pages, (SELECT count(*) FROM app.erasure_pending) AS erasures"
-   ./cluster.sh kubectl -n unset get deployment/api -o json | jq '{apiVersion: "v1", kind: "Pod",
-     metadata: {name: "authz-compare", namespace: "unset", labels: {app: "api"}},
-     spec: (.spec.template.spec | .restartPolicy = "Never" | del(.topologySpreadConstraints)
-       | .containers[0] |= (del(.readinessProbe, .livenessProbe, .startupProbe, .lifecycle) | .args = ["src/libs/openfga/compare-cli.ts"]))}' > compare.json
-   ./cluster.sh kubectl -n unset scale deployment/api --replicas=0
-   ./cluster.sh kubectl -n unset wait --for=delete pod -l app=api --timeout=120s
-   ./cluster.sh kubectl create -f compare.json
-   ./cluster.sh kubectl -n unset logs -f authz-compare
-   ./cluster.sh kubectl -n unset delete pod authz-compare
+   ./compare-openfga.sh && ./deploy.sh
    ```
 
-   Explain every row in both directions with step 4 of that page. Its two queries run in the primary's `postgres` container.
-   Then start everything again: `scale deployment/api deployment/web --replicas=2` and `scale deployment/indexer --replicas=1`.
+   `compare-openfga.sh` stops web and the indexer, waits until the API has finished every page change and deletion, stops the
+   API, and runs the comparison of the release that is running as a Job, with the API's own image, settings, Secrets and network rules. However it
+   ends, it starts everything again. The site is away for about a minute, or up to 20 when somebody has just deleted their
+   account. It exits 0 only for `{"missing":{},"extra":{}}`. Anything else stops the switch:
 
-3. Run `./deploy.sh`. It changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
+   | It says                                    | What to do                                                                          |
+   | ------------------------------------------ | ----------------------------------------------------------------------------------- |
+   | `Do not switch: they differ`, with numbers | Explain every row in both directions with step 4 of that page, then run it again    |
+   | `deletions are still pending`              | Run it again later                                                                  |
+   | `Could not compare`                        | Read the error it prints; OpenFGA or Postgres did not answer, or a setting is wrong |
+
+   Its two queries run in the primary's `postgres` container. If rows remain that you have explained and accept, write that
+   down and run `./deploy.sh` alone.
+
+3. `./deploy.sh` changes nothing while `openfga_release` at its top is empty, or while an API copy runs that does
    not let Postgres decide. The earlier copies keep
    their way to OpenFGA, and what they read as they start, until the last one has ended, so sign-ins and changes of a
    plugin's rights go on working. Only then does the script remove OpenFGA's pods, service, network rules and
@@ -322,7 +386,9 @@ still runs it goes in this order. Write down what the comparisons print, with th
 
 **To go back,** run `./deploy.sh <commit>` with the one commit that `openfga_release` in the script names. It refuses every
 other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
-make the Secrets again from `material`, start OpenFGA on its old database and bring back its API.
+make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
+running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
+It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
 [The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
 question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 

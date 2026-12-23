@@ -54,6 +54,8 @@ export const PublicProfileBody = closed({
    * Others see only the name, avatar and description; the member sees their cards and a way to publish.
    */
   unpublished: t.Optional(t.Literal(true)),
+  /** Only for the member themself: how many cards their page lists that are not there or cannot be made out. */
+  leftOut: t.Optional(t.Integer({ minimum: 1 })),
   /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
   newMember: t.Optional(t.Literal(true)),
   /**
@@ -89,7 +91,7 @@ export const ProfileEditBody = closed(
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */

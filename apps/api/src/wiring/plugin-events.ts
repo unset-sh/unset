@@ -10,7 +10,7 @@ import type { JobsWiring } from "./jobs.ts";
 export type PluginEventsDeps = {
   readonly log: Logger;
   readonly installations: HeldInstallations;
-  readonly plugins: Pick<Plugins, "runEvent">;
+  readonly plugins: Pick<Plugins, "runEvent" | "release">;
 };
 
 /**
@@ -31,7 +31,7 @@ export function wirePluginEvents({ log, installations, plugins }: PluginEventsDe
   const raising = new Set<Promise<void>>();
   return {
     raise: (did: Did, event: EventName, at: Date): void => {
-      const one = raiseFor({ installations, enqueue }, did, event, at.toISOString())
+      const one = raiseFor({ installations, release: plugins.release, enqueue }, did, event, at.toISOString())
         .catch(() => log.warn("plugin.event_raise_failed"))
         .finally(() => raising.delete(one));
       raising.add(one);

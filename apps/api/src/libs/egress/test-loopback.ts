@@ -16,7 +16,7 @@ export const loopbackFetch = guardedFetch(
  * one for each request, enough of them to use up every port macOS has. Unzipped, as a gate hands an answer on as it came.
  */
 export const keptLoopbackFetch = ((input: string | URL | Request, init?: RequestInit) => {
-  const request = new Request(input, init);
+  const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
   request.headers.set("accept-encoding", "identity");
   return fetch(request);
 }) as typeof loopbackFetch;

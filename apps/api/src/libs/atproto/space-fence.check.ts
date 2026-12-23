@@ -100,6 +100,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     narrowings,
     withdraw: (owner) => withdrawAudience(owner, audiences),
     now: () => NOW,
+    held: () => true,
   };
   const batch = async (store: "private" | "public", writes: (page: Record<string, unknown> | null) => Writes) => {
     const head = await stores[store].latestCommit(did);

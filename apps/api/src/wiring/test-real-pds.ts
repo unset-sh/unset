@@ -18,7 +18,7 @@ import { createSpaceReader, onePerCall } from "../libs/atproto/space-reader.ts";
 import { callsTo } from "../libs/atproto/test-pds.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
 
@@ -136,18 +136,20 @@ async function startGate(pds: string, send: typeof loopbackFetch) {
   const calls: string[] = [];
   let hold: Hold | undefined;
   let cut = false;
+  let slowness = 0;
   const { port, stop } = await serveContainers(async (request) => {
     const url = new URL(request.url);
     const method = url.pathname.slice("/xrpc/".length);
-    const body = request.method === "POST" ? await request.text() : undefined;
+    const body = request.method === "POST" ? await request.arrayBuffer() : undefined;
     calls.push(method);
-    const here = hold?.picks(method, body ?? "") === true ? hold : undefined;
+    const here = hold?.picks(method, new TextDecoder().decode(body)) === true ? hold : undefined;
     if (here !== undefined) {
       hold = undefined;
       here.reached();
       await here.go;
     }
     if (cut) return Response.json({ error: "UpstreamFailure" }, { status: 502 });
+    if (slowness > 0) await Bun.sleep(slowness);
     const headers = new Headers(request.headers);
     for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
     return send(`${pds}${url.pathname}${url.search}`, {
@@ -160,6 +162,10 @@ async function startGate(pds: string, send: typeof loopbackFetch) {
     port,
     stop,
     calls,
+    /** Makes every call wait this long before it reaches the PDS. */
+    slowBy: (ms: number) => {
+      slowness = ms;
+    },
     /** Holds the next call `picks` names before it reaches the PDS. It goes on even when whoever sent it is gone. */
     holdNext: (picks: Hold["picks"]) => {
       const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -352,8 +358,7 @@ if (import.meta.main) {
   const graph = createGraph({
     ...ports,
     ended: guarded ? ports.ended : unguarded(ports.ended),
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) => lockOn({ pool: locks, log }, LockNamespace.graph)(did, work),
   });
   await graph.ask(me, other, "follow");
   process.exit(0);

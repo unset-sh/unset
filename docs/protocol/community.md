@@ -82,7 +82,10 @@ web, `GET /users/:actor/images/...` on the API), for a DID that is not a member'
 in the tab's space by its URI and has the host serve its file (`org.atgrp.internal.getSpaceBlob`,
 `libs/atproto/group-host/tab-images.ts`), trying each tab widest first: Public as unset, for anyone; Members, then
 Admins, with service auth the viewer's PDS signs, so the host decides, and web keeps that answer in the viewer's private
-cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read. A
+cache only. A card on one tab may show a picture kept on a wider one, which every reader of that tab can also read.
+The picture is given only when a card on a tab the viewer reads shows it to them, asked before its file is fetched and
+again before it is given, or when their roles write the tab it is
+on as the group ([0030](../decisions/0030-a-card-keeps-the-store-it-came-from.md)). A
 member who signed in before this asked for `getSpaceBlob` is answered `scope_missing` for the Members and Admins tabs and their editors, and the page asks them to
 sign in again, rather than showing the tab with its pictures missing.
 
@@ -90,8 +93,16 @@ sign in again, rather than showing the tab with its pictures missing.
 
 The group host makes each group's writes one at a time and checks each against the roles as they stand. The public repo
 honours `swapRecord` and `swapCommit`, so a page saved over a version someone else changed is refused (`InvalidSwap`)
-and the editor reloads. Space writes take no swap; a members-only page is compared by CID before it is written, and two
-saves racing within that gap can both land.
+and the editor reloads. Space writes take no swap, and the host has no other condition a write can name.
+
+unset therefore makes the saves of a tab one after another, across its processes, and reads the tab at the start of each.
+Of two admins who change the same card, the second is told so, nothing of it is written, and their words stay in the
+editor. Another app does not take part in that turn. What it writes between unset's read and unset's write is
+overwritten, and nobody is told:
+
+- a card both changed keeps the later text;
+- a card the other app added is still there, but the page unset writes no longer lists it;
+- the same holds the other way round, for what unset wrote and the other app did not read.
 
 ## Running the host
 
@@ -169,12 +180,12 @@ save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's servic
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
 gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
-`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under the
-Postgres lock a member's own page takes, named by the group and the tab: the host takes no swap, so each save reads the
-tab after the one before it is written, and two admins' new cards both stay on its page. A save asks whether it still
-holds that lock as each write leaves for the host (a picture, the space and the cards), also when the write
-is sent again with a new nonce. So one that lost it writes nothing more and reports its cards as unsaved. Only a write
-already sent can still land.
+`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under a
+lock named by the group and the tab: the host takes no swap, so each save reads the tab after the one before it is
+written, and two admins' new cards both stay on its page. The lock stays held while its process sleeps, so a late write
+never goes over a newer save ([0026](../decisions/0026-long-work-holds-a-lease.md)). A save asks whether it still holds it
+as each write leaves for the host (a picture, the space and the cards), also when the write is sent again with
+a new nonce. So one that lost it with its connection writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
@@ -202,7 +213,9 @@ join.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
 (`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
-styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. Each editor belongs
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. A level another
+app wrote on a tab's page or on one of its cards still counts, as the lexicon asks: unless it is `public`, readers are not
+shown that page or card, and only the editor lists it (`libs/atproto/group-host/tabs.ts`). Each editor belongs
 to one community and one tab: going to another, once the warning about unsaved changes is accepted, opens a new editor
 without the words left behind. Every save names its tab, the Public one too. One that names none, or a tab there is not,
 is refused rather than taken for the Public tab, though a visit with such an address still shows that tab. The editor

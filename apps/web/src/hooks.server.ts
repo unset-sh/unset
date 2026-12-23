@@ -170,7 +170,7 @@ async function sessionProblem(
 ): Promise<Refusal | undefined> {
   if (policy.session === undefined) return undefined;
   deadline.throwIfAborted();
-  const member = await timed("session", () => memberOf(event, deadline));
+  const member = await timed("session", () => memberOf(event, deadline, policy.sessionCheck));
   const membersOwn = needsItsMember(event.request.method, event.url, policy);
   if (member === undefined) {
     // A member's window, posted once they signed out, is not a visitor's: they sign in again first.
@@ -222,7 +222,9 @@ async function underDeadline(
   log.warn("http.deadline", fields);
   const late = () => log.warn("http.late_result", fields);
   void work.then(late, late);
-  return refuse(503, "http.deadline");
+  // The API may still carry out a change it was asked for, so that one is not called failed.
+  const reads = event.request.method === "GET" || event.request.method === "HEAD";
+  return refuse(503, reads ? "http.deadline" : "http.outcome_unknown");
 }
 
 /** Builds every service before the first request, so a failure stops the process before server.ts listens. */

@@ -3,6 +3,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended, Closing, Seen } from "./contracts.ts";
 import {
+  closedAudiences,
   DONE,
   type Finished,
   followEndedBy,
@@ -28,6 +29,7 @@ import {
   theirs,
   type Outcome,
   type State,
+  type Access,
   type Kind,
   type Failure,
 } from "./types.ts";
@@ -149,24 +151,45 @@ export function createFollows({
     // Before the record, which says so itself once this is gone.
     const ended = await endings.between(me, other);
     const held = await own.get(me, SIDE[kind], other);
-    if (!held.ok) return fail(held.failure);
-    if (held.value === null) return { ok: true, value: "none" };
-    if (
-      kind === "follow"
-        ? followEndedBy(ended, me, other, field(held.value.value, "createdAt"))
-        : friendEndedBy(ended, me, other, held.value.value)
-    )
-      return { ok: true, value: "none" };
+    return held.ok ? { ok: true, value: sideIn(ended, me, other, kind, held.value) } : fail(held.failure);
+  }
+
+  /** `side` for one kind, by what the two had `ended` and the record then `held`. */
+  function sideIn(ended: readonly Closing[], me: Did, other: Did, kind: Kind, held: { value: unknown } | null): State {
+    if (held === null) return "none";
+    if (kind === "follow")
+      return followEndedBy(ended, me, other, field(held.value, "createdAt")) ? "none" : stateOf(held.value);
+    if (friendEndedBy(ended, me, other, held.value)) return "none";
+    const state = field(held.value, "state");
+    if (state === "ended") return "none";
+    return state === "accepted" ? "accepted" : "pending";
+  }
+
+  /**
+   * What `viewer`'s own records let them read of `owner`: the audiences that something ended keeps from them
+   * (`closedAudiences`), and both their sides as `side` answers each. What ended is read once, before the records.
+   */
+  async function access(viewer: Did, owner: Did): Promise<Outcome<Access>> {
+    const ended = await endings.between(viewer, owner);
+    const held = await own.getAll(viewer, [
+      [SIDE.follow, owner],
+      [SIDE.friend, owner],
+    ]);
+    const closed = closedAudiences(ended, owner, viewer);
+    if (!held.ok) return { ok: true, value: { closed, sides: fail(held.failure) } };
+    const [follow = null, friend = null] = held.value;
     return {
       ok: true,
-      value:
-        kind === "follow"
-          ? stateOf(held.value.value)
-          : field(held.value.value, "state") === "ended"
-            ? "none"
-            : field(held.value.value, "state") === "accepted"
-              ? "accepted"
-              : "pending",
+      value: {
+        closed,
+        sides: {
+          ok: true,
+          value: {
+            follow: sideIn(ended, viewer, owner, "follow", follow),
+            friend: sideIn(ended, viewer, owner, "friend", friend),
+          },
+        },
+      },
     };
   }
 
@@ -234,7 +257,7 @@ export function createFollows({
     return admit(me, other, FOLLOWERS, watching);
   }
 
-  return { follow, see, side, notify, finishUnfollow, finishRemoveFollower, followedAgain };
+  return { follow, see, side, access, notify, finishUnfollow, finishRemoveFollower, followedAgain };
 }
 
 /** When `other` last took `me` off or blocked them, of what is unfinished. */
