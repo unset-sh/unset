@@ -10,7 +10,7 @@ import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import type { Sessions } from "../libs/auth/index.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPostgresAuthorizer, createStandings } from "../libs/postgres/authorizer.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -38,8 +38,7 @@ export function removalApi(options: RemovalApiOptions) {
   const { ports, pool, lockPool, sessions, tokens, owner, reader, audiencePages, picture, pictureRead } = options;
   const graph = createGraph({
     ...ports,
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: lockPool, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
   });
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   const app = internalApi(

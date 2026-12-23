@@ -20,8 +20,7 @@ export function createPageUnpublished(pool: Pool): Unpublished & {
       const [row] = await db.execute<{ version: string }>(sql`
         INSERT INTO app.page_unpublished (did)
         SELECT ${did}::text
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET version = pg_catalog.gen_random_uuid(), since = now()
         RETURNING version`);
       if (row === undefined) throw new Error("page publication not recorded");

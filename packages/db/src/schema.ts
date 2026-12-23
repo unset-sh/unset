@@ -201,7 +201,7 @@ export const chatSessionEnd = app.table("chat_session_end", {
 /**
  * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
  * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (modules/account
- * erasure.ts), and only until the account signs in again.
+ * erasure.ts), and only until its member signs up again and agrees to the terms (migration agreed_comes_back).
  */
 export const erasedMember = app.table("erased_member", {
   did: did().primaryKey(),
@@ -266,6 +266,26 @@ export const pageNarrowing = app.table(
       .where(sql`${table.state} IN ('moving', 'settling')`),
     check("page_narrowing_state", sql`${table.state} IN ('moving', 'settling', 'conflict', 'finished')`),
     check("page_narrowing_card", sql`length(${table.card}) <= 512`),
+  ],
+);
+
+/**
+ * Who may work on one thing now, for work that calls other servers (apps/api work-lease.ts). `namespace` says what kind
+ * of work and `key` on what, usually a member's DID. A holder has it until `expires_at`, by this database's clock.
+ * `generation` comes from one sequence for the whole table, so it never repeats, also after a row was deleted.
+ */
+export const workLease = app.table(
+  "work_lease",
+  {
+    namespace: integer().notNull(),
+    key: text().notNull(),
+    holder: uuid().notNull(),
+    generation: bigint({ mode: "bigint" }).notNull().generatedAlwaysAsIdentity(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
+    index("work_lease_expires").on(table.expiresAt),
   ],
 );
 
@@ -446,6 +466,17 @@ export const profileLevel = app.table(
 export const member = app
   .view("member", { did: text().notNull() })
   .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
+
+/**
+ * Whose account is erased (`gone`) or being erased (`going`): the one place that reads both tables together. Reads ask
+ * this. A write that names a member asks `app.hold_account` (migration account_leaving), which also keeps an erasure
+ * from passing it. `going` ends with the erasure's rows: from then on nothing of theirs may be kept, finished or not.
+ */
+export const accountLeaving = app.view("account_leaving", { did: text().notNull(), state: text().notNull() }).as(sql`
+  SELECT did, 'gone' AS state FROM app.erased_member
+  UNION ALL
+  SELECT p.did, 'going' FROM app.erasure_pending p
+   WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)`);
 
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");

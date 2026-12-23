@@ -1,5 +1,11 @@
 // What the rest of the app hears about an identity. libs/atproto/identity.ts resolves it, the one place that does.
-import type { Handle } from "./syntax.ts";
+import type { Did, Handle } from "./syntax.ts";
+
+/**
+ * A signed-in member with the Better Auth user they are: someone who deletes their account and signs up again has
+ * another, so a write of the old one can be told from theirs. The user id never leaves the API.
+ */
+export type AccountUser = { readonly did: Did; readonly userId: string };
 
 /**
  * Why an account has no answer. Only `unavailable` means it could not be asked; the others are answers.

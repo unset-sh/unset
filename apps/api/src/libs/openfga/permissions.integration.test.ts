@@ -14,12 +14,13 @@ import {
   type PermissionCase,
 } from "../../shared/authz/test-permission-cases.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import { authzLevel, readVisibility } from "../../shared/documents/visibility.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestMembers } from "../auth/test-members.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../postgres/authorizer.ts";
 import { createErasedMembers } from "../postgres/erased-members.ts";
-import { createMemberRows } from "../postgres/member-rows.ts";
+import { eraseRows } from "../postgres/test-erasure.ts";
 import { createPluginInstallations } from "../postgres/plugin-installations.ts";
 import { createPool } from "../postgres/pool.ts";
 import { startTestPostgres } from "../postgres/test-database.ts";
@@ -77,8 +78,9 @@ async function onPostgres(): Promise<Implementation> {
       if (happened === "signed in") {
         await members.signIn(did);
         await erased.returned(did, true);
+        await postgres.sql(database, `SELECT app.come_back('${did}')`);
       } else if (happened === "erased") {
-        await createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+        await eraseRows(pool, { did });
         await levels.forgetMember(did);
         await postgres.sql(
           database,
@@ -91,7 +93,7 @@ async function onPostgres(): Promise<Implementation> {
       else {
         const { enabled, operations: granted } = happened.may;
         const operations = OPERATION_NAMES.filter((name) => granted.includes(grantOf(name)));
-        await installations.save(did, happened.plugin, { enabled, operations, author: "did:web:author.test" });
+        await installations.save(asUser(did), happened.plugin, { enabled, operations, author: "did:web:author.test" });
       }
     },
     authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),

@@ -6,10 +6,10 @@ import { createSealer, parseKeyring } from "@unset-sh/seal";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { createGroupGrantStores } from "./group-grants.ts";
-import { createRequestLock, LockError } from "./lock.ts";
 import { createOAuthSessionStore, createOAuthStateStore } from "./oauth-stores.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { createRequestLock, LeaseError } from "./work-lease.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
@@ -79,13 +79,13 @@ describe.each(outages)("when %s", (_name, broken) => {
     await pool.close();
   });
 
-  test("the lock fails as lock.unavailable and its work never runs", async () => {
+  test("the lock fails as lease.unavailable and its work never runs", async () => {
     const pool = await postgres.connectAs(database, "backend", 1);
     let ran = false;
     const error = await errorOf(createRequestLock({ pool: await broken(pool), log })("key", () => void (ran = true)));
-    expect(error).toBeInstanceOf(LockError);
-    expect(error).toMatchObject({ code: "lock.unavailable" });
-    expect((error as LockError).cause).toBeInstanceOf(Error);
+    expect(error).toBeInstanceOf(LeaseError);
+    expect(error).toMatchObject({ code: "lease.unavailable" });
+    expect((error as LeaseError).cause).toBeInstanceOf(Error);
     expect(ran).toBe(false);
     await pool.close();
   });
@@ -115,15 +115,11 @@ test("an error of the work done under the lock reaches the caller as it is", asy
   for (const own of [new TypeError("the work's own"), new StoreError("store.deadline"), new Error("plain")]) {
     expect(await errorOf(requestLock("key", () => Promise.reject(own)))).toBe(own);
   }
-  // Also when the lock's connection is lost while the work runs.
+  // Also when the lock is lost while the work runs.
   const own = new TypeError("the work's own");
   const error = await errorOf(
     requestLock("key", async () => {
-      await postgres.sql(
-        database,
-        `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
-         AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-      );
+      await postgres.sql(database, "UPDATE app.work_lease SET expires_at = now() WHERE key = 'key'");
       throw own;
     }),
   );

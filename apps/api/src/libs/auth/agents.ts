@@ -254,6 +254,8 @@ export function createAgents({ auth, database, webOrigin, tools, budget, log }: 
         });
         return { ok: true, url: answer.url };
       } catch (error) {
+        // A deletion that started meanwhile ended the session, and the database refused the consent.
+        if ((await userOf(headers)) === null) return { ok: false, reason: "invalid_request" };
         return invalid(error);
       }
     },

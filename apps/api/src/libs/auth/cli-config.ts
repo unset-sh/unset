@@ -28,6 +28,7 @@ export const auth = createAuth({
   facts: { recordProfileOwner: () => Promise.resolve(), recordAccountOwner: () => Promise.resolve() },
   erase: () => Promise.resolve(),
   returned: () => Promise.resolve(),
+  deleting: () => Promise.resolve(false),
   clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
   log,
 });

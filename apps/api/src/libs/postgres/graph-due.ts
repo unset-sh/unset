@@ -56,8 +56,7 @@ export async function askAhead(tx: Db | Tx, did: Did): Promise<GraphAhead | null
   const [row] = await tx.execute<Omit<GraphAhead, "did">>(sql`
     INSERT INTO app.graph_due AS held (did, due_at, owed_since)
     SELECT ${did}::text, at, at FROM (SELECT clock_timestamp() + ${AHEAD_MS} * interval '1 millisecond' AS at) AS asked
-     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-       AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+     WHERE app.hold_account(${did}) = 'here'
     ON CONFLICT (did) DO UPDATE
     SET due_at = LEAST(held.due_at, EXCLUDED.due_at), version = pg_catalog.gen_random_uuid()
     WHERE held.attempts = 0
@@ -133,8 +132,7 @@ export function createGraphDue(pool: Pool) {
       await db.execute(sql`
         INSERT INTO app.graph_due AS held (did, due_at, owed_since)
         SELECT ${did}::text, at, at FROM (SELECT now() + ${delayMs} * interval '1 millisecond' AS at) AS asked
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE
         SET due_at = LEAST(held.due_at, EXCLUDED.due_at), owed_since = LEAST(held.owed_since, EXCLUDED.owed_since),
           version = pg_catalog.gen_random_uuid()
@@ -144,8 +142,7 @@ export function createGraphDue(pool: Pool) {
       await db.execute(sql`
         INSERT INTO app.graph_due AS held (did)
         SELECT ${did}::text
-         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+         WHERE app.hold_account(${did}) = 'here'
         ON CONFLICT (did) DO UPDATE SET due_at = now(), owed_since = LEAST(held.owed_since, now()),
           version = pg_catalog.gen_random_uuid()
         WHERE held.attempts = 0`);

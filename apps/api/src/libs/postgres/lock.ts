@@ -1,5 +1,7 @@
-// The per-key advisory lock: work keyed on one DID, above all an OAuth token refresh, runs in at most one place at a
-// time across every backend replica, so two replicas never spend the same refresh token. A transaction-level lock in
+// The per-key advisory lock: work keyed on one member runs in at most one place at a time across every backend replica.
+// It holds a connection for as long as the work runs, and stays held while the process is paused. So it is for work whose
+// late writes nothing would refuse; work whose writes are refused when they come late takes a lease, which holds no
+// connection (work-lease.ts, docs/decisions/0026). A transaction-level lock in
 // the two-int4 key space (namespace, hashtext(key)), which never overlaps the migration runner's bigint lock and which
 // Postgres releases when the transaction ends. On Bun.sql each lock is one `sql.begin` transaction on its own pool, so
 // waiting on a lock never takes a connection from normal queries.
@@ -25,6 +27,7 @@ export const LockNamespace = {
    * what they and someone else ended or began (access-ended.ts).
    */
   memberRows: 13,
+  signIn: 14,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -53,8 +56,18 @@ type Places = { free: number; readonly waiting: Set<() => void> };
 type Queues = { readonly connections: Places; readonly locks: Map<string, Places> };
 const queuesOf = new WeakMap<Pool, Queues>();
 
+/** The queues of `pool`, one set for everything that waits for one of its connections here. */
+export function queuesFor(pool: Pool): Queues {
+  const queues = queuesOf.get(pool) ?? {
+    connections: { free: pool.options.max ?? 1, waiting: new Set() },
+    locks: new Map(),
+  };
+  queuesOf.set(pool, queues);
+  return queues;
+}
+
 /** Waits at most `left` ms for one of `places`, and returns what gives it back. */
-function takePlace(places: Places, left: number): Promise<() => void> {
+export function takePlace(places: Places, left: number): Promise<() => void> {
   const leave = () => {
     const [next] = places.waiting;
     if (next === undefined) places.free += 1;
@@ -85,11 +98,7 @@ function takePlace(places: Places, left: number): Promise<() => void> {
  * member's requests never hold more than one of them, however slow their server answers.
  */
 async function takeConnection(pool: Pool, name: string, left: () => number): Promise<() => void> {
-  const queues: Queues = queuesOf.get(pool) ?? {
-    connections: { free: pool.options.max ?? 1, waiting: new Set() },
-    locks: new Map(),
-  };
-  queuesOf.set(pool, queues);
+  const queues = queuesFor(pool);
   const turns = queues.locks.get(name) ?? { free: 1, waiting: new Set() };
   const leftMs = left();
   queues.locks.set(name, turns);
@@ -167,7 +176,7 @@ export async function withAdvisoryLock<T>(
       }
       await tx`SELECT set_config('statement_timeout', ${String(roleTimeout[0]?.value ?? "0")}, true)`;
       left();
-      // Page saves and erasure retries make many bounded calls, so they opt out of the idle timeout: the lock lives until
+      // Plugin installs and bookmark changes make many bounded calls, so they opt out of the idle timeout: the lock lives until
       // fn finishes or the connection is lost. The watchdog still reports long holds.
       const ask = async (): Promise<boolean> => {
         if (lost) return false;
@@ -195,16 +204,24 @@ export async function withAdvisoryLock<T>(
 }
 
 /**
- * The OAuth client's `requestLock` (the library's `RuntimeLock`); `keepAlive` holds it until `fn` ends, and `onLost`
- * hears of a lock that went with its connection first.
+ * `withAdvisoryLock` for one kind of work that calls other servers: held until the work ends, however long that takes,
+ * or its connection goes. The same shape as a lease (work-lease.ts).
  */
-export function createRequestLock(lock: LockPool, options: { keepAlive?: boolean } = {}) {
-  return <T>(name: string, fn: () => T | PromiseLike<T>, onLost?: () => void): Promise<T> =>
-    withAdvisoryLock(lock, LockNamespace.oauth, name, async () => fn(), {
-      ...options,
+export const lockOn =
+  (lock: LockPool, namespace: LockNamespace, times: { waitMs?: number; holdMs?: number } = {}): HoldLock =>
+  (key, work, onLost) =>
+    withAdvisoryLock(lock, namespace, key, work, {
+      ...times,
+      keepAlive: true,
       ...(onLost === undefined ? {} : { onLost }),
     });
-}
+
+/** Work that hears of a lost turn by a call, and asks whether it still has it by a function. */
+export type HoldLock = <T>(
+  key: string,
+  work: (stillHeld: () => Promise<boolean>) => Promise<T>,
+  onLost?: () => void,
+) => Promise<T>;
 
 /** Whether `query` succeeds within `ms`: a connection cut without a word leaves it waiting. */
 async function answeredWithin(query: PromiseLike<unknown>, ms: number): Promise<boolean> {
@@ -240,11 +257,11 @@ function settle<T>(outcome: Outcome<T>): T {
 }
 
 /** The namespace's name for a log line; the key is never logged, since it is usually a DID (SE-7). */
-function namespaceName(namespace: LockNamespace): string {
+export function namespaceName(namespace: LockNamespace): string {
   return Object.entries(LockNamespace).find(([, value]) => value === namespace)?.[0] ?? "unknown";
 }
 
-function milliseconds(value: number): number {
+export function milliseconds(value: number): number {
   if (!Number.isSafeInteger(value) || value < 1 || value > 600_000) throw new RangeError("lock: ms out of range");
   return value;
 }

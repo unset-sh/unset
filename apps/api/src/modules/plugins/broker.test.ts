@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { asUser } from "../../shared/identity/test-user.ts";
 import {
   MAX_CALLS,
   MAX_DATA_BYTES,
@@ -390,7 +391,7 @@ describe("storage", () => {
     const bob = await start(BOB);
     expect(await bob.call(READ, { key: "cursor" })).toEqual({ ok: true, value: { key: "cursor" } });
     await Promise.all([alice.end(), bob.end()]);
-    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
 
@@ -417,7 +418,7 @@ describe("storage", () => {
     expect(await ungranted.call(SETTINGS, {})).toEqual({ ok: false, error: "denied" });
     await ungranted.end();
     expect(await setup({}).plugins.settings(ALICE, "notes")).toBe("unavailable");
-    expect(await plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect(objects.size).toBe(0);
   });
 
@@ -496,7 +497,7 @@ describe("storage", () => {
       return next;
     };
     const { plugins } = setup({ data, serialize: lock });
-    const removed = plugins.remove(ALICE, "notes");
+    const removed = plugins.remove(asUser(ALICE), "notes");
     expect(await Promise.race([removed, Bun.sleep(200).then(() => "stuck")])).toBe("removed");
   });
 
@@ -536,7 +537,7 @@ describe("storage", () => {
     expect(await run.call(READ, { key: "k" })).toEqual({ ok: false, error: "unavailable" });
     expect(await run.call(WRITE, { key: "k", value: {} })).toEqual({ ok: false, error: "unavailable" });
     await run.end();
-    expect(await down.plugins.remove(ALICE, "notes")).toBe("data_unavailable");
+    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(down.removed).toEqual([]);
     const kept = memory();
     const unprojected = setup({
@@ -548,7 +549,7 @@ describe("storage", () => {
       },
     });
     kept.objects.set(`${ALICE}/notes`, { k: {} });
-    expect(await unprojected.plugins.remove(ALICE, "notes")).toBe("authorization_unavailable");
+    expect(await unprojected.plugins.remove(asUser(ALICE), "notes")).toBe("authorization_unavailable");
     expect(unprojected.removed).toEqual([]);
     expect(kept.objects.size).toBe(1);
     const none = await setup({}).start(ALICE);
@@ -818,14 +819,14 @@ describe("bookmarks", () => {
   test("removing the plugin clears the places in its page, and a failure leaves it installed", async () => {
     const cleared: string[] = [];
     const s = setup({ clearBookmarkPlaces: async (_m, plugin) => void cleared.push(plugin) });
-    expect(await s.plugins.remove(ALICE, "notes")).toBe("removed");
+    expect(await s.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
     expect([cleared, s.removed]).toEqual([["notes"], ["notes"]]);
     const down = setup({
       clearBookmarkPlaces: async () => {
         throw new Error("down");
       },
     });
-    expect(await down.plugins.remove(ALICE, "notes")).toBe("data_unavailable");
+    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
     expect(down.removed).toEqual([]);
   });
 });
@@ -878,7 +879,7 @@ describe("installing when the authorizer write fails", () => {
 
   test("a fresh install leaves no record, and a later sign-in sync projects nothing", async () => {
     const { plugins, records, projected } = setup({ project: true, restore: false });
-    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
+    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
       ok: false,
       reason: "unavailable",
     });
@@ -894,7 +895,7 @@ describe("installing when the authorizer write fails", () => {
     const { plugins, records, projected } = setup({ project: true, restore: false }, earlier);
     expect(
       await plugins.install(
-        ALICE,
+        asUser(ALICE),
         "notes",
         ["sh.unset.plugin.profile.read", "sh.unset.plugin.event.profileChanged"],
         AUTHOR,
@@ -907,7 +908,7 @@ describe("installing when the authorizer write fails", () => {
 
   test("a restore that fails is reported and answered unavailable, leaving the new record for removal", async () => {
     const { plugins, records, rollbackFailures } = setup({ project: true, restore: true });
-    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
+    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
       ok: false,
       reason: "unavailable",
     });
@@ -943,7 +944,7 @@ describe("installing when the authorizer write fails", () => {
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
       onRollbackFailed: () => void (failures += 1),
     });
-    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
+    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
       ok: false,
       reason: "unavailable",
     });
@@ -977,8 +978,8 @@ describe("installing when the authorizer write fails", () => {
       mayOpen: async () => "allow",
       core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
     });
-    const first = plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
-    const second = plugins.install(ALICE, "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
+    const first = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true);
+    const second = plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.event.profileChanged"], AUTHOR, true);
     await Bun.sleep(0);
     writes.splice(0).forEach((fail) => fail());
     expect(await first).toEqual({ ok: false, reason: "unavailable" });
@@ -992,7 +993,9 @@ describe("installing when the authorizer write fails", () => {
 
   test("an install whose authorizer write succeeds keeps its record", async () => {
     const { plugins, records, rollbackFailures } = setup({ project: false, restore: false });
-    expect(await plugins.install(ALICE, "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({ ok: true });
+    expect(await plugins.install(asUser(ALICE), "notes", ["sh.unset.plugin.profile.read"], AUTHOR, true)).toEqual({
+      ok: true,
+    });
     expect(records.get("notes")).toEqual({
       enabled: true,
       operations: ["sh.unset.plugin.profile.read"],
@@ -1052,7 +1055,7 @@ describe("an author change", () => {
     expect(listed?.authorChanged).toBe(true);
     expect(listed?.authorHandle).toBe("new.example");
 
-    expect(await plugins.install(ALICE, "hello", [], NEW, true)).toEqual({ ok: true });
+    expect(await plugins.install(asUser(ALICE), "hello", [], NEW, true)).toEqual({ ok: true });
     expect(row()?.author).toBe(NEW);
     expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
@@ -1062,7 +1065,7 @@ describe("an author change", () => {
     const { plugins, row } = setup({ enabled: true, operations: [] });
     expect(await plugins.invoke(ALICE, "hello", null)).toEqual({ ok: true, value: "ran" });
     expect((await plugins.list(ALICE))[0]?.authorChanged).toBe(false);
-    await plugins.install(ALICE, "hello", [], NEW, true);
+    await plugins.install(asUser(ALICE), "hello", [], NEW, true);
     expect(row()?.author).toBe(NEW);
   });
 
@@ -1111,7 +1114,7 @@ describe("an author change", () => {
   test("refuses to record an author other than the one offered, and leaves the record as it was", async () => {
     const earlier = { enabled: true, operations: [READ], author: OLD } as InstallationState;
     const { plugins, row } = setup(earlier);
-    expect(await plugins.install(ALICE, "hello", [READ, CHANGED], OLD, true)).toEqual({
+    expect(await plugins.install(asUser(ALICE), "hello", [READ, CHANGED], OLD, true)).toEqual({
       ok: false,
       reason: "author_changed",
     });

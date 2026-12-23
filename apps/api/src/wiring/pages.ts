@@ -20,12 +20,12 @@ export function wirePages(
   { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, narrowings, pageLease, pageCards, pageChanges, finishPage, copies, dropAvatar }: PageCards,
+  { pages, narrowings, pageLease, leasedCall, pageCards, pageChanges, finishPage, copies, dropAvatar }: PageCards,
   { raisePluginEvent }: PluginWiring,
   pageJob: Pick<PageJob, "prompt">,
 ) {
   const profiles = createProfiles({
-    store: createProfileStore(pdsCall),
+    store: createProfileStore(leasedCall),
     handleOf: async (did) => {
       const verdict = await identity.handleOf(did);
       return verdict.status === "verified" ? verdict.handle : undefined;
@@ -36,7 +36,7 @@ export function wirePages(
     // A chosen avatar is a picture draft, sent to the member's PDS as a card's picture is.
     pictures: {
       draft: (did, id) => images.draft(did, id),
-      upload: createWebpUpload(pdsCall),
+      upload: createWebpUpload(leasedCall),
     },
   });
   // Search and AI: the member's choices in Postgres; a page counts as public for the listing when the member's own
@@ -60,7 +60,7 @@ export function wirePages(
     if (!published) await queuePageChange(did);
     return published;
   };
-  /** Caller holds the page's lock: brings the authorizer, each card's place and the unfinished changes up to date. */
+  /** Caller holds the page's lease: brings the authorizer, each card's place and the unfinished changes up to date. */
   const settlePage = async (did: Did): Promise<void> => {
     if ((await finishPage(did)) !== "done" || !pageLease.held()) await queuePageChange(did);
   };
@@ -73,8 +73,7 @@ export function wirePages(
       profiles: {
         ...profiles,
         edit: async (...args: Parameters<typeof profiles.edit>) => {
-          if (!pageLease.held()) return { ok: false, reason: "pds_unreachable" } as const;
-          const edited = await profiles.edit(...args);
+          const edited = await pageLease.within(args[0], () => profiles.edit(...args));
           if (edited.ok) profileChanged(args[0]);
           return edited;
         },

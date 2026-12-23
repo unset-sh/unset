@@ -30,9 +30,14 @@ export type DeletionRequestOptions = {
 
 type Row = { readonly value: string; readonly expiresAt: Date | string };
 
+/** The row's value: when it was asked, and an id of its own. One from before requests had ids is known by its time. */
+const valueOf = (at: Date) => `${at.toISOString()} ${crypto.randomUUID()}`;
+
 const requestOf = (row: Row): DeletionRequest => {
-  const requestedAt = new Date(row.value);
+  const [at = "", id = at] = row.value.split(" ");
+  const requestedAt = new Date(at);
   return {
+    id,
     requestedAt,
     deletableFrom: new Date(requestedAt.getTime() + DELETE_WAIT_S * 1000),
     expiresAt: new Date(row.expiresAt),
@@ -59,6 +64,20 @@ export function createDeletionRequests(
   async function pending(userId: string): Promise<Row | null> {
     const row = await (await auth.$context).internalAdapter.findVerificationValue(deletionRequestKey(userId));
     return row !== null && new Date(row.expiresAt).getTime() > now().getTime() ? row : null;
+  }
+
+  /** Takes back exactly the request `row` holds, in one statement; false when another, or none, is kept by now. */
+  async function takeBack(userId: string, row: Row): Promise<boolean> {
+    const taken = await (
+      await auth.$context
+    ).adapter.deleteMany({
+      model: "verification",
+      where: [
+        { field: "identifier", value: deletionRequestKey(userId) },
+        { field: "value", value: row.value },
+      ],
+    });
+    return taken > 0;
   }
 
   /** Sends once. The notice in unset stands without it, so a mail that fails refuses nothing. */
@@ -97,7 +116,7 @@ export function createDeletionRequests(
       });
       const at = now();
       const row = {
-        value: at.toISOString(),
+        value: valueOf(at),
         expiresAt: new Date(at.getTime() + (DELETE_WAIT_S + DELETE_WINDOW_S) * 1000),
       };
       if (!(await context.internalAdapter.reserveVerificationValue({ identifier, ...row }))) {
@@ -109,7 +128,7 @@ export function createDeletionRequests(
       try {
         await announce(found.user.id, found.session.id);
       } catch (error) {
-        await context.internalAdapter.consumeVerificationValue(identifier);
+        await takeBack(found.user.id, row);
         throw error;
       }
       const email = emailOf(found);
@@ -126,13 +145,14 @@ export function createDeletionRequests(
       return { ok: true, created: true, request };
     },
 
-    async cancel(headers) {
+    async cancel(headers, id) {
       const found = await sessionOf(headers);
       if (found === null) return "no_session";
       const userId = found.user.id;
       return alone(userId, async () => {
-        const kept = await (await auth.$context).internalAdapter.consumeVerificationValue(deletionRequestKey(userId));
-        return kept !== null && new Date(kept.expiresAt).getTime() > now().getTime() ? "ok" : "not_found";
+        const row = await pending(userId);
+        if (row === null || requestOf(row).id !== id) return "not_found";
+        return (await takeBack(userId, row)) ? "ok" : "not_found";
       });
     },
 

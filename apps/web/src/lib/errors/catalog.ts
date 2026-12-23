@@ -30,6 +30,7 @@ export const ERROR_CODES = {
   "login.consent_denied": { status: 403, public: true },
   "login.scope_insufficient": { status: 403, public: true },
   "login.account_mismatch": { status: 403, public: true },
+  "login.deleting": { status: 403, public: true },
   "login.session_ended": { status: 401, public: true },
   "logout.failed": { status: 503, public: true },
   /** The member's sign-in server did not answer whether their email is confirmed (POST /me/email/check). */
@@ -63,6 +64,8 @@ export const ERROR_CODES = {
   "pictures.unavailable": { status: 503, public: true },
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
+  /** Another change to the same page, a community's tab included, kept its turn (the page's lease in the API); nothing was changed. */
+  "page.busy": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },

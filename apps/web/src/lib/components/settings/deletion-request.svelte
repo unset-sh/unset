@@ -52,6 +52,7 @@
       </p>
       <p class="m-0">If you didn't ask for this, cancel it now. Any browser signed in to your account can.</p>
       <form method="POST" autocomplete="off" action={asOpened("?/cancelDeletion")} use:enhance>
+        <input type="hidden" name="request" value={asked.id} />
         <Button type="submit" variant="outline"><Icon name="close" size={16} />Cancel the deletion request</Button>
       </form>
     </Alert.Description>

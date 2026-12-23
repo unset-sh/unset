@@ -1,7 +1,7 @@
 // What the session routes call: the Unset session over Better Auth, implemented by src/libs/auth/index.ts
 // `createSessions`. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { EmailCheck } from "../../shared/identity/email.ts";
-import type { Did } from "../../shared/identity/index.ts";
+import type { AccountUser, Did } from "../../shared/identity/index.ts";
 
 /** The public OAuth registration document. Only public ES256 coordinates can cross this boundary. */
 /** unset's did:web document: one `#atproto` Multikey. */
@@ -58,6 +58,7 @@ export const COMPLETE_FAILURES = [
   "expired",
   "state_mismatch",
   "account_mismatch",
+  "deleting",
   "pds_unreachable",
   "failed",
   "scope_missing",
@@ -94,6 +95,8 @@ export type SessionsPort = {
     address: string | undefined,
   ): Promise<{ ok: true; sessionToken: string; expiresAt: Date } | { ok: false; reason: CompleteFailure }>;
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
+  /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */
+  viewer(headers: Headers): Promise<AccountUser | null>;
   /**
    * Whether the caller's email is confirmed, as their PDS says: the cached answer, or a new one when it is stale or
    * `fresh` is set (shared/identity/email.ts). Null when there is no session; status `ended` when the PDS showed the

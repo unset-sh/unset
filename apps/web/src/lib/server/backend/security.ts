@@ -1,6 +1,6 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { answer, type CodesOf } from "./responses.ts";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type PasskeyCodes = CodesOf<
   | Api["me"]["passkeys"]["get"]
@@ -252,16 +252,17 @@ export function createSecurity(client: BackendClient) {
      * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
      * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
      * With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
+     * `finished: false`: the member is signed out everywhere and the rest is deleted without them.
      */
     deleteAccount: (token: string, deadline: AbortSignal, records: boolean) =>
-      answer(
-        () =>
-          api.me.account.delete(undefined, {
-            ...as(token, deadline),
-            query: records ? { records: "delete" } : {},
-          }),
-        ACCOUNT_DELETE,
-      ),
+      call(async () => {
+        const result = await api.me.account.delete(undefined, {
+          ...as(token, deadline),
+          query: records ? { records: "delete" } : {},
+        });
+        if (result.error) return mapped(result.error, ACCOUNT_DELETE);
+        return { ok: true as const, finished: result.status !== 202 };
+      }),
 
     /**
      * Asks to delete the account without a confirmation, for a member who cannot use theirs. Refused with
@@ -274,8 +275,11 @@ export function createSecurity(client: BackendClient) {
         (data) => ({ request: data }),
       ),
 
-    /** Cancels the pending deletion request; `account.no_request` when none is pending. */
-    cancelDeletion: (token: string, deadline: AbortSignal) =>
-      answer(() => api.me.account["deletion-request"].delete(undefined, as(token, deadline)), DELETION_REQUEST),
+    /** Cancels the deletion request `id`; `account.no_request` when it is no longer pending. */
+    cancelDeletion: (token: string, id: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.account["deletion-request"].delete({}, { ...as(token, deadline), query: { id } }),
+        DELETION_REQUEST,
+      ),
   };
 }

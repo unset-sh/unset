@@ -1,54 +1,61 @@
 // Deleting a member's unset.sh account: everything unset.sh keeps about them goes and its access to their AT Protocol
 // account ends. The account stays on their PDS, and so do its records unless the member asks for ?records=delete,
 // which deletes every record unset.sh wrote there first. Step order and retry rules are in docs/domains.md.
+import type { ErasedMember, ErasureId } from "./contracts.ts";
 import type { AuthzFacts } from "../../shared/authz/index.ts";
 import type { ChatAccountStore } from "../../domains/chat/account.ts";
 import type { ChatAccountLifecycle } from "../../domains/chat/lifecycle.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
-/** The member being erased. The user and session ids are Better Auth's and never leave the API. */
-export type ErasedMember = {
-  readonly userId: string;
-  readonly did: Did;
-  /** Every session the member has, so rows keyed by a session id go too. */
-  readonly sessionIds: readonly string[];
-  /** The erasure is already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
-  readonly queued?: boolean;
-};
-
 /** Why an erasure was queued: the member deleted their account, or the sign-up sweep found it abandoned. */
 export type ErasureKind = "deletion" | "abandoned";
+
+/** A sign-up that never agreed to the terms, with no sign-in for this long, is abandoned (Alex's 30-day rule). */
+export const ABANDONED_AFTER = "30 days";
 
 export type RetryOutcome = "done" | "returned" | "failed";
 
 /**
- * Erasures not yet confirmed finished. One is recorded before its first step and stays until the hourly retry finds the
- * member's user gone, or the account signs in again; a retry and a sign-in for one DID never run at once.
+ * Erasures not yet confirmed finished. One is recorded before its first step and stays until the retry finds the
+ * member's user gone, or the member is back (`returned`); a retry and a sign-in for one DID never run at once.
  */
 export type ErasedMembers = {
   /**
-   * Records that `did`'s erasure began. A member's own deletion starts it again now and stays a deletion; the sweep
-   * queuing one already queued changes nothing, so a failing erasure keeps its spacing between tries.
+   * Records that `did`'s erasure began, and answers which one is on record now. A member's own deletion signs them out
+   * everywhere with that same write (migration deletion_start), and its start never moves: asking again changes nothing.
+   * One already queued as abandoned becomes a deletion that starts now.
    */
-  begin(did: Did, kind?: ErasureKind): Promise<void>;
+  begin(did: Did): Promise<ErasureId>;
+  /**
+   * Queues `did` as an abandoned sign-up, if it still is one (ABANDONED_AFTER) in the moment it is queued: someone who
+   * agreed or signed in since the sweep read them stays. Answers whether it is queued.
+   */
+  queueAbandoned(did: Did): Promise<boolean>;
+  /** Whether the member asked to be deleted and that is on record: until their user is gone, nobody signs in to it. */
+  deleting(did: Did): Promise<boolean>;
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
    * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
-   * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
-   * longer before the next try. `held` aborts if either lock goes with its connection, and `work` stops then. Answers
-   * the outcome, or "skipped".
+   * forgets it and keeps the DID erased; "returned" forgets it too, the member being back, and leaves a DID already erased so until they agree to the terms; "failed" (or a throw) waits
+   * longer before the next try. `held` aborts if either lock is lost, and `work` stops then. Answers
+   * the outcome, or "skipped", also when another erasure, or none, is on record by then: nothing is changed.
    */
   retry(
     did: Did,
     at: Date,
-    work: (erasure: { since: Date; kind: ErasureKind; attempt: number; held: AbortSignal }) => Promise<RetryOutcome>,
+    work: (erasure: {
+      id: ErasureId;
+      since: Date;
+      kind: ErasureKind;
+      attempt: number;
+      held: AbortSignal;
+    }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;
   /**
-   * Forgets that `did` was erased: it signed in again, or `signedUp` as a new user after its old one was deleted. A
-   * deletion that began under a minute ago may still be running in its request, whose erasure takes at most 20 seconds,
-   * so a sign-in on the old user leaves it: a member who signs in within that minute of a deletion that then stalls is
-   * still erased by the retry about 15 minutes later.
+   * Takes `did`'s erasure off record: an abandoned sign-up signed in again, or someone `signedUp` as a new user after
+   * their old one was deleted. A deletion the member asked for is not taken off by a sign-in on the old user. A DID that
+   * was erased stays so to everyone else until its member agrees to the terms (migration agreed_comes_back).
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
   /**
@@ -61,8 +68,11 @@ export type ErasedMembers = {
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
-/** The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres). */
-export type MemberRows = { forget(member: ErasedMember): Promise<void> };
+/**
+ * The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres), which throws when
+ * that erasure is no longer on record: a member who signed in again took it off.
+ */
+export type MemberRows = { forget(member: ErasedMember & { readonly erasure: ErasureId }): Promise<void> };
 
 export type ErasurePorts = {
   readonly chatAccounts: Pick<ChatAccountStore, "find">;
@@ -81,13 +91,18 @@ export type ErasurePorts = {
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
   readonly erased: Pick<ErasedMembers, "begin">;
+  /**
+   * Asked right before each step: whether this process still keeps the member's sign-ins out. A process that slept may
+   * have let one in, and what that member has now is not the erasure's to take.
+   */
+  readonly stillAlone: () => Promise<boolean>;
   /** Revokes the AT Protocol grant and deletes its token set (libs/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
    * Revokes unset's grants on communities that came through the member, at each group's host (libs/atproto/group-
-   * host/revoke.ts); the groups stay theirs.
+   * host/revoke.ts), as `erasure` finds them; the groups stay theirs.
    */
-  readonly endGroupGrants: (did: Did, deadline: AbortSignal) => Promise<void>;
+  readonly endGroupGrants: (did: Did, erasure: ErasureId, deadline: AbortSignal) => Promise<void>;
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
@@ -108,9 +123,9 @@ export class ErasureIncomplete extends Error {
   }
 }
 
-async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void> {
+async function stepOf<T>(name: ErasureStep, run: () => Promise<T>): Promise<T> {
   try {
-    await run();
+    return await run();
   } catch (cause) {
     throw cause instanceof ErasureIncomplete ? cause : new ErasureIncomplete(name, { cause });
   }
@@ -118,11 +133,17 @@ async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  if (member.queued !== true) await stepOf("start", () => ports.erased.begin(member.did));
+  const alone = async () => {
+    if (!(await ports.stillAlone())) throw new Error("erasure: the sign-in lock is lost");
+  };
+  // On record, it would be finished later: also for a member who signed in again since they asked for it.
+  const erasure: ErasureId =
+    member.erasure ?? (await stepOf("start", () => alone().then(() => ports.erased.begin(member.did))));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {
       deadline.throwIfAborted();
+      await alone();
       await run();
     });
   const chatAndRows = async () => {
@@ -136,11 +157,11 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
       if (ports.eraseChat === undefined) return void ports.chatUnconfigured?.();
       if (!(await ports.eraseChat(member.did))) throw new ErasureIncomplete("chat");
     });
-    await step("groups", () => ports.endGroupGrants(member.did, deadline));
+    await step("groups", () => ports.endGroupGrants(member.did, erasure, deadline));
     // Before the rows, whose installations a plugin's run needs.
     const forgetPlugins = ports.forgetPlugins;
     if (forgetPlugins !== undefined) await step("plugins", () => forgetPlugins(member.did));
-    await step("rows", () => ports.rows.forget(member));
+    await step("rows", () => ports.rows.forget({ ...member, erasure }));
   };
   await chatAndRows();
   await step("grant", () => ports.endGrant(member.did, deadline));
@@ -151,6 +172,7 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
     await ports.facts.forgetMember(member.did);
     // The caller deletes the user next. With the lock gone, a sign-in may ride on it since: its grant would stay behind.
     deadline.throwIfAborted();
+    await alone();
   });
   ports.forgetCaches?.(member.did);
 }

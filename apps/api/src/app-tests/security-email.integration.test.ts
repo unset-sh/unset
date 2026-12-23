@@ -49,6 +49,7 @@ async function startApi(): Promise<Api> {
     facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     log,
   });

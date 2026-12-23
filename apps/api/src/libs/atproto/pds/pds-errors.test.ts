@@ -17,8 +17,8 @@ describe("restoreOutcome", () => {
     expect(restoreOutcome(new TokenInvalidError(did))).toBe("auth_dead");
     expect(restoreOutcome(new AuthMethodUnsatisfiableError("gone"))).toBe("auth_dead");
     const lock = new Error("lock");
-    lock.name = "LockError";
-    Object.assign(lock, { code: "lock.timeout" });
+    lock.name = "LeaseError";
+    Object.assign(lock, { code: "lease.busy" });
     expect(restoreOutcome(lock)).toBe("lock_timeout");
     expect(restoreOutcome(new NetGuardError("egress.connect"))).toBe("unavailable");
     expect(restoreOutcome(new OAuthResponseError(new Response(null, { status: 503 }), {}))).toBe("unavailable");

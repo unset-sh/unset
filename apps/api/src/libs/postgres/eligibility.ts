@@ -14,8 +14,7 @@ export const createEligibility = (pool: Pool) => {
   return async (did: Did): Promise<Eligibility> => {
     const [row] = await db.execute<{ now: Eligibility }>(sql`
       SELECT CASE
-          WHEN EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) THEN 'gone'
+          WHEN EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) THEN 'gone'
           WHEN EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did}) THEN 'signed_in'
           ELSE 'signed_out'
         END AS now`);
