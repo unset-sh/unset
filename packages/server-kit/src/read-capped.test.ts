@@ -103,6 +103,28 @@ describe("readCapped", () => {
     expect(megabytes).toBeLessThan(90);
   });
 
+  // In a process of its own, too. The memory asked for counts, touched or not.
+  test("a_body_that_does_not_arrive_takes_no_room_for_what_it_declares", async () => {
+    const script = `
+      const { readCapped } = await import(${JSON.stringify(join(import.meta.dirname, "read-capped.ts"))});
+      const { heapStats } = await import("bun:jsc");
+      const held = () => (Bun.gc(true), heapStats().extraMemorySize);
+      const SIZE = 60_000_000;
+      const before = held();
+      const stop = new AbortController();
+      const readings = Array.from({ length: 5 }, () => {
+        const body = new ReadableStream({ start: (controller) => controller.enqueue(new Uint8Array(10)) });
+        return readCapped({ body, headers: new Headers({ "content-length": String(SIZE) }) }, SIZE, stop.signal).catch(() => 0);
+      });
+      await Bun.sleep(50);
+      console.log(held() - before);
+      stop.abort();
+      await Promise.all(readings);
+    `;
+    const run = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
+    expect(Number(await new Response(run.stdout).text())).toBeLessThan(5_000_000);
+  });
+
   test("rejects_with_the_signal_reason_when_aborted_mid_read", async () => {
     const stalled = new ReadableStream<Uint8Array>({ pull: () => new Promise(() => undefined) });
     const stop = new AbortController();

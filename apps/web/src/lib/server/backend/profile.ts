@@ -53,6 +53,7 @@ const PAGE = {
   outcome_unknown: "http.outcome_unknown",
 } as const satisfies Record<PageCodes, ErrorCode>;
 const PREFERENCES = {
+  busy: "privacy.unavailable",
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
   scope_missing: "privacy.sign_in_again",

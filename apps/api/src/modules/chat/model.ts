@@ -106,6 +106,8 @@ export const ChatPasskeys = closed({
 });
 export const ChatPasskeyForbidden = Problem(403, ["untrusted_origin", "passkey_required"]);
 export const ChatServerUnavailable = Problem(503, ["chat_unavailable"]);
+/** `busy`: serve.ts holds only so many copies at once. */
+export const SpaceCopyUnavailable = Problem(503, ["chat_unavailable", "busy"]);
 
 /** What the reporter's browser decrypted; the composer holds 4000 characters. */
 const ReportedLine = closed({
