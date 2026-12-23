@@ -243,6 +243,24 @@ test("a plugin runner that is finishing its runs gets no new ones and is not res
   });
 });
 
+test("the edges of all nodes together allow no more password tries than staging's one", async () => {
+  type Limit = { average: number; period: string; burst: number };
+  const limit = async (path: string) => {
+    const { http } = YAML.parse(await Bun.file(root + path).text()) as {
+      http: { middlewares: Record<string, { rateLimit?: Limit }> };
+    };
+    const found = http.middlewares["password-per-address"]?.rateLimit;
+    if (found === undefined) throw new Error(`no limit on password tries in ${path}`);
+    return found;
+  };
+  const here = await limit("deploy/environments/k3s-staging/edge/routes.yaml");
+  const staging = await limit("deploy/environments/staging/traefik/pds.yaml");
+  // One edge on each of the three nodes, and each counts alone.
+  expect(here.period).toBe(staging.period);
+  expect(here.average * 3).toBeLessThanOrEqual(staging.average);
+  expect(here.burst * 3).toBeLessThanOrEqual(staging.burst);
+});
+
 test("every node keeps the image of each of our services, so a pod can move while the registry is away", () => {
   const ours = ({ template }: Manifest["spec"]) =>
     [...(template?.spec.initContainers ?? []), ...(template?.spec.containers ?? [])]
