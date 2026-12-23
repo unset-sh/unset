@@ -418,8 +418,12 @@ end. What a process that dies leaves behind:
 | It dies                    | The member's other browsers | What is left over                                                                       |
 | -------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
 | before step 7              | work on the old set         | the new set at the server, whose tokens nobody has                                      |
-| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got; it lists as a sign-in for a week    |
+| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: seven days, see below               |
 | between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
+
+A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. A
+last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
+session and ends the grant.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour, those longest without a try first and at most 50 in one run; it
@@ -427,12 +431,15 @@ notes the try before it makes it, so servers that never answer do not keep the o
 puts its set there too (`retire`) before it asks the server, outside the account's turn: a set whose server is away can
 only be ended from then on, never used. An account's deletion asks for each once and keeps none.
 
-**A set waits there for seven days at most.** From then on nothing asks its server again, and the next hourly run deletes
-the row, before that run asks any server. So the row itself is gone within an hour of its time, or once the runs are back.
+**A set is selected for at most seven days, and removed at the next hourly pass**, before that pass asks any server. So
+the row is gone within about an hour of its time, or once the passes are back.
+
+**A limit:** a grant whose server gave it, but whose answer or whose process was lost before the set was stored, is unknown
+here. It ends at the server by the server's own rules.
 
 **A set that does not open is set aside there too**, by a sign-in, a last sign-out or the hourly pass over sessions: its
 ciphertext unchanged and still sealed to the row it came from (`stored_jwe`). It is ended like the others if it opens
-within the seven days, because the key is back or another copy has it. Each logs `oauth.grant_set_aside` once, as an
+while it is still selected, because the key is back or another copy has it. Each logs `oauth.grant_set_aside` once, as an
 error with the reason, and every hourly run logs how many still wait (`oauth.grants_unopened`). With a wrong key for
 everybody, that is one error for every member who signs in or out. What they store meanwhile is sealed with the wrong key:
 keep it in the key ring beside the right one until `seal:rewrap` has moved those, or these members reconnect once.

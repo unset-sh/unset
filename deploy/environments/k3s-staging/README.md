@@ -500,7 +500,9 @@ the same gaps the other way round.
 
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
-version can use the newer database. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+version can use the newer database. There is no way back to a commit from before migration `20261223175205`
+without steps of its own: it takes the foreign key from `auth.session` that such an API relies on to sign browsers out. Its
+old copies are stopped before the new ones start (`unset.sh/member-locks`). The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
