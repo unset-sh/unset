@@ -1,4 +1,5 @@
 <script lang="ts">
+  import SignOutNote from "#lib/shell/sign-out-note.svelte";
   import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   // Settings › Security: passkeys, security keys and signed-in browsers. Adding a passkey needs script (the browser's
@@ -294,6 +295,7 @@
     {#if form?.signInAgain}
       <form method="POST" autocomplete="off" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+        <SignOutNote />
       </form>
     {/if}
     <!-- Always on the page, so a change of its text is read out; a region inserted already filled often is not. -->
@@ -472,6 +474,7 @@
                   <span class="text-sm text-muted-foreground">From <span class="font-mono">{device.address}</span></span
                   >
                 {/if}
+                {#if device.current}<SignOutNote />{/if}
               </div>
             </div>
             {#if device.current}
@@ -506,6 +509,7 @@
     {#if deviceSignInAgain}
       <form method="POST" autocomplete="off" action={asOpened("/logout")} class="mt-2">
         <Button type="submit" variant="outline"><Icon name="signout" size={16} />Sign out to sign in again</Button>
+        <SignOutNote />
       </form>
     {/if}
     <p role="status" class="mt-4 empty:mt-0">

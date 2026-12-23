@@ -25,6 +25,13 @@ import type { StoreFailure } from "../store-failure.ts";
 import { OPEN_SCREEN, type TextScreen } from "../text-safety/screen.ts";
 
 /**
+ * Where the editor that changes a stored card's layout may find it: where it opened the card, and where a save of its
+ * own with no answer yet may have put it; null for no layout. Anywhere else, someone moved the card meanwhile, which
+ * its CID does not show: the layout is the page's. Absent from an editor that does not say.
+ */
+export type PlacedFrom = readonly (CardLayout | null)[];
+
+/**
  * A card to save: its text, layout (null removes it) and surface. An empty rkey and CID create the card, under `key` (a
  * TID the editor chose) when it names one: sent again, the same card is never made twice. `audience` is who the editor
  * showed the card as being for, on the member's own page (`saveOwnedPages`).
@@ -36,6 +43,7 @@ export type DocumentEdit = {
   readonly audience?: Visibility;
   readonly text: string;
   readonly layout?: CardLayout | null;
+  readonly from?: PlacedFrom;
   readonly surface?: Surface;
 };
 /** A card to delete, with the CID the editor opened. */
@@ -46,6 +54,7 @@ export type DocumentPlace = {
   readonly cid: string;
   readonly place: true;
   readonly layout?: CardLayout | null;
+  readonly from?: PlacedFrom;
 };
 /** A stored card given another surface, content kept as stored. */
 export type DocumentRestyle = {
@@ -54,6 +63,7 @@ export type DocumentRestyle = {
   readonly restyle: true;
   readonly surface: Surface;
   readonly layout?: CardLayout | null;
+  readonly from?: PlacedFrom;
 };
 /**
  * A stored card's content (any kind but markdown) written over the stored one; an empty rkey and CID create a card, as
@@ -67,6 +77,7 @@ export type DocumentContent = {
   readonly content: ContentWrite;
   readonly surface?: Surface;
   readonly layout?: CardLayout | null;
+  readonly from?: PlacedFrom;
 };
 /** A draft the member uploaded (POST /me/images), published as a library image in the same commit as its card. */
 export type DraftImageUse = { readonly draft: string; readonly alt: string; readonly crop?: Crop };
@@ -232,6 +243,14 @@ async function pageAt(
   return page.ok ? { ok: true, at: { head: head.cid, page: page.value } } : page;
 }
 
+/** Whether the card's stored layout is neither the one the draft gives it nor one its editor knows of (`PlacedFrom`). */
+function movedElsewhere(draft: DocumentDraft, stored: CardLayout | undefined): boolean {
+  if ("delete" in draft || draft.layout === undefined || draft.from === undefined) return false;
+  return ![draft.layout, ...draft.from].some((place) =>
+    place === null ? stored === undefined : sameLayout(stored, place),
+  );
+}
+
 /** `known`: the page as the caller read it to decide that these drafts belong in `repo`; absent, it is read here. */
 export async function saveOwnedDocuments(
   repo: CardRepo,
@@ -386,7 +405,7 @@ export async function saveOwnedDocuments(
       unsaved.push(...steps.map(refOf), ...all.slice(index));
       return answer(stop);
     }
-    if (card.cid !== draft.cid) {
+    if (card.cid !== draft.cid || movedElsewhere(draft, stored.get(draft.rkey))) {
       conflicts.push(ref);
       continue;
     }

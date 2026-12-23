@@ -70,3 +70,17 @@ test("an empty page asks its owner for a first card and tells a visitor there is
   expect(screen.getByText("Ada has nothing to show you here yet.")).toBeInTheDocument();
   expect(screen.queryByText("Add your first card")).not.toBeInTheDocument();
 });
+
+test("only the owner reads how many of their cards could not be shown", () => {
+  const notice = /aren't shown here|isn't shown here/;
+  const shown = (more: object) => {
+    const page = render(Page, { props: { data: { ...data, ...more }, form: null } as unknown as Props });
+    const text = page.container.textContent?.replace(/\s+/g, " ") ?? "";
+    page.unmount();
+    return text;
+  };
+  expect(shown({ own: true, leftOut: 2 })).toContain("2 cards aren't shown here");
+  expect(shown({ own: true, leftOut: 1 })).toContain("1 card isn't shown here");
+  expect(shown({ own: true, leftOut: 0 })).not.toMatch(notice);
+  expect(shown({ own: false, leftOut: 2 })).not.toMatch(notice);
+});

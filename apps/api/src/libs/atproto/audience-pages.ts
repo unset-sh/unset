@@ -32,7 +32,7 @@ export function createAudiencePages(newReader: () => Pick<SpaceReads, "read">) {
     > {
       const reader = newReader();
       const space = spaceOf(owner, AUDIENCE_SPACES[audience]);
-      const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
+      const card = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
         const found = await reader.read(viewer, space, owner, collection, rkey);
         if (found.ok) return { ok: true, value: found.value };
         return {
@@ -44,6 +44,9 @@ export function createAudiencePages(newReader: () => Pick<SpaceReads, "read">) {
       const first = await reader.read(viewer, space, owner, PAGE_COLLECTION, MAIN_PAGE);
       if (!first.ok && first.reason === "forbidden") return { ok: false, reason: "forbidden" };
       if (!first.ok && first.reason === "unavailable") return { ok: false, reason: "unavailable" };
+      const stored: PublicRecordRead = first.ok ? { ok: true, value: first.value } : { ok: false, reason: "not_found" };
+      const read = (collection: string, rkey: string) =>
+        collection === PAGE_COLLECTION ? Promise.resolve(stored) : card(collection, rkey);
       const page = await publicPage(owner, withoutPicturesIn(gone, read), keep);
       return page.ok ? { ok: true, cards: page.cards } : { ok: false, reason: "unavailable" };
     },

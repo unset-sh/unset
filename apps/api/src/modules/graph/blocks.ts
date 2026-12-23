@@ -2,7 +2,7 @@
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
 import type { Ended } from "./contracts.ts";
-import { DONE, type Finished } from "./ended.ts";
+import { blockEnded, DONE, type Finished } from "./ended.ts";
 import type { Follows } from "./follows.ts";
 import type { Friendships } from "./friendships.ts";
 import {
@@ -21,7 +21,7 @@ import {
 } from "./types.ts";
 
 export function createBlocks(
-  { ports, own, members, ended, now, tell, untell, blocked: hasBlocked, admit }: Context,
+  { ports, own, members, ended, now, tell, untell, admit }: Context,
   follows: Follows,
   friendships: Friendships,
 ) {
@@ -47,10 +47,15 @@ export function createBlocks(
 
   /** Whether the member blocked and muted `other`. */
   async function safety(me: Did, other: Did): Promise<Outcome<{ blocked: boolean; muted: boolean }>> {
-    const [blocked, muted] = await Promise.all([hasBlocked(me, other), own.get(me, MUTE, other)]);
-    if (!blocked.ok) return fail(blocked.failure);
-    if (!muted.ok) return fail(muted.failure);
-    return { ok: true, value: { blocked: blocked.value, muted: muted.value !== null } };
+    // Before the records, as `blocked` reads them (./context.ts).
+    const asked = blockEnded(await ended.between(me, other), me, other);
+    const held = await own.getAll(me, [
+      [BLOCK, other],
+      [MUTE, other],
+    ]);
+    if (!held.ok) return fail(held.failure);
+    const [block = null, mute = null] = held.value;
+    return { ok: true, value: { blocked: asked || block !== null, muted: mute !== null } };
   }
 
   /**

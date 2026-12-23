@@ -264,6 +264,17 @@ export function layoutField(layout: CardLayout): string {
   return `${layout.x},${layout.y},${layout.w},${layout.h}`;
 }
 
+/** The places a form field carries, ";" between them and "none" for no layout. */
+export const placesField = (places: readonly (CardLayout | null)[]): string =>
+  places.map((place) => (place === null ? "none" : layoutField(place))).join(";");
+
+/** The one or two places a form field names, or null when it does not (see placesField). */
+export function parsePlacesField(value: string): (CardLayout | null)[] | null {
+  const parts = value.split(";");
+  const places = parts.map((part) => (part === "none" ? null : parseLayoutField(part)));
+  return parts.length > 2 || places.some((place, at) => place === null && parts[at] !== "none") ? null : places;
+}
+
 /** The layout a form field names, or null when it is not one (see layoutField). */
 export function parseLayoutField(value: string): CardLayout | null {
   const parts = value.split(",");

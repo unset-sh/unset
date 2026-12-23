@@ -389,6 +389,12 @@
     "group": "static",
     "limit": "default"
   },
+  "/session": {
+    "group": "static",
+    "limit": "default",
+    "session": "optional",
+    "sessionCheck": true
+  },
   "/report": {
     "group": "public",
     "limit": "default",

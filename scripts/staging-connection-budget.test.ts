@@ -26,6 +26,8 @@ function setting<F extends Fields>(service: string, schema: Schema<F>, key: stri
 
 /** Only a superuser gets the last ones (superuser_reserved_connections, whose default in PostgreSQL 18 is 3). */
 const RESERVED = 3;
+/** What must stay free, for whatever connects that nobody counted. */
+const SPARE = 20;
 /** API copies at once in the middle of a restart, one of them still ending its work. */
 const COPIES = 3;
 const FIXED = await fixedPools();
@@ -49,7 +51,7 @@ test("every pool, of three APIs mid-restart, and the superuser slots fit under m
   expect(Object.values(used).every((count) => Number.isInteger(count) && count > 0)).toBe(true);
   const total = Object.values(used).reduce((sum, count) => sum + count, 0) + (COPIES - 1) * (used.api ?? 0);
   // The nightly dump, one database at a time (backup.sh), and the health check are the superuser's: two of the reserved.
-  expect(total).toBeLessThanOrEqual(max - RESERVED);
+  expect(total).toBeLessThanOrEqual(max - RESERVED - SPARE);
 });
 
 test("each login admits every pool that uses it, of three APIs mid-restart", async () => {
@@ -65,7 +67,11 @@ test("each login admits every pool that uses it, of three APIs mid-restart", asy
   expect(Object.entries(most).filter(([login, count]) => count > (limits[login] ?? 0))).toEqual([]);
 });
 
+/** With its own TAP_URL each API copy opens three more as `indexer` (wiring/public-index.ts), which nothing here counts. */
+const READS_TAP = "TAP_URL";
+
 test("every service that reaches the app Postgres is counted", () => {
+  expect(compose.services.api?.environment).not.toHaveProperty(READS_TAP);
   const onPostgres = Object.entries(compose.services)
     .filter(([, service]) => service.environment?.PG_HOST === "postgres")
     .map(([name]) => name);
@@ -121,6 +127,8 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   expect(asBackend).toBeLessThanOrEqual(limits.backend ?? 0);
   expect(asAuth).toBeLessThanOrEqual(limits.backend_auth ?? 0);
 
+  const apiEnv = named("api").template?.spec.containers[0]?.env?.map(({ name }) => name) ?? [];
+  expect([...apiEnv, ...shared.split("\n").map((line) => line.split("=")[0])]).not.toContain(READS_TAP);
   // This environment has no chat door.
   expect(workloads.map(({ metadata }) => metadata.name)).not.toContain("chat-door");
   const indexer = set("indexer", "PG_POOL_MAX", "", defaultOf(indexerConfig, "PG_POOL_MAX"));
@@ -134,6 +142,6 @@ test("on K3s the pools of two APIs and two still stopping fit what their logins 
   const OPERATOR = 3;
   const ordinary = asBackend + asAuth + indexer + MIGRATE + OPERATOR * 2 + OPERATOR * standbys;
   // This environment has no backup yet; one adds its connections here.
-  expect(ordinary).toBeLessThanOrEqual(most - RESERVED);
-  expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most);
+  expect(ordinary).toBeLessThanOrEqual(most - RESERVED - SPARE);
+  expect(ordinary + OPERATOR * 2).toBeLessThanOrEqual(most - SPARE);
 });

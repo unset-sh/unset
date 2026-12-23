@@ -27,9 +27,9 @@ export const LockNamespace = {
    * what they and someone else ended or began (access-ended.ts).
    */
   memberRows: 13,
-  signIn: 14,
   /** Held by the one process that reads Tap's channel, for as long as it does (wiring/index-reader.ts). */
   indexReader: 15,
+  signIn: 14,
 } as const;
 export type LockNamespace = (typeof LockNamespace)[keyof typeof LockNamespace];
 
@@ -145,8 +145,8 @@ export const REQUEST_QUEUE_MS = 20_000;
  * connection to hold it with (`lock.timeout`); any other failure to take it is `lock.unavailable`. Only then has `fn` not
  * run, and it never starts later: its own errors are thrown as they are. `fn` past `holdMs` is logged, not aborted; the
  * transaction's idle timeout (`holdMs` + 5 s) ends
- * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations,
- * and `endless` the log line too, for work that is meant to go on.
+ * it, which releases the lock. `keepAlive` disables that idle timeout for bounded multi-call operations, and `endless`
+ * the log line too, for work that is meant to go on.
  * `queueMs` gives the wait for a connection a time of its own, so that `waitMs` is only what others' work on the same key
  * may take: nobody is told that their own work is in the way when it is other members'.
  * When the connection or the commit fails once `fn` has started, `fn`'s outcome still

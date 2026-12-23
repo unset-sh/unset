@@ -3,11 +3,13 @@
 import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
+import { APPROVED_PLUGINS, readPluginBundle } from "../libs/plugin-bundle/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { createPluginCatalog } from "../libs/plugin-store/catalog.ts";
 import { createPackageStore, MAX_FILE as MAX_PACKAGE_FILE } from "../libs/plugin-store/index.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createPluginSwitch } from "../libs/postgres/plugin-switch.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
 import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
@@ -75,7 +77,13 @@ export function wirePlugins(
       : undefined;
   const noticeLimit = queueValkey === undefined ? undefined : createNoticeLimit(queueValkey, NOTICES_PER_HOUR);
   const pluginInstallations = createPluginInstallations(pool);
-  const catalog = pluginStore && createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log);
+  const offered =
+    config.PLUGIN_SOURCE === "bundle"
+      ? readPluginBundle(APPROVED_PLUGINS, log)
+      : pluginStore && {
+          catalog: createPluginCatalog(pluginStore, config.PLUGIN_PACKAGES, log),
+          packages: pluginStore,
+        };
   // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
   const serialize = <T>(key: string, work: () => Promise<T>): Promise<T> =>
     withAdvisoryLock({ pool: ownStoreLockPool, log }, LockNamespace.pluginData, key, work);
@@ -83,15 +91,15 @@ export function wirePlugins(
     withAdvisoryLock({ pool: outerLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined ||
-    catalog === undefined ||
+    offered === undefined ||
     pluginStore === undefined ||
     pluginData === undefined
       ? undefined
       : createPlugins({
-          catalog,
+          ...offered,
           log,
-          packages: pluginStore,
           store: pluginInstallations,
+          switches: createPluginSwitch(pool, { approvalRequired: config.PLUGIN_SOURCE === "bundle" }),
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -169,7 +177,12 @@ export function wirePlugins(
   return {
     plugins,
     /** What plugins stored, whether or not they can run. */
-    storedValues: createStoredValues({ store: pluginInstallations, catalog, data: pluginData, serialize }),
+    storedValues: createStoredValues({
+      store: pluginInstallations,
+      catalog: offered?.catalog,
+      data: pluginData,
+      serialize,
+    }),
     raisePluginEvent,
     /** Resolves once the events raised so far are in the queue or given up. */
     pluginEventsRaised: async () => events?.raised(),

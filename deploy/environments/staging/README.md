@@ -664,8 +664,12 @@ anything.
 
    ```sh
    dc stop api
-   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
+   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts && echo "Equal: go on" || echo "Stop: do not switch"
    ```
+
+   Do not leave this out. It runs the API's own image and settings, needs no shell in the image, and prints `{"missing":{},"extra":{}}` when both hold the
+   same. After `Stop`, go on only when step 4 explains every row it counts; with `erasuresPending` or an error nothing was
+   compared, so start the API again and repeat this step. To put the switch off, run `dc start api web indexer`.
 
    OpenFGA's store belongs to one database. If Postgres was replaced or restored from a backup since, the store still
    allows what the other database did, and this comparison counts it.

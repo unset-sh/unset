@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { expect, test, vi } from "vitest";
 import Page from "./+page.svelte";
 
@@ -142,4 +142,14 @@ test("a member with no way to confirm is not offered a request: they can delete 
     } as unknown as Props,
   });
   expect(container.querySelector('form[action="?/requestDeletion"]')).toBeNull();
+});
+
+test("before deleting, the dialog says that this browser's other tabs close too", async () => {
+  render(Page, { props: { data: { ...data, account, confirm, deletion }, form: null } as unknown as Props });
+  await fireEvent.input(screen.getByLabelText(/To confirm, type/), { target: { value: account.handle } });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete my unset account" }));
+  const dialog = await screen.findByRole("alertdialog", { name: "Delete your unset account for good?" });
+  expect(
+    within(dialog).getByText(/Signs out every tab of this browser. Unsaved changes in other tabs are lost./),
+  ).toBeVisible();
 });

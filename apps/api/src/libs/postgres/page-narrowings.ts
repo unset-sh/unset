@@ -101,6 +101,18 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       return rows.map(narrowingOf);
     },
     async begin(did, ask, over) {
+      if (typeof over === "string") {
+        // Only the row that is there with this version: an insert would bring back what somebody has cleared since.
+        const [row] = await db.execute<Row>(sql`
+          UPDATE app.page_narrowing
+          SET level = ${ask.level}, own_level = ${ownLevelOf(ask)}, with_page = ${ask.withPage},
+            source_cid = ${ask.sourceCid}, version = pg_catalog.gen_random_uuid(), state = 'moving',
+            due_at = now() + ${FIRST_WAIT}::interval, attempts = 0
+          WHERE did = ${did} AND card = ${ask.card} AND version = ${over}::uuid
+          RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
+        if (row === undefined) throw new NarrowingReplaced();
+        return narrowingOf(row);
+      }
       const [row] = await db.execute<Row>(sql`
         INSERT INTO app.page_narrowing (did, card, level, own_level, with_page, source_cid, state, due_at)
         SELECT ${did}::text, ${ask.card}::text, ${ask.level}::text, ${ownLevelOf(ask)}::text, ${ask.withPage}::boolean,
@@ -110,7 +122,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           SET level = EXCLUDED.level, own_level = EXCLUDED.own_level, with_page = EXCLUDED.with_page,
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
-          WHERE ${over === undefined} OR page_narrowing.version = ${over ?? null}::uuid
+          WHERE ${over === undefined}
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       if (row === undefined) throw new NarrowingReplaced();
       return narrowingOf(row);

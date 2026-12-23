@@ -11,12 +11,10 @@
 // member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
 // This file composes the steps, each in its own file, behind the member's lock and the public copies.
 import type { Did } from "../../shared/identity/index.ts";
-import type { Audience } from "../../shared/records/audience.ts";
 import { createBlocks } from "./blocks.ts";
 import { createChosen } from "./chosen.ts";
 import { createContext, type Watch } from "./context.ts";
 import type { EndedAction } from "./contracts.ts";
-import { closedAudiences } from "./ended.ts";
 import { createFollows } from "./follows.ts";
 import { createFriendships } from "./friendships.ts";
 import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
@@ -57,6 +55,7 @@ export function createGraph(ports: GraphPorts) {
 
   const graph = {
     side: follows.side,
+    access: follows.access,
 
     /**
      * Follows `other`, or asks them to be friends. Anyone may follow anyone: the follow is made at
@@ -140,6 +139,8 @@ export function createGraph(ports: GraphPorts) {
   } as const;
   return {
     side: reading(graph.side),
+    /** What the viewer holds and what ended, for a page to say which audience spaces to ask. */
+    access: reading(graph.access),
     ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
     /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
     end: (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => ends[kind](me, other),
@@ -197,11 +198,6 @@ export function createGraph(ports: GraphPorts) {
       if (!on) return unchoose(me, other);
       const added = await pick(me, other);
       return added.ok ? { ok: true, value: { waiting: false } } : added;
-    },
-    /** The audiences of `owner` that something ended keeps from `viewer`; fails when that cannot be read. */
-    closed: async (viewer: Did, owner: Did): Promise<Outcome<ReadonlySet<Audience>>> => {
-      const ended = await ctx.ended.between(viewer, owner).catch(() => null);
-      return ended === null ? fail("failed") : { ok: true, value: closedAudiences(ended, owner, viewer) };
     },
     /**
      * Finishes what the member ended and what others ended with them, checks the lists someone was put on, retries

@@ -30,7 +30,9 @@ spec:
     # A commit is on two instances before it is acknowledged, so a failover loses none.
     synchronous: { method: any, number: 1 }
     parameters:
-      max_connections: "150"
+      # 150 can be asked for at once (scripts/staging-connection-budget.test.ts). The 50 above that cost Postgres 4 MB of
+      # shared memory, and nothing more until somebody opens them.
+      max_connections: "200"
       shared_buffers: 512MB
       # No statement's text and no bound value, not even of a slow or refused one: setting a role's password sends its
       # verifier in one. Errors are still logged, and so is what a crashed process ran (https://www.postgresql.org/docs/18/runtime-config-logging.html).

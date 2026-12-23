@@ -94,6 +94,7 @@ async function pair() {
     reader,
     copy,
     pdsCall: real.pdsCall,
+    newReader: real.newReader,
     ports: real.ports,
     follow: (api: Copy) => api.send(reader, "PUT", `/users/${owner}/follow`),
     unfollow: (api: Copy) => api.send(reader, "DELETE", `/users/${owner}/follow`),
@@ -297,6 +298,44 @@ describe("a process killed between the write to the list and its check", () => {
       shown: ["followers"],
       rows: 0,
     });
+  }, 60_000);
+});
+
+describe("someone another app takes off the list, of which unset hears nothing", () => {
+  /** Holds the read of the card, by which time the reader's credential for the space is given. */
+  const holdCard = () => {
+    let reads = 0;
+    return servers.owner.gate.holdNext((method) => method === "com.atproto.space.getRecord" && (reads += 1) === 2);
+  };
+  const takenOff = async (two: Awaited<ReturnType<typeof pair>>) => {
+    expect((await two.ports.members.remove(two.owner, FOLLOWERS, [two.reader])).ok).toBe(true);
+    expect(await two.listed()).toBe(false);
+  };
+
+  test("is still shown the page they were being answered, and nothing with the next request", async () => {
+    const two = await pair();
+    const api = two.copy(0);
+    expect((await two.follow(api)).status).toBe(200);
+    const held = holdCard();
+    const answering = api.shown();
+    await held.reached;
+    await takenOff(two);
+    held.release();
+    expect(await answering).toEqual(["followers"]);
+    expect(await api.shown()).toEqual([]);
+    expect(await api.picture()).toBe(404);
+  }, 60_000);
+
+  test("goes on reading with a credential kept from before, which is why unset keeps none", async () => {
+    const two = await pair();
+    expect((await two.follow(two.copy(0))).status).toBe(200);
+    const kept = two.newReader();
+    const read = (reader: typeof kept) =>
+      reader.read(two.reader, spaceOf(two.owner, FOLLOWERS), two.owner, PAGE_COLLECTION, MAIN_PAGE);
+    expect((await read(kept)).ok).toBe(true);
+    await takenOff(two);
+    expect((await read(kept)).ok).toBe(true);
+    expect(await read(two.newReader())).toEqual({ ok: false, reason: "forbidden" });
   }, 60_000);
 });
 
