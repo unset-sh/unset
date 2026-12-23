@@ -30,7 +30,7 @@
   <Alert.Description>
     {#if request.begun}
       <p class="m-0">
-        It stopped part-way and can no longer be cancelled.
+        It stopped part-way, can no longer be cancelled and doesn't finish by itself.
         <a href={resolve("/(app)/settings/account")} class="underline">Finish it in Settings › Account</a>.
       </p>
     {:else}

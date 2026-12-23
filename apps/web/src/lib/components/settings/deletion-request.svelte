@@ -47,8 +47,9 @@
     <Alert.Title id="deletion-request-title">Deletion begun</Alert.Title>
     <Alert.Description>
       <p class="m-0">
-        Some of what unset saved in your account may already be deleted, so this can no longer be cancelled. To finish,
-        sign out, sign in again and delete your account below within ten minutes.
+        Some of what unset saved in your account may already be deleted, so this can no longer be cancelled. It doesn't
+        finish by itself: only you can finish it. Sign out, sign in again and delete your account below within ten
+        minutes. If that doesn't finish either, do the same again, as often as you need.
       </p>
     </Alert.Description>
   </Alert.Root>

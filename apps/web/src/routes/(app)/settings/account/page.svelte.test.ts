@@ -144,6 +144,11 @@ test("a request whose deletion has begun offers no cancel and says how to finish
     } as unknown as Props,
   });
   expect(screen.getByText("Deletion begun")).toBeInTheDocument();
+  expect(
+    screen.getByText(/only you can finish it. Sign out, sign in again and delete your account below/),
+  ).toBeVisible();
+  expect(screen.getByText(/do the same again, as often as you need/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Delete my unset account" })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /Cancel the deletion request/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Can't confirm it's you?")).not.toBeInTheDocument();
 });
