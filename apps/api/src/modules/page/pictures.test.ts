@@ -1,6 +1,6 @@
 // pictures.ts: the member's pictures from both stores, one per file, with the cards that use them; a delete that takes
 // the picture out of every card before its records go; and a new picture kept privately in the space.
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import type { CardRepo, ListedRecord } from "../../shared/documents/card-repo.ts";
 import type { DocumentWrite } from "../../shared/documents/page-commit.ts";
 import { addPicture, deletePicture, listPictures, type Stores } from "./pictures.ts";
@@ -189,7 +189,12 @@ describe("deletePicture", () => {
 
 describe("addPicture", () => {
   const draft = { webp: new Uint8Array([1]), width: 4, height: 3 };
-  const drafts = { draft: async (_did: string, id: string) => (id === "d1" ? draft : undefined) };
+  const saved: string[] = [];
+  beforeEach(() => void saved.splice(0));
+  const drafts = {
+    draft: async (_did: string, id: string) => (id === "d1" ? draft : undefined),
+    saved: async (_did: string, ids: readonly string[]) => void saved.push(...ids),
+  };
   const uploads = (file: string): Partial<CardRepo> => ({
     uploadPicture: async () => ({
       ok: true,
@@ -204,6 +209,7 @@ describe("addPicture", () => {
       ok: true,
       record: { rkey: "3jzfcijpj2z2a", cid: "new-cid" },
     });
+    expect(saved).toEqual(["d1"]);
     expect(space.written).toEqual([
       {
         swap: "head",
@@ -230,5 +236,12 @@ describe("addPicture", () => {
       code: "image_draft_missing",
     });
     expect(space.written).toEqual([]);
+    expect(saved).toEqual(["d1"]);
+  });
+
+  test("a draft the space did not take is not named as saved", async () => {
+    const space = store({}, {}, { ...uploads(FILE_B), applyWrites: async () => ({ ok: false, failure: "conflict" }) });
+    expect((await addPicture(space.repo, drafts, DID, "d1", "2026-12-02T00:00:00.000Z")).ok).toBe(false);
+    expect(saved).toEqual([]);
   });
 });

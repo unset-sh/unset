@@ -15,7 +15,7 @@ import type { Did } from "../../../shared/identity/index.ts";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import type { CommunityTab, MemberResult } from "../../../modules/communities/contracts.ts";
-import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
+import type { CommunityImagesPort, LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
@@ -50,9 +50,9 @@ export type TabImagesOptions = {
 
 /**
  * The file of `group`'s image record `rkey` at version `cid`, from Public or a tab the host lets `viewer` read, when a
- * card on any of those shows it or `viewer` edits the tab it is on.
+ * card on any of those shows it or `viewer` edits the tab it is on, and `screen` lets it through.
  */
-export type TabImages = (group: Did, rkey: string, cid: string, viewer: Did | undefined) => Promise<Read>;
+export type TabImages = CommunityImagesPort;
 
 export function createTabImages(options: TabImagesOptions): TabImages {
   const hostFetch = boundAtprotoFetch(options.fetch);
@@ -135,7 +135,7 @@ export function createTabImages(options: TabImagesOptions): TabImages {
 
   type May = { readonly kept: Kept; readonly tabs: readonly CommunityTab["tab"][] };
 
-  return async (group, rkey, cid, viewer) => {
+  return async (group, rkey, cid, viewer, screen) => {
     // One token for each method serves the whole request: the host decides anew on every call made with it.
     const tokens = new Map<string, ReturnType<Bearer>>();
     const asViewer: Bearer = (lxm) => {
@@ -174,8 +174,12 @@ export function createTabImages(options: TabImagesOptions): TabImages {
       if (!own.ok) return own;
       const may = await mayHave(viewer === undefined ? ["public"] : TAB_NAMES);
       if ("ok" in may) return may;
-      const file = await fileOf(group, may.kept).catch((): Read => ({ ok: false, reason: "unavailable" }));
-      // Asked again once the file is here, also when it did not come: until then nothing is said of it.
+      const screened = async () => {
+        const file = await fileOf(group, may.kept);
+        return file.ok ? screen(file) : file;
+      };
+      const file = await screened().catch((): Read => ({ ok: false, reason: "unavailable" }));
+      // Asked again once the file is here and screened, also when it is not: until then nothing is said of it.
       const still = await mayHave(may.tabs);
       return "ok" in still ? still : file;
     } catch {

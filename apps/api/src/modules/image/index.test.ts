@@ -608,7 +608,7 @@ describe("a library image", () => {
           sessions: { current: async () => (viewer === null ? null : { did: viewer as Did, expiresAt: new Date() }) },
           authorizer: { may: async () => active },
           communityImages: async (...args) => {
-            asked.push(args);
+            asked.push(args.slice(0, 4));
             return args[3] === undefined ? { ok: false, reason: "not_found" } : { ok: true, bytes: FILE };
           },
         }),

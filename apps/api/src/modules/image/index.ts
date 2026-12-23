@@ -238,8 +238,9 @@ export function plugin({
           if (member === "unavailable") return status(503, problem(503, "pds_unreachable"));
           const viewer = member === "allow" ? session?.did : undefined;
           const { rkey, cid } = params;
-          const file = await communityImages(group, rkey, cid, viewer);
-          result = await screened(file, { store: "tab", owner: group, rkey, cid, viewer });
+          result = await communityImages(group, rkey, cid, viewer, (file) =>
+            screened(file, { store: "tab", owner: group, rkey, cid, viewer }),
+          );
         } else {
           const viewer = (await sessions.current(request.headers))?.did ?? null;
           result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);

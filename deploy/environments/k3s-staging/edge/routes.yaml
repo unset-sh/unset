@@ -93,6 +93,8 @@ http:
       middlewares: [request-id]
       service: web
   middlewares:
+    # At every entry point (../../../services/traefik/kubernetes.yaml), as on staging (../../staging/traefik/web.yaml).
+    no-outside-trace: { headers: { customRequestHeaders: { traceparent: "", tracestate: "", baggage: "" } } }
     request-id: { plugin: { requestid: {} } }
     request-id-page: { plugin: { requestid: { errorPage: true } } }
     compress: { compress: {} }

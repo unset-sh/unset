@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { messageOf } from "../../errors/messages.ts";
-import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
+import { TOKEN, deadline, over, problem, respondWith, unreachable } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 const OTHER_DID = "did:plc:cccccccccccccccccccccccc";
@@ -206,7 +206,7 @@ describe("backend relationships characterization", () => {
 
   test("every relationship method throws when the backend cannot answer", async () => {
     const { accounts } = respondWith(() => {
-      throw new TypeError("synthetic backend unavailable");
+      throw unreachable();
     });
     await expect(accounts.relationship(TOKEN, DID, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.relate(TOKEN, DID, "follow", true, deadline())).rejects.toThrow("service.unavailable");
