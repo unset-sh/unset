@@ -1,5 +1,6 @@
 // Who may change the schema: only `migrator`. Each runtime role connects as its process does and is refused, by the
-// command and by Postgres itself. And who may touch the leases of running work: only `backend`, within what a lease needs.
+// command and by Postgres itself. Who may touch the leases of running work: only `backend`, within what a lease needs.
+// And what no process may take back: that a member deleted their account.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { MIGRATIONS, migrate } from "./migrate.ts";
@@ -92,6 +93,15 @@ describe("the leases of running work", () => {
     ["chooses a generation", "UPDATE app.work_lease SET generation = 1", "428C9"],
   ])("backend never %s", async (_what, statement, refusal) => {
     expect(await answerTo("backend", statement)).toBe(refusal);
+  });
+});
+
+describe.each([
+  ["that a member deleted their account", "DELETE FROM app.erased_member", []],
+  ["what the index knows of an account", "DELETE FROM appview.account", ["backend"]],
+] as const)("%s", (_what, statement, may: readonly string[]) => {
+  test.each(ROLES)("is deleted by %s only where its work needs it", async (role) => {
+    expect(await answerTo(role, statement)).toBe(may.includes(role) ? "allowed" : "42501");
   });
 });
 
