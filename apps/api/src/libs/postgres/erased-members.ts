@@ -17,6 +17,8 @@ import type { Pool } from "./pool.ts";
 const FIRST_RETRY = "15 minutes";
 /** What was on its way when a member was erased has landed by then, so nothing is left after a cleaning later than this. */
 const SETTLED_AFTER = "24 hours";
+/** A cleaning still not done by then has failed for days. */
+const OVERDUE_AFTER = "7 days";
 /** Members `again` reads at a time. */
 const BATCH = 500;
 /** A failed retry waits an hour, doubling to a day. */
@@ -195,6 +197,12 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       }
       if (failures.length > 0) throw new AggregateError(failures, `${failures.length} erased members not done again`);
       return count;
+    },
+    async overdue() {
+      const [row] = await db.execute<{ count: number }>(sql`
+        SELECT count(*)::int AS count FROM app.erased_member
+         WHERE NOT settled AND erased_at <= now() - ${OVERDUE_AFTER}::interval`);
+      return row?.count ?? 0;
     },
     serialize: exclusive,
     returned(did, signedUp) {

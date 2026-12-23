@@ -8,6 +8,7 @@ import { createDb } from "@unset-sh/db";
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { appviewPageChange } from "@unset-sh/db/schema";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Pool } from "./pool.ts";
 
 /** One try at a page. `tries` counts it. */
@@ -102,23 +103,42 @@ export function createPageChanges(pool: Pool) {
         });
     },
     /**
-     * Queues every signed-in member's page, and each page whose level its own record has not confirmed: it is closed to
-     * everyone but its owner until it was read, whether they are signed in or not.
+     * Queues a member's page, unless it is queued: nobody can say what it is now. Signed in or not, since the page is
+     * public and is read without them.
      */
-    sweep: async (): Promise<void> => {
+    doubt: async (did: Did): Promise<void> => {
+      await db.execute(sql`
+        INSERT INTO appview.page_change (did)
+        SELECT did FROM app.member m
+         WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = m.did)
+        ON CONFLICT (did) DO NOTHING`);
+    },
+    /**
+     * Queues the pages whose changes nothing else would find. `compared`: the index is compared with every PDS each day
+     * (wiring/index-comparison.ts), which finds the changes of those it has. Left then are a page it does not have, one
+     * whose host does not serve the account, and one whose level its own record has not confirmed: that is closed to
+     * everyone but its owner until it was read, whether they are signed in or not. Without that, every signed-in member's.
+     */
+    sweep: async (compared: boolean): Promise<void> => {
       await db.execute(sql`
         INSERT INTO appview.page_change (did)
         SELECT did FROM app.oauth_session o
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
+           AND (NOT ${compared}::boolean OR EXISTS (SELECT 1 FROM appview.account a WHERE a.did = o.did AND NOT a.active))
         UNION
         SELECT m.did FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
-         WHERE l.verified IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
+           AND (l.verified IS NOT TRUE OR (${compared}::boolean AND NOT EXISTS (
+             SELECT 1 FROM appview.record r
+              WHERE r.did = m.did AND r.collection = ${PAGE_COLLECTION} AND r.rkey = ${MAIN_PAGE})))
         ON CONFLICT (did) DO NOTHING`);
     },
     /**
      * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
      * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
-     * again (`waits`), nor one whose member is being erased.
+     * again (`waits`), nor one whose member is being erased, nor one that was closed because nobody could read it while
+     * its member is signed in nowhere: nobody is shown it, and a PDS that is gone for good stays so.
      */
     waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
       const [row] = await db.execute<{
@@ -130,7 +150,10 @@ export function createPageChanges(pool: Pool) {
           FROM appview.page_change c
          WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
            AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
-             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`);
+             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))
+           AND NOT (unread_since IS NOT NULL
+             AND EXISTS (SELECT 1 FROM app.profile_level l WHERE l.did = c.did AND NOT l.verified)
+             AND NOT EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`);
       return row ?? { stuck: 0, oldestS: 0 };
     },
   };
