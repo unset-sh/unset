@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { affectedIds, gateError, loadWorkspaces } from "./affected-workspaces.ts";
 import type { MatrixRow } from "./ci-workspaces.ts";
 
@@ -113,7 +113,6 @@ describe("this repository", () => {
         "api",
         [
           "@unset-sh/authz",
-          "@unset-sh/avatar",
           "@unset-sh/card-grid",
           "@unset-sh/chat-envelope",
           "@unset-sh/db",
@@ -121,7 +120,6 @@ describe("this repository", () => {
           "@unset-sh/picture-metadata",
           "@unset-sh/plugin-contract",
           "@unset-sh/plugin-sdk",
-          "@unset-sh/rendering",
           "@unset-sh/seal",
           "@unset-sh/server-kit",
         ],
@@ -131,12 +129,11 @@ describe("this repository", () => {
       ["brand", []],
       ["card-grid", []],
       ["chat", ["@unset-sh/brand", "@unset-sh/chat-door", "@unset-sh/picture-metadata", "@unset-sh/ui"]],
-      ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/seal", "@unset-sh/server-kit"]],
+      ["chat-door", ["@unset-sh/chat-envelope", "@unset-sh/db", "@unset-sh/seal", "@unset-sh/server-kit"]],
       ["chat-envelope", []],
-      ["db", []],
+      ["db", ["@unset-sh/server-kit"]],
       ["hello", ["@unset-sh/plugin-contract", "@unset-sh/plugin-runner", "@unset-sh/plugin-sdk"]],
       ["image-worker", ["@unset-sh/picture-metadata", "@unset-sh/server-kit"]],
-      ["indexer", ["@unset-sh/lexicons", "@unset-sh/server-kit"]],
       ["lexicons", []],
       ["personas", ["@unset-sh/server-kit"]],
       ["picture-metadata", []],
@@ -187,7 +184,6 @@ describe("this repository", () => {
 
   test("a folder rechecks itself and the workspaces that depend on it", () => {
     expect(sorted(affectedIds(["packages/brand/src/contract.json"], workspaces))).toEqual([
-      "api",
       "brand",
       "chat",
       "rendering",
@@ -198,7 +194,13 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/main.ts"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["apps/api/package.json"], workspaces))).toEqual(["api", "web"]);
     expect(sorted(affectedIds(["packages/authz/model/auth.fga"], workspaces))).toEqual(["api", "authz", "web"]);
-    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual(["api", "db", "web"]);
+    expect(sorted(affectedIds(["packages/db/src/index.ts"], workspaces))).toEqual([
+      "api",
+      "chat",
+      "chat-door",
+      "db",
+      "web",
+    ]);
     expect(sorted(affectedIds(["packages/card-grid/src/card-types.ts"], workspaces))).toEqual([
       "api",
       "card-grid",
@@ -208,7 +210,6 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
@@ -219,15 +220,14 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
       "plugin-sdk",
       "web",
     ]);
-    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["api", "rendering", "web"]);
-    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["api", "avatar", "web"]);
+    expect(sorted(affectedIds(["packages/rendering/src/render.ts"], workspaces))).toEqual(["rendering"]);
+    expect(sorted(affectedIds(["packages/avatar/src/ascii-framed.ts"], workspaces))).toEqual(["avatar", "web"]);
     expect(sorted(affectedIds(["packages/picture-metadata/src/jpeg.ts"], workspaces))).toEqual([
       "api",
       "chat",
@@ -243,7 +243,6 @@ describe("this repository", () => {
       "api",
       "authz",
       "hello",
-      "indexer",
       "lexicons",
       "plugin-contract",
       "plugin-runner",
@@ -255,7 +254,7 @@ describe("this repository", () => {
 
   test("a path another workspace reads by file path rechecks that workspace too", () => {
     const migration = "packages/db/migrations/0001/migration.sql";
-    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "indexer", "web"]);
+    expect(sorted(affectedIds([migration], workspaces))).toEqual(["api", "chat", "chat-door", "db", "web"]);
     expect(sorted(affectedIds(["apps/plugin-runner/src/main.ts"], workspaces))).toEqual([
       "api",
       "hello",
@@ -270,12 +269,18 @@ describe("this repository", () => {
     expect(sorted(affectedIds(["apps/api/src/libs/postgres/migrations-old.ts"], workspaces))).toEqual(["api", "web"]);
   });
 
+  test("the publish step the three published packages share rechecks each of them", () => {
+    const selected = sorted(affectedIds(["scripts/stage-package.ts"], loadWorkspaces(repo)));
+    for (const id of ["lexicons", "plugin-contract", "plugin-sdk"]) expect(selected).toContain(id);
+    expect(selected).not.toContain("brand");
+  });
+
   test("a file the chat job's Synapse tests read rechecks chat", () => {
     for (const file of [
       "apps/api/src/libs/chat-server/index.ts",
       "apps/api/src/libs/media-bucket/index.ts",
       "apps/api/src/domains/chat/lifecycle.ts",
-      "apps/api/src/domains/identity/syntax.ts",
+      "apps/api/src/shared/identity/syntax.ts",
     ]) {
       expect(sorted(affectedIds([file], workspaces))).toEqual(["api", "chat", "web"]);
     }
@@ -322,7 +327,7 @@ describe("script output", () => {
   test("a brand change runs brand and its readers", async () => {
     const result = await run([], "packages/brand/src/contract.json\n");
     expect(result.code).toBe(0);
-    expect(ids(result.stdout)).toEqual(["api", "brand", "chat", "chat-synapse", "rendering", "ui", "web"]);
+    expect(ids(result.stdout)).toEqual(["brand", "chat", "chat-synapse", "rendering", "ui", "web"]);
     expect(result.stdout).toContain("\nany=true\n");
   });
 
@@ -363,7 +368,7 @@ describe("script output", () => {
     expect(seal).toEqual({
       id: "seal",
       command:
-        "bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
+        "bun run --if-present --filter '@unset-sh/seal^...' generate && bun run --filter @unset-sh/seal check && bun test --coverage --coverage-dir packages/seal/coverage packages/seal && bun scripts/coverage-floor.ts seal",
       "timeout-minutes": 10,
       "postgres-image": "",
       "openfga-image": "",
@@ -403,6 +408,7 @@ describe("the ci gate", () => {
       CHANGES: "success",
       ROOT: "success",
       SCAN: "success",
+      TRAEFIK: "success",
       WORKSPACES: "success",
       WORKSPACES_AFFECTED: "true",
     };
@@ -422,6 +428,9 @@ describe("the ci gate", () => {
     const unscanned = await run(["--gate"], "", inheritedEnv({ ...values, SCAN: "failure" }));
     expect(unscanned.code).toBe(1);
     expect(unscanned.stderr).toContain("scan failure");
+    const plugin = await run(["--gate"], "", inheritedEnv({ ...values, TRAEFIK: "failure" }));
+    expect(plugin.code).toBe(1);
+    expect(plugin.stderr).toContain("traefik failure");
   });
 });
 
@@ -473,9 +482,20 @@ describe("ci.yml", () => {
     for (const input of ["command", "timeout-minutes", "postgres-image", "openfga-image", "valkey-image"]) {
       expect(workspaces).toContain(`${input}: \${{ matrix['${input}'] }}`);
     }
-    for (const key of ["CHANGES", "ROOT", "SCAN", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
+    for (const key of ["CHANGES", "ROOT", "SCAN", "TRAEFIK", "WORKSPACES", "WORKSPACES_AFFECTED"]) {
       expect(jobBlock(yml, "ci")).toContain(`${key}:`);
     }
     for (const workspace of loadWorkspaces(repo)) expect(yml).not.toContain(`\n  ${workspace.id}:\n`);
+  });
+
+  test("runs every Go module's tests, offline, in a Go image pinned by digest", () => {
+    const job = jobBlock(yml, "traefik");
+    const modules = [...new Bun.Glob("{apps,deploy,packages}/**/go.mod").scanSync({ cwd: repo })];
+    expect(modules.length).toBeGreaterThan(0);
+    for (const file of modules) expect(job).toContain(dirname(file));
+    expect(job).toMatch(/golang:\d+\.\d+\.\d+-bookworm@sha256:[0-9a-f]{64}/);
+    expect(job).toContain("--network none");
+    expect(job).toContain("go test ./...");
+    expect(jobBlock(yml, "ci")).toMatch(/needs: \[.*\btraefik\b.*\]/);
   });
 });

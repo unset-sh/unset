@@ -1,30 +1,33 @@
 // What the account route calls: deleting the caller's unset.sh account over Better Auth, implemented by
 // src/libs/auth/accounts.ts `createAccounts`. No Elysia here: the controller (./index.ts) answers each outcome.
 
-import type { MemberExport } from "../../domains/account/export.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { MemberExport } from "./export.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
-/** The caller's data export (domains/account/export.ts `exportMember`); throws when a store cannot answer. */
+/** The caller's data export (modules/account/export.ts `exportMember`); throws when a store cannot answer. */
 export type ExportPort = (did: Did, headers: Headers) => Promise<MemberExport | "no_session" | "sign_in_again">;
 
 /**
- * `no_session`: no live session. `failed`: a step of the erasure did not finish (domains/account/erasure.ts); nothing
- * that remains is lost by trying again.
+ * `no_session`: no live session. `records_failed`: their PDS did not clear their records, and nothing on unset.sh was
+ * deleted. `failed`: a step of the erasure did not finish (modules/account/erasure.ts); nothing that remains is lost by
+ * trying again.
  */
-export type DeleteOutcome = "ok" | "no_session" | "failed";
+export type DeleteOutcome = "ok" | "no_session" | "records_failed" | "failed";
 
 /**
  * Deletes every record Unset wrote on the member's own PDS, the requests and notices in others' inboxes included
  * (libs/atproto/pds/space-repo.ts `createMemberRecordsCleanup`). `session_ended`: their grant is gone, so nothing could be deleted there.
+ * It starts no further call once `stop` aborts.
  */
-export type MemberRecordsPort = (did: Did) => Promise<"ok" | "session_ended" | "failed">;
+export type MemberRecordsPort = (did: Did, stop?: AbortSignal) => Promise<"ok" | "session_ended" | "failed">;
 
 export type AccountsPort = {
   /**
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
-   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first.
+   * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
+   * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account.
    */
-  delete(headers: Headers): Promise<DeleteOutcome>;
+  delete(headers: Headers, clearRecords?: MemberRecordsPort): Promise<DeleteOutcome>;
 };
 
 /** How long a deletion request waits before it can be used, so the member's other browsers can see it and cancel it. */
@@ -75,7 +78,7 @@ export type DeletionRequestsPort = {
 
 /**
  * What deleting the account removes and what stays, as the account page lists it. Keyed by the data export's sections
- * (domains/account/held.ts), plus the grant and the member's own PDS account.
+ * (modules/account/held.ts), plus the grant and the member's own PDS account.
  */
 export const DELETION_LIST = {
   deleted: {
@@ -89,6 +92,7 @@ export const DELETION_LIST = {
     chat: "Your Messages account, which is closed for good",
     chatServer: "Your devices and encrypted history on the chat server",
     communities: "unset's access to the communities you joined through it",
+    removals: "Removals and blocks your account provider hasn't taken yet",
     plugins: "What your plugins stored with unset",
     grant: "unset's permission to use your account",
   },
@@ -97,3 +101,16 @@ export const DELETION_LIST = {
     spaces: "Your page, cards, pictures, follows and friends there, unless you also delete what unset saved",
   },
 } as const;
+
+/** The member being erased. The user and session ids are Better Auth's and never leave the API. */
+export type ErasedMember = {
+  readonly userId: string;
+  readonly did: Did;
+  /** Every session the member has, so rows keyed by a session id go too. */
+  readonly sessionIds: readonly string[];
+  /** The erasure already on record (the retry runs it), so it is not begun again and keeps its kind and start. */
+  readonly erasure?: ErasureId;
+};
+
+/** Names one erasure of a DID: when it began, as Postgres wrote it. One begun again, or later, has another. */
+export type ErasureId = string;

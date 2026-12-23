@@ -1,14 +1,15 @@
-// The rows `backend` keeps about one member, deleted when they delete their unset.sh account (domains/account
+// The rows `backend` keeps about one member, deleted when they delete their unset.sh account (modules/account
 // erasure.ts). One transaction, so a failure leaves every row in place for the retry. The inbox tables are keyed by
 // Better Auth's user and session ids, which this role cannot look up in `auth`, so they arrive as parameters; the chat
-// account, other members' notifications naming them, the Search and AI choices, the new-member standing, plugin installations, unset's grants on communities through them and the AppView
+// account, other members' notifications naming them, the Search and AI choices, unfinished visibility changes and publications, what they or others ended with them, the new-member standing, plugin installations, the level of their page, unset's grants on communities through them and the AppView
 // index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
-import type { ErasedMember, MemberRows } from "../../domains/account/erasure.ts";
+import type { MemberRows } from "../../modules/account/erasure.ts";
+import { holdAccounts } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
 
-/** The reasons whose topic names another member, by verified handle or DID (wiring/graph.ts `tell`). */
+/** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
 const GRAPH_REASONS = [
   "follow_request",
   "friend_request",
@@ -22,22 +23,41 @@ const GRAPH_REASONS = [
 
 export function createMemberRows(pool: Pool): MemberRows {
   return {
-    async forget(member: ErasedMember) {
+    async forget(member) {
       await pool.begin(async (tx) => {
+        // A sign-in takes the erasure off the record (erased-members.ts `returned`), and waits here for one under way.
+        const onRecord = await tx<unknown[]>`
+          SELECT 1 FROM app.erasure_pending
+           WHERE did = ${member.did} AND since = ${member.erasure}::timestamptz FOR SHARE`;
+        if (onRecord.length === 0) throw new Error("erasure: not on record");
+        // A notice being written for or about them, and what is being recorded between them and someone else, lands first
+        // and goes with the rest (notification-store.ts, access-ended.ts).
+        await holdAccounts(tx, [member.did]);
         await tx`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`;
         await tx`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${member.sessionIds}::uuid[])`;
         await tx`DELETE FROM app.chat_account WHERE did = ${member.did}`;
         await tx`DELETE FROM app.discoverability WHERE did = ${member.did}`;
+        await tx`DELETE FROM app.access_ended WHERE actor = ${member.did} OR other = ${member.did}`;
+        await tx`DELETE FROM app.page_narrowing WHERE did = ${member.did}`;
+        await tx`DELETE FROM app.page_unpublished WHERE did = ${member.did}`;
         await tx`DELETE FROM app.member_trust WHERE did = ${member.did}`;
         await tx`DELETE FROM app.plugin_installation WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
+        await tx`DELETE FROM app.profile_level WHERE did = ${member.did}`;
+        // The erasure revoked the grants it began with and deleted each (group-host/revoke.ts). One that is here was stored
+        // since: deleted now it would stay valid at its host, so nothing goes, and the next try revokes it first.
+        const late = await tx<unknown[]>`SELECT 1 FROM app.group_grant WHERE member_did = ${member.did} LIMIT 1`;
+        if (late.length > 0) throw new Error("erasure: a community grant was stored since");
         await tx`DELETE FROM app.notification
           WHERE reason = ANY(${GRAPH_REASONS}::text[])
-            AND (topic = ${member.did} OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))`;
+            AND (about = ${member.did}
+              -- Sent before the entry kept whom it is about.
+              OR (about IS NULL AND (topic = ${member.did}
+                OR topic = (SELECT handle FROM appview.account WHERE did = ${member.did}))))`;
         await tx`DELETE FROM appview.record WHERE did = ${member.did}`;
         await tx`DELETE FROM appview.account WHERE did = ${member.did}`;
-        await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;
+        // One not due yet may stand for a level still on its way to OpenFGA; the page job clears it when it is due.
+        await tx`DELETE FROM appview.page_change WHERE did = ${member.did} AND due_at <= now()`;
         await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
         await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
       });

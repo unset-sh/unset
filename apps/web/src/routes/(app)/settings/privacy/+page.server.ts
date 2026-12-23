@@ -13,6 +13,7 @@ import type {
   Visibility,
 } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { config } from "#lib/server/runtime.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions } from "./$types";
@@ -50,11 +51,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
           const read = await services()
             .accounts.publicProfile(did, locals.deadline)
             .catch(() => null);
-          return {
-            did,
-            name: read?.ok ? (read.profile.displayName ?? read.profile.handle ?? did) : did,
-            handle: read?.ok ? read.profile.handle : undefined,
-          };
+          const handle = read?.ok ? (read.profile.handle ?? read.profile.lastHandle) : undefined;
+          return { did, name: (read?.ok ? read.profile.displayName : undefined) ?? handle ?? did, handle };
         }),
       )
     : null;
@@ -78,6 +76,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
     /** The member never chose who sees their page. */
     unchosen: read.ok && read.chosen === false,
+    /** The page was opened again outside unset, or opening it here did not finish: the level shown holds until they save. */
+    reopened: read.ok && read.unfinished === "conflict",
     lists,
     listsError,
     connections,
@@ -85,7 +85,7 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     sensitivePictures: preferences?.ok === true ? preferences.preferences.sensitivePictures : null,
     people,
     error: read.ok ? null : shown(read, cookies),
-    search: search.ok ? search.choices : null,
+    search: search.ok ? only(search.choices, "searchEngines", "aiSearch", "title", "description") : null,
     searchError: search.ok ? null : shown(search, cookies),
     siteListed,
   };
@@ -105,7 +105,7 @@ function edited<T extends Record<string, string>>(form: FormData, fields: T): Pa
 async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boolean) {
   const saved = await services().accounts.setChosen(memberOf(locals).token, did, on, locals.deadline);
   if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { chosenError: shown(saved, cookies) });
-  return { chosenSaved: true };
+  return { chosenSaved: true, chosenWaiting: saved.waiting === true };
 }
 
 export const actions = {
@@ -192,7 +192,12 @@ export const actions = {
       const listsSaved = await services().accounts.setPreferences(member.token, lists, locals.deadline);
       if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
     }
-    return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
+    return {
+      saved: saved.visibility,
+      unmoved: saved.unmoved ?? 0,
+      finishing: saved.unfinished === "moving",
+      late: saved.late === true,
+    };
   },
 
   search: async ({ request, locals, cookies }) => {
@@ -215,6 +220,6 @@ export const actions = {
         searchValues: parsed,
       });
     }
-    return { searchSaved: saved.choices };
+    return { searchSaved: only(saved.choices, "searchEngines", "aiSearch", "title", "description") };
   },
 } satisfies Actions;

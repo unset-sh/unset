@@ -3,7 +3,7 @@
 **0.1.1 introduces the new brand contract and guide.** At the owner's request,
 this initial 0.x transition uses 0.1.1. It changes the public token format and
 visual defaults incompatibly with 0.1.0; consumers must migrate and pin an exact
-version. See [decision 0002](decisions/0002-initial-contract-version.md).
+version. See [decision 0006](../../../docs/decisions/0006-brand-initial-contract-version.md).
 
 Do not treat the patch number as a compatibility guarantee. Ranges such as
 `^0.1.0` and `~0.1.0` can admit this release; review and replace loose ranges
@@ -42,13 +42,13 @@ renderer and supported language; the retained font slices are not expanded.
 5. Check both themes, visited links, feedback, keyboard/focus, text resizing and
    small screens before rebuilding and deploying.
 
-Pacific/lavender belong to unvisited/visited content links only. Primary actions,
-information, selection and focus stay neutral. Success, warning and danger use
+Links take the text colour and keep their underline (brand kit 2026-12-18).
+Primary actions, information, selection and focus stay neutral. Success, warning and danger use
 separate semantic families. Inspect old generic cyan info/plum error usages.
 
 ## Release and rollout
 
-The package is no longer released (decision 0004). Workspace consumers take a
+The package is no longer released ([decision 0008](../../../docs/decisions/0008-brand-monorepo-only.md)). Workspace consumers take a
 change on their next build.
 
 No mutable runtime `latest` theme is fetched.

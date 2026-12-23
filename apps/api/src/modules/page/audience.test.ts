@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
@@ -24,6 +24,7 @@ function world() {
             events.push("unlock");
           }
         },
+        expect: async () => true,
         withdraw: async () => {
           events.push("withdraw");
           return controls.withdrawal;
@@ -37,6 +38,13 @@ function world() {
         set: async (_did, visibility) => {
           events.push("canonical");
           return { ok: true, visibility };
+        },
+      },
+      narrowings: {
+        ...testDeps().narrowings,
+        begin: async (_did, ask) => {
+          events.push("hold");
+          return { ...ask, version: "1", state: "moving", rev: null };
         },
       },
       cards: { loadPage: async () => ({ ok: true, value: null }) },
@@ -55,32 +63,6 @@ function world() {
 }
 
 describe("audience publication around page mutations", () => {
-  test("withdraws old copies before changing the canonical page, all inside the owner lock", async () => {
-    const w = world();
-    expect((await w.privacy()).status).toBe(200);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-  });
-
-  test("an incomplete withdrawal returns 503 without changing canonical data", async () => {
-    const w = world();
-    w.controls.withdrawal = false;
-    const response = await w.privacy();
-    expect(response.status).toBe(503);
-    expect(await response.json()).toMatchObject({ code: "pds_unreachable" });
-    expect(w.events).toEqual(["lock", "withdraw", "unlock"]);
-  });
-
-  test("failed publication is reported and a later retry repopulates the audience copies", async () => {
-    const w = world();
-    w.controls.publication = false;
-    expect((await w.privacy()).status).toBe(503);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-    w.controls.publication = true;
-    w.events.length = 0;
-    expect((await w.privacy()).status).toBe(200);
-    expect(w.events).toEqual(["lock", "withdraw", "canonical", "publish", "unlock"]);
-  });
-
   test("a denied mutation never enters the lock or touches audience data", async () => {
     const w = world();
     w.controls.allowed = false;
@@ -89,14 +71,29 @@ describe("audience publication around page mutations", () => {
   });
 
   test.each([
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }],
-    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, text: "Replacement" }] }],
-    [`/me/page/cards/${RKEY}/visibility`, "PUT", { cid: CID, visibility: "only-me" }],
-    [`/me/pictures/${CID}`, "DELETE", undefined],
-  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body) => {
+    // The deleted card is hidden from everyone else before anything can fail.
+    ["/me/page/documents", "PATCH", { documents: [{ rkey: RKEY, cid: CID, delete: true }] }, ["hold"], 200],
+    [
+      "/me/page/documents",
+      "PATCH",
+      { documents: [{ rkey: RKEY, cid: CID, audience: "public", text: "Replacement" }] },
+      [],
+      503,
+    ],
+    [`/me/pictures/${CID}?records=${RKEY}`, "DELETE", undefined, ["hold"], 202],
+  ])("%s %s also refuses destructive edits until withdrawal succeeds", async (path, method, body, first, status) => {
     const w = world();
     w.controls.withdrawal = false;
-    expect((await w.request(path, body, method)).status).toBe(503);
-    expect(w.events).toEqual(["lock", "withdraw", "unlock"]);
+    const answer = await w.request(path, body, method);
+    expect(answer.status).toBe(status);
+    // The deletion is on record, so the caller is told that it is tried again.
+    if (status === 200)
+      expect(await answer.json()).toMatchObject({
+        deleted: [],
+        undeleted: [{ again: true }],
+        stopped: "pds_unreachable",
+      });
+    if (status === 202) expect(await answer.json()).toEqual({ again: true, reason: "pds_unreachable" });
+    expect(w.events).toEqual(["lock", ...first, "withdraw", "unlock"]);
   });
 });

@@ -90,8 +90,12 @@
       Image unavailable
     </p>{/if}
   <h3 class="text-xl font-medium">{result.title}</h3>
-  <a href={result.url} rel="external noopener noreferrer nofollow" referrerpolicy="no-referrer" class="break-all"
-    >{new URL(result.url).hostname}</a
+  <a
+    data-role="text-link"
+    href={result.url}
+    rel="external noopener noreferrer nofollow"
+    referrerpolicy="no-referrer"
+    class="break-all">{new URL(result.url).hostname}</a
   >
   {#if result.snippet}<p>{result.snippet}</p>{/if}
   <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-sm">

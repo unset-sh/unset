@@ -28,13 +28,13 @@ const ROOT_FILES = new Set(["package.json", "bun.lock", "bunfig.toml", ".bun-ver
 /** Scripts every workspace job runs: a change to one reruns them all. */
 const SHARED_JOB_SCRIPTS = new Set(["scripts/coverage-floor.ts", "scripts/ci-workspaces.ts"]);
 const DEPENDENCY_FIELDS = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"] as const;
-const ALWAYS_JOBS = ["changes", "root", "scan"] as const;
+const ALWAYS_JOBS = ["changes", "root", "scan", "traefik"] as const;
 /** The matrix job that runs every affected workspace's entry in .github/ci-workspaces.json. */
 const WORKSPACES_JOB = "workspaces";
 /** Paths that workspaces read by file path, which no package.json records: a change there also rechecks these. */
 const PATH_READERS: Record<string, string[]> = {
-  // The door's, the indexer's and chat's store tests apply the migrations in packages/db from their SQL files.
-  "packages/db/migrations": ["chat", "chat-door", "indexer"],
+  // The publish builds of the three published packages end in this script.
+  "scripts/stage-package.ts": ["lexicons", "plugin-contract", "plugin-sdk"],
   // The API's runner integration test starts the runner.
   "apps/plugin-runner": ["api"],
   // chat brings its chat-synapse row, the Synapse black-box tests: the real door, the policy image, the API's
@@ -45,7 +45,7 @@ const PATH_READERS: Record<string, string[]> = {
   "apps/api/src/libs/chat-server": ["chat"],
   "apps/api/src/libs/media-bucket": ["chat"],
   "apps/api/src/domains/chat": ["chat"],
-  "apps/api/src/domains/identity": ["chat"],
+  "apps/api/src/shared/identity": ["chat"],
   "packages/chat-envelope": ["chat"],
   deploy: ["chat"],
   "compose.yaml": ["chat"],
@@ -140,7 +140,8 @@ export function affectedIds(files: readonly string[], workspaces: readonly Works
 
 /** `$GITHUB_OUTPUT` lines: the affected workspaces' matrix rows as JSON, and whether there are any. */
 export function matrixOutput(root: string, affected: ReadonlySet<string>): string {
-  const rows = matrixRows(loadCiWorkspaces(root), affected);
+  const names = new Map(loadWorkspaces(root).map((workspace) => [workspace.id, workspace.name]));
+  const rows = matrixRows(loadCiWorkspaces(root), affected, names);
   return `matrix=${JSON.stringify(rows)}\nany=${rows.length > 0 ? "true" : "false"}\n`;
 }
 
@@ -162,7 +163,7 @@ export function gateError(jobs: readonly JobReport[]): string | undefined {
   return problems.length === 0 ? undefined : problems.join("\n");
 }
 
-/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
+/** Job results the workflow passes in the environment: `CHANGES`, `ROOT`, `SCAN`, `TRAEFIK`, `WORKSPACES` and `WORKSPACES_AFFECTED`. */
 export function reportsFromEnv(env: Readonly<Record<string, string | undefined>>): JobReport[] {
   const reports: JobReport[] = ALWAYS_JOBS.map((name) => ({ name, result: env[name.toUpperCase()] ?? "" }));
   const key = WORKSPACES_JOB.toUpperCase();

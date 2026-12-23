@@ -1,11 +1,16 @@
-import { render, screen } from "@testing-library/svelte";
-import { expect, test, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
+import { afterEach, expect, test, vi } from "vitest";
 import { page as state } from "$app/state";
+import { openedForOf } from "#lib/server/http/policy.ts";
 import Page from "./+page.svelte";
 
-vi.mock("$app/state", () => ({
-  page: { url: new URL("https://unset.test/communities/riders.c.unset.test") },
-}));
+vi.mock("$app/state", () => {
+  const page = $state({ url: new URL("https://unset.test/communities/riders.c.unset.test"), data: {} });
+  return { page };
+});
+afterEach(() => {
+  Object.assign(state, { data: {}, url: new URL("https://unset.test/communities/riders.c.unset.test") });
+});
 
 type Props = Parameters<typeof Page>[1];
 const GROUP = {
@@ -108,6 +113,37 @@ test("a member sees the count, the invite link, the members and can leave", () =
   expect(screen.getByRole("button", { name: "Leave Riders" })).toBeInTheDocument();
 });
 
+test("people are linked by DID; the last known name serves in a list, never for who did or asks something", () => {
+  const [ANA, BEN, CAT] = ["a", "b", "c"].map((letter) => `did:plc:${letter.repeat(24)}`);
+  const people = [
+    { did: ANA, handle: "ana.unset.test" },
+    { did: BEN, lastHandle: "ben.unset.test" },
+    { did: CAT, handle: "handle.invalid" },
+  ];
+  const at = "2026-12-09T01:00:00.000Z";
+  const community = { ...GROUP, about: { displayName: "Riders" } };
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const linked = (ben = BEN) => {
+    const names = { "@ana.unset.test": ANA, [ben ?? ""]: BEN, [CAT ?? ""]: CAT };
+    for (const [name, did] of Object.entries(names))
+      expect(screen.getByRole("link", { name })).toHaveAttribute("href", `/@${did}`);
+  };
+  const members = member(
+    standing,
+    people.map((each) => ({ ...each, roles: ["member"] })),
+  );
+  linked("@ben.unset.test");
+  members.unmount();
+  const requests = people.map((each) => ({ ...each, createdAt: at }));
+  const asking = page(community, { shell: { signedIn: true }, standing: { ...standing, requests } });
+  linked();
+  expect(screen.getByRole("button", { name: `Let ${BEN} in` })).toBeInTheDocument();
+  asking.unmount();
+  const entries = people.map((each) => ({ ...each, kind: "joined", at }));
+  page(community, { shell: { signedIn: true }, standing, tab: "activity", activity: { entries, cursor: null } });
+  linked();
+});
+
 test("the Public tab shows its cards, and the Members tab tells a stranger it is for members", () => {
   const shown = page(GROUP, {
     cards: [{ kind: "text", text: "Welcome, riders." }],
@@ -164,7 +200,9 @@ test("the Admins tab link shows only to those whose standing reads it, and its e
     editing: [{ kind: "text", text: "Staff only.", rkey: "r", cid: "c" }],
   });
   expect(
-    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=admins&edit&/save"]'),
+    editing.container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=admins&edit&community=${GROUP.did}&/save"]`,
+    ),
   ).toBeInTheDocument();
   expect(screen.getByText("Only admins can see these cards.")).toBeInTheDocument();
 });
@@ -197,11 +235,64 @@ test("an admin is offered editing, and editing opens the shared editor, saving t
   });
   expect(screen.getByRole("article", { name: /Text card, 1 of 1/ })).toBeInTheDocument();
   expect(
-    editing.container.querySelector('form[action="/communities/riders.c.unset.test?tab=members&edit&/save"]'),
+    editing.container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=members&edit&community=${GROUP.did}&/save"]`,
+    ),
   ).toBeInTheDocument();
   expect(editing.container.querySelector("[data-card-board]")).toBeInTheDocument();
   expect(screen.queryByText("New text card")).not.toBeInTheDocument();
   expect(screen.getByRole("link", { name: "Stop editing" })).toBeInTheDocument();
+});
+
+test("cards not saved on one tab are not in the editor of another tab, or of another community", async () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const card = (text: string) => ({ kind: "text", text, rkey: "3jzfcijpj2z2a", cid: `cid-${text}` });
+  const others = { ...GROUP, did: "did:plc:dddddddddddddddddddddddd", handle: "potters.c.unset.test" };
+  for (const elsewhere of [
+    { community: GROUP, tab: "public", editing: [card("Welcome.")] },
+    { community: others, tab: "admins", editing: [card("Glazes.")] },
+  ]) {
+    const view = page(GROUP, { tab: "admins", standing, editing: [card("Staff only.")] });
+    await fireEvent.keyDown(document.body, { key: "n" });
+    await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    const data = { cards: [], tabProblem: null, self: null, editProblem: null, members: null, problem: null };
+    await view.rerender({ data: { ...data, standing, shell: { signedIn: true }, ...elsewhere }, form: null } as never);
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.queryByText("Unsaved changes.")).toBeNull();
+    view.unmount();
+  }
+});
+
+test("a tab's editor still sends as the admin who opened it once another one has signed in", async () => {
+  const [ada, ben] = ["did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb"];
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true };
+  const card = { kind: "text", text: "Staff only.", rkey: "3jzfcijpj2z2a", cid: "cid-1" };
+  const named = (form: Element | null) => openedForOf(new URL(form?.getAttribute("action") ?? "", state.url.href));
+  const data = { community: GROUP, tab: "admins", standing, cards: [], tabProblem: null, editProblem: null };
+  const rest = { members: null, problem: null, shell: { signedIn: true } };
+  // Their own read of the tab may work, as here, or fail: the editor and its words stay either way.
+  for (const editing of [[card], null]) {
+    Object.assign(state, { data: { openedFor: ada }, url: new URL("?tab=admins&edit", state.url.href) });
+    const view = page(GROUP, { ...data, self: ada, editing: [card] });
+    await fireEvent.keyDown(document.body, { key: "n" });
+    await fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: /^Skills/ }));
+    await waitFor(() => expect(screen.getAllByRole("article")).toHaveLength(2));
+    Object.assign(state, { data: { openedFor: ben } });
+    await view.rerender({ data: { ...data, ...rest, self: ben, editing }, form: null } as never);
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    expect(named(view.container.querySelector('form[action*="/save"]'))).toBe(ada);
+    view.unmount();
+  }
+});
+
+test("the Public tab's editor names its tab when it saves, as the others do", () => {
+  const { container } = page(GROUP, { standing: { status: "member", tabs: ["public"], admits: true }, editing: [] });
+  expect(
+    container.querySelector(
+      `form[action="/communities/riders.c.unset.test?tab=public&edit&community=${GROUP.did}&/save"]`,
+    ),
+  ).toBeInTheDocument();
 });
 
 test("the invite link is the page's own address, whatever the visit carried, and forms keep the tab", () => {

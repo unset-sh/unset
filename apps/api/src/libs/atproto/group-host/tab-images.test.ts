@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createTabImages } from "./tab-images.ts";
@@ -47,7 +47,7 @@ function images(host: Host = {}) {
         },
       },
     };
-    return { kind: "ok", value: await op(agent as never) };
+    return { kind: "ok", value: await op(agent as never, undefined as never) };
   }) as PdsCall;
   const identity = {
     signServiceJwt: async ({ aud, lxm }: { aud: string; lxm: string }) => `unset-${aud}-${lxm}`,

@@ -1,12 +1,13 @@
-// The plugin routes through the internal API, over the real operations (domains/plugins) with in-memory ports: who may
+// The plugin routes through the internal API, over the real operations (modules/plugins) with in-memory ports: who may
 // install and use a plugin, what each refusal answers, and that the record is written before the projection.
 import { describe, expect, test } from "bun:test";
-import type { Decision } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { Decision } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Manifest } from "@unset-sh/plugin-contract";
-import { createPlugins, type InstallationState } from "../../domains/plugins/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
+import { createPlugins, type InstallationState } from "./broker.ts";
+import { heldAs, memoryData } from "./test-ports.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
 const noBookmarks = {
@@ -47,7 +48,7 @@ function app(
     manifest?: Manifest;
   } = {},
 ) {
-  const stored = new Map<string, Record<string, object>>();
+  const stored = new Map<string, Readonly<Record<string, object>>>();
   const records = new Map<string, InstallationState>();
   let gated = 0;
   const plugins = createPlugins({
@@ -61,10 +62,9 @@ function app(
     },
     store: {
       list: async () => new Map(records),
-      get: async (_did, plugin) => records.get(plugin) ?? null,
+      get: async (_did, plugin) => heldAs(records.get(plugin)),
       save: async (_did, plugin, state) => void records.set(plugin, state),
       remove: async (_did, plugin) => void records.delete(plugin),
-      granting: async () => [],
     },
     projection: {
       project: async () => {
@@ -74,11 +74,9 @@ function app(
     runner: { timeoutMs: 1_000, run: async (_plugin, _module, input) => ({ ok: true, value: { echoed: input } }) },
     authorizer: { may: async () => "allow", ready: async () => true },
     blockedBy: async () => false,
+    mayOpen: async () => "allow",
     core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
-    data: {
-      read: async (_did, plugin) => stored.get(plugin) ?? {},
-      write: async (_did, plugin, values) => void stored.set(plugin, { ...values }),
-    },
+    data: memoryData(stored, (_did, plugin) => plugin),
   });
   const api = internalApi(
     testDeps({

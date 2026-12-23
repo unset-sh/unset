@@ -1,0 +1,257 @@
+// A change to fewer people that has not finished: a card taken out of the public repo, or a page made less open, spans
+// several writes to different stores. It is recorded before the first of them, and until every one has landed each
+// outside read takes the stricter of the recorded level and what the records say. It only ever removes access: a
+// failure leaves it in place, and only the member asking again lifts it (docs/decisions/0023).
+import { isVisibility } from "@unset-sh/authz/visibility";
+import type { Did } from "../identity/index.ts";
+import { CARD_COLLECTION, cardRef, type PublicRecordRead } from "./public-page.ts";
+import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
+
+/** The `card` of a change to the whole page. */
+export const WHOLE_PAGE = "";
+/**
+ * The `card` of the one row that stays when a change is forgotten, finished and with a new version each time. It holds
+ * nobody to anything ("/" is in no record key): a reader who began before then sees that something changed.
+ */
+export const REOPENED = "/";
+/**
+ * The `card` of the row that is new each time the member ends something with someone (modules/graph/ended.ts), kept as
+ * REOPENED is: their page may show someone less, and whatever they began before that is older than it.
+ */
+export const ENDED = "/ended";
+/**
+ * The `card` of the row an earlier release left when the audiences' copies were still to be published. What is owed to
+ * them is recorded apart now (profile/copies.ts), and the page job only ends such a row. It holds nobody to anything.
+ */
+export const LATE_COPIES = "//";
+
+/**
+ * The `card` of the deletion of a picture is this and the picture's file (its blob CID). Its `sourceCid` holds the keys
+ * of the library records with that file, apart by spaces. Nobody else is shown one of them in a card. A key deleted for
+ * certain has `@` and the public repo's revision from just before: only a card from then or earlier still means the
+ * picture that is gone, and a later one may mean another put under the same key. One put there before the deletion was
+ * over has its record's CID after a second `@`: a card that names that version means the new picture, whenever it is from.
+ */
+const PICTURE = "/picture/";
+export const pictureRow = (file: string): string => `${PICTURE}${file}`;
+export const pictureFile = ({ card }: Narrowing): string | undefined =>
+  card.startsWith(PICTURE) ? card.slice(PICTURE.length) : undefined;
+/** The last revision at which a key means the deleted picture, but for a card that names version `now`. */
+export type PictureEnd = { readonly rev: string; readonly now?: string | undefined };
+/** The keys of a picture's deletion, each with its end; undefined for one that still holds in any card. */
+export type PictureKeys = ReadonlyMap<string, PictureEnd | undefined>;
+export const pictureKeys = (row: Narrowing | undefined): PictureKeys =>
+  new Map(
+    row === undefined || pictureFile(row) === undefined
+      ? []
+      : (row.sourceCid ?? "").split(" ").flatMap((each) => {
+          const [key = "", rev, now] = each.split("@");
+          return key === "" ? [] : [[key, rev === undefined ? undefined : { rev, now }] as const];
+        }),
+  );
+/** `keys` as a row's `sourceCid`, with `more` held at any revision. */
+export const withPictureKeys = (keys: PictureKeys, more: readonly string[] = []): string =>
+  [...new Map([...keys, ...more.map((key) => [key, undefined] as const)])]
+    .map(([key, end]) =>
+      [key, ...(end === undefined ? [] : [end.rev, ...(end.now === undefined ? [] : [end.now])])].join("@"),
+    )
+    .join(" ");
+
+/**
+ * `moving`: writes are left. `settling`: every write has landed, and the public repo is still to be seen without it. `conflict`:
+ * only the member can end it, since both copies changed or they asked for more people and that did not finish.
+ * `finished`: only the versions up to `rev` stay hidden.
+ */
+export type NarrowingState = "moving" | "settling" | "conflict" | "finished";
+
+export type Narrowing = {
+  /** A card's record key, WHOLE_PAGE, or a picture's `pictureRow`. */
+  readonly card: string;
+  /** The most open level an outsider may read it at. */
+  readonly level: Visibility;
+  /** What the card's page entry gets; null follows the page. */
+  readonly ownLevel: Visibility | null;
+  /** The card moved only because its page's level changed. */
+  readonly withPage: boolean;
+  readonly version: string;
+  readonly state: NarrowingState;
+  /** The public version of the card the change started from, while it is unfinished and there was one. */
+  readonly sourceCid: string | null;
+  /**
+   * The public repo's revision when an earlier change, or this one, was seen finished. Every version the index has at
+   * or before it is an old one, whichever it is.
+   */
+  readonly rev: string | null;
+  /**
+   * The member deleted the card. `moving`: the page job deletes it, while it is still version `sourceCid`; with none, its
+   * own try was the last. `conflict`: it could not be deleted, and the member says what now.
+   */
+  readonly deletes?: true;
+};
+
+export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
+
+/** Every method throws when the store cannot answer. */
+export type Narrowings = {
+  readonly of: (did: Did) => Promise<readonly Narrowing[]>;
+  /** Records what the member asks for now, over any earlier change to the same card, whose `rev` it keeps. */
+  readonly begin: (did: Did, ask: Ask) => Promise<Narrowing>;
+  /**
+   * Moves `held` along; null when a later ask replaced it. Another `level` makes it a new version. `deletes` stays with
+   * the `ownLevel` it came with: another one ends it.
+   */
+  readonly update: (
+    did: Did,
+    held: Narrowing,
+    to: Partial<Pick<Narrowing, "level" | "ownLevel" | "withPage" | "state" | "sourceCid" | "rev">> & {
+      readonly deletes?: true | undefined;
+    },
+  ) => Promise<Narrowing | null>;
+  /** Forgets `held`, unless a later ask replaced it, and leaves the member's REOPENED row with a new version. */
+  readonly clear: (did: Did, held: Narrowing) => Promise<void>;
+};
+
+/** Whether the change still holds outsiders to its level, whatever version they would read. */
+export const holds = (narrowing: Narrowing): boolean => narrowing.state !== "finished";
+
+export const heldFor = (narrowings: readonly Narrowing[], card: string): Narrowing | undefined =>
+  narrowings.find((each) => each.card === card && holds(each));
+
+/** The less open of two levels. */
+export const stricter = (left: Visibility, right: Visibility): Visibility => (narrows(left, right) ? right : left);
+
+/**
+ * The level others are shown card `card` at, or the page for WHOLE_PAGE, by the index and the changes on record;
+ * undefined when that cannot be told, or they are not shown it.
+ */
+export type ShownLevel = (did: Did, card: string) => Promise<Visibility | undefined>;
+
+/**
+ * What asking for `asked` changes while the record that holds the level now cannot be read. `shown`: what a ShownLevel
+ * says; `row`: the last change on record, whose level can be out of date once it is finished. `unknown`: the record
+ * may hold a stricter level already.
+ */
+export function changeUnread(
+  asked: Visibility,
+  shown: Visibility | undefined,
+  row: Narrowing | undefined,
+): "narrower" | "wider" | "unknown" {
+  const most = shown ?? (row !== undefined && holds(row) ? row.level : undefined);
+  if (asked === "public" || (most !== undefined && narrows(asked, most))) return "wider";
+  const least = most ?? row?.level;
+  return !narrows(asked, "only-me") || (least !== undefined && !narrows(asked, least)) ? "narrower" : "unknown";
+}
+
+/** What was recorded before the PDS was asked, for `letGo`: the row now, and the card's row before. */
+export type Hold = { readonly row: Narrowing; readonly before: Narrowing | undefined };
+
+/**
+ * Holds a card to `ask.level` before anything is asked of the member's PDS, which may take long to answer or not
+ * answer. A change the card is held to already stays, at the stricter of the two levels. `known`: the changes on record.
+ */
+export async function holdTo(narrowings: Narrowings, did: Did, known: readonly Narrowing[], ask: Ask): Promise<Hold> {
+  const before = known.find((each) => each.card === ask.card);
+  if (before === undefined || !holds(before)) return { row: await narrowings.begin(did, ask), before };
+  if (!narrows(before.level, ask.level)) return { row: before, before };
+  const row = await narrowings.update(did, before, { level: ask.level });
+  if (row === null) throw new Error("page narrowing replaced");
+  return { row, before };
+}
+
+/** Puts a card back as it was before its hold, once it is certain that nothing changed; a later ask stays. */
+export async function letGo(narrowings: Narrowings, did: Did, { row, before }: Hold): Promise<void> {
+  if (before === undefined) return narrowings.clear(did, row);
+  const { level, ownLevel, withPage, state, sourceCid, rev, deletes } = before;
+  await narrowings.update(did, row, { level, ownLevel, withPage, state, sourceCid, rev, deletes });
+}
+
+/** The level each card is still held to, by record key. */
+export const heldLevels = (narrowings: readonly Narrowing[]): ReadonlyMap<string, Visibility> =>
+  new Map(narrowings.filter((each) => each.card !== WHOLE_PAGE && holds(each)).map((each) => [each.card, each.level]));
+
+const keyOf = (did: string, entry: unknown): string | undefined => {
+  const uri = typeof entry === "object" && entry !== null ? (entry as { uri?: unknown }).uri : undefined;
+  return typeof uri === "string" ? cardRef(did, uri)?.rkey : undefined;
+};
+const objectOf = (value: unknown): Readonly<Record<string, unknown>> =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
+/** A card's level on its page, held to its own unfinished change (`held`, from `heldLevels`). */
+export function levelHeld(
+  page: Visibility,
+  ref: { readonly rkey: string; readonly visibility?: string },
+  held: ReadonlyMap<string, Visibility> | undefined,
+): Visibility {
+  const level = cardVisibility(page, ref.visibility);
+  const most = held?.get(ref.rkey);
+  return most === undefined ? level : stricter(level, most);
+}
+
+/** `page` with its level held to the page's own change, and each entry's to its card's. */
+export function heldPage(did: string, page: unknown, narrowings: readonly Narrowing[]): unknown {
+  if (!narrowings.some(holds) || page === null) return page;
+  const record = objectOf(page);
+  const whole = heldFor(narrowings, WHOLE_PAGE);
+  const levels = heldLevels(narrowings);
+  return {
+    ...record,
+    ...(whole === undefined ? {} : { visibility: stricter(readVisibility(record), whole.level) }),
+    ...(Array.isArray(record.cards)
+      ? {
+          cards: (record.cards as unknown[]).map((entry) => {
+            const level = levels.get(keyOf(did, entry) ?? "");
+            if (level === undefined) return entry;
+            const own = (entry as { visibility?: unknown }).visibility;
+            return {
+              ...(entry as object),
+              visibility: own === undefined ? level : stricter(readVisibility({ visibility: own }), level),
+            };
+          }),
+        }
+      : {}),
+  };
+}
+
+type Read = (collection: string, rkey: string) => Promise<PublicRecordRead>;
+
+/**
+ * `read` of a member's public records as an outsider may see them. A card with an unfinished change leaves the page
+ * before its content is read; a finished one hides only the versions from before it ended.
+ */
+export function outsideRead(did: string, narrowings: readonly Narrowing[], read: Read): Read {
+  if (narrowings.length === 0) return read;
+  const levels = heldLevels(narrowings);
+  const old = (card: string, rev: string | undefined) =>
+    rev !== undefined &&
+    narrowings.some((each) => each.card === card && !holds(each) && (each.rev === null || rev <= each.rev));
+  return async (collection, rkey) => {
+    if (collection === CARD_COLLECTION) {
+      if (levels.has(rkey)) return { ok: false, reason: "not_found" };
+      const card = await read(collection, rkey);
+      return card.ok && old(rkey, card.rev) ? { ok: false, reason: "not_found" } : card;
+    }
+    const found = await read(collection, rkey);
+    if (collection !== PAGE_COLLECTION || rkey !== MAIN_PAGE) return found;
+    const whole = narrowings.find((each) => each.card === WHOLE_PAGE);
+    if (!found.ok) {
+      return found.reason === "not_found" && whole !== undefined && holds(whole)
+        ? { ok: true, value: { visibility: "only-me", cards: [] } }
+        : found;
+    }
+    const page = objectOf(found.value);
+    const capped = whole !== undefined && (holds(whole) || old(WHOLE_PAGE, found.rev));
+    return {
+      ...found,
+      value: {
+        ...page,
+        ...(capped ? { visibility: stricter(readVisibility(page), whole.level) } : {}),
+        ...(Array.isArray(page.cards)
+          ? { cards: (page.cards as unknown[]).filter((entry) => !levels.has(keyOf(did, entry) ?? "")) }
+          : {}),
+      },
+    };
+  };
+}
+
+/** A stored level this version does not know lets nobody but the owner in. */
+export const levelOf = (stored: string): Visibility => (isVisibility(stored) ? stored : "owner-only");

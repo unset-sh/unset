@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import type { OAuthClient } from "@atproto/oauth-client";
 import { Secret } from "@unset-sh/server-kit";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import { NetGuardError } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
@@ -118,6 +119,30 @@ describe("founding a community on the group host", () => {
     expect(logged).toEqual([["community.found_failed", { phase: "provision", kind: "SyntaxError" }]]);
   });
 
+  test("a host that cannot be reached while provisioning is an outage, a request the guard refuses is not", async () => {
+    for (const [code, failure] of [
+      ["egress.timeout", "host_unreachable"],
+      ["egress.connect", "host_unreachable"],
+      ["egress.private_address", "failed"],
+    ] as const) {
+      const down = {
+        ...client,
+        oauthResolver: {
+          getAuthorizationServerMetadata: async () => {
+            throw new Error("Failed to resolve", { cause: new NetGuardError(code) });
+          },
+        },
+      } as unknown as OAuthClient;
+      const { found } = founding(
+        { kind: "ok", value: "service-auth" },
+        (path) => describeServer(path) ?? Response.json({}),
+        down,
+      );
+      const asked = await found(MEMBER, { name: "riders", displayName: "Riders", joinPolicy: "open" });
+      expect(asked, code).toEqual({ ok: false, failure });
+    }
+  });
+
   test("the founder status the admission gave ends whatever provisioning did, by unset's own service auth", async () => {
     const broken = {
       ...client,
@@ -187,7 +212,8 @@ describe("founding a community on the group host", () => {
 
   test("the host's resource-server nonce challenge is answered once with a fresh request", async () => {
     const sent: number[] = [];
-    const nonce = new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="use_dpop_nonce"' } });
+    const challenge = { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "nonce-1" };
+    const nonce = new Response(null, { status: 401, headers: challenge });
     const answers = [nonce, Response.json({ error: "HandleTaken" }, { status: 400 })];
     const response = await retryingNonce(async () => {
       sent.push(sent.length);
@@ -197,13 +223,17 @@ describe("founding a community on the group host", () => {
     expect(response.status).toBe(400);
   });
 
-  test("a 401 that is no nonce challenge is not sent again", async () => {
+  test.each([
+    ["for another reason", 401, { "www-authenticate": 'DPoP error="invalid_token"', "dpop-nonce": "nonce-1" }],
+    ["without a nonce", 401, { "www-authenticate": 'DPoP error="use_dpop_nonce"' }],
+    ["under another status", 408, { "www-authenticate": 'DPoP error="use_dpop_nonce"', "dpop-nonce": "nonce-1" }],
+  ])("a refusal %s is not sent again", async (_what, status, headers) => {
     let sent = 0;
     const response = await retryingNonce(async () => {
       sent += 1;
-      return new Response(null, { status: 401, headers: { "www-authenticate": 'DPoP error="invalid_token"' } });
+      return new Response(null, { status, headers });
     });
     expect(sent).toBe(1);
-    expect(response.status).toBe(401);
+    expect(response.status).toBe(status);
   });
 });

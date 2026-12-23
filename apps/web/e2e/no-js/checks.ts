@@ -46,8 +46,10 @@ async function noViolations(shown: Page, name: string) {
   for (const colorScheme of ["light", "dark"] as const) {
     await shown.emulateMedia({ colorScheme });
     // Colours ease between themes; axe reads contrast only once every transition has ended (as e2e/chat.e2e.ts).
+    // A scrolling card's fade follows its scroll, not time, so it has no end to wait for.
     await shown.evaluate(async () => {
-      await Promise.allSettled(document.getAnimations().map((a) => a.finished));
+      const timed = document.getAnimations().filter((a) => a.timeline === document.timeline);
+      await Promise.allSettled(timed.map((a) => a.finished));
     });
     const { violations } = await new AxeBuilder({ page: shown })
       .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])

@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { messageOf } from "../../errors/messages.ts";
 import { TOKEN, deadline, over, problem, respondWith } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
@@ -44,6 +45,15 @@ describe("backend relationships characterization", () => {
     expect(withdrawn.seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(withdrawn.seen[0]?.headers.has("cookie")).toBe(false);
     expect(withdrawn.seen[0]?.signal).toBe(signal);
+  });
+
+  test("a block a data server is still to be told of says so", async () => {
+    const { accounts } = over(200, { on: true, waiting: true });
+    expect(await accounts.setSafety(TOKEN, DID, "block", true, deadline())).toEqual({
+      ok: true,
+      on: true,
+      waiting: true,
+    });
   });
 
   test("setSafety puts a block and deletes a mute while retaining false", async () => {
@@ -98,7 +108,7 @@ describe("backend relationships characterization", () => {
     const inbox = {
       requests: [
         { ...PERSON, kind: "friend", createdAt: AT },
-        { did: OTHER_DID, kind: "follow", createdAt: AT },
+        { did: OTHER_DID, kind: "friend", createdAt: AT },
       ],
       notices: [{ ...PERSON, kind: "follow-ended", createdAt: AT }],
     };
@@ -106,6 +116,8 @@ describe("backend relationships characterization", () => {
     const signal = deadline();
     expect(await accounts.inbox(TOKEN, signal)).toEqual({ ok: true, inbox });
     expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox", method: "GET", body: undefined });
+    await accounts.inbox(TOKEN, signal, "3kaaa");
+    expect(seen[1]).toMatchObject({ url: "http://backend.internal:3000/me/inbox?cursor=3kaaa", method: "GET" });
     expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
     expect(seen[0]?.headers.has("cookie")).toBe(false);
     expect(seen[0]?.signal).toBe(signal);
@@ -137,6 +149,17 @@ describe("backend relationships characterization", () => {
     expect(seen[0]?.signal).toBe(signal);
   });
 
+  test("relate says when the member's data server is still to be told", async () => {
+    const { accounts } = over(200, { state: "none", waiting: true });
+    const ended = await accounts.relate(TOKEN, DID, "follow", false, deadline());
+    expect(ended).toEqual({ ok: true, state: "none", waiting: true });
+  });
+
+  test("setChosen says when the member's data server is still to be told", async () => {
+    const { accounts } = over(200, { on: false, waiting: true });
+    expect(await accounts.setChosen(TOKEN, DID, false, deadline())).toEqual({ ok: true, waiting: true });
+  });
+
   test("setChosen puts or deletes one person", async () => {
     const { accounts, seen } = over(200, { on: true });
     const signal = deadline();
@@ -157,7 +180,7 @@ describe("backend relationships characterization", () => {
       const body = { did: DID, kind: "friend", answer: approved ? "approved" : "denied" };
       const { accounts, seen } = over(200, body);
       const signal = deadline();
-      expect(await accounts.answer(TOKEN, DID, "friend", approved, signal)).toEqual({ ok: true });
+      expect(await accounts.answer(TOKEN, DID, approved, signal)).toEqual({ ok: true });
       expect(seen[0]).toMatchObject({ url: "http://backend.internal:3000/me/inbox/answers", method: "POST" });
       expect(seen[0]?.body).toEqual(body);
       expect(seen[0]?.headers.get("authorization")).toBe(`Bearer ${TOKEN}`);
@@ -178,7 +201,7 @@ describe("backend relationships characterization", () => {
     expect(await accounts.identity("fixture.invalid", TOKEN, deadline())).toEqual(expected);
     expect(await accounts.chosen(TOKEN, deadline())).toEqual(expected);
     expect(await accounts.setChosen(TOKEN, DID, true, deadline())).toEqual(expected);
-    expect(await accounts.answer(TOKEN, DID, "friend", true, deadline())).toEqual(expected);
+    expect(await accounts.answer(TOKEN, DID, true, deadline())).toEqual(expected);
   });
 
   test("every relationship method throws when the backend cannot answer", async () => {
@@ -194,7 +217,18 @@ describe("backend relationships characterization", () => {
     await expect(accounts.identity("fixture.invalid", TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.chosen(TOKEN, deadline())).rejects.toThrow("service.unavailable");
     await expect(accounts.setChosen(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
-    await expect(accounts.answer(TOKEN, DID, "friend", true, deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts.answer(TOKEN, DID, true, deadline())).rejects.toThrow("service.unavailable");
+  });
+
+  test("an addition that lost to a removal asks the member to try again", async () => {
+    const lost = () => over(502, problem(502, "failed")).accounts;
+    for (const answer of [
+      await lost().relate(TOKEN, DID, "follow", true, deadline()),
+      await lost().setChosen(TOKEN, DID, true, deadline()),
+      await lost().answer(TOKEN, DID, true, deadline()),
+    ])
+      expect(answer).toEqual({ ok: false, code: "graph.unavailable" });
+    expect(messageOf("graph.unavailable")).toContain("Try again");
   });
 
   test("relationship refusals keep endpoint-specific meanings", async () => {

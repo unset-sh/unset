@@ -1,39 +1,184 @@
+// The members whose follows, friendships and inbox something must still be done for, in app.graph_due as `backend`: one
+// row per member. The records in the members' own spaces say what; the row says that, when, and where the last visit
+// stopped. The queue only says when to look (modules/graph/graph-visit.ts). A visit is counted before it starts and leaves
+// the row due again, so a process that dies loses neither row nor place.
+//
+// `version` changes with every ask and every visit. The place column holds `visit|place`: the version of the visit under
+// way, or nothing, so one that was overtaken finds another there and changes nothing. The release before this one keeps
+// its claim there and moves only `due_at`, so that is compared too. Times are Postgres's.
+//
+// Someone who asks for a member who waits out a failure changes nothing: the visit that comes then finds the new records
+// with the old ones. That is on purpose. The wait is for a host that does not answer, and asking it at once for each
+// change would undo it.
+//
+// A member whose erasure began gets no new row, and one they have waits: they may still sign in and stay.
 import type { Pool } from "./pool.ts";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
+import { parseDid, type Did } from "../../shared/identity/index.ts";
 
-export type GraphDue = { readonly did: Did; readonly attempts: number };
+/** A visit under way. `tries` counts it; `place` is where the one before stopped in the member's inbox. */
+export type GraphVisit = {
+  readonly did: Did;
+  readonly tries: number;
+  readonly place: string | undefined;
+  readonly version: string;
+  readonly dueAt: string;
+};
+
+/** A visit asked for before the work that would need it; `was` and `wasVersion`: when the member was due anyway. */
+export type GraphAhead = {
+  readonly did: Did;
+  readonly version: string;
+  readonly dueAt: string;
+  readonly was: string | null;
+  readonly wasVersion: string | null;
+};
+
+/**
+ * When a visit whose process died is made again. Longer than the 10 minutes the release before this one may ask for
+ * without leaving another trace.
+ */
+const VISIT_MS = 12 * 60_000;
+/** The wait after a failed visit: doubled from 30 seconds to an hour. */
+const DOUBLINGS = 7;
+/** Longer than a request's own change takes. */
+const AHEAD_MS = 60_000;
+
+export type GraphDue = ReturnType<typeof createGraphDue>;
+
+/**
+ * Has a member visited once the caller must have finished, in case it does not; null when a failure is waited out. In
+ * `sql`, which may be a transaction that records what the visit is for (access-ended.ts).
+ */
+export async function askAhead(sql: Pool, did: Did): Promise<GraphAhead | null> {
+  const [row] = (await sql`
+    INSERT INTO app.graph_due AS held (did, due_at, owed_since)
+    SELECT ${did}::text, at, at FROM (SELECT clock_timestamp() + ${AHEAD_MS} * interval '1 millisecond' AS at) AS asked
+     WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+       AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+    ON CONFLICT (did) DO UPDATE
+    SET due_at = LEAST(held.due_at, EXCLUDED.due_at), version = pg_catalog.gen_random_uuid()
+    WHERE held.attempts = 0
+    RETURNING version, due_at::text AS "dueAt", old.due_at::text AS was, old.version AS "wasVersion"`) as Omit<
+    GraphAhead,
+    "did"
+  >[];
+  return row === undefined ? null : { did, ...row };
+}
 
 export function createGraphDue(pool: Pool) {
   return {
-    take: async (limit: number): Promise<GraphDue[]> => {
+    /** The members whose time has come, the longest waiting first. */
+    due: async (limit: number): Promise<readonly Did[]> => {
       const rows = (await pool`
-        DELETE FROM app.graph_due
-        WHERE did IN (
-          SELECT did FROM app.graph_due WHERE due_at <= now()
-          ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-        RETURNING did, attempts`) as { did: string; attempts: number }[];
-      return rows.flatMap(({ did, attempts }) => {
-        const parsed = parseDid(did);
-        return parsed === null ? [] : [{ did: parsed, attempts }];
-      });
+        SELECT did FROM app.graph_due d
+         WHERE due_at <= now() AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = d.did)
+         ORDER BY due_at LIMIT ${limit}`) as { did: string }[];
+      return rows.flatMap(({ did }) => parseDid(did) ?? []);
     },
-    later: async (did: Did, attempts: number, delayMs: number): Promise<void> => {
+    /** Counts a visit to `did` and has them due again in case it never ends, unless they are not due. */
+    begin: async (did: Did): Promise<GraphVisit | null> => {
+      const version = crypto.randomUUID();
+      const [row] = (await pool`
+        UPDATE app.graph_due SET
+          tries = GREATEST(tries, attempts) + 1, attempts = 0, version = ${version}::uuid,
+          due_at = now() + ${VISIT_MS} * interval '1 millisecond',
+          place = ${version}::text || '|' || COALESCE(substr(place, strpos(place, '|') + 1), '')
+        WHERE did = ${did} AND due_at <= now()
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+        RETURNING tries, NULLIF(substr(place, strpos(place, '|') + 1), '') AS place, due_at::text AS "dueAt"`) as {
+        tries: number;
+        place: string | null;
+        dueAt: string;
+      }[];
+      return row === undefined
+        ? null
+        : { did, version, tries: row.tries, place: row.place ?? undefined, dueAt: row.dueAt };
+    },
+    /** Ends a visit with nothing left to do; someone who asked meanwhile keeps the member due. */
+    done: async ({ did, version, dueAt }: GraphVisit): Promise<void> => {
       await pool`
-        INSERT INTO app.graph_due (did, due_at, attempts)
-        VALUES (${did}, now() + ${delayMs} * interval '1 millisecond', ${attempts})
-        ON CONFLICT (did) DO UPDATE SET due_at = EXCLUDED.due_at, attempts = EXCLUDED.attempts
-        WHERE EXCLUDED.attempts > app.graph_due.attempts`;
+        WITH finished AS (
+          DELETE FROM app.graph_due
+          WHERE did = ${did} AND split_part(place, '|', 1) = ${version}
+            AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz)
+        UPDATE app.graph_due SET place = NULL, tries = 0, owed_since = clock_timestamp()
+        WHERE did = ${did} AND split_part(place, '|', 1) = ${version}
+          AND (version <> ${version}::uuid OR due_at <> ${dueAt}::timestamptz)`;
+    },
+    /** Ends a visit that got somewhere and comes back in `delayMs`, or sooner when someone asked meanwhile. */
+    again: async (
+      { did, version, dueAt }: GraphVisit,
+      { tries, delayMs, place }: { readonly tries: number; readonly delayMs: number; readonly place?: string },
+    ): Promise<void> => {
+      await pool`
+        UPDATE app.graph_due SET
+          place = ${place === undefined ? null : `|${place}`}, tries = ${tries},
+          due_at = CASE WHEN version = ${version}::uuid AND due_at = ${dueAt}::timestamptz
+            THEN now() + ${delayMs} * interval '1 millisecond'
+            ELSE LEAST(due_at, now() + ${delayMs} * interval '1 millisecond') END,
+          owed_since = now() + ${delayMs} * interval '1 millisecond'
+        WHERE did = ${did} AND split_part(place, '|', 1) = ${version}`;
+    },
+    /** Ends a visit that failed. Until the wait is over nobody's asking brings the member back. */
+    failed: async ({ did, version, tries }: GraphVisit, place?: string): Promise<void> => {
+      await pool`
+        UPDATE app.graph_due SET
+          place = ${place === undefined ? null : `|${place}`}, attempts = ${tries}, due_at = now() +
+            least(interval '1 hour', interval '30 seconds' * power(2, least(${tries}::int - 1, ${DOUBLINGS}::int)))
+        WHERE did = ${did} AND split_part(place, '|', 1) = ${version}`;
+    },
+    /** Has a member visited within `delayMs`, unless they wait out a failure. */
+    within: async (did: Did, delayMs: number): Promise<void> => {
+      await pool`
+        INSERT INTO app.graph_due AS held (did, due_at, owed_since)
+        SELECT ${did}::text, at, at FROM (SELECT now() + ${delayMs} * interval '1 millisecond' AS at) AS asked
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE
+        SET due_at = LEAST(held.due_at, EXCLUDED.due_at), owed_since = LEAST(held.owed_since, EXCLUDED.owed_since),
+          version = pg_catalog.gen_random_uuid()
+        WHERE held.attempts = 0`;
     },
     changed: async (did: Did): Promise<void> => {
       await pool`
-        INSERT INTO app.graph_due (did) VALUES (${did})
-        ON CONFLICT (did) DO UPDATE SET due_at = now() WHERE app.graph_due.attempts = 0`;
+        INSERT INTO app.graph_due AS held (did)
+        SELECT ${did}::text
+         WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), owed_since = LEAST(held.owed_since, now()),
+          version = pg_catalog.gen_random_uuid()
+        WHERE held.attempts = 0`;
     },
+    ahead: (did: Did): Promise<GraphAhead | null> => askAhead(pool, did),
+    /**
+     * Takes back what `ahead` asked for, unless someone asked or a visit began since. The version from before comes back
+     * too, so one asked for within another's work does not keep that one from being taken back.
+     */
+    finished: async ({ did, version, dueAt, was, wasVersion }: GraphAhead): Promise<void> => {
+      if (was === null)
+        await pool`
+          DELETE FROM app.graph_due
+          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
+      else
+        await pool`
+          UPDATE app.graph_due SET due_at = ${was}::timestamptz, version = ${wasVersion}::uuid
+          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
+    },
+    /** Queues every signed-in member: what no callback or request told of is found this way. */
     sweep: async (): Promise<void> => {
       await pool`
         INSERT INTO app.graph_due (did)
-        SELECT DISTINCT did FROM app.oauth_session
+        SELECT DISTINCT did FROM app.oauth_session o
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
         ON CONFLICT (did) DO NOTHING`;
+    },
+    /** For how many seconds the member owed a visit the longest has been, whether visits fail or are not made. */
+    oldestS: async (): Promise<number> => {
+      const [row] = (await pool`
+        SELECT coalesce(greatest(extract(epoch FROM now() - min(owed_since)), 0), 0)::int AS "oldestS"
+          FROM app.graph_due d
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = d.did)`) as { oldestS: number }[];
+      return row?.oldestS ?? 0;
     },
   };
 }

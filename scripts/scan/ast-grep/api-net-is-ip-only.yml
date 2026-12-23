@@ -1,0 +1,18 @@
+id: api-net-is-ip-only
+language: TypeScript
+severity: error
+message: Of node:net the picture routes may use isIP alone; the rest opens sockets.
+rule:
+  any:
+    - kind: import_statement
+      has:
+        field: source
+        regex: ^["'](node:)?net["']$
+      not:
+        pattern: import { isIP } from "node:net";
+    - pattern: import("node:net")
+    - pattern: import("net")
+    - pattern: require("node:net")
+    - pattern: require("net")
+files:
+  - apps/api/src/modules/image/index.ts

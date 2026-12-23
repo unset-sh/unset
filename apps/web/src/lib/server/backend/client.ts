@@ -1,8 +1,16 @@
 import { treaty } from "@elysia/eden";
-import type { App } from "@unset-sh/api/app";
+import type { Routes } from "@unset-sh/api/app";
 import { requestIdHeaders } from "@unset-sh/server-kit";
+import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 
-export type Api = App["~Routes"];
+export type Api = Routes;
+/** What a route answers with `Status`, as its own type says. */
+export type Answer<
+  Route extends { response: unknown },
+  Status extends keyof Route["response"] = 200 & keyof Route["response"],
+> = Route["response"][Status];
+/** What Eden types its calls from: the server's routes in web's own Elysia, the copy Eden also uses. */
+export type ServerApp = Elysia<"", "local", DefaultSingleton, Elysia["~Definitions"], DefaultMetadata, Routes>;
 export type BackendClient = ReturnType<typeof createBackendClient>;
 
 /** PEM text for mutual TLS with backend: web's client certificate and key, and the CA that signed backend's. */
@@ -29,16 +37,30 @@ export function requestIdFetch(requestId: () => string | undefined, base: typeof
   return Object.assign(withId, { preconnect: base.preconnect });
 }
 
+/** Methods Bun's `fetch` sends again by itself when a reused connection closes before the answer. */
+const RESENT = new Set(["PUT", "DELETE"]);
+
+/**
+ * `fetch` that sends each write once: a write whose answer is lost may have been done, and a second one could be refused
+ * or undo a newer change. Bun resends only on a reused connection (docs/runtime/networking/fetch.mdx, 1.5.0) and has no
+ * switch for that alone, so a PUT or DELETE takes a connection of its own.
+ */
+export function sentOnceFetch(base: typeof fetch = fetch): typeof fetch {
+  const once = (input: RequestInfo | URL, init?: BunFetchRequestInit) =>
+    base(input, RESENT.has(init?.method?.toUpperCase() ?? "") ? { ...init, keepalive: false } : init);
+  return Object.assign(once, { preconnect: base.preconnect });
+}
+
 export function createBackendClient(options: {
   readonly url: string;
   readonly tls?: BackendTls;
   readonly fetcher?: typeof fetch;
   readonly requestId?: () => string | undefined;
 }) {
-  const plain = options.fetcher ?? fetch;
+  const plain = sentOnceFetch(options.fetcher);
   const base = options.requestId === undefined ? plain : requestIdFetch(options.requestId, plain);
   const fetcher = options.tls === undefined ? base : mutualTlsFetch(options.tls, base);
-  const api = treaty<App>(options.url, {
+  const api = treaty<ServerApp>(options.url, {
     fetcher,
     // Eden turns any string that looks like a date into a Date, a display name included, unless told not to.
     parseDate: false,

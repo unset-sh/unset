@@ -6,9 +6,6 @@
 //
 // Scopes described as optional are asked for but not part of REQUIRED_GRANT: a member signed in before one was asked
 // for keeps their session, and the feature reports `scope_missing` until they sign in again.
-//
-// `blob:image/png` lets the API upload generated avatar pictures (pds/blob-upload.ts); without it the profile is
-// saved without the avatar. A blob scope names MIME types only.
 import { IncludeScope, ScopePermissions, SpacePermission } from "@atproto/oauth-scopes";
 import { sh } from "@unset-sh/lexicons";
 
@@ -17,10 +14,7 @@ export const PROFILE_NSID = "sh.unset.actor.profile";
 /** The collections the API writes for a member: the profile, the main page, and the cards the page lists. */
 export const PAGE_NSIDS = [PROFILE_NSID, "sh.unset.actor.page", "sh.unset.card"] as const;
 
-/** The generated avatar's pictures, uploaded as PNG blobs. Asked for, not part of REQUIRED_GRANT. */
-export const AVATAR_BLOB_SCOPE = "blob:image/png";
-
-/** Card pictures (domains/page/own-documents.ts): a draft's WebP file and the library image record that holds it. Optional. */
+/** Card pictures (shared/documents/own-documents.ts): a draft's WebP file, which a chosen avatar is too, and the library image record that holds it. A blob scope names MIME types only. Optional. */
 export const PICTURE_SCOPES = ["blob:image/webp", "repo:sh.unset.embed.image"] as const;
 
 /** The member's encrypted chat key copy (pds/space-repo.ts createChatKeyCopies): a JSON ciphertext blob named by a record in their private space. Optional. */
@@ -30,11 +24,36 @@ export const KEY_COPY_BLOB_SCOPE = "blob:application/json";
 export const allowsKeyCopy = (granted: string): boolean =>
   new ScopePermissions(granted.split(" ").filter((token) => token !== "")).allowsBlob({ mime: "application/json" });
 
+const PAGE_SPACES = [
+  sh.unset.space.private,
+  sh.unset.space.followers,
+  sh.unset.space.friends,
+  sh.unset.space.chosen,
+].map((space) => space.main.spaceType);
+
+/**
+ * Whether `granted` lets `did`'s saves carry the fence (pds/space-fence.ts) in each space a page is kept in, so that one
+ * which comes late is refused. A PDS writes the member's DID where the scope left the authority out.
+ */
+export function allowsFence(granted: string, did: string): boolean {
+  const permissions = new ScopePermissions(granted.split(" ").filter((token) => token !== ""));
+  return PAGE_SPACES.every((spaceType) =>
+    (["create", "delete"] as const).every((action) =>
+      [did, "self"].some((authority) =>
+        permissions.allowsSpace(
+          { spaceType, authority, skey: "self" } as Parameters<ScopePermissions["allowsSpace"]>[0],
+          { collection: sh.unset.fence.$type, action },
+        ),
+      ),
+    ),
+  );
+}
+
 /** The space type that holds a member's private cards and their private page (libs/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 
 /**
- * The member's chosen look (domains/profile/style.ts): an accent and a typeface pairing, public in their repo. Asked
+ * The member's chosen look (shared/documents/style.ts): an accent and a typeface pairing, public in their repo. Asked
  * for, not part of REQUIRED_GRANT: a member signed in before it was asked for keeps their session, and a style save
  * stops with `scope_missing` until they sign in again.
  */
@@ -43,7 +62,7 @@ export const STYLE_SCOPE = `repo:${sh.unset.actor.style.$type}`;
 /** Public protocol discovery declaration. Existing grants need renewed consent before publishing it. */
 export const GRAPH_DECLARATION_SCOPE = `repo:${sh.unset.graph.declaration.$type}`;
 
-/** Public copies of accepted follows and friendships, published when the member's preferences ask (domains/graph `publish`). Optional. */
+/** Public copies of accepted follows and friendships, published when the member's preferences ask (modules/graph `publish`). Optional. */
 export const GRAPH_PUBLIC_SCOPES = [
   `repo:${sh.unset.graph.follow.$type}`,
   `repo:${sh.unset.graph.friend.$type}`,
@@ -73,7 +92,7 @@ export const SPACES_SCOPE = new IncludeScope(sh.unset.authSpaces.main.nsid)
   .join(" ");
 
 /**
- * Whether the member's email is confirmed (domains/identity/email.ts, pds/email-check.ts). The PDS leaves `email` and
+ * Whether the member's email is confirmed (shared/identity/email.ts, pds/email-check.ts). The PDS leaves `email` and
  * `emailConfirmed` out of com.atproto.server.getSession unless the grant allows `account:email` read. Optional; the
  * address itself is never kept or logged.
  */
@@ -112,7 +131,6 @@ export const GROUP_SCOPE = "atproto";
 export const SCOPE = [
   "atproto",
   ...PAGE_NSIDS.map((nsid) => `repo:${nsid}`),
-  AVATAR_BLOB_SCOPE,
   ...PICTURE_SCOPES,
   STYLE_SCOPE,
   KEY_COPY_BLOB_SCOPE,

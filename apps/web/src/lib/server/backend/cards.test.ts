@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts, DocumentDraft, DocumentSave } from "../accounts/index.ts";
+import type { DocumentDraft, DocumentSave } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
 import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
 
 const RKEY = "3jzfcijpj2z2a";
@@ -49,6 +50,7 @@ describe("backend cards", () => {
       {
         rkey: RKEY,
         cid: "bafyold",
+        audience: "friends",
         text: "Updated words",
         layout: { x: 0, y: 0, w: 2, h: 1 },
         surface: "plain",

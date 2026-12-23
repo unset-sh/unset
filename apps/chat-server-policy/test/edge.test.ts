@@ -2,6 +2,7 @@
 // by client-routes.ts); everything else falls through to the chat door's 404. Routes requests through each environment's
 // Traefik files as Traefik would; needs no Synapse.
 import { describe, expect, test } from "bun:test";
+import { BlockList } from "node:net";
 import { ALLOWLIST, allowed, GENERATED, traefikRoutes } from "../../../deploy/services/matrix/client-routes.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
@@ -27,10 +28,12 @@ type Dynamic = {
 const files = (pattern: string) => [...new Bun.Glob(pattern).scanSync({ cwd: ROOT, dot: false })];
 const parse = async (path: string): Promise<unknown> => Bun.YAML.parse(await Bun.file(`${ROOT}${path}`).text());
 
-type Request = { readonly host: string; readonly method: string; readonly path: string };
+/** `client` is the address the connection comes from; without one it is a visitor from outside. */
+type Request = { readonly host: string; readonly method: string; readonly path: string; readonly client?: string };
+const VISITOR = "203.0.113.7";
 
 /**
- * A Traefik v3 rule as a predicate: Host, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
+ * A Traefik v3 rule as a predicate: Host, ClientIP, Method, Path, PathPrefix and PathRegexp matchers joined by `&&`, `||`, `!` and
  * parentheses, the only forms these files use; anything else throws.
  */
 function matcher(rule: string): (request: Request) => boolean {
@@ -51,6 +54,12 @@ function matcher(rule: string): (request: Request) => boolean {
     const [, name = "", arg = ""] = /^([A-Za-z]+)\(`([^`]*)`\)$/u.exec(token) ?? [];
     if (name === "Host") return (r) => r.host === arg;
     if (name === "HostRegexp") return (r) => new RegExp(arg, "u").test(r.host);
+    if (name === "ClientIP") {
+      const [network = "", prefix = "32"] = arg.split("/");
+      const range = new BlockList();
+      range.addSubnet(network, Number(prefix));
+      return (r) => range.check(r.client ?? VISITOR);
+    }
     if (name === "Method") return (r) => r.method === arg;
     if (name === "Path") return (r) => r.path === arg;
     if (name === "PathPrefix") return (r) => r.path.startsWith(arg);
@@ -275,9 +284,10 @@ test("staging isolates the PDS listener from every web and chat router", async (
   for (const [name, port] of [
     ["websecure", 8443],
     ["pdssecure", 8444],
+    ["pdsapex", "127.0.0.1:8445"],
     ["pdsinternal", 443],
   ] as const) {
-    expect(command).toContain(`--entrypoints.${name}.address=:${port}`);
+    expect(command).toContain(`--entrypoints.${name}.address=${typeof port === "number" ? `:${port}` : port}`);
     expect(command).toContain(`--entrypoints.${name}.http.tls=true`);
     expect(command).toContain(`--entrypoints.${name}.http.aliasheadersstrategy=delete`);
   }
@@ -301,9 +311,11 @@ test("staging isolates the PDS listener from every web and chat router", async (
       const expected =
         name === "pds-internal"
           ? ["pdsinternal"]
-          : onPdsListener.has(String(router.service))
-            ? ["pdssecure"]
-            : ["websecure"];
+          : name === "pds" || name === "pds-passwords"
+            ? ["pdsapex"]
+            : onPdsListener.has(String(router.service))
+              ? ["pdssecure"]
+              : ["websecure"];
       expect(entryPoints).toEqual(expected);
       routes.push({
         name,
@@ -314,8 +326,17 @@ test("staging isolates the PDS listener from every web and chat router", async (
       });
     }
   }
-  const selected = (entryPoint: string, host: string, path: string) =>
-    routes.filter((route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path }));
+  // The API's listener is asked from the API's network (pds-api in compose.yaml), every other one by a visitor.
+  const API = "10.250.38.34";
+  const selected = (
+    entryPoint: string,
+    host: string,
+    path: string,
+    client = entryPoint === "pdsinternal" ? API : VISITOR,
+  ) =>
+    routes.filter(
+      (route) => route.entryPoints.includes(entryPoint) && route.match({ host, method: "GET", path, client }),
+    );
   const chosen = (entryPoint: string, host: string) =>
     selected(entryPoint, host, "/").sort((a, b) => b.priority - a.priority)[0]?.service;
   expect(chosen("pdssecure", "ozone.staging.unset.ac")).toBe("ozone");
@@ -327,7 +348,13 @@ test("staging isolates the PDS listener from every web and chat router", async (
   expect(selected("pdssecure", "club.c.staging.unset.name", "/").map((r) => r.service)).toEqual(["group-host"]);
   expect(selected("websecure", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("websecure", "ozone.staging.unset.ac", "/")).toEqual([]);
-  expect(selected("pdssecure", "tester.staging.unset.name", "/").map((r) => r.service)).toEqual(["pds"]);
+  // A handle's own name answers the identity check and nothing else.
+  const identity = "/.well-known/atproto-did";
+  for (const host of ["tester.staging.unset.name", "tester.staging.unset.ac"]) {
+    expect(selected("pdssecure", host, identity).map((r) => r.service)).toEqual(["pds"]);
+    for (const path of ["/", "/oauth/authorize", "/xrpc/com.atproto.server.createSession"])
+      expect(selected("pdssecure", host, path)).toEqual([]);
+  }
   for (const tester of testers) {
     const host = `tester-${tester.slice("persona-".length)}.staging.unset.ac`;
     for (const path of ["/mcp", "/health"])
@@ -339,8 +366,9 @@ test("staging isolates the PDS listener from every web and chat router", async (
     expect(selected("websecure", host, "/mcp")).toEqual([]);
   }
   // The old host remains routed; the predeployment DNS TXT bridge preserves its existing identity.
-  expect(selected("pdssecure", "tester.staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
-  expect(selected("pdssecure", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  expect(selected("pdsapex", "staging.unset.ac", "/").map((r) => r.service)).toEqual(["pds"]);
+  // Its own name is answered only where the TLS name chose the listener, not by a Host header on a handle's connection.
+  expect(selected("pdssecure", "staging.unset.ac", "/")).toEqual([]);
   for (const host of ["staging.unset.ac", "tester.staging.unset.name"])
     for (const path of [
       "/xrpc/com.atproto.admin.deleteAccount",
@@ -350,15 +378,19 @@ test("staging isolates the PDS listener from every web and chat router", async (
       "/xrpc/com.atproto.ADMIN.deleteAccount",
       "/xrpc/COM.ATPROTO.SERVER.CREATEINVITECODE",
     ])
-      for (const entryPoint of ["pdssecure", "pdsinternal"]) expect(selected(entryPoint, host, path)).toEqual([]);
+      for (const entryPoint of ["pdssecure", "pdsapex", "pdsinternal"])
+        expect(selected(entryPoint, host, path)).toEqual([]);
   expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord").map((r) => r.service)).toEqual(
     ["pds"],
   );
+  // It has no password limit, so it answers no other network Traefik joins.
+  for (const client of ["10.250.38.18", "10.250.38.50", "172.21.0.2", VISITOR])
+    expect(selected("pdsinternal", "staging.unset.ac", "/xrpc/com.atproto.repo.getRecord", client)).toEqual([]);
   expect(selected("pdsinternal", "ozone.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdsinternal", "groups.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdsinternal", "staging.unset.sh", "/")).toEqual([]);
   expect(selected("pdsinternal", "tester.staging.unset.name", "/")).toEqual([]);
-  expect(selected("pdssecure", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
+  expect(selected("pdsapex", "staging.unset.ac", "/xrpc/com.atproto.server.createAccount")).toHaveLength(1);
   expect(selected("websecure", "tester.staging.unset.name", "/")).toEqual([]);
   expect(selected("websecure", "tester.staging.unset.ac", "/")).toEqual([]);
   expect(selected("pdssecure", "tester.staging.unset.name.attacker.example", "/")).toEqual([]);
@@ -369,13 +401,14 @@ test("staging isolates the PDS listener from every web and chat router", async (
 });
 
 // deploy/environments/staging/traefik/README.md, "Limit requests per client address".
-test("staging limits the sign-in pages per visitor address, keyed on the address Pangolin forwards", async () => {
+test("staging trusts forwarded addresses only where Pangolin writes them, and limits the sign-in pages by them", async () => {
   const compose = (await parse("deploy/environments/staging/compose.coolify.yaml")) as {
     services: Record<string, { command?: string[] }>;
   };
   const command = compose.services.traefik?.command ?? [];
   expect(command.filter((arg) => arg.includes("forwardedheaders"))).toEqual([
     "--entrypoints.websecure.forwardedheaders.trustedips=172.21.0.0/16",
+    "--entrypoints.pdsapex.forwardedheaders.trustedips=127.0.0.1/32",
   ]);
   const web = (await parse("deploy/environments/staging/traefik/web.yaml")) as Dynamic;
   const routers = Object.entries(web.http?.routers ?? {}).map(([name, router]) => ({

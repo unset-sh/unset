@@ -2,13 +2,13 @@
 // own private space (service.ts). Listing names who holds each one, from public profiles and unset's group
 // host, and the plugin that saved it.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { type Bookmark, type Failure, parseSubject } from "./service.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import type { Plugins } from "../../domains/plugins/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Plugins } from "../plugins/contracts.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { CommunityDirectoryPort } from "../communities/contracts.ts";
 import type { PublicProfilesPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -46,17 +46,19 @@ function refusal<S extends (code: never, body: never) => unknown>(status: S, fai
   }
 }
 
-type Owner = { kind: "member" | "community"; handle: string; displayName?: string; avatar?: string };
+type Shown = { handle?: string; lastHandle?: string; displayName?: string; avatar?: string };
+type Owner = Shown & { kind: "member" | "community" };
 
 export function plugin({ sessions, bookmarks, publicProfiles, communities, authorizer, plugins }: BookmarkDeps) {
   /** Who `did` is: a member's public profile, else a community on unset's group host; null when neither reads. */
   async function ownerOf(did: Did): Promise<Owner | null> {
     const read = await publicProfiles.read(did);
     if (read.ok) {
-      const { handle, displayName, avatar } = read.profile;
+      const { handle, lastHandle, displayName, avatar } = read.profile;
       return {
         kind: "member",
-        handle,
+        ...(handle === undefined ? {} : { handle }),
+        ...(lastHandle === undefined ? {} : { lastHandle }),
         ...(displayName === undefined ? {} : { displayName }),
         ...(avatar === undefined ? {} : { avatar }),
       };
@@ -70,7 +72,12 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
         ...(name === undefined ? {} : { displayName: name }),
       };
     }
-    return read.reason === "no_records" ? { kind: "member", handle: read.handle } : null;
+    if (read.reason !== "no_records") return null;
+    return {
+      kind: "member",
+      ...(read.handle === undefined ? {} : { handle: read.handle }),
+      ...(read.lastHandle === undefined ? {} : { lastHandle: read.lastHandle }),
+    };
   }
 
   type Plugin = { name: string; title: string };
@@ -81,7 +88,7 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
     subject?: string;
     did?: string;
     rkey?: string;
-    owner?: { handle: string; displayName?: string; avatar?: string };
+    owner?: Shown;
     place?: { plugin: Plugin; href: string };
     via?: Plugin;
   };
@@ -116,7 +123,8 @@ export function plugin({ sessions, bookmarks, publicProfiles, communities, autho
           ? {}
           : {
               owner: {
-                handle: owner.handle,
+                ...(owner.handle === undefined ? {} : { handle: owner.handle }),
+                ...(owner.lastHandle === undefined ? {} : { lastHandle: owner.lastHandle }),
                 ...(owner.displayName === undefined ? {} : { displayName: owner.displayName }),
                 ...(owner.avatar === undefined ? {} : { avatar: owner.avatar }),
               },

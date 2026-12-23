@@ -1,8 +1,8 @@
 // The bookmark routes' request and response schemas.
 import { t } from "elysia";
 import { BOOKMARK_LIMIT } from "./service.ts";
-import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { closed, HandleNames } from "../../shared/http/schema.ts";
 
 /** at:// address of a page or card, written with the DID (packages/lexicons/lexicons/sh/unset/bookmark.json). */
 const SubjectUri = t.String({ minLength: 8, maxLength: 2048, pattern: "^at://" });
@@ -18,7 +18,8 @@ export const ListQuery = t.Object({
 });
 
 const Owner = closed({
-  handle: t.String(),
+  /** A member's; a community's `handle` is the one its group host gives it. */
+  ...HandleNames,
   displayName: t.Optional(t.String()),
   avatar: t.Optional(t.String()),
 });

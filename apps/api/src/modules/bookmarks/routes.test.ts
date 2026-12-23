@@ -2,9 +2,12 @@
 // and the refusals.
 import { describe, expect, test } from "bun:test";
 import { createBookmarks } from "./service.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
+
+/** A plugin whose permission stands when its write is made. */
+const always = async () => true;
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const BEA = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -169,8 +172,8 @@ describe("bookmark routes", () => {
   test("lists what a plugin saved: a record as a plain record, a place with the plugin's title", async () => {
     const api = app({ plugins: { titles: async () => new Map([["notes", "Notes"]]) } });
     const post = `at://${BEA}/app.bsky.feed.post/3l`;
-    await api.saveFor(ME, "notes", { subject: post });
-    await api.saveFor(ME, "gone", { href: "list?id=7" });
+    await api.saveFor(ME, "notes", { subject: post }, always);
+    await api.saveFor(ME, "gone", { href: "list?id=7" }, always);
     const listed = (await (await api.handle(call("GET", "/me/bookmarks"))).json()) as { data: unknown[] };
     expect(listed.data).toEqual([
       {

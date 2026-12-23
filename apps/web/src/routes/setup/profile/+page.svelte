@@ -1,6 +1,7 @@
 <script lang="ts">
   // Setup › Profile: a picture, a name and a short bio. Saving goes on to the privacy page; a refused save keeps what
   // the member typed and puts focus on what needs fixing. The picture is saved by its own editor as soon as it is chosen.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import AvatarPicker from "#lib/components/avatar/avatar-picker.svelte";
   import MemberAvatar from "#lib/components/avatar/member-avatar.svelte";
   import SetupPage from "#lib/setup/setup-page.svelte";
@@ -12,6 +13,10 @@
   import { PROFILE_LIMITS } from "#lib/profile-limits.ts";
   import { resolve } from "$app/paths";
   import type { Attachment } from "svelte/attachments";
+  import { openedVersion } from "#lib/opened-version.svelte.ts";
+  import NewerProfile from "#lib/profile/newer-profile.svelte";
+  import type { OpenedProfile } from "#lib/server/opened-profile.ts";
+  import { untrack } from "svelte";
   import type { PageProps } from "./$types";
 
   let { data, form }: PageProps = $props();
@@ -21,6 +26,14 @@
   const descriptionError = $derived(field === "description" ? error : null);
   const formError = $derived(field === null ? error : null);
   const focus: Attachment<HTMLElement> = (node) => node.focus();
+  let edited = $state(false);
+  /** The profile the form was opened on, whose version its save names. */
+  const opened = openedVersion<OpenedProfile>({
+    read: () => data.profile,
+    first: untrack(() => form?.current ?? form?.opened ?? null),
+    unsaved: () => edited || form?.values !== undefined,
+    same: (one, other) => one.displayName === other.displayName && one.description === other.description,
+  });
 </script>
 
 <SetupPage
@@ -34,10 +47,15 @@
   {#if data.profile !== null}
     <div class="flex items-center gap-4">
       <MemberAvatar did={data.profile.did} size={64} avatar={data.profile.avatar ?? null} />
-      <AvatarPicker chosen={data.profile.avatar !== undefined} />
+      <AvatarPicker chosen={data.profile.avatar !== undefined} version={data.profile.cid} />
     </div>
   {/if}
-  <form method="POST" id="profile-form">
+  <form method="POST" action={asOpened("")} id="profile-form" oninput={() => (edited = true)}>
+    <input type="hidden" name="displayNameWas" value={opened.current?.displayName ?? ""} />
+    <input type="hidden" name="descriptionWas" value={opened.current?.description ?? ""} />
+    {#if opened.current !== null && opened.current.cid !== null}
+      <input type="hidden" name="cidWas" value={opened.current.cid} />
+    {/if}
     <Field.Group>
       <Field.Field data-invalid={nameError !== null ? true : undefined}>
         <Field.Label for="displayName">Display name</Field.Label>
@@ -47,7 +65,7 @@
           type="text"
           required
           class="h-12"
-          value={form?.values?.displayName ?? data.profile?.displayName ?? ""}
+          value={form?.values?.displayName ?? opened.current?.displayName ?? ""}
           maxlength={PROFILE_LIMITS.displayName.units}
           {@attach nameError !== null ? focus : undefined}
           autocomplete="nickname"
@@ -62,7 +80,7 @@
           id="description"
           name="description"
           rows={3}
-          value={form?.values?.description ?? data.profile?.description ?? ""}
+          value={form?.values?.description ?? opened.current?.description ?? ""}
           maxlength={PROFILE_LIMITS.description.units}
           {@attach descriptionError !== null ? focus : undefined}
           aria-invalid={descriptionError !== null ? true : undefined}
@@ -73,7 +91,10 @@
       </Field.Field>
       {#if formError !== null}
         <Alert.Root variant="destructive" role="alert" tabindex={-1} {@attach focus}>
-          <Alert.Description>{formError}</Alert.Description>
+          <Alert.Description>
+            <p>{formError}</p>
+            {#if form?.current}<NewerProfile profile={form.current} href={resolve("/setup/profile")} />{/if}
+          </Alert.Description>
         </Alert.Root>
       {/if}
     </Field.Group>

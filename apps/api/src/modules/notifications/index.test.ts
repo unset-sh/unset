@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { type NotificationId, PAGE_LIMIT } from "../../domains/notifications/notifications.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { type NotificationId, PAGE_LIMIT } from "../../shared/notifications.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 describe("the caller's notification inbox", () => {
   const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -78,8 +78,9 @@ describe("the caller's notification inbox", () => {
     const entries = [
       {
         id: FIRST,
-        reason: "sign_in",
-        topic: null,
+        reason: "friend_request",
+        topic: "ada.unset.sh",
+        about: parseDid(`did:plc:${"a".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,
@@ -88,8 +89,10 @@ describe("the caller's notification inbox", () => {
       },
       {
         id: SECOND,
-        reason: "sign_in",
-        topic: null,
+        reason: "community_accepted",
+        topic: "riders.c.unset.test",
+        about: null,
+        community: parseDid(`did:plc:${"g".repeat(24)}`) as Did,
         text: null,
         plugin: null,
         place: null,
@@ -114,8 +117,9 @@ describe("the caller's notification inbox", () => {
       const response = await send(app, "GET", "/me/notifications?limit=2");
       expect(response.status).toBe(200);
       expect(await response.json()).toEqual({
-        data: entries.map((entry) => ({
+        data: entries.map(({ about, ...entry }) => ({
           ...entry,
+          ...(about === null ? {} : { member: about }),
           sentAt: SENT.toISOString(),
         })),
         count: 1,

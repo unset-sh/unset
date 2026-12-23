@@ -13,6 +13,7 @@ import {
   emailStart,
   emailVerify,
 } from "#lib/server/confirm-methods.ts";
+import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { ERROR_CODES } from "#lib/errors/index.ts";
 import type { Refusal } from "#lib/server/accounts/index.ts";
@@ -61,10 +62,14 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   // Signing in again is the one refusal Try again cannot fix, so it keeps its own words and its Sign out button.
   const deviceSignInAgain = !browsers.ok && browsers.code === "devices.sign_in_again";
   return {
-    passkeys: read.ok ? read.passkeys : null,
+    passkeys: read.ok ? read.passkeys.map((each) => only(each, "id", "name", "provider", "synced", "createdAt")) : null,
     chatPasskeys: chat.ok ? chat.passkeys : null,
-    devices: browsers.ok ? browsers.devices : null,
-    agents: apps.ok ? apps.agents : null,
+    devices: browsers.ok
+      ? browsers.devices.map((each) => only(each, "id", "current", "label", "createdAt", "lastActiveAt", "address"))
+      : null,
+    agents: apps.ok
+      ? apps.agents.map((each) => only(each, "clientId", "name", "scopes", "connectedAt", "lastUsedAt"))
+      : null,
     devicesError: deviceSignInAgain ? messageOf("devices.sign_in_again") : null,
     deviceSignInAgain,
     confirm,

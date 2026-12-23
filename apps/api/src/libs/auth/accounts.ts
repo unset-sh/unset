@@ -5,29 +5,60 @@
 // `delete-account-<token>` whose value is the user's id), minted here for this one call and never sent anywhere.
 import { randomBytes } from "node:crypto";
 import { APIError } from "better-auth/api";
-import { ErasureIncomplete } from "../../domains/account/erasure.ts";
-import type { AccountsPort } from "../../modules/account/contracts.ts";
+import { ErasureIncomplete } from "../../modules/account/erasure.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+import type { AccountsPort, DeleteOutcome } from "../../modules/account/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { type Auth, keepVerification } from "./better-auth.ts";
 
 /** Long enough for the one call it is minted for; the erasure runs after the token is used up. */
 const DELETE_TOKEN_S = 60;
 
-export function createAccounts(auth: Auth, log: Logger): AccountsPort {
+/**
+ * `alone` runs one deletion at a time for a DID, and no sign-in beside it, until the user is gone: a second deletion
+ * then finds no session, and a sign-in makes a new account the first no longer touches. Its `lost` aborts when that no
+ * longer holds, and nothing further is deleted.
+ */
+export function createAccounts(
+  auth: Auth,
+  log: Logger,
+  alone: <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>,
+): AccountsPort {
   return {
-    async delete(headers) {
-      const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
-      if (found === null) return "no_session";
-      const token = randomBytes(32).toString("base64url");
-      await keepVerification((await auth.$context).internalAdapter, {
-        identifier: `delete-account-${token}`,
-        value: found.user.id,
-        expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
-      });
-      try {
+    async delete(headers, clearRecords) {
+      const memberOf = async () => {
+        const found = await auth.api.getSession({ headers, query: { disableCookieCache: true } });
+        const did = parseDid(found?.session.did ?? "");
+        return found === null || did === null ? null : { did, userId: found.user.id };
+      };
+      const asked = await memberOf();
+      if (asked === null) return "no_session";
+      let started = false;
+      const remove = async (lost: AbortSignal): Promise<DeleteOutcome> => {
+        // Another deletion may have had the account before this one's turn came.
+        const member = await memberOf();
+        if (member?.did !== asked.did) return "no_session";
+        const cleared = await clearRecords?.(member.did, lost);
+        if (cleared === "session_ended") return "no_session";
+        if (lost.aborted) throw new Error("account: sign-in lock lost");
+        if (cleared === "failed") return "records_failed";
+        started = true;
+        const token = randomBytes(32).toString("base64url");
+        await keepVerification((await auth.$context).internalAdapter, {
+          identifier: `delete-account-${token}`,
+          value: member.userId,
+          expiresAt: new Date(Date.now() + DELETE_TOKEN_S * 1000),
+        });
         await auth.api.deleteUser({ headers, body: { token } });
         return "ok";
+      };
+      try {
+        return await alone(asked.did, remove);
       } catch (error) {
+        if (!started) {
+          log.warn("account.erase_incomplete", { reason: "start" });
+          return "failed";
+        }
         if (error instanceof APIError && error.status === "UNAUTHORIZED") return "no_session";
         if (error instanceof ErasureIncomplete) {
           // The step only: no DID, user id or localpart.

@@ -49,22 +49,40 @@ test("only brand.ts, fonts.ts and index.ts read files, and render.ts only hashes
   assert.deepEqual(nodeModules("src/render.ts"), ["node:crypto"]);
 });
 
+/** The files whose source `rule` finds, after showing that it finds each planted line. */
+function found(paths: readonly string[], rule: (text: string) => boolean, planted: readonly string[]): string[] {
+  assert.ok(paths.length > 0);
+  for (const line of planted) assert.ok(rule(line), `the rule misses ${JSON.stringify(line)}`);
+  return paths.filter((path) => rule(read(path)));
+}
+
 test("templates and layout know nothing of the renderer", () => {
   const inner = source.filter((path) => path.startsWith("src/templates/") || path.startsWith("src/layout/"));
-  assert.ok(inner.length > 0);
-  for (const path of inner) assert.ok(!imports(path).some((specifier) => specifier.endsWith("render.ts")), path);
+  const reachesRenderer = (text: string) => /from "[^"]*render\.ts"/.test(text);
+  assert.deepEqual(found(inner, reachesRenderer, ['import { render } from "../render.ts";']), []);
 });
 
 test("no colour is written in the source: colours come from the brand package", () => {
-  for (const path of source) assert.doesNotMatch(read(path), /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/, path);
+  const colour = (text: string) => /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/.test(text);
+  assert.deepEqual(found(source, colour, ['"#0a0b0c"', "rgb(1 2 3)", "hsla(1, 2%, 3%, 1)"]), []);
 });
 
 test("the source has no clock, no random value, no environment and no network call", () => {
-  const reach = /\bDate\b|Math\.random|process\.env|\bfetch\(|node:https?|node:net|node:child_process|toLocale/;
-  for (const path of source) assert.doesNotMatch(read(path), reach, path);
+  const reach = (text: string) =>
+    /\bDate\b|Math\.random|process\.env|\bfetch\(|node:https?|node:net|node:child_process|toLocale/.test(text);
+  const planted = [
+    "new Date()",
+    "Math.random()",
+    "process.env.X",
+    "fetch(url)",
+    'from "node:https"',
+    "n.toLocaleString()",
+  ];
+  assert.deepEqual(found(source, reach, planted), []);
 });
 
 test("no file hides a direction override or an invisible character", () => {
-  const hidden = /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{FEFF}]/u;
-  for (const path of [...files("src"), ...files("gallery")]) assert.doesNotMatch(read(path), hidden, path);
+  const hidden = (text: string) => /[\u{202A}-\u{202E}\u{2066}-\u{2069}\u{200B}-\u{200F}\u{FEFF}]/u.test(text);
+  const planted = [0x202e, 0x2066, 0x200b, 0xfeff].map((code) => String.fromCodePoint(code));
+  assert.deepEqual(found([...files("src"), ...files("gallery")], hidden, planted), []);
 });

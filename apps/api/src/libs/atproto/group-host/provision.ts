@@ -9,12 +9,11 @@ import {
   type Session,
   type TokenSet,
 } from "@atproto/oauth-client";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { FoundFailure, FoundOutcome, NewCommunity } from "../../../modules/communities/contracts.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
-import { isDpopNonceHandshake } from "../pds/pds-errors.ts";
-import type { Fetch } from "../../egress/index.ts";
+import { type Fetch, isUnreachable } from "../../egress/index.ts";
 import { type Logger, warnOf } from "../../../shared/log/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import { clientAuth, hostAgent } from "./host-agent.ts";
@@ -29,12 +28,15 @@ const CALL_TIMEOUT_MS = 10_000;
 
 /**
  * The agent's dpopFetch is built for an authorization server, so it retries only a 400 naming use_dpop_nonce.
- * provisionGroup is an XRPC route and challenges as a resource server does, a 401 with `WWW-Authenticate: DPoP
- * error="use_dpop_nonce"`; the nonce is cached by then, so one fresh request answers it.
+ * provisionGroup is an XRPC route and challenges as a resource server does (RFC 9449 section 9): a 401 with
+ * `WWW-Authenticate: DPoP error="use_dpop_nonce"` and the nonce in `DPoP-Nonce`, before it runs the request. The nonce is
+ * cached by then, so one fresh request answers it.
  */
 export async function retryingNonce(send: () => Promise<Response>): Promise<Response> {
   const response = await send();
-  return response.status === 401 && isDpopNonceHandshake(response) ? send() : response;
+  const { status, headers } = response;
+  const challenged = headers.get("www-authenticate")?.includes('error="use_dpop_nonce"') === true;
+  return status === 401 && challenged && headers.has("dpop-nonce") ? send() : response;
 }
 
 class GroupProvisioning extends OAuthServerAgent {
@@ -107,11 +109,6 @@ async function errorName(response: Response): Promise<string | undefined> {
   const body = (await response.json().catch(() => ({}))) as { error?: unknown };
   return typeof body.error === "string" ? body.error : undefined;
 }
-
-/** A fetch that never got an answer: the host is down or slow, not wrong. */
-const unreachable = (error: unknown): boolean =>
-  error instanceof Error &&
-  (error.name === "TimeoutError" || error.name === "AbortError" || error.name === "TypeError");
 
 const LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -209,7 +206,7 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       });
     } catch (error) {
       log.warn("community.found_failed", { phase: "provision", kind: error instanceof Error ? error.name : "unknown" });
-      return { ok: false, failure: unreachable(error) ? "host_unreachable" : "failed" };
+      return { ok: false, failure: isUnreachable(error) ? "host_unreachable" : "failed" };
     }
     if (made instanceof Response) {
       const name = await errorName(made);
@@ -222,12 +219,11 @@ export function createGroupFounding(options: GroupFoundingOptions) {
       });
       return { ok: false, failure: made.status >= 500 ? "host_unreachable" : "failed" };
     }
-    // The group now exists with the member as its founder, so only unset's grant on it can still be lost: one more try,
-    // then the member is told it exists.
+    // The group now exists with the member as its founder, so only unset's grant on it can still be lost. The store tries
+    // for some seconds (group-grants.ts); then the member is told it exists.
     const group = made.tokenSet.sub as Did;
-    const save = () => options.saveGrant(member, group, made);
     try {
-      await save().catch(save);
+      await options.saveGrant(member, group, made);
     } catch (error) {
       log.error("community.found_failed", { phase: "grant", kind: error instanceof Error ? error.name : "unknown" });
       return { ok: false, failure: "incomplete" };

@@ -2,8 +2,9 @@
 // account that started it; a wrong scope or a mismatch names its grant for the caller to end once it is the last;
 // ending a grant leaves no token set even when the revocation fails.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import { type Did, IdentityError, type IdentityErrorKind } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { didDocument, identityOver, plcAnswering } from "../identity.fake.ts";
 import { createGrant, type GrantOptions, type SignInScopes } from "./grant.ts";
 import { SCOPE } from "./scopes.ts";
 
@@ -21,12 +22,13 @@ const scopes: SignInScopes = {
     held.push(did);
     return fn(new AbortController().signal);
   },
+  ending: (_did, fn) => fn(),
 };
 
 /** The appState a sign-in for `did` from the browser holding `nonce` seals (grant.ts `sealState`). */
 const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, did });
 /** The handle resolves to DID. */
-const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ status: "found", did: DID, via: "dns" });
+const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
 const deps = { dropTokenSet: async () => undefined, scopes, resolveHandle, log };
 
 /** A library client whose callback answers `state` and `scope`, recording revocations. */
@@ -51,6 +53,21 @@ function client(state: string | null, scope: string) {
 }
 
 describe("grant", () => {
+  test("start_waits_for_a_handle_no_longer_than_its_deadline_and_leaves_the_lookup_to_others", async () => {
+    let answer: (texts: readonly string[]) => void = () => undefined;
+    const texts = new Promise<readonly string[]>((resolve) => (answer = resolve));
+    const fetch = plcAnswering((did) =>
+      did === DID ? didDocument(DID, "https://pds.example", ["alice.unset.sh"]) : undefined,
+    );
+    const identity = identityOver({ fetch, txt: () => texts });
+    const grant = createGrant({ client: client(null, SCOPE).fake, ...deps, resolveHandle: identity.resolve });
+    const other = identity.resolve("alice.unset.sh");
+    const started = grant.start("alice.unset.sh", NONCE, AbortSignal.timeout(20));
+    expect(await Promise.race([started, Bun.sleep(1_000)])).toEqual({ ok: false, reason: "identity_unavailable" });
+    answer([`did=${DID}`]);
+    expect((await other).did).toBe(DID);
+  });
+
   test("finish_returns_the_did_for_the_full_scope", async () => {
     const { fake, revoked } = client(sealed(NONCE), SCOPE);
     const grant = createGrant({ client: fake, ...deps });
@@ -118,7 +135,7 @@ describe("grant", () => {
     const grant = createGrant({ client: fake, ...deps });
     expect((await grant.start("alice.example.com", NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toBe(sealed(NONCE));
-    expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(grant.start("alice.example.com", "web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("start_for_a_did_asks_for_that_account_without_resolving_a_handle", async () => {
@@ -135,7 +152,7 @@ describe("grant", () => {
       ...deps,
       resolveHandle: async () => {
         resolved += 1;
-        return { status: "not_found" };
+        throw new IdentityError("not_found");
       },
     });
     expect((await grant.start(DID, NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
@@ -154,7 +171,7 @@ describe("grant", () => {
     const open = createGrant({ client: fake, ...deps, signUpServer: "https://pds.example" });
     expect((await open.create(NONCE, AbortSignal.timeout(1000))).ok).toBe(true);
     expect(seen).toEqual(["https://pds.example", "create", JSON.stringify({ v: 1, nonce: NONCE, did: null })]);
-    expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
+    await expect(open.create("web", AbortSignal.timeout(1000))).rejects.toThrow(RangeError);
   });
 
   test("create_is_closed_without_a_sign_up_server_and_asks_nobody", async () => {
@@ -190,17 +207,19 @@ describe("grant", () => {
         return new URL("https://pds.example/authorize?request_uri=urn%3Aexample");
       },
     } as unknown as GrantOptions["client"];
-    const answers: Record<string, Awaited<ReturnType<GrantOptions["resolveHandle"]>>> = {
-      "gone.example.com": { status: "not_found" },
-      "slow.example.com": { status: "unavailable" },
+    const answers: Record<string, IdentityErrorKind> = {
+      "gone.example.com": "not_found",
+      "other.example.com": "unverified",
+      "slow.example.com": "unavailable",
     };
     const grant = createGrant({
       client: fake,
       ...deps,
-      resolveHandle: async (handle) => answers[handle] ?? { status: "not_found" },
+      resolveHandle: (handle) => Promise.reject(new IdentityError(answers[handle] ?? "not_found")),
     });
     const start = (handle: string) => grant.start(handle, NONCE, AbortSignal.timeout(1000));
     expect(await start("gone.example.com")).toEqual({ ok: false, reason: "handle_not_found" });
+    expect(await start("other.example.com")).toEqual({ ok: false, reason: "handle_unverified" });
     expect(await start("slow.example.com")).toEqual({ ok: false, reason: "identity_unavailable" });
     expect(await start("not a handle")).toEqual({ ok: false, reason: "handle_not_found" });
     expect(asked).toBe(0);
@@ -219,22 +238,32 @@ describe("grant", () => {
     expect(held).toEqual([DID, DID]);
   });
 
-  test("end_if_last_ends_the_grant_when_the_lock_or_count_fails", async () => {
+  test("end_if_last_keeps_the_grant_and_reports_the_failure_when_the_lock_or_count_fails", async () => {
     const revoked: string[] = [];
     const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const broken: SignInScopes = { during: (fn) => fn(), exclusive: async () => Promise.reject(new Error("timeout")) };
+    const broken: SignInScopes = {
+      during: (fn) => fn(),
+      exclusive: async () => Promise.reject(new Error("timeout")),
+      ending: scopes.ending,
+    };
+    let signedOut = false;
+    const afterwards = async () => void (signedOut = true);
     const lockless = createGrant({ client: fake, ...deps, scopes: broken });
-    await lockless.endIfLast(DID, async () => 1, AbortSignal.timeout(1000));
+    const unlocked = lockless.endIfLast(DID, async () => 0, AbortSignal.timeout(1000), afterwards);
+    await expect(unlocked).rejects.toThrow("timeout");
     const countless = createGrant({ client: fake, ...deps });
-    await countless.endIfLast(DID, async () => Promise.reject(new Error("db down")), AbortSignal.timeout(1000));
-    expect(revoked).toEqual([DID, DID]);
+    const failing = async () => Promise.reject(new Error("db down"));
+    const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000), afterwards);
+    await expect(uncounted).rejects.toThrow("db down");
+    expect(revoked).toEqual([]);
+    expect(signedOut).toBe(false);
   });
 
   test("end_if_last_runs_afterwards_under_the_lock_only_once_the_grant_is_settled", async () => {
     const steps: string[] = [];
     const fake = { revoke: async () => void steps.push("revoke") } as unknown as GrantOptions["client"];
     const tracing: SignInScopes = {
-      during: (fn) => fn(),
+      ...scopes,
       exclusive: async (_did, fn) => {
         steps.push("lock");
         const result = await fn(new AbortController().signal);

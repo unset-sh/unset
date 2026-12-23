@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ServiceIdentity } from "../atproto/service-identity.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { REASON_TYPES } from "../../domains/moderation/report.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { REASON_TYPES } from "../../shared/reports/report.ts";
 import { createServiceReports } from "./service-report.ts";
 
 const MOD = "did:web:ozone.unset.test";

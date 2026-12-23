@@ -1,6 +1,252 @@
 {
-  "accepted": [],
+  "accepted": [
+    {
+      "nsid": "sh.unset.plugin.event.daily",
+      "path": "sh.unset.plugin.event.daily",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Withdrawn before plugins were open to other authors or the lexicon was published: only our own Hello plugin asked for it, and nothing raises it any more."
+    },
+    {
+      "nsid": "sh.unset.plugin.event.hourly",
+      "path": "sh.unset.plugin.event.hourly",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Withdrawn before plugins were open to other authors or the lexicon was published: only our own Hello plugin asked for it, and nothing raises it any more."
+    }
+  ],
   "lexicons": {
+    "com.atproto.repo.applyWrites": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.repo.applyWrites",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "description": "Apply a batch transaction of repository creates, updates, and deletes. Requires auth, implemented by PDS.",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["repo", "writes"],
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "at-identifier",
+                  "description": "The handle or DID of the repo (aka, current account)."
+                },
+                "validate": {
+                  "type": "boolean",
+                  "description": "Can be set to 'false' to skip Lexicon schema validation of record data across all operations, 'true' to require it, or leave unset to validate only for known Lexicons."
+                },
+                "writes": {
+                  "type": "array",
+                  "items": { "type": "union", "refs": ["#create", "#update", "#delete"], "closed": true }
+                },
+                "swapCommit": {
+                  "type": "string",
+                  "description": "If provided, the entire operation will fail if the current repo commit CID does not match this value. Used to prevent conflicting repo mutations.",
+                  "format": "cid"
+                }
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": [],
+              "properties": {
+                "commit": { "type": "ref", "ref": "com.atproto.repo.defs#commitMeta" },
+                "results": {
+                  "type": "array",
+                  "items": {
+                    "type": "union",
+                    "refs": ["#createResult", "#updateResult", "#deleteResult"],
+                    "closed": true
+                  }
+                }
+              }
+            }
+          },
+          "errors": [
+            {
+              "name": "InvalidSwap",
+              "description": "Indicates that the 'swapCommit' parameter did not match current commit."
+            }
+          ]
+        },
+        "create": {
+          "type": "object",
+          "description": "Operation which creates a new record.",
+          "required": ["collection", "value"],
+          "properties": {
+            "collection": { "type": "string", "format": "nsid" },
+            "rkey": {
+              "type": "string",
+              "maxLength": 512,
+              "format": "record-key",
+              "description": "NOTE: maxLength is redundant with record-key format. Keeping it temporarily to ensure backwards compatibility."
+            },
+            "value": { "type": "unknown" }
+          }
+        },
+        "update": {
+          "type": "object",
+          "description": "Operation which updates an existing record.",
+          "required": ["collection", "rkey", "value"],
+          "properties": {
+            "collection": { "type": "string", "format": "nsid" },
+            "rkey": { "type": "string", "format": "record-key" },
+            "value": { "type": "unknown" }
+          }
+        },
+        "delete": {
+          "type": "object",
+          "description": "Operation which deletes an existing record.",
+          "required": ["collection", "rkey"],
+          "properties": {
+            "collection": { "type": "string", "format": "nsid" },
+            "rkey": { "type": "string", "format": "record-key" }
+          }
+        },
+        "createResult": {
+          "type": "object",
+          "required": ["uri", "cid"],
+          "properties": {
+            "uri": { "type": "string", "format": "at-uri" },
+            "cid": { "type": "string", "format": "cid" },
+            "validationStatus": { "type": "string", "knownValues": ["valid", "unknown"] }
+          }
+        },
+        "updateResult": {
+          "type": "object",
+          "required": ["uri", "cid"],
+          "properties": {
+            "uri": { "type": "string", "format": "at-uri" },
+            "cid": { "type": "string", "format": "cid" },
+            "validationStatus": { "type": "string", "knownValues": ["valid", "unknown"] }
+          }
+        },
+        "deleteResult": { "type": "object", "required": [], "properties": {} }
+      }
+    },
+    "com.atproto.repo.defs": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.repo.defs",
+      "defs": {
+        "commitMeta": {
+          "type": "object",
+          "required": ["cid", "rev"],
+          "properties": { "cid": { "type": "string", "format": "cid" }, "rev": { "type": "string", "format": "tid" } }
+        }
+      }
+    },
+    "com.atproto.repo.getRecord": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.repo.getRecord",
+      "defs": {
+        "main": {
+          "type": "query",
+          "description": "Get a single record from a repository. Does not require auth.",
+          "parameters": {
+            "type": "params",
+            "required": ["repo", "collection", "rkey"],
+            "properties": {
+              "repo": { "type": "string", "format": "at-identifier", "description": "The handle or DID of the repo." },
+              "collection": { "type": "string", "format": "nsid", "description": "The NSID of the record collection." },
+              "rkey": { "type": "string", "description": "The Record Key.", "format": "record-key" },
+              "cid": {
+                "type": "string",
+                "format": "cid",
+                "description": "The CID of the version of the record. If not specified, then return the most recent version."
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["uri", "value"],
+              "properties": {
+                "uri": { "type": "string", "format": "at-uri" },
+                "cid": { "type": "string", "format": "cid" },
+                "value": { "type": "unknown" }
+              }
+            }
+          },
+          "errors": [{ "name": "RecordNotFound" }]
+        }
+      }
+    },
+    "com.atproto.repo.putRecord": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.repo.putRecord",
+      "defs": {
+        "main": {
+          "type": "procedure",
+          "description": "Write a repository record, creating or updating it as needed. Requires auth, implemented by PDS.",
+          "input": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["repo", "collection", "rkey", "record"],
+              "nullable": ["swapRecord"],
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "format": "at-identifier",
+                  "description": "The handle or DID of the repo (aka, current account)."
+                },
+                "collection": {
+                  "type": "string",
+                  "format": "nsid",
+                  "description": "The NSID of the record collection."
+                },
+                "rkey": {
+                  "type": "string",
+                  "format": "record-key",
+                  "description": "The Record Key.",
+                  "maxLength": 512
+                },
+                "validate": {
+                  "type": "boolean",
+                  "description": "Can be set to 'false' to skip Lexicon schema validation of record data, 'true' to require it, or leave unset to validate only for known Lexicons."
+                },
+                "record": { "type": "unknown", "description": "The record to write." },
+                "swapRecord": {
+                  "type": "string",
+                  "format": "cid",
+                  "description": "Compare and swap with the previous record by CID. WARNING: nullable and optional field; may cause problems with golang implementation"
+                },
+                "swapCommit": {
+                  "type": "string",
+                  "format": "cid",
+                  "description": "Compare and swap with the previous commit by CID."
+                }
+              }
+            }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["uri", "cid"],
+              "properties": {
+                "uri": { "type": "string", "format": "at-uri" },
+                "cid": { "type": "string", "format": "cid" },
+                "commit": { "type": "ref", "ref": "com.atproto.repo.defs#commitMeta" },
+                "validationStatus": { "type": "string", "knownValues": ["valid", "unknown"] }
+              }
+            }
+          },
+          "errors": [{ "name": "InvalidSwap" }]
+        }
+      }
+    },
     "com.atproto.repo.strongRef": {
       "id": "com.atproto.repo.strongRef",
       "defs": {
@@ -16,6 +262,77 @@
       "$type": "com.atproto.lexicon.schema",
       "lexicon": 1,
       "description": "A URI with a content-hash fingerprint."
+    },
+    "com.atproto.sync.getLatestCommit": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.sync.getLatestCommit",
+      "defs": {
+        "main": {
+          "type": "query",
+          "description": "Get the current commit CID & revision of the specified repo. Does not require auth.",
+          "parameters": {
+            "type": "params",
+            "required": ["did"],
+            "properties": { "did": { "type": "string", "format": "did", "description": "The DID of the repo." } }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["cid", "rev"],
+              "properties": {
+                "cid": { "type": "string", "format": "cid" },
+                "rev": { "type": "string", "format": "tid" }
+              }
+            }
+          },
+          "errors": [
+            { "name": "RepoNotFound" },
+            { "name": "RepoTakendown" },
+            { "name": "RepoSuspended" },
+            { "name": "RepoDeactivated" }
+          ]
+        }
+      }
+    },
+    "com.atproto.sync.getRepoStatus": {
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1,
+      "id": "com.atproto.sync.getRepoStatus",
+      "defs": {
+        "main": {
+          "type": "query",
+          "description": "Get the hosting status for a repository, on this server. Expected to be implemented by PDS and Relay.",
+          "parameters": {
+            "type": "params",
+            "required": ["did"],
+            "properties": { "did": { "type": "string", "format": "did", "description": "The DID of the repo." } }
+          },
+          "output": {
+            "encoding": "application/json",
+            "schema": {
+              "type": "object",
+              "required": ["did", "active"],
+              "properties": {
+                "did": { "type": "string", "format": "did" },
+                "active": { "type": "boolean" },
+                "status": {
+                  "type": "string",
+                  "description": "If active=false, this optional field indicates a possible reason for why the account is not active. If active=false and no status is supplied, then the host makes no claim for why the repository is no longer being hosted.",
+                  "knownValues": ["takendown", "suspended", "deleted", "deactivated", "desynchronized", "throttled"]
+                },
+                "rev": {
+                  "type": "string",
+                  "format": "tid",
+                  "description": "Optional field, the current rev of the repo, if active=true"
+                }
+              }
+            }
+          },
+          "errors": [{ "name": "RepoNotFound" }]
+        }
+      }
     },
     "sh.unset.actor.page": {
       "lexicon": 1,
@@ -1071,6 +1388,18 @@
         }
       }
     },
+    "sh.unset.fence": {
+      "lexicon": 1,
+      "id": "sh.unset.fence",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "any",
+          "description": "Bookkeeping in the writer's private space (sh.unset.space.private) and in those for their followers, friends and the people they chose, holding nothing about the writer: a reader learns when the last batch was made, as the space's revision tells too. A space commit cannot be refused because the space changed since it was read, so every batch that changes the page there (sh.unset.actor.page), its cards or their pictures also deletes the newest of these records and creates another. A batch that arrives after a later one then names a record that is gone, and the host refuses all of it. The record keyed `first` is created with the first such batch and never deleted; every other key is a new TID, used once. An app that does not write the page can ignore these records and must leave them.",
+          "record": { "type": "object", "properties": {} }
+        }
+      }
+    },
     "sh.unset.gallery": {
       "lexicon": 1,
       "id": "sh.unset.gallery",
@@ -1579,42 +1908,6 @@
         }
       }
     },
-    "sh.unset.plugin.event.daily": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.event.daily",
-      "description": "An event Core runs a plugin for: about once a day, with no member present. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
-      "defs": {
-        "main": {
-          "type": "object",
-          "required": ["at"],
-          "properties": {
-            "at": {
-              "type": "string",
-              "format": "datetime",
-              "description": "The start of the UTC day this run is for. Core raises it once for each day, at some point within it; a run that did not finish may be retried, so the same day can arrive more than once."
-            }
-          }
-        }
-      }
-    },
-    "sh.unset.plugin.event.hourly": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.event.hourly",
-      "description": "An event Core runs a plugin for: about once an hour, with no member present. A plugin asks for it in its manifest's operations, the member grants it like an operation, and the plugin's backend is given this object as its input. A plugin cannot call it.",
-      "defs": {
-        "main": {
-          "type": "object",
-          "required": ["at"],
-          "properties": {
-            "at": {
-              "type": "string",
-              "format": "datetime",
-              "description": "The start of the hour this run is for. Core raises it once for each hour, at some point within it; a run that did not finish may be retried, so the same hour can arrive more than once."
-            }
-          }
-        }
-      }
-    },
     "sh.unset.plugin.event.profileChanged": {
       "lexicon": 1,
       "id": "sh.unset.plugin.event.profileChanged",
@@ -1909,7 +2202,7 @@
           "type": "space",
           "key": "literal:self",
           "title": "Pages for the people you chose",
-          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image", "sh.unset.fence"],
           "description": "A member space whose member list is the people the owner picked by hand, from anyone on the network (shown as \"People I choose\"), each with read only. Holds the owner's page for them."
         }
       }
@@ -1922,7 +2215,7 @@
           "type": "space",
           "key": "literal:self",
           "title": "Pages for your followers",
-          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image", "sh.unset.fence"],
           "description": "A member space whose member list is the owner's accepted followers, each with read only. Holds the owner's followers-only page."
         }
       }
@@ -1935,7 +2228,7 @@
           "type": "space",
           "key": "literal:self",
           "title": "Pages for your friends",
-          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image"],
+          "collections": ["sh.unset.card", "sh.unset.actor.page", "sh.unset.embed.image", "sh.unset.fence"],
           "description": "A member space whose member list is the owner's friends, each with read only. Holds the owner's friends-only page."
         }
       }
@@ -1974,9 +2267,10 @@
             "sh.unset.chat.keyBackup",
             "sh.unset.graph.delivery",
             "sh.unset.bookmark",
-            "sh.unset.notification.settings"
+            "sh.unset.notification.settings",
+            "sh.unset.fence"
           ],
-          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, and its bookmarks."
+          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
         }
       }
     }

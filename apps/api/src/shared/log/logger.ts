@@ -10,15 +10,26 @@ const EVENTS = [
   "index.store_failed",
   "index.channel_open",
   "index.channel_closed",
-  // Background graph reconciliation: aggregate counts only, never account IDs or private record contents.
+  // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
+  "graph.look_failed",
   "graph.sync_done",
   "graph.sync_failed",
+  // The page job asking the PDS of accounts reported active again (modules/account/account-checks.ts). Counts only.
+  "account.checked",
+  "account.check_failed",
+  // One try of the page job (modules/page/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
+  // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
+  // pages that are due could not be read; the next look is seconds away. No DID.
+  "page.look_failed",
   "page.sync_done",
   "page.sync_failed",
-  "page.sync_dropped",
-  // Queuing a page whose cards a level change left in the wrong place for the graph worker failed (wiring/pages.ts). No DID.
+  "page.sync_waits",
+  "page.stuck",
+  // Pages nobody could read for a day, closed until they can be.
+  "page.closed_unread",
+  // Queuing a page whose cards a level change left in the wrong place for the page job failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
-  // The graph worker's move of a page's cards threw or lost the page lock (server/jobs/page-sync.ts syncPage). No DID.
+  // The page job's move of a page's cards threw or lost the page lock (modules/page/page-job.ts syncPage). No DID.
   "page.rehome_failed",
   // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
@@ -27,13 +38,10 @@ const EVENTS = [
   "tls.cert_expiring",
   // A response that failed its own schema. The route template and the word `response` only.
   "http.response_schema",
-  // The migration runner: the database is ahead of this code (a rollback deploy), a migration failed (its
-  // version and Postgres SQLSTATE, never the error message, which can carry data), and the run finished.
-  "migrate.database_ahead",
-  "migrate.failed",
-  "migrate.done",
-  // The runtime roles' passwords set from their secret files after the migrations (the count of roles, never a name).
-  "migrate.passwords_set",
+  // The startup schema check (libs/postgres/require-schema.ts): the database lacks migrations or could not be read, by
+  // reason and count, or holds migrations this release does not have.
+  "database.schema_refused",
+  "database.schema_ahead",
   // `seal:rewrap`: per column, values moved to the active key and values that did not open (both by key id, the
   // `kind`), values a concurrent write replaced, values still on an old key, and a skipped `form` column.
   "seal.rewrap_moved",
@@ -46,14 +54,27 @@ const EVENTS = [
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
+  // A lease (libs/postgres/work-lease.ts) that ended while its work still ran: the namespace as kind, and as reason
+  // `lost`, or `over` when its total time passed. Never the key.
+  "lease.lost",
+  // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
+  "lease.sweep_done",
   // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
-  // API-owned expired-state housekeeping: aggregate count/duration and fixed failure reasons only.
+  // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
-  "oauth.state_sweep_failed",
+  // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
+  // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
+  // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
+  "jobs.failed",
+  "jobs.exhausted",
+  "jobs.queue_away",
+  "jobs.queue_back",
+  "jobs.stop_cut",
+  "jobs.off",
   // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
@@ -69,7 +90,7 @@ const EVENTS = [
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
   "notification.settings_forget_failed",
-  // The confirmed-email cache (domains/identity/email.ts): its write failed, or the check at sign-in threw. The answer
+  // The confirmed-email cache (shared/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",
   "email.check_failed",
@@ -87,6 +108,9 @@ const EVENTS = [
   "pds.unexpected",
   // A call the member's grant does not cover (a session from before the app asked for a permission). No field.
   "pds.scope_missing",
+  // A batch to a member's private or audience space sent without the fence, their sign-in being older than it (decision
+  // 0024). One line for each batch, no field: none for long enough means the fallback can go.
+  "pds.space_unfenced",
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
@@ -96,9 +120,6 @@ const EVENTS = [
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
-  // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
-  // scope_missing or draw_failed. No DID.
-  "profile.avatar_skipped",
   "page.audience_unpublished",
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
@@ -108,36 +129,38 @@ const EVENTS = [
   "authz.fact_changed",
   // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
   "openfga.fact_failed",
-  // One call from the plugin runner (server/http/serve.ts servePluginCalls): status and ms only. No token, operation or DID.
+  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
+  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
+  "authz.compared",
+  "authz.compare_skipped",
+  "authz.differs",
+  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
+  "authz.compare_unverified",
+  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
+  "authz.wider",
+  // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
+  "authz.levels",
+  "authz.levels_uncounted",
+  // One call a running plugin made to Core (libs/plugin-sandbox): how it was answered as reason, and ms. No operation
+  // or DID.
   "plugin.call",
-  // A plugin package's manifest that Core refused (domains/plugins parseManifest): which field, as reason. No name.
+  // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
-  // The plugin worker (server/jobs/plugin-worker.ts): events queued (count), a run that failed (the run's error as reason),
-  // one given up after its tries, an entry that did not parse, a delivery the queue no longer holds, the stream nearing
-  // its cap (its length as count), and a loop turn that failed (attempt). No member, plugin or token.
-  "plugin.events_queued",
+  // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
+  // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",
-  "plugin.event_dropped",
   "plugin.event_unreadable",
-  "plugin.event_gone",
-  "plugin.events_near_cap",
-  "plugin.worker_failed",
-  // The plugin worker's session envelope refused by the API (libs/plugin-worker): the status only; check the
-  // worker's clock and that PLUGIN_WORKER_PUBLIC_KEY is its key's public half.
-  "plugin.worker_session_refused",
-  // The API's plugin worker routes (modules/plugin-worker, server/http/route-guards.ts workerAuthz): which step failed as reason
-  // (queue, run, schedule or store). No member, plugin, event id or token.
-  "plugin.worker_run_failed",
-  "plugin.worker_check_failed",
-  // The API could not queue an event about a member for their plugins (domains/plugins/events.ts raiseFor). No member.
+  // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
+  "plugin.leftovers_done",
+  // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (domains/plugins install). No member or
+  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
   // plugin.
   "plugin.install_rollback_failed",
-  // Deleting an account stopped part-way (domains/account/erasure.ts): the step that did not finish as reason (chat,
+  // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
-  // Deleting an account where chat is not configured found a chat row that was not pending (domains/account/
+  // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
   // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
@@ -148,6 +171,8 @@ const EVENTS = [
   // run or one removal that failed (the step as reason). No DID or user id.
   "account.signup_abandoned",
   "account.signup_sweep_failed",
+  "agents.token_sweep_done",
+  "agents.token_sweep_failed",
   // A chat key reset's or history deletion's email notice was not sent (wiring/chat.ts `tell`); the inbox has it. The
   // notice as reason only.
   "chat.notice_mail_failed",
@@ -162,7 +187,7 @@ const EVENTS = [
   "auth.library",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
-  // The automatic text checks (domains/text-safety): a flag raised (kind address, term or classifier), a classifier
+  // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier
   // that did not answer, and a flag not filed with the moderators (the answer as reason). No DID, words or address.
   "text_check.flagged",
   "text_check.unavailable",
@@ -170,7 +195,7 @@ const EVENTS = [
   // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
   "text_check.lists_loaded",
   "text_check.lists_kept",
-  // A new picture matched the known-abuse list (domains/image/safety.ts): whether its evidence was kept (phase) and
+  // A new picture matched the known-abuse list (modules/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
@@ -180,11 +205,14 @@ const EVENTS = [
   // graph pointer or requeue, a cache copy or watch, an allowance refund, a chat block sync, a lookup a step can do
   // without.
   "sign_in.inbox_failed",
+  "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
   "sign_in.plugin_sync_failed",
   "graph.untell_failed",
   "graph.pending_failed",
   "graph.requeue_failed",
+  // A follower or friend list past half of what one read takes (libs/atproto/listing.ts), its size in whole thousands.
+  "graph.list_long",
   "notification.settings_cache_failed",
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",

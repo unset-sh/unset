@@ -3,10 +3,12 @@
 // (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
 // in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
-// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space, and its
-// avatar, a picture uploaded as the group that its about record holds.
-import { tabsReadBy } from "../../../domains/communities/tabs.ts";
-import type { Did } from "../../../domains/identity/index.ts";
+// as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
+// group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
+// meta space, and its avatar, a picture uploaded as the group that its about record holds.
+import { tabsReadBy } from "../../../modules/communities/tabs.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { createVersionedRecord } from "../../../shared/documents/record-store.ts";
 import type {
   CommunityMember,
   Joined,
@@ -39,6 +41,7 @@ export const MEMBER_METHODS = {
   records: "org.atgrp.internal.listSpaceRecords",
 } as const;
 const MEMBERSHIP = "org.atgrp.membership";
+const ABOUT = "org.atgrp.about";
 const MOST_PAGES = 50;
 
 /** A group's members space, where its memberships are. */
@@ -56,7 +59,11 @@ export type GroupMembershipOptions = {
   readonly asGroup: (member: Did, group: Did, space: string) => Promise<MemberResult<Parameters<typeof xrpc>[0]>>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
+  /** Whether the caller's turn is held at this moment (shared/documents/page-lease.ts), asked before the about is written. */
+  readonly stillHeld: () => Promise<boolean>;
 };
+
+type AboutRecord = Readonly<Record<string, unknown>>;
 
 type Answer = {
   readonly status: number;
@@ -67,6 +74,9 @@ const failed = <T>(failure: MemberFailure): MemberResult<T> => ({
   ok: false,
   failure,
 });
+
+const hostFailure = (failure: MemberFailure | "pds_unreachable"): MemberFailure =>
+  failure === "pds_unreachable" ? "host_unreachable" : failure;
 
 const pdsFailure = (result: Exclude<PdsResult<unknown>, { kind: "ok" }>): MemberFailure => {
   switch (result.kind) {
@@ -131,18 +141,10 @@ export async function memberServiceAuth(
 function requestsOf(raw: unknown): JoinRequest[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const { member, createdAt, actor, message } = (entry ?? {}) as Record<string, unknown>;
+    const { member, createdAt, message } = (entry ?? {}) as Record<string, unknown>;
     if (!isDid(member) || typeof createdAt !== "string") return [];
-    const handle = text((actor as Record<string, unknown> | undefined)?.handle);
     const said = text(message);
-    return [
-      {
-        did: member,
-        createdAt,
-        ...(handle === undefined ? {} : { handle }),
-        ...(said === undefined ? {} : { message: said }),
-      },
-    ];
+    return [{ did: member, createdAt, ...(said === undefined ? {} : { message: said }) }];
   });
 }
 
@@ -180,6 +182,49 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
     } catch {
       return failed("host_unreachable");
     }
+  };
+
+  /**
+   * A group's about record, read as `member` and written with `session`, as versions (shared/documents/record-store.ts). A space
+   * write takes no swap, so a save is one only inside the caller's turn (modules/communities), and it stops without it.
+   */
+  const aboutAs = (member: Did, session?: Parameters<typeof xrpc>[0]) => {
+    const load = async (group: Did) => {
+      const space = metaSpace(group);
+      const answer = await call(member, MEMBER_METHODS.records, {
+        query: { group, space, collection: ABOUT, limit: String(PAGE) },
+      });
+      if (!answer.ok) return answer;
+      const records = Array.isArray(answer.value.body.records) ? (answer.value.body.records as unknown[]) : [];
+      const about = records
+        .map((each) => (each ?? {}) as { uri?: unknown; repo?: unknown; cid?: unknown; value?: unknown })
+        .find(({ uri, repo }) => repo === group && uri === `${space}/${group}/${ABOUT}/self`);
+      // Every group is founded with one that names it; without it there is nothing to change.
+      if (typeof about?.cid !== "string" || text((about.value as AboutRecord | null)?.displayName) === undefined)
+        return { ok: false as const, failure: "failed" as const };
+      return { ok: true as const, value: about.value as AboutRecord, cid: about.cid };
+    };
+    return createVersionedRecord<AboutRecord, MemberFailure>({
+      load,
+      async save(group, build) {
+        const read = await load(group);
+        if (!read.ok) return read;
+        const built = build(read.value, read.cid);
+        if (!built.ok) return built;
+        if (session === undefined || !(await options.stillHeld())) return { ok: false, failure: "host_unreachable" };
+        try {
+          const body = { space: metaSpace(group), repo: group, collection: ABOUT, rkey: "self", record: built.record };
+          const written = await xrpc(session, "com.atproto.space.putRecord", { body });
+          return { ok: true, cid: text(written.cid) ?? "" };
+        } catch (error) {
+          const { status, error: name } = error as { status?: unknown; error?: unknown };
+          return {
+            ok: false,
+            failure: refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }),
+          };
+        }
+      },
+    });
   };
 
   return {
@@ -308,47 +353,29 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
       }
     },
 
-    async setAvatar(member, group, webp) {
-      const about = await call(member, MEMBER_METHODS.group, { query: { group } });
-      if (!about.ok) return about;
-      const view = (about.value.body.group ?? {}) as Record<string, unknown>;
-      const displayName = text(view.displayName);
-      if (displayName === undefined) return failed("failed");
-      const space = metaSpace(group);
-      const session = await options.asGroup(member, group, space);
+    async avatar(member, group) {
+      const about = await aboutAs(member).load(group);
+      if (!about.ok) return failed(hostFailure(about.failure));
+      const file = (about.value as AboutRecord).avatar as { ref?: { $link?: unknown } } | undefined;
+      const avatar = text(file?.ref?.$link);
+      return { ok: true, value: { cid: about.cid, ...(avatar === undefined ? {} : { avatar }) } };
+    },
+
+    async setAvatar(member, group, webp, cid) {
+      const session = await options.asGroup(member, group, metaSpace(group));
       if (!session.ok) return session;
       let avatar: Record<string, unknown> | undefined;
       if (webp !== null) {
         const uploaded = await uploadAsGroup(session.value, webp);
-        if (!uploaded.ok)
-          return "code" in uploaded
-            ? uploaded
-            : failed(uploaded.failure === "pds_unreachable" ? "host_unreachable" : "failed");
+        if (!uploaded.ok) return "code" in uploaded ? uploaded : failed(hostFailure(uploaded.failure));
         avatar = { ...uploaded.file };
       }
-      const description = text(view.description);
-      const website = text(view.website);
-      try {
-        await xrpc(session.value, "com.atproto.space.putRecord", {
-          body: {
-            space,
-            repo: group,
-            collection: "org.atgrp.about",
-            rkey: "self",
-            record: {
-              $type: "org.atgrp.about",
-              displayName,
-              ...(description === undefined ? {} : { description }),
-              ...(website === undefined ? {} : { website }),
-              ...(avatar === undefined ? {} : { avatar }),
-            },
-          },
-        });
-        return { ok: true, value: null };
-      } catch (error) {
-        const { status, error: name } = error as { status?: unknown; error?: unknown };
-        return failed(refusal({ status: typeof status === "number" ? status : 502, body: { error: name } }));
-      }
+      const saved = await aboutAs(member, session.value).save(group, { cid, fields: ["avatar"] }, (existing) => {
+        const { avatar: _old, ...about } = existing as AboutRecord;
+        return { ...about, ...(avatar === undefined ? {} : { avatar }) };
+      });
+      if (saved.ok) return { ok: true, value: null };
+      return saved.failure === "conflict" ? { ok: false, code: "conflict" } : failed(hostFailure(saved.failure));
     },
 
     async joined(member, group) {
@@ -397,18 +424,13 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
           roles?: unknown;
         };
         if (!isDid(actor?.did)) continue;
-        const handle = text(actor.handle);
         const keys = Array.isArray(roles)
           ? roles.flatMap((role) => {
               const key = (role as { role?: unknown } | null)?.role;
               return typeof key === "string" ? [key] : [];
             })
           : [];
-        members.push({
-          did: actor.did,
-          ...(handle === undefined ? {} : { handle }),
-          roles: keys,
-        });
+        members.push({ did: actor.did, roles: keys });
       }
       return { ok: true, value: members };
     },

@@ -1,7 +1,7 @@
 // The daily check of each live session's grant with its PDS. A PDS that does not answer within five seconds is left
 // out for a day, so unreachable servers never fill a run's places, and one run's checks stop after a fixed time so the
 // rest of the sweep still runs. The waits live in each replica's memory: a restart asks every PDS again.
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { GrantCheck } from "../atproto/pds/pds-call.ts";
 
@@ -13,11 +13,13 @@ const WAIT_MS = 24 * 60 * 60 * 1000;
 
 export type LiveGrants = {
   readonly notRefreshedSince: (dids: readonly Did[], olderThanS: number, limit: number) => Promise<readonly string[]>;
+  /** The accounts whose grant was last stored more than `ageS` seconds ago, with a session or without. */
+  readonly olderThan: (ageS: number) => Promise<readonly string[]>;
   readonly check: (did: Did, signal: AbortSignal) => Promise<GrantCheck>;
 };
 
 export function createGrantChecks(
-  grants: LiveGrants,
+  grants: Pick<LiveGrants, "notRefreshedSince" | "check">,
   log: Logger,
   options: { readonly now?: () => number; readonly budgetMs?: number; readonly checkTimeoutMs?: number } = {},
 ) {

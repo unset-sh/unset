@@ -1,7 +1,7 @@
 import type { ChatSetupState, Localpart } from "../../domains/chat/account.ts";
 import type { DoorAsk } from "../../domains/chat/door-ask.ts";
 import type { DoorState } from "../../domains/chat/ticket.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** A chat passkey as the member's Security settings show it (the door's door.passkey, no key material). */
 /** A chat partner as the page shows them: their public name, the handle that verifies, and the official badge. */

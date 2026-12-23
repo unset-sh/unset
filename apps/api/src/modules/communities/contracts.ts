@@ -1,9 +1,9 @@
 // What the community routes call: founding one on the group host for the caller. No Elysia here.
-import type { Did } from "../../domains/identity/index.ts";
-import type { PublicCard } from "../../domains/page/public-page.ts";
-import type { CardRepo } from "../../domains/page/card-repo.ts";
-import type { JoinForm } from "../../domains/communities/join-form.ts";
-import type { RoleTab, TabName } from "../../domains/communities/tabs.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { PublicCard } from "../../shared/documents/public-page.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { JoinForm } from "./join-form.ts";
+import type { RoleTab, TabName } from "./tabs.ts";
 
 export type { JoinForm };
 
@@ -106,7 +106,6 @@ export type Standing = {
 /** Someone asking to join. */
 export type JoinRequest = {
   readonly did: Did;
-  readonly handle?: string;
   readonly createdAt: string;
   /** What they wrote with the request: their answers to the join form's questions. */
   readonly message?: string;
@@ -116,13 +115,13 @@ export type Joined = { readonly did: Did; readonly createdAt: string };
 
 export type CommunityMember = {
   readonly did: Did;
-  readonly handle?: string;
   readonly roles: readonly string[];
 };
 
 /**
  * The member's own dealings with groups on unset's group host, each call signed as them by their PDS. The host is the
- * authority on who is in a group and what they may do; unset keeps no copy. Undefined when no group host is configured.
+ * authority on who is in a group and what they may do, not on what anyone is called, so people come as DIDs; unset
+ * keeps no copy. Undefined when no group host is configured.
  */
 export type MembershipPort =
   | {
@@ -138,15 +137,22 @@ export type MembershipPort =
       readonly answer: (member: Did, group: Did, requester: Did, admit: boolean) => Promise<MemberResult<null>>;
       /** Changes how people join, as the group: `forbidden` unless the member's roles write its config. */
       readonly setJoinPolicy: (member: Did, group: Did, joinPolicy: JoinPolicy) => Promise<MemberResult<null>>;
+      /** The avatar's file CID, if it has one, and the version of the about record holding it, read as the member. */
+      readonly avatar: (
+        member: Did,
+        group: Did,
+      ) => Promise<MemberResult<{ readonly cid: string; readonly avatar?: string }>>;
       /**
        * Makes `webp` the community's avatar, uploaded as the group into its about record, or takes the avatar away
-       * (null): `forbidden` unless the member's roles write its about. `image_limit`: the host's upload limits.
+       * (null): `forbidden` unless the member's roles write its about. `cid` is the version of that record the choice
+       * was made over: one changed since is `conflict`. `image_limit`: the host's upload limits.
        */
       readonly setAvatar: (
         member: Did,
         group: Did,
         webp: Uint8Array | null,
-      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" }>;
+        cid: string,
+      ) => Promise<MemberResult<null> | { readonly ok: false; readonly code: "image_limit" | "conflict" }>;
     }
   | undefined;
 

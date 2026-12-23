@@ -1,7 +1,7 @@
 // The door's signed requests to inspect, save and read the member's encrypted key copy.
 import type { ChatAccountStore, ChatHistoryMarks } from "../../domains/chat/account.ts";
 import { type LiveSessions, type ReadDoorAsk, signedInAt, type SpaceCopyOp } from "../../domains/chat/door-ask.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { ChatPort, SpaceCopyPort } from "./contracts.ts";
 
 export function createChatKeyCopy(

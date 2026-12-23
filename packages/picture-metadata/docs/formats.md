@@ -4,6 +4,9 @@
 bounds checks and throws `Malformed` on anything that does not parse, so a broken file is reported `unreadable`
 rather than sent half-stripped. The only Exif field kept is Orientation, written back as a block of its own.
 
+A file's own counts are never trusted for memory or time: a walker holds nothing for each part it passes, and every
+part takes bytes in the file, so the largest upload is read in under a second with a few times its size in memory.
+
 ## JPEG
 
 Layout (ITU-T T.81 Annex B): markers `0xFF xx`; every segment except SOI, EOI, RSTn and TEM is followed by a 2-byte
@@ -50,6 +53,8 @@ after it, so bytes are overwritten in place and every offset stays valid:
 - A box outside the allow-lists, at the top level, in `meta` or among the item properties in `ipco`, becomes a
   `free` box of zeros.
 - No coded image data is touched, so AV1 metadata OBUs inside it stay; the image worker re-encodes without them.
+- Refused as unreadable: an item of several extents that take no bytes in `iloc`, metadata extents that add up to more
+  than the file (they lie over each other), and more than 1,000 metadata items and thumbnails.
 - Orientation is not Exif's in AVIF: the `irot` and `imir` properties carry it, and they are kept. A sequence
   (`moov`) is refused as a moving picture.
 

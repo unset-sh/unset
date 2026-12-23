@@ -3,6 +3,7 @@
 // fails leaves the process limiting from its own memory.
 import { describe, expect, test } from "vitest";
 import { ClientIp } from "../client-ip.ts";
+import { policiesFor } from "./policies.ts";
 import type { PolicyTable } from "./policy.ts";
 import { createRateLimiter, type RateVerdict } from "./rate-limit.ts";
 import { ceilingsOf, createLimiter, type SharedBucket } from "./shared-limit.ts";
@@ -18,13 +19,14 @@ const TABLE: PolicyTable = {
     { capacity: 1, refillPerSec: 1, scope: "did" },
   ],
 };
+const SITE = { capacity: 3, refillPerSec: 1, scope: "global" } as const;
 const KEY = new Uint8Array(32).fill(7);
 const ip = (text: string) => ClientIp.parse(text);
 
 /** A store that counts like the real one, records what it was asked, and can be made to fail. */
 function store() {
   const tokens = new Map<string, number>();
-  const asked: SharedBucket[][] = [];
+  const asked: SharedBucket[] = [];
   let down = false;
   return {
     asked,
@@ -32,11 +34,12 @@ function store() {
       down = value;
     },
     buckets: {
-      async take(buckets: readonly SharedBucket[]): Promise<RateVerdict> {
-        asked.push([...buckets]);
+      async take(bucket: SharedBucket): Promise<RateVerdict> {
+        asked.push(bucket);
         if (down) throw new Error("down");
-        if (buckets.some((b) => (tokens.get(b.key) ?? b.capacity) < 1)) return { ok: false, retryAfterS: 1 };
-        for (const b of buckets) tokens.set(b.key, (tokens.get(b.key) ?? b.capacity) - 1);
+        const left = tokens.get(bucket.key) ?? bucket.capacity;
+        if (left < 1) return { ok: false, retryAfterS: 1 };
+        tokens.set(bucket.key, left - 1);
         return { ok: true };
       },
     },
@@ -81,7 +84,7 @@ describe("shared limits", () => {
     const { limiter } = setup({ shared });
     await limiter.consume("profile", { ip: ip("203.0.113.9") });
     await limiter.consume("profile", { did: "did:plc:abc123" });
-    const names = shared.asked.flat().map((b) => b.key);
+    const names = shared.asked.map((b) => b.key);
     expect(names).toHaveLength(2);
     for (const name of names) {
       expect(name).toMatch(/^rl:profile#[0-9]+:(ip|did):[\w-]{22}$/);
@@ -97,7 +100,7 @@ describe("shared limits", () => {
     for (const address of ["1.1.1.1", "2.2.2.2", "3.3.3.3", "4.4.4.4"])
       results.push((await limiter.consume("default", { ip: ip(address) })).ok);
     expect(results).toEqual([true, true, true, false]);
-    expect(shared.asked.flat().every((b) => !b.key.endsWith(":g"))).toBe(true);
+    expect(shared.asked.every((b) => !b.key.endsWith(":g"))).toBe(true);
   });
 
   test("a_store_that_fails_falls_back_to_process_memory_and_says_so", async () => {
@@ -117,8 +120,47 @@ describe("shared limits", () => {
     await limiter.consume("login", { ip: ip("9.9.9.9") });
     clock += 2 * 60_000;
     await limiter.consume("login", { ip: ip("9.9.9.9") });
-    const [first, second] = shared.asked.map((asked) => asked[0]?.key);
+    const [first, second] = shared.asked.map((asked) => asked.key);
     expect(first).not.toBe(second);
+  });
+
+  test("a_policy_with_nothing_to_share_still_meets_the_site_ceiling_and_asks_no_store", async () => {
+    const shared = store();
+    shared.fail(true);
+    const table: PolicyTable = {
+      default: [SITE],
+      mint: [{ capacity: 1, refillPerSec: 1, scope: "global" }],
+    };
+    const memory = () => createRateLimiter(table, { maxKeys: 10, onError: () => {}, now: () => 0 });
+    const limiter = createLimiter(table, {
+      local: memory(),
+      ceilings: memory(),
+      shared: { buckets: shared.buckets, key: KEY },
+      onSharedDown: () => expect.unreachable(),
+    });
+    expect(await limiter.consume("mint", { ip: ip("9.9.9.9") })).toEqual({ ok: true });
+    expect((await limiter.consume("mint", { ip: ip("9.9.9.9") })).ok).toBe(false);
+    expect(shared.asked).toEqual([]);
+  });
+
+  test("a_policy_with_two_shared_buckets_for_one_request_stops_the_start", () => {
+    const table: PolicyTable = {
+      default: [SITE],
+      login: [
+        { capacity: 2, refillPerSec: 1, scope: "ip" },
+        { capacity: 2, refillPerSec: 1, scope: "client" },
+      ],
+    };
+    const memory = createRateLimiter(table, { maxKeys: 10, onError: () => {} });
+    expect(() => createLimiter(table, { local: memory, ceilings: memory, onSharedDown: () => {} })).toThrow("login");
+  });
+
+  test("the_tables_web_runs_with_start_in_both_proxy_modes", () => {
+    for (const mode of ["header", "socket"] as const) {
+      const table = policiesFor(mode);
+      const memory = createRateLimiter(table, { maxKeys: 10, onError: () => {} });
+      expect(() => createLimiter(table, { local: memory, ceilings: memory, onSharedDown: () => {} })).not.toThrow();
+    }
   });
 
   test("an_unknown_policy_is_a_bug", async () => {

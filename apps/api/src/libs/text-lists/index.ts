@@ -1,8 +1,8 @@
-// The known-abuse lists as a JSON file the operator places (shape: domains/text-safety/lists.ts `listsFrom`), read at
+// The known-abuse lists as a JSON file the operator places (shape: shared/text-safety/lists.ts `listsFrom`), read at
 // start and again on an interval, so a new list from its source needs no restart. A file that will not load refuses
 // the start; a later bad copy keeps the lists already loaded.
 import { readFile } from "node:fs/promises";
-import { listsFrom, type SafetyLists } from "../../domains/text-safety/lists.ts";
+import { listsFrom, type SafetyLists } from "../../shared/text-safety/lists.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 export async function loadListFile(path: string): Promise<SafetyLists> {

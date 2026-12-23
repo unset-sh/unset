@@ -2,12 +2,18 @@
 // one thing the Better Auth `atproto` plugin (src/libs/auth/) knows of the OAuth client, so the plugin holds no
 // @atproto type and this file holds no Better Auth one.
 import { timingSafeEqual } from "node:crypto";
-import { type Did, type HandleResolution, parseDid, parseHandle } from "../../../domains/identity/index.ts";
+import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient } from "./oauth-client.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";
 import { grantCovers } from "./scopes.ts";
-import { type AuthorizeFailure, authorize, type CallbackFailure, completeAuthorization } from "./sign-in.ts";
+import {
+  type AuthorizeFailure,
+  authorize,
+  type CallbackFailure,
+  completeAuthorization,
+  identityReason,
+} from "./sign-in.ts";
 
 type Client = Awaited<ReturnType<typeof createOAuthClient>>["client"];
 
@@ -91,8 +97,9 @@ export type Grant = {
   /**
    * Under the account's lock, ends the grant only when `remaining` counts no other live session of `did`, then runs
    * `afterwards` (a sign-out's delete of its own session row) while still holding the lock, so two browsers signing
-   * out at once cannot each count the other and leave the grant behind. If the lock or the count fails, the grant is
-   * ended anyway, so none outlives its last session. When ending the grant throws, `afterwards` does not run.
+   * out at once cannot each count the other and leave the grant behind. When the lock, the count or ending the grant
+   * fails, this throws and `afterwards` does not run: other sessions may still ride on the grant, and the session kept
+   * is what a second try, or the session sweep, ends it by.
    */
   endIfLast(
     did: Did,
@@ -102,7 +109,8 @@ export type Grant = {
   ): Promise<void>;
   /**
    * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
-   * fails or runs out of time, the token set is deleted here; only when that also fails does this throw.
+   * fails or runs out of time, the token set is deleted here; when that also fails, or a newer one is stored by then,
+   * this throws.
    */
   end(did: Did, deadline: AbortSignal): Promise<void>;
 };
@@ -111,15 +119,19 @@ export type Grant = {
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
+  readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
 };
 
 export type GrantOptions = {
   readonly client: Pick<Client, "authorize" | "callback" | "revoke">;
-  /** Deletes the stored token set for a DID (the sealed session store's `del`). */
+  /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
   readonly scopes: SignInScopes;
-  /** The identity domain's `resolveHandle`, so the callback knows which account the typed handle named. */
-  readonly resolveHandle: (handle: string) => Promise<HandleResolution>;
+  /**
+   * identity.ts `resolve`, so the callback knows which account the typed handle named; throws an IdentityError, once
+   * `signal` aborts too.
+   */
+  readonly resolveHandle: (handle: string, options: { readonly signal: AbortSignal }) => Promise<{ readonly did: Did }>;
   /** Where a new member creates their account (config SIGN_UP_SERVER); undefined leaves sign-up closed. */
   readonly signUpServer?: string | undefined;
   readonly log: Logger;
@@ -129,30 +141,34 @@ const className = (cause: unknown): string => (cause instanceof Error && cause.n
 
 export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
-  async function end(did: Did, deadline: AbortSignal): Promise<void> {
-    try {
-      // The library's `revoke` calls the revocation endpoint, then deletes the set.
-      await withRevokeTimeout(client.revoke(did), deadline);
-    } catch (cause) {
-      log.warn("oauth.revoke_failed", { kind: className(cause) });
-      await options.dropTokenSet(did);
-    }
-  }
+  const end = (did: Did, deadline: AbortSignal): Promise<void> =>
+    options.scopes.ending(did, async () => {
+      try {
+        // The library's `revoke` calls the revocation endpoint, then deletes the set.
+        await withRevokeTimeout(client.revoke(did), deadline);
+      } catch (cause) {
+        log.warn("oauth.revoke_failed", { kind: className(cause) });
+        await options.dropTokenSet(did);
+      }
+    });
   return {
     async start(handle, nonce, deadline) {
       if (!BROWSER_NONCE.test(nonce)) throw new RangeError("grant.start: the nonce is not 32 bytes of base64url");
-      // Resolved here as well as in the library: the library checks
-      // that the DID document claims the handle, and the callback refuses any other account the server sends back.
+      // Resolved here as well as in the library, from the same answers: the callback refuses any other account the
+      // server sends back than the one the handle named.
       // A DID names the account itself: web's "Sign in again" for a member whose sign-in lacks a newer permission.
       const named = parseDid(handle);
       let did: Did;
       if (named !== null) did = named;
       else {
         if (parseHandle(handle) === null) return { ok: false, reason: "handle_not_found" };
-        const found = await options.resolveHandle(handle);
-        if (found.status === "not_found") return { ok: false, reason: "handle_not_found" };
-        if (found.status === "unavailable") return { ok: false, reason: "identity_unavailable" };
-        did = found.did;
+        try {
+          ({ did } = await options.resolveHandle(handle, { signal: deadline }));
+        } catch (error) {
+          const known = identityErrorIn(error);
+          if (known === undefined) throw error;
+          return { ok: false, reason: identityReason(known) };
+        }
       }
       const appState = sealState({ nonce, did });
       const result = await authorize(client, handle, { appState, deadline, log });
@@ -195,20 +211,14 @@ export function createGrant(options: GrantOptions): Grant {
     },
     signingIn: (fn) => options.scopes.during(fn),
     async endIfLast(did, remaining, deadline, afterwards) {
-      let settled = false;
       try {
         await options.scopes.exclusive(did, async () => {
           if ((await remaining()) === 0) await end(did, deadline);
-          settled = true;
           await afterwards?.();
         });
       } catch (cause) {
-        // The grant was settled and only `afterwards` failed: ending it now would end the other sessions on it.
-        if (settled) throw cause;
-        // A failed lock or count must not leave a grant with no session.
         log.warn("oauth.revoke_failed", { kind: className(cause) });
-        await end(did, deadline);
-        await afterwards?.();
+        throw cause;
       }
     },
     end,

@@ -1,5 +1,5 @@
-// Follows, friendships and requests over the members' own spaces; the space host decides who reads what. The API and
-// the graph worker (graph-worker.ts) build the graph here, so both run it with the same ports.
+// Follows, friendships and requests over the members' own spaces; the space host decides who reads what. The requests
+// and the graph job (./graph-job.ts) run it with the same ports, each with its own connections for the member's lock.
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import {
   createForeignSpaceWrites,
@@ -9,34 +9,54 @@ import {
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
-import { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import { createSpaceReader, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
+import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
-import type { Did } from "../domains/identity/index.ts";
-import { createGraph } from "../domains/graph/graph.ts";
-import { createSpaceNotify, watchedSpace } from "../domains/graph/space-notify.ts";
-import { notify } from "../domains/notifications/notifications.ts";
-import {
-  createPreferences,
-  lockedPreferences,
-  PREFERENCES_COLLECTION,
-  PREFERENCES_KEY,
-} from "../domains/profile/preferences.ts";
-import { UNNOTIFIED_SWEEP_MS } from "../server/jobs/graph-worker.ts";
+import type { Did } from "../shared/identity/index.ts";
+import { createGraph } from "../modules/graph/graph.ts";
+import { createPageLease } from "../shared/documents/page-lease.ts";
+import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
+import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
+import { createPreferences, lockedPreferences } from "../modules/preferences/preferences.ts";
+import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
+import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
+import type { JobsWiring } from "./jobs.ts";
+import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
-import { warnOf, warnOnFailure } from "../shared/log/index.ts";
+import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
 import type { Stores } from "./stores.ts";
 
-export function wireGraph(deps: GraphDeps) {
-  const { config, log, pool, graphLockPool, pdsCall, guard, plcUrl, valkey, notificationStore, memberUser, handles } =
-    deps;
-  const { chatBlocks } = deps;
-  const memberLists = createMemberLists(pdsCall);
-  const spaceFetch = libraryFetch(guard, plcUrl);
+/** A member's spaces and public repo, as follows and friendships write them. */
+export const memberSpaces = (pdsCall: PdsCall, log: Pick<Logger, "warn">) => ({
+  own: createPrivateRecords(pdsCall),
+  published: createPublicRecords(pdsCall),
+  foreign: createForeignSpaceWrites(pdsCall),
+  members: createMemberLists(pdsCall, log),
+});
+
+export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"], jobs: JobsWiring) {
+  const {
+    config,
+    log,
+    pool,
+    graphLockPool,
+    graphJobLockPool,
+    pdsCall,
+    guard,
+    valkey,
+    notificationStore,
+    memberUser,
+    identity,
+  } = deps;
+  const spaces = memberSpaces(pdsCall, log);
+  const spaceFetch = libraryFetch(guard);
   const spaceNotify =
     config.SPACE_NOTIFY_KEY === undefined
       ? undefined
@@ -45,50 +65,104 @@ export function wireGraph(deps: GraphDeps) {
           new URL(config.WEB_ORIGIN).origin,
         );
   const graphDue = createGraphDue(pool);
-  const spaceReader = createSpaceReader({
+  let prompt: GraphJob["prompt"] = () => Promise.resolve();
+  /** Has the member visited now: remembered first, then the job is told. */
+  const changed = async (did: Did): Promise<void> => {
+    await graphDue.changed(did);
+    await prompt(did);
+  };
+  /** Has the member visited in a minute, in case what the caller starts now is cut off; the answer takes that back. */
+  const ahead = warnOnFailure(log, "graph.pending_failed", async (did: Did) => {
+    const asked = await graphDue.ahead(did);
+    return warnOnFailure(log, "graph.requeue_failed", async () => {
+      if (asked !== null) await graphDue.finished(asked);
+    });
+  });
+  const readerOptions: SpaceReaderOptions = {
     pdsCall,
     fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
-    plcUrl,
+    identity,
     ...(spaceNotify === undefined
       ? {}
       : {
           notify: spaceNotify.registration,
           unconfirmed: (did, space) => {
             if (watchedSpace(space)?.kind === "inbox")
-              void graphDue.later(did, 0, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
+              void graphDue.within(did, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
           },
         }),
-  });
+  };
+  const spaceReader = createSpaceReader(readerOptions);
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
-  // copy. The cache Valkey is shared, so a save through the API reaches the graph worker's delivery at once.
+  // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
-  const graph = createGraph({
-    serialize: (did, fn) =>
-      withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn, { keepAlive: true }),
-    own: createPrivateRecords(pdsCall),
-    published: createPublicRecords(pdsCall),
-    foreign: createForeignSpaceWrites(pdsCall),
-    members: memberLists,
+  const ports: GraphJobPorts = {
+    ...spaces,
     reader: spaceReader,
+    ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
-    // A pointer in the other member's notification list, named by the actor's verified handle (else their DID).
+    ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
+    pending: warnOnFailure(log, "graph.pending_failed", changed),
+    ahead,
+    newKey: newRecordKey,
+    now: () => new Date().toISOString(),
+  };
+  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
+  // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
+  const lease = createPageLease(lockOn({ pool: graphLockPool, log }, LockNamespace.graph));
+  const leasedCall = underLease(pdsCall, lease);
+  const graph = createGraph({
+    ...ports,
+    ...memberSpaces(leasedCall, log),
+    serialize: lease.run,
+    chat: (me, other, on) => chatBlocks.keep(me, other, on),
+  });
+  const job = wireGraphJob(
+    {
+      log,
+      pool,
+      graphDue,
+      notified: spaceNotify !== undefined,
+      ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
+      hold: lockOn({ pool: graphJobLockPool, log }, LockNamespace.graph),
+      pdsOf: (did) => identity.pdsOf(did),
+    },
+    jobs,
+  );
+  ({ prompt } = job);
+  const memberPreferences = createPreferences(
+    createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
+    () => new Date().toISOString(),
+  );
+  // Only `graph` puts anyone on a list: it records that first, and checks the list after.
+  const { add: _admits, ...listsOnly } = spaces.members;
+  return {
+    memberLists: listsOnly,
+    spaceNotify,
+    spaceReader,
+    notificationSettings,
+    graph,
+    graphOldestS: job.oldestS,
+    routes: {
+      ...(spaceNotify === undefined ? {} : { spaceNotify }),
+      graphChanged: changed,
+      settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
+      graph,
+      audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
+      preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
+    },
+  };
+}
+
+/** The entries follows and friendships put in another member's notification list, and take back. */
+export function graphNotices({ log, memberUser, identity, settings, store }: GraphNoticeDeps): GraphNotices {
+  const tellMember = memberNotices({ memberUser, settings, store });
+  return {
+    // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     tell: async (to, reason, about) => {
       try {
-        const userId = await memberUser(to);
-        if (userId === null) return;
-        const verdict = await handles.verifyHandle(about);
-        const topic = verdict.status === "verified" && verdict.handle.length <= 64 ? verdict.handle : about;
-        await notify(
-          // One entry per reason and account a day, however often they follow, unfollow and follow again.
-          {
-            insert: async (notification) => {
-              const choice = await notificationSettings.choose(to, notification);
-              if (!choice.show) return;
-              await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
-            },
-          },
-          { reason, topic },
-        );
+        // A did:web longer than a topic may be is in `about` alone.
+        await tellMember(to, about.length <= 64 ? { reason, topic: about, about } : { reason, about });
       } catch {
         log.warn("graph.tell_failed", { reason });
       }
@@ -96,43 +170,18 @@ export function wireGraph(deps: GraphDeps) {
     untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about) => {
       const userId = await memberUser(to);
       if (userId === null) return;
-      const verdict = await handles.verifyHandle(about);
-      await notificationStore.retract(
-        userId,
-        reason,
-        verdict.status === "verified" ? [verdict.handle, about] : [about],
-      );
+      const verdict = await identity.handleOf(about);
+      await store.retract(userId, reason, about, verdict.status === "verified" ? [verdict.handle, about] : [about]);
     }),
-    ...(chatBlocks === undefined ? {} : { chat: (me: Did, other: Did, on: boolean) => chatBlocks.keep(me, other, on) }),
-    pending: warnOnFailure(log, "graph.pending_failed", graphDue.changed),
-    newKey: newRecordKey,
-    now: () => new Date().toISOString(),
-  });
-  const memberPreferences = createPreferences(
-    createPrivateRecord(pdsCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
-    () => new Date().toISOString(),
-  );
-  return {
-    memberLists,
-    spaceNotify,
-    graphDue,
-    spaceReader,
-    notificationSettings,
-    graph,
-    routes: {
-      ...(spaceNotify === undefined ? {} : { spaceNotify }),
-      graphChanged: graphDue.changed,
-      settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
-      graph,
-      audiencePages: createAudiencePages(spaceReader),
-      preferences: lockedPreferences(
-        memberPreferences,
-        (did, fn) => withAdvisoryLock({ pool: graphLockPool, log }, LockNamespace.graph, did, fn),
-        graph.publish,
-      ),
-    },
   };
 }
+
+type GraphNoticeDeps = MemberNoticeDeps & {
+  readonly log: Stores["log"];
+  readonly identity: Pick<Stores["identity"], "handleOf">;
+  readonly store: Pick<Stores["notificationStore"], "insertUnder" | "retract">;
+};
+type GraphNotices = Required<Pick<Parameters<typeof createGraph>[0], "tell" | "untell">>;
 
 type GraphDeps = Pick<
   Stores,
@@ -140,12 +189,12 @@ type GraphDeps = Pick<
   | "log"
   | "pool"
   | "graphLockPool"
+  | "graphJobLockPool"
   | "pdsCall"
   | "guard"
-  | "plcUrl"
   | "valkey"
   | "notificationStore"
   | "memberUser"
-  | "handles"
-> & { readonly chatBlocks?: ChatAccounts["chatBlocks"] };
+  | "identity"
+>;
 export type GraphWiring = ReturnType<typeof wireGraph>;

@@ -1,6 +1,6 @@
 import type { Agent } from "@atproto/api";
 import { blobCid, bytesMatchCid, fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import { KEY_COPY_READ } from "../../egress/library-fetch.ts";
 import { allowsKeyCopy } from "../oauth/scopes.ts";
 import { isXrpcError, type PdsCall } from "./repo-record.ts";
@@ -105,7 +105,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
           const parsed = parsedCopy(record.value);
           if (parsed === null) return null;
           const cid = blobCid(parsed.backup);
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid }).toString()}`;
+          const path: `/${string}` = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET", headers: { [KEY_COPY_READ]: "1" } });
           if (!response.ok) throw new Error("key copy file unreadable");
           const bytes = new Uint8Array(await response.arrayBuffer());

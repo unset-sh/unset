@@ -24,6 +24,13 @@ test("og_tags_win_entities_decode_whitespace_folds_and_a_relative_picture_resolv
   });
 });
 
+test("a page of many empty titles is read as fast as any other of its length", async () => {
+  const began = performance.now();
+  const tags = await pageTags(`${"<title> </title>".repeat(120_000)}<title>Named</title><title>Late</title>`);
+  expect(performance.now() - began).toBeLessThan(1000);
+  expect(tags.title).toBe("Named");
+});
+
 test("a_page_without_og_tags_falls_back_to_its_title_and_names_no_picture_over_http", async () => {
   const tags = await pageTags(
     `<head><title> Only a title </title><meta name="twitter:image" content="http://x.example/a.png"></head>`,
@@ -48,7 +55,7 @@ function guardAnswering(
   ) => Promise<{
     status: number;
     headers?: Record<string, string>;
-    body: Uint8Array;
+    body: Uint8Array<ArrayBuffer>;
   }>,
 ) {
   const asked: {
@@ -64,7 +71,7 @@ function guardAnswering(
         redirects: req.redirects,
       });
       const out = await answer(policy, req);
-      return { headers: out.headers ?? {}, status: out.status, body: out.body };
+      return { headers: new Headers(out.headers), status: out.status, body: out.body };
     },
   };
   return {

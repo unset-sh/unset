@@ -4,6 +4,7 @@ import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { authorLabel, isOpenable, notAllowed } from "#lib/server/accounts/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { codeCheck, confirmCodeSend, confirmMethods, passkeyCheck, passkeyOptions } from "#lib/server/passkey-check.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
@@ -18,7 +19,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
   if (read.ok)
     return {
       plugins: read.plugins.map((plugin) => ({
-        ...plugin,
+        ...only(plugin, "name", "version", "title", "description", "author", "operations", "installation"),
         notAllowed: notAllowed(plugin),
         by: authorLabel(plugin),
         openable: isOpenable(plugin),

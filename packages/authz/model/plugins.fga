@@ -13,10 +13,6 @@ type installation
     define can_bookmark_list: granted_bookmark_list and enabled
     define granted_bookmark_remove: [member]
     define can_bookmark_remove: granted_bookmark_remove and enabled
-    define granted_event_daily: [member]
-    define can_event_daily: granted_event_daily and enabled
-    define granted_event_hourly: [member]
-    define can_event_hourly: granted_event_hourly and enabled
     define granted_event_profile_changed: [member]
     define can_event_profile_changed: granted_event_profile_changed and enabled
     define granted_notify: [member]

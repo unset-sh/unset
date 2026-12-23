@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { settingsTitle } from "#lib/shell/settings.ts";
   import { pending } from "#lib/components/pending.ts";
   import { resolve } from "$app/paths";
@@ -79,7 +80,7 @@
         ><Alert.Description>{error}</Alert.Description></Alert.Root
       >{/if}
     {#if values}
-      <form {@attach pending} method="POST" action="?/save" class="grid gap-5">
+      <form {@attach pending} method="POST" action={asOpened("?/save")} class="grid gap-5">
         <input type="hidden" name="sourcesPresent" value="1" />
         <Field.Group>
           <Field.Field>
@@ -241,7 +242,7 @@
           </Field.Set>
         </Field.Group>
         <div class="flex flex-wrap gap-2">
-          <Button type="submit">Save</Button><Button type="submit" formaction="?/restore" variant="outline"
+          <Button type="submit">Save</Button><Button type="submit" formaction={asOpened("?/restore")} variant="outline"
             >Restore defaults</Button
           >
         </div>

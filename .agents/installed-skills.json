@@ -935,7 +935,7 @@
       "caveats": [
         "Official Elysia v2 skill entrypoint, metadata and all 23 linked reference files are preserved byte for byte. No scripts, hooks, application packages or global configuration were installed.",
         "Standalone skill license is undeclared/unverified. The owner explicitly requested direct installation into this private repository; do not infer a license from the Elysia framework.",
-        "SKILL.md targets 2.0.0-rc.0 or newer; metadata and versions.md disclose an older beta.32 source baseline, including uncommitted upstream changes. Verify examples against installed Elysia 2.0.0-rc.6, Eden 2.0.0-rc.1 and OpenAPI 2.0.0-rc.1; this installation does not upgrade packages.",
+        "SKILL.md targets 2.0.0-rc.0 or newer; metadata and versions.md disclose an older beta.32 source baseline, including uncommitted upstream changes. Verify examples against installed Elysia 2.0.0-rc.10, Eden 2.0.0-rc.1 and OpenAPI 2.0.0-rc.1; this installation does not upgrade packages.",
         "The skill directs agents to official current documentation, which requires network access when consulted. Local installed types, source and focused tests settle version conflicts; preserve existing authentication, authorization and wire contracts.",
         "Integration, deployment, migration and model-provider examples are reference material, not permission to perform those actions or send private data."
       ],
@@ -1054,9 +1054,9 @@
       "upstream_body_sha256": "3e4a0f442ec7274f7588f350a08b5617b9fab3d603628d498e0ec9fb1237ad6f",
       "skills": ["agent-security-audit", "mcp-server-review", "llm-risk-assess", "prompt-injection-test"],
       "claude_path": ".claude/agents/ai-security-assessor.md",
-      "claude_sha256": "776be1655eec86eb6942796ff5eae2cbc95b5e49a635eefeb9c75a5b9f611aef",
+      "claude_sha256": "4ccfb2963e8f6ea81a7ccf12a488c1e21eb55c107701ca312412df6933efb8ca",
       "codex_path": ".codex/agents/ai-security-assessor.toml",
-      "codex_sha256": "a61c7956fed6a64f80c08ce5c035ae7793cf67c98f17a454341bac5daaf5bba0",
+      "codex_sha256": "cb3a02ed883752a5dc2dfa66643fda16597eec1f7c764b1df6a3e831626c6b04",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/ai-security-assessor.md",
       "codex_source_path": ".agents/specialists/codex/ai-security-assessor.toml"
@@ -1078,9 +1078,9 @@
       "claude_source_path": ".agents/specialists/claude/api-engineer.md",
       "codex_source_path": ".agents/specialists/codex/api-engineer.toml",
       "claude_path": ".claude/agents/api-engineer.md",
-      "claude_sha256": "93cea838443c67984e0f3a2d52c81b6ccabcdaa7bd94ffccdea78c360142166a",
+      "claude_sha256": "c92106b38ed07cdc98c192ee1c809faef47a4abceaa37823f165216856f8a37a",
       "codex_path": ".codex/agents/api-engineer.toml",
-      "codex_sha256": "6c6ee9cd68e8da30f688f82d5d467f05c54ba91cf6f8634fcfd93fa7ce215952",
+      "codex_sha256": "615b79813a8640bf7ee9dcfec652c5585608e15ad47f49669eb280c993de9e95",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1090,9 +1090,9 @@
       "upstream_body_sha256": "1f8aa992ca84637d546ceea28ed1e382a7b0b315ad3b2802db547455debe9f99",
       "skills": ["api-security-review"],
       "claude_path": ".claude/agents/api-security-reviewer.md",
-      "claude_sha256": "58b4ff1341ad9ed8403644b77808880e171e763e69371e921d6e668773ee1ca1",
+      "claude_sha256": "d3a0f75ee70cbb0ad0c5ecdf2832d0ced941060c1e3233a268e97340fa608204",
       "codex_path": ".codex/agents/api-security-reviewer.toml",
-      "codex_sha256": "c4dc59e132f9402e5dbdf389e51bd3bef703a79c9a2413ba344b4e7a5527c0e3",
+      "codex_sha256": "8e7a51bf0ad37e366bd3dae90c48cd516770cf71b1d02ded1e9ec76c7b942943",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/api-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/api-security-reviewer.toml"
@@ -1140,9 +1140,9 @@
       "claude_source_path": ".agents/specialists/claude/authorization-engineer.md",
       "codex_source_path": ".agents/specialists/codex/authorization-engineer.toml",
       "claude_path": ".claude/agents/authorization-engineer.md",
-      "claude_sha256": "24bb9ccbd2aab434ecb88608382bd0502d54e13bd7e4754fcab0766dff268c20",
+      "claude_sha256": "8f22512b3888c7167b91c65b57de125d05205abec7abe76cf148cdb71f4647ca",
       "codex_path": ".codex/agents/authorization-engineer.toml",
-      "codex_sha256": "fb1985e157bbe81deaeedbbe9d97db434bac205676ed5ff10a7f203cb3e982c9",
+      "codex_sha256": "41d67e7f3b1b946aa39aada62830adea0a14b01f1e5af16bf7f50b7651c845d2",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1174,9 +1174,9 @@
       "upstream_body_sha256": "c69d470f1be8aa2e8f67f2eefc1eeba4516d86c2ddb5e94b9f4f80c77d985fdd",
       "skills": ["code-review-security", "secrets-scan", "web-security-review"],
       "claude_path": ".claude/agents/code-security-reviewer.md",
-      "claude_sha256": "e72440087e683acca6ba7a3f14616c8931a508c6365bed0a6119d3876e955979",
+      "claude_sha256": "5a014a54dde652b8bacb6ec46f9825aaaaf5a605ae6c0f8ef679aa8124f55eca",
       "codex_path": ".codex/agents/code-security-reviewer.toml",
-      "codex_sha256": "d5e78a705091546fd86182fc87fc86d5cfda2622477cdc49ac9dcb0d84e54b9e",
+      "codex_sha256": "3e957dd4be2fd317ea5cc6d0f6505fb5c017e0759cffa3090c9e2819709e9e6e",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Claude shell access is limited to semgrep, and run.py for the semgrep-cli and ast-grep launchers. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/code-security-reviewer.md",
       "codex_source_path": ".agents/specialists/codex/code-security-reviewer.toml"
@@ -1190,9 +1190,9 @@
       "claude_source_path": ".agents/specialists/claude/data-engineer.md",
       "codex_source_path": ".agents/specialists/codex/data-engineer.toml",
       "claude_path": ".claude/agents/data-engineer.md",
-      "claude_sha256": "e80e5dd8b6a6561e54176e7a60f115fcd25799b88139c92ff3846311b93bdff3",
+      "claude_sha256": "79fbd57effde51cc554ada0f356fb4c87b794e6d3fa14868c3884c6ce811529d",
       "codex_path": ".codex/agents/data-engineer.toml",
-      "codex_sha256": "a84541fcd50a856738a3d6b9070ac238f281b714955bda29e049b72ce3d8249e",
+      "codex_sha256": "5712ea4bec7deca48229b4365b4c1913a0b52f08915cd56c9eeeeffd176c2152",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (git-engineer and architecture-reviewer also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -1202,9 +1202,9 @@
       "upstream_body_sha256": "d83530b238f7b784651287bd45ab5ffe0bde69799efc6f2cbed0d23049140cd6",
       "skills": ["sca-audit"],
       "claude_path": ".claude/agents/dependency-auditor.md",
-      "claude_sha256": "42bb291d773dc49aca7b3f9e8b3913fe0f5dfbe368baae1fa8bac52c3f058eff",
+      "claude_sha256": "cc7f1ca37aaa056b97acc184513d8ab455d95aa6d555e0c840a3558414907854",
       "codex_path": ".codex/agents/dependency-auditor.toml",
-      "codex_sha256": "530b333d0d37ff403453cd564e27f62b52f6c06d7be2378eb9d8173e388ad131",
+      "codex_sha256": "c31fc8743d2eb297b8ded2d6ead26e185022c1abb67dde88af88d32043fd0b79",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Claude shell access is limited to trivy fs, and run.py for the trivy launcher. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/dependency-auditor.md",
       "codex_source_path": ".agents/specialists/codex/dependency-auditor.toml"
@@ -1294,9 +1294,9 @@
       "upstream_body_sha256": "1478680f660e5be172ebe6bff84295e95098db618451d8297412bab1617feedf",
       "skills": ["securability-engineering-review"],
       "claude_path": ".claude/agents/security-team-lead.md",
-      "claude_sha256": "d632aff02ae0a8be3300ea965d8031d51c1958ec894a56402b315aecfffced05",
+      "claude_sha256": "c9b17734fbbf46e48016e4c6fdb25c40ffa0af34f2e488aa99e97f71ae97f10b",
       "codex_path": ".codex/agents/security-team-lead.toml",
-      "codex_sha256": "4985fd2502b2f6cb9d4564f39f33e1a6582e35ecfa5eb8c3bc7394197762f946",
+      "codex_sha256": "b67c83cf578ba6b02f800e5129cbfb1b540918a7bf9176fedfee566d381ac05a",
       "adaptation": "Native metadata format, repository resource paths, and a narrowed Claude tool allowlist; upstream body kept, with the repository additions below. Central specialist definitions have byte-identical real-file client exports. Codex shell execution is disabled; model and MCPs are inherited. Repository additions to the body: a fit check with its handback line and, for the security roles, a repository-context paragraph.",
       "claude_source_path": ".agents/specialists/claude/security-team-lead.md",
       "codex_source_path": ".agents/specialists/codex/security-team-lead.toml"
@@ -1374,9 +1374,9 @@
       "claude_source_path": ".agents/specialists/claude/test-engineer.md",
       "codex_source_path": ".agents/specialists/codex/test-engineer.toml",
       "claude_path": ".claude/agents/test-engineer.md",
-      "claude_sha256": "2caa6e6bf965f333e3da8c80875f3a1cdc6f6d24a17a53a7eeb23be0a2192c4e",
+      "claude_sha256": "c90fa6a0e6099825dc5dd276ce3218c6dd7988d8d83fc34c644055d607fbf988",
       "codex_path": ".codex/agents/test-engineer.toml",
-      "codex_sha256": "67127a3218598fe7e3ff06195734be39bc725dc63100efa8d77962d0110b5fa6",
+      "codex_sha256": "b74a3e21e386878b74fdb097add7926980f4a705baf92f8935aa5f7c8569216b",
       "adaptation": "Original Unset prompt body shared between native formats; byte-identical real-file exports. Claude frontmatter sets the model (some roles also narrow tools); Codex inherits the parent model and permissions. Other tool routing is advisory, not enforced isolation."
     },
     {
@@ -8368,16 +8368,16 @@
       "source": "unset-custom",
       "source_path": "SKILL.md",
       "type": "file",
-      "sha256": "67eec39c333a04b6272d283ae0613f285be67645fb7a5e9d2eadbcb31fc7360b",
-      "bytes": 6094
+      "sha256": "6d922224a549d4c9dd416ac2502d47e9a34e661fbafa930ef5c51f45e29d5b3b",
+      "bytes": 6370
     },
     {
       "path": ".agents/custom/unset-architecture-review/references/review-lenses.md",
       "source": "unset-custom",
       "source_path": "references/review-lenses.md",
       "type": "file",
-      "sha256": "a9d892818ef41a6d079ffb6b55b99fa5023b8976ef5dc39270f49013ffa28c41",
-      "bytes": 6266
+      "sha256": "f637f9dfe90c7043e9a6c9befca7262d1272b354314073d65e620051f076cb06",
+      "bytes": 6420
     },
     {
       "path": ".agents/vendor/mattpocock--skills/LICENSE",

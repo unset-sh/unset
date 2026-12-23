@@ -2,10 +2,10 @@
 // others, a hanging one is cut at the check's timeout, and one run stops at its budget without counting the cut-off
 // check against its PDS.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { GrantCheck } from "../atproto/pds/pds-call.ts";
-import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
+import { createGrantChecks } from "./grant-checks.ts";
 
 const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
 const HOUR = 60 * 60 * 1000;
@@ -14,7 +14,7 @@ const did = (n: number) => `did:plc:${"a".repeat(22)}${LETTERS[Math.floor(n / 26
 
 function world(answers: (did: Did, signal: AbortSignal) => Promise<GrantCheck>) {
   const asked: Did[] = [];
-  const grants: LiveGrants = {
+  const grants: Parameters<typeof createGrantChecks>[0] = {
     notRefreshedSince: async (dids, _olderThanS, limit) => dids.slice(0, limit),
     check: async (one, signal) => {
       asked.push(one);

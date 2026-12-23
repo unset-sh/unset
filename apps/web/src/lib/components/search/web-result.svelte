@@ -123,7 +123,12 @@
       <div>
         <dt class="font-medium">Source</dt>
         <dd class="break-all">
-          <a href={result.url} rel="external noopener noreferrer nofollow" referrerpolicy="no-referrer">{result.url}</a>
+          <a
+            data-role="text-link"
+            href={result.url}
+            rel="external noopener noreferrer nofollow"
+            referrerpolicy="no-referrer">{result.url}</a
+          >
         </dd>
       </div>
       {#if result.author}<div>

@@ -21,14 +21,18 @@ test("the root AGENTS.md is at most 100 lines", () => {
 });
 
 test("a folder AGENTS.md is at most 60 lines", () => {
-  const long = named("AGENTS.md")
-    .filter((path) => path !== "AGENTS.md" && lines(path) > 60)
-    .map((path) => `${path}: ${lines(path)}`);
-  expect(long).toEqual([]);
+  const over = (limit: number) =>
+    named("AGENTS.md")
+      .filter((path) => path !== "AGENTS.md" && lines(path) > limit)
+      .map((path) => `${path}: ${lines(path)}`);
+  expect(over(60)).toEqual([]);
+  // A limit no file can meet finds a known one.
+  expect(over(0)).toContain(`apps/api/AGENTS.md: ${lines("apps/api/AGENTS.md")}`);
 });
 
 test("every CLAUDE.md sits beside an AGENTS.md", () => {
   const folders = new Set(named("AGENTS.md").map(dirname));
-  const alone = named("CLAUDE.md").filter((path) => !folders.has(dirname(path)));
-  expect(alone).toEqual([]);
+  const alone = (paths: readonly string[]) => paths.filter((path) => !folders.has(dirname(path)));
+  expect(alone(named("CLAUDE.md"))).toEqual([]);
+  expect(alone(["planted/CLAUDE.md", "apps/api/CLAUDE.md"])).toEqual(["planted/CLAUDE.md"]);
 });

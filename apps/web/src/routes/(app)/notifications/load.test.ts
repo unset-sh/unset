@@ -1,15 +1,16 @@
 // The page reads its own list beside the requests, marks it seen and hands the shell the marked bell.
 import { beforeEach, expect, test, vi } from "vitest";
-import { load } from "./+page.server.ts";
+import { actions, load } from "./+page.server.ts";
 
-const { inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+const { answer, inbox, notifications, markNotificationsSeen } = vi.hoisted(() => ({
+  answer: vi.fn(),
   inbox: vi.fn(),
   notifications: vi.fn(),
   markNotificationsSeen: vi.fn(),
 }));
 vi.mock("#lib/server/runtime.ts", () => ({ config: {} }));
 vi.mock("#lib/server/compose.ts", () => ({
-  services: () => ({ accounts: { inbox, notifications, markNotificationsSeen } }),
+  services: () => ({ accounts: { answer, inbox, notifications, markNotificationsSeen } }),
 }));
 
 const ENTRY = {
@@ -24,11 +25,11 @@ const ENTRY = {
 };
 
 type Loaded = Exclude<Awaited<ReturnType<typeof load>>, void>;
-const loaded = async (): Promise<Loaded> => (await load(event())) as Loaded;
+const loaded = async (query = ""): Promise<Loaded> => (await load(event(query))) as Loaded;
 
-const event = () =>
+const event = (query = "") =>
   ({
-    url: new URL("https://unset.test/notifications"),
+    url: new URL(`https://unset.test/notifications${query}`),
     locals: { member: { token: "t", did: "did:plc:alice" }, deadline: AbortSignal.timeout(5000) },
     cookies: { delete: vi.fn(), set: vi.fn(), get: vi.fn() },
   }) as unknown as Parameters<typeof load>[0];
@@ -48,6 +49,16 @@ test("a visit lists the entries as they were and hands the shell a bell marked s
   expect(data.bell).toMatchObject({ state: "ready", count: 0, entries: [{ id: ENTRY.id, seen: true }] });
 });
 
+test("a long inbox is read from the part the address names, and says where the next one starts", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [], count: 0, more: false } });
+  inbox.mockImplementation(async (_token, _deadline, cursor) => ({
+    ok: true,
+    inbox: { requests: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
+  }));
+  expect(await loaded()).toMatchObject({ part: null, nextPart: "3kaaa" });
+  expect(await loaded("?more=3kaaa")).toMatchObject({ part: "3kaaa", nextPart: null });
+});
+
 test("a mark that fails keeps the bell's count", async () => {
   notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
   markNotificationsSeen.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });
@@ -60,6 +71,18 @@ test("an inbox that cannot answer shows the page without a list and leaves the s
   expect(data.inbox).toBeNull();
   expect(data).not.toHaveProperty("bell");
   expect(markNotificationsSeen).not.toHaveBeenCalled();
+});
+
+test("a friend request is answered; one of any other kind, such as an old follow request, is refused", async () => {
+  answer.mockResolvedValue({ ok: true });
+  const posted = (kind: string) => {
+    const body = new URLSearchParams({ did: "did:plc:bea", kind, answer: "approve" });
+    const request = new Request("https://unset.test/notifications?/answer", { method: "POST", body });
+    return actions.answer({ ...event(), request });
+  };
+  expect(await posted("follow")).toMatchObject({ status: 400 });
+  expect(answer).not.toHaveBeenCalled();
+  expect(await posted("friend")).toEqual({ answered: { did: "did:plc:bea", approved: true } });
 });
 
 test("a session that ended sends the member to sign in", async () => {

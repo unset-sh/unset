@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { LibraryChooser, type Listed, type Shown } from "./chooser.ts";
 import { OWN_PICTURES, tabPictures } from "./libraries.ts";
 import { LibraryFile } from "./upload.ts";
@@ -86,4 +86,16 @@ test("a refused list says why", async () => {
   const listed = chooser.list(TAB);
   answer(TAB.list, new Response("nonsense", { status: 503 }));
   expect(await listed).toEqual({ problem: expect.any(String) as string });
+});
+
+test("the browser's own fetch, which answers only when called on the window, lists the pictures", async () => {
+  vi.stubGlobal("fetch", function (this: unknown) {
+    if (this !== undefined && this !== globalThis) return Promise.reject(new TypeError("Illegal invocation"));
+    return Promise.resolve(listing("did:plc:member", "mine"));
+  });
+  try {
+    expect(await new LibraryChooser().list(OWN_PICTURES)).toMatchObject({ pictures: [{ rkey: "mine" }] });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

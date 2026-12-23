@@ -8,8 +8,8 @@ import type { EndpointRouteId, PageRouteId } from "$app/types";
 import type { RoutePolicy } from "./policy.ts";
 
 export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>> = Object.freeze({
-  // The welcome page is public, and reads the session only to offer a signed-in member their home instead of Sign in
-  // and Preview the early app. The app shell starts at /home.
+  // The welcome page is public, and reads the session only to give a signed-in member their own welcome page instead of
+  // the visitor's. The app shell starts at /home. Its one form is the member page's Appearance buttons.
   "/": {
     group: "app",
     limit: "default",
@@ -27,8 +27,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     // Follow and friend forms, and a report whose 2000 characters of details take up to 9 bytes each URL-encoded.
     writeLimit: "profile",
     maxBody: 20_480,
-    // A visitor's copy may be a minute behind a visibility or audience change.
-    visitorCacheSeconds: 60,
+    openedFor: true,
   },
   // Communities: a member's own, as the group host lists them for them; a visitor reads what communities are.
   "/(app)/communities": {
@@ -45,6 +44,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "optional",
     writeLimit: "profile",
     maxBody: 64 * 1024,
+    openedFor: true,
   },
   // Choosing a community's avatar: a small form POST (a picture draft's id, or none to take it away) from its settings
   // page. It writes the community's about record as the group, so it counts against the profile limit, as a save does.
@@ -54,14 +54,16 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 256,
     session: "required",
+    openedFor: true,
   },
   // A community's request form: up to five answers of up to 250 characters, URL-encoded.
   "/(app)/communities/[actor=actor]/join": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communityJoins",
     session: "required",
     maxBody: 16_384,
+    openedFor: true,
   },
   // A community tab's pictures for the card editor's chooser: a list to read, for a signed-in admin.
   "/(app)/communities/[actor=actor]/pictures": { group: "static", limit: "default", session: "required" },
@@ -69,9 +71,10 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/(app)/communities/[actor=actor]/settings": {
     group: "app",
     limit: "default",
-    writeLimit: "communities",
+    writeLimit: "communitySettings",
     session: "required",
     maxBody: 64 * 1024,
+    openedFor: true,
   },
   // The form: a name, an address, a description of up to 300 characters and how people join, URL-encoded.
   "/(app)/communities/new": {
@@ -80,6 +83,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "communities",
     session: "required",
     maxBody: 8_192,
+    openedFor: true,
   },
   // Explore: finding people reads the AppView's own index through the API, under the page limit. Visitors may browse it
   // too; a member's blocks and mutes are left out. It reads the session, so it is never kept by a shared cache.
@@ -102,6 +106,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: MAX_SAVE_BYTES,
     session: "required",
+    openedFor: true,
   },
   // Choosing the avatar: a small form POST (a picture draft's id, or none to go back to the generated avatar) from the
   // member's own pages. It writes their profile record, so it counts against the profile limit, as a save does.
@@ -111,6 +116,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 256,
     session: "required",
+    openedFor: true,
   },
   // The member's bookmarks. Removing one writes to their PDS; its form is one record key.
   "/(app)/me/bookmarks": {
@@ -119,6 +125,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // Choosing who sees one card, from the editor's card menu: a small form POST that may move the card between the
   // member's repo and their personal space, so it counts against the profile write limit, as a save does.
@@ -128,6 +135,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 512,
     session: "required",
+    openedFor: true,
   },
   // The owner page's picture upload, one picture per body. Only this route takes 30 MB. It counts against the profile
   // write limit like a save, and backend allows 50 a day. The deadline covers receiving and converting (me/images/limits.ts).
@@ -138,6 +146,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: MAX_UPLOAD_BODY,
     deadlineMs: UPLOAD_DEADLINE_MS,
     session: "required",
+    openedFor: true,
   },
   // The article card's autofill: one address, well under 4 kB. Backend fetches the page, so it counts against the
   // profile write limit, as an upload does.
@@ -154,6 +163,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     limit: "default",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // The member's pictures for the card editor's chooser: a list to read, and a draft of one of them, whose post is a
   // record key and CID, well under 1 kB. A draft counts against the profile write limit, as an upload does.
@@ -163,6 +173,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // The member's inbox. Reading uses the page limit. Dismissing and marking seen are posts: 120 a minute per member.
   "/(app)/notifications": {
@@ -171,6 +182,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "notifications",
     maxBody: 4_096,
     session: "required",
+    openedFor: true,
   },
   // A plugin's page: its UI in a sandboxed frame, and the action its frame's requests go through. A post is the input
   // the plugin's UI sends to its backend, kept small; each starts a container, so posts count per member.
@@ -180,6 +192,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "plugins",
     maxBody: 16_384,
     session: "required",
+    openedFor: true,
   },
   // A plugin's own UI page, served under the sandboxed plugin CSP (hooks.server.ts) to the member who installed it.
   "/(app)/plugins/[name]/frame/[ui]": {
@@ -209,6 +222,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: 1024,
     deadlineMs: 90_000,
     session: "onboarding",
+    openedFor: true,
   },
   // The member's data export as a file: a read with no body.
   "/(app)/settings/account/export": {
@@ -218,7 +232,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   },
   // The member's theme (a cookie in this browser) and their page's look (one small record). Both forms are a few short
   // fields, so the default limit fits.
-  "/(app)/settings/appearance": { group: "app", limit: "default", maxBody: 1024, session: "required" },
+  "/(app)/settings/appearance": { group: "app", limit: "default", maxBody: 1024, session: "required", openedFor: true },
   // The accounts the member blocked and muted. Lifting one writes to their PDS, so it counts against the profile limit;
   // its form is a DID and one word.
   "/(app)/settings/blocked": {
@@ -227,6 +241,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 4096,
     session: "required",
+    openedFor: true,
   },
   // The member's notification settings. A save writes to their PDS, so it counts against the profile limit. The form
   // holds up to 100 senders, each a name of at most 47 characters and three short fields.
@@ -236,6 +251,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 32_768,
     session: "required",
+    openedFor: true,
   },
   // The plugins Core offers and the member's installations. A post is a plugin name and a few operation names.
   "/(app)/settings/plugins": {
@@ -243,6 +259,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     limit: "default",
     maxBody: 4096,
     session: "required",
+    openedFor: true,
   },
   // Who sees the member's profile. A save writes to their PDS, so it counts against the profile limit, per member too.
   "/(app)/settings/privacy": {
@@ -252,6 +269,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     // The Search and AI form: two switches and up to 270 characters of text, percent-encoded.
     maxBody: 8192,
     session: "required",
+    openedFor: true,
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
   // The largest form the lexicon allows: 640 + 2560 UTF-8 bytes, each sent as up to %XX, so 9,600 bytes plus field names.
@@ -261,6 +279,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 12_288,
     session: "required",
+    openedFor: true,
   },
   // Up to 500 source choices and 1,000 unavailable override removals, each at most 100 characters.
   // Form URL encoding can use 12 bytes per Unicode character; 2 MiB covers that bounded form plus its fields.
@@ -271,6 +290,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 2 * 1024 * 1024,
     session: "required",
+    openedFor: true,
   },
   // The member's passkeys and security keys. The biggest post is an authenticator's answer (about 1.2 kB from
   // Chromium), so 8 kB is ample. Sending and checking codes take the strict codes limit; other changes the page's own.
@@ -290,10 +310,17 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     },
     maxBody: 8192,
     session: "required",
+    openedFor: true,
   },
   // Deleting the old messages chat key resets kept. The biggest post is the passkey step's answer, form-encoded: an
   // AuthenticationResponseJSON with its chat-less fields, well under the Security page's 8 kB.
-  "/(app)/settings/security/message-history": { group: "app", limit: "default", maxBody: 8192, session: "required" },
+  "/(app)/settings/security/message-history": {
+    group: "app",
+    limit: "default",
+    maxBody: 8192,
+    session: "required",
+    openedFor: true,
+  },
   // Anyone may read it. Like every page in the shell it runs the shell's script (group `app`) and reads the session, so
   // the shell shows the right controls.
   "/(app)/signed-out": { group: "app", limit: "default", session: "optional" },
@@ -301,7 +328,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
   "/.well-known/webauthn": { group: "static", limit: "default" },
   // An agent sends the member's browser here to start connecting (docs/agents.md). It reads the session, so the
   // authorization server knows who is asking, and answers only with a redirect.
-  "/api/auth/oauth2/authorize": { group: "static", limit: "default", session: "optional" },
+  "/api/auth/oauth2/authorize": { group: "static", limit: "agentClients", session: "optional" },
   // A GET that changes state, bound to the browser by its nonce cookie, not by the Origin check; at the sign-in limit.
   // Backend's redirect URI (WEB_ORIGIN/auth/callback). The answer is a redirect and runs no script.
   "/auth/callback": { group: "public", limit: "login" },
@@ -331,6 +358,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "security",
     maxBody: 12_288,
     session: "optional",
+    openedFor: true,
   },
   "/health": { group: "static", limit: "default", probe: true },
   // A library image's file, for anyone: never a page, so the static CSP, and its own limit, since a page of pictures
@@ -381,6 +409,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "visitorReport",
     maxBody: 16_384,
     session: "optional",
+    openedFor: true,
   },
   "/robots.txt": { group: "static", limit: "default" },
   // The setup roadmap: what a member has left to set up, read from their profile and passkeys.
@@ -392,6 +421,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "codes",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
   "/setup/confirm": {
@@ -421,6 +451,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     limit: "default",
     maxBody: 8192,
     session: "required",
+    openedFor: true,
   },
   // Who sees the member's profile. A save writes to their PDS, so it counts against the profile limit, per member too.
   "/setup/privacy": {
@@ -429,6 +460,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // The member's own profile. A save writes to their PDS, so it counts against the profile limit, per member too.
   // The largest form the lexicon allows: a name of 640 UTF-8 bytes and a description of 2560, each byte sent as up to
@@ -439,6 +471,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "profile",
     maxBody: 12_288,
     session: "required",
+    openedFor: true,
   },
   // A way to confirm besides a passkey (Setup › Confirmations); the biggest post is an email address or a code.
   "/setup/security-email": {
@@ -447,9 +480,10 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     writeLimit: "codes",
     maxBody: 1024,
     session: "required",
+    openedFor: true,
   },
   // Agreeing to the terms and the privacy notice. `onboarding`: the terms gate sends members here, so it is not gated.
-  "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding" },
+  "/setup/terms": { group: "app", limit: "default", maxBody: 1024, session: "onboarding", openedFor: true },
   "/sitemap.xml": { group: "static", limit: "default" },
 } satisfies Record<PageRouteId | EndpointRouteId, RoutePolicy>);
 

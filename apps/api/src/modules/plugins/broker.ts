@@ -1,0 +1,791 @@
+// Plugins: versioned packages (UI and backend stored by hash) that Core runs per member installation. Run tokens, the
+// call checks and the install/remove ordering are described in docs/domains.md.
+import {
+  type EventName,
+  grantOf,
+  isOperation,
+  LIMITS,
+  type Manifest,
+  type OperationName,
+  parseInput,
+  parseSettingValues,
+  type Setting,
+  type SettingValues,
+  settingValues,
+} from "@unset-sh/plugin-contract";
+import type { OperationResult, RunOutcome } from "@unset-sh/plugin-sdk";
+import { type Authorizer, type Decision, principalOf } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
+
+/**
+ * What a member chose for one plugin. No record: not installed. `author` is the DID they consented to; absent on a
+ * record from before it was kept, which counts as consented until the next install fills it.
+ */
+export type InstallationState = {
+  readonly enabled: boolean;
+  readonly operations: readonly OperationName[];
+  readonly author?: string;
+};
+
+/**
+ * An installation as read now. `version` changes with every save, and with a removal and a new install, so a run can
+ * tell that its permission was taken back even when it was given again since.
+ */
+export type HeldInstallation = InstallationState & { readonly version: string };
+
+/** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
+const consented = (state: InstallationState, manifest: Manifest): boolean =>
+  state.author === undefined || state.author === manifest.author;
+
+/** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
+export type HeldPlugin = {
+  readonly name: string;
+  readonly installed: InstallationState | null;
+  readonly values: Readonly<Record<string, object>>;
+};
+
+/** The authority on installations (libs/postgres). */
+export type InstallationStore = {
+  list(did: Did): Promise<ReadonlyMap<string, InstallationState>>;
+  get(did: Did, plugin: string): Promise<HeldInstallation | null>;
+  save(did: Did, plugin: string, state: InstallationState): Promise<void>;
+  remove(did: Did, plugin: string): Promise<void>;
+};
+
+/** Every installation a member holds, each with its version, as one read; none once the member's erasure began. */
+export type HeldInstallations = { held(did: Did): Promise<ReadonlyMap<string, HeldInstallation>> };
+
+/** OpenFGA's copy of an installation; `null` deletes it. Throws when it could not write. */
+export type InstallationProjection = {
+  project(did: Did, plugin: string, state: InstallationState | null): Promise<void>;
+};
+
+/** A SHA-256, lowercase hex: a package is named by its index's, and each of its files by its own. */
+export const HASH = /^[0-9a-f]{64}$/;
+
+/** A plugin Core offers: its package, its manifest, and the hashes of the backend and UI files the manifest names. */
+export type CatalogEntry = {
+  readonly package: string;
+  readonly manifest: Manifest;
+  readonly backend: string;
+  readonly ui: string;
+};
+export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
+
+const FILE = /^[a-z0-9-]+(\/[a-z0-9-]+)*\.(js|html|json)$/;
+
+/**
+ * A package's index, `{"files":{"<path>":"<sha256>"}}` (written by deploy/services/unset/plugin-store/publish.ts); null when
+ * it is not one.
+ */
+export const parsePackageIndex = (text: string): ReadonlyMap<string, string> | null => {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const files = typeof raw === "object" && raw !== null ? (raw as { files?: unknown }).files : undefined;
+  if (typeof files !== "object" || files === null || Array.isArray(files)) return null;
+  const entries = Object.entries(files);
+  if (
+    entries.length > 64 ||
+    !entries.every(([path, hash]) => FILE.test(path) && typeof hash === "string" && HASH.test(hash))
+  )
+    return null;
+  return new Map(entries as [string, string][]);
+};
+
+/** Where package files are stored (libs/plugin-store), each by the SHA-256 of its bytes. */
+export type PackageStore = {
+  /** The file whose SHA-256 is `hash`, checked against it; null when missing, too large or not that content. */
+  file(hash: string): Promise<string | null>;
+};
+
+/** Where plugins run (libs/plugin-sandbox): never in the API's own process or with its credentials. */
+export type PluginRunner = {
+  /** How long a run may take; the runner stops it then. */
+  readonly timeoutMs: number;
+  /**
+   * Runs the plugin's bundled `module` once; `plugin` names the package. `call` answers each call this run's plugin makes
+   * to Core. Once `signal` aborts the run is stopped and answers `unavailable`.
+   */
+  run(plugin: string, module: string, input: unknown, call: RunCall, signal?: AbortSignal): Promise<RunOutcome>;
+};
+
+/**
+ * Answers one call a run's plugin makes to Core: the run it was made for decides whose it is. Once `late` aborts the
+ * plugin has its answer, so a write not begun by then is not made.
+ */
+export type RunCall = (operation: unknown, input: unknown, late?: AbortSignal) => Promise<OperationResult>;
+
+/** How long a run may take, a member's own or an event's. */
+export const PLUGIN_RUN_TIMEOUT_MS = LIMITS.runMs;
+/** Past a run's timeout, how long its calls are still answered: the runner client's own wait for a silent runner. */
+export const RUN_GRACE_MS = 5_000;
+/** Core calls one run may make; past it every call is denied. */
+export const MAX_CALLS = LIMITS.callsPerRun;
+
+/** A run in this process, from its start until the runner answers: whom its calls act for, and until when. */
+type Run = {
+  readonly member: Did;
+  readonly manifest: Manifest;
+  /** The operations granted when the run began; a grant added later is not in it, one revoked since still refuses. */
+  readonly operations: readonly OperationName[];
+  /** The installation it began under: once that was changed, removed or installed again, every call is refused. */
+  readonly version: string;
+  /** Epoch milliseconds. */
+  readonly expires: number;
+  calls: number;
+  ended: boolean;
+};
+
+/** Runs going at once per member (libs/valkey/plugin-run-slots.ts). Each method throws when the store cannot answer. */
+export type RunSlots = {
+  /** Takes one of the member's MAX_RUNS_PER_MEMBER places for `ttlMs` at most; its lease, or null when all are taken. */
+  take(member: Did, ttlMs: number): Promise<string | null>;
+  /** Frees the place `lease` holds, and no other. */
+  give(member: Did, lease: string): Promise<void>;
+};
+
+/** Running places held in this process alone: for tests, and a Core with no Valkey. */
+export function createLocalSlots(): RunSlots {
+  const running = new Map<Did, Set<string>>();
+  return {
+    take(member) {
+      const mine = running.get(member) ?? new Set();
+      if (mine.size >= MAX_RUNS_PER_MEMBER) return Promise.resolve(null);
+      const lease = crypto.randomUUID();
+      running.set(member, mine.add(lease));
+      return Promise.resolve(lease);
+    },
+    give(member, lease) {
+      const mine = running.get(member);
+      mine?.delete(lease);
+      if (mine?.size === 0) running.delete(member);
+      return Promise.resolve();
+    },
+  };
+}
+
+/**
+ * Whether a plugin's write may still be made, asked once its turn has come and right before it: the permission may have
+ * been taken back and the run may have ended while it waited. Throws when that cannot be read.
+ */
+export type StillAllowed = () => Promise<boolean>;
+
+/** The installation a run began under, for a write that checks it in its own transaction. */
+export type RunPermission = { readonly allowed: StillAllowed; readonly version: string };
+
+/** What Core does for each operation once every check allows; the member is the installation's. */
+export type CoreOperations = {
+  /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
+  readProfile(
+    member: Did,
+    profile: Did,
+  ): Promise<{
+    readonly did: Did;
+    readonly displayName?: string;
+    readonly handle?: string;
+  } | null>;
+  /**
+   * As sh.unset.plugin.notify sends it: under the plugin's `title`, opening its page, unless NOTICES_PER_HOUR were
+   * sent from it in the last hour; `no_inbox` when the member has no account here.
+   */
+  notify(
+    member: Did,
+    plugin: { readonly name: string; readonly title: string },
+    notice: PluginNotice,
+    permission: RunPermission,
+  ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
+  /**
+   * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
+   * Throws when the member's space cannot be reached.
+   */
+  saveBookmark(
+    member: Did,
+    plugin: string,
+    target: { readonly subject: string } | { readonly href: string },
+    allowed: StillAllowed,
+  ): Promise<{ readonly key: string } | "invalid" | "full" | "rate_limited" | "denied">;
+  /** The bookmarks the plugin saved, newest first. Throws when the member's space cannot be reached. */
+  listBookmarks(member: Did, plugin: string): Promise<readonly PluginBookmark[]>;
+  /** Removes one the plugin saved; any other key is `not_found`. Throws when the member's space cannot be reached. */
+  removeBookmark(
+    member: Did,
+    plugin: string,
+    key: string,
+    allowed: StillAllowed,
+  ): Promise<"removed" | "not_found" | "denied">;
+  /** Removes every place in the plugin's page the member keeps. Throws when the member's space cannot be reached. */
+  clearBookmarkPlaces(member: Did, plugin: string): Promise<void>;
+};
+
+/** A bookmark a plugin saved, as sh.unset.plugin.bookmark.list shows it: exactly one of `subject` or `href`. */
+export type PluginBookmark = {
+  readonly key: string;
+  readonly createdAt: string;
+  readonly subject?: string;
+  readonly href?: string;
+};
+
+/** A plugin's notice, as sh.unset.plugin.notify takes it. */
+export type PluginNotice = {
+  readonly text: string;
+  readonly topic?: string | undefined;
+  /** A place in the plugin's page, which opens with it as its location hash. */
+  readonly href?: string | undefined;
+  /** Replaces the member's earlier notice from this plugin with the same key. */
+  readonly dedupeKey?: string | undefined;
+};
+
+/** Notices one plugin may send one member in an hour; past it, notify answers `rate_limited`. */
+export const NOTICES_PER_HOUR = LIMITS.noticesPerHour;
+
+/** What one plugin stored for one member, and which copy of it was read: null when nothing is stored. */
+export type StoredValues = { readonly values: Readonly<Record<string, object>>; readonly version: string | null };
+
+/**
+ * The values one plugin stored for one member (libs/plugin-data): one object, stored and replaced whole. Each throws
+ * when the store cannot answer.
+ */
+export type PluginData = {
+  read(member: Did, plugin: string): Promise<StoredValues>;
+  /**
+   * Stores no values yet where nothing is stored, and answers the version `write` replaces; throws when something is.
+   * One already sent may still arrive after the values were removed.
+   */
+  create(member: Did, plugin: string): Promise<string>;
+  /**
+   * Replaces the copy that was read as `version`; throws when it is no longer the one stored. A write already sent
+   * therefore changes nothing once the values were removed, however late it arrives.
+   */
+  write(member: Did, plugin: string, values: Readonly<Record<string, object>>, version: string): Promise<void>;
+  remove(member: Did, plugin: string): Promise<void>;
+};
+
+/**
+ * Where Core keeps the member's options for a plugin, among the plugin's own values. The storage operations' keys
+ * cannot name it, so only Core writes it and the plugin reads it through sh.unset.plugin.settings.read.
+ */
+const SETTINGS_KEY = "$settings";
+
+/** One plugin's values for one member together, as JSON: past it a write answers `too_large`. */
+export const MAX_DATA_BYTES = LIMITS.storedBytes;
+
+/** Runs `work` for one member's values of one plugin while no other run, in any API process, touches them. */
+export type Serialize = <T>(key: string, work: () => Promise<T>) => Promise<T>;
+
+/** One queue per key in this process: enough with one API process, and for tests. */
+function localQueue(): Serialize {
+  const queues = new Map<string, Promise<unknown>>();
+  return <T>(id: string, work: () => Promise<T>): Promise<T> => {
+    const next = (queues.get(id) ?? Promise.resolve()).then(work, work);
+    // The work's own caller gets its failure; the queue only waits for it to settle.
+    // ast-grep-ignore: no-silent-catch
+    const settled = next.catch(() => {});
+    queues.set(id, settled);
+    void settled.then(() => {
+      if (queues.get(id) === settled) queues.delete(id);
+    });
+    return next;
+  };
+}
+
+/** Reads and writes each member's plugin values one at a time, so two runs' writes never lose one another. */
+function serialized(data: PluginData, serialize: Serialize) {
+  const queued = <T>(member: Did, plugin: string, work: () => Promise<T>): Promise<T> =>
+    serialize(`${member}/${plugin}`, work);
+  return {
+    read: (member: Did, plugin: string, key: string) =>
+      queued(member, plugin, async () => (await data.read(member, plugin)).values[key]),
+    write: (member: Did, plugin: string, key: string, value: object, allowed: StillAllowed) =>
+      queued(member, plugin, async (): Promise<"ok" | "too_large" | "denied"> => {
+        const held = await data.read(member, plugin);
+        const values = { ...held.values, [key]: value };
+        if (new TextEncoder().encode(JSON.stringify(values)).length > MAX_DATA_BYTES) return "too_large";
+        // Asked inside the turn a removal's `clear` also takes, so one of the two always sees the other.
+        if (!(await allowed())) return "denied";
+        const version = held.version ?? (await data.create(member, plugin));
+        // The turn is lost with its connection, and a removal may have finished before the empty object arrived. From
+        // here on a removal deletes that object, and the store then refuses the values.
+        if (held.version === null && !(await allowed())) return "denied";
+        await data.write(member, plugin, values, version);
+        return "ok";
+      }),
+    clear: (member: Did, plugin: string) => queued(member, plugin, () => data.remove(member, plugin)),
+    all: (member: Did, plugin: string) => queued(member, plugin, async () => (await data.read(member, plugin)).values),
+  };
+}
+
+const both = (a: Decision, b: Decision): Decision =>
+  a === "unavailable" || b === "unavailable" ? "unavailable" : a === "allow" && b === "allow" ? "allow" : "deny";
+
+const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
+  ok: false,
+  error: d === "deny" ? "denied" : "unavailable",
+});
+
+/** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
+const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
+  !held?.enabled || held.author !== author || operations.some((operation) => !held.operations.includes(operation));
+
+/** Whether `owner` blocked `viewer`; true when the block cannot be read. */
+export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
+
+/**
+ * Answers each call of a run. Who the plugin acts for comes from the run alone, and the record and the authorizer are
+ * asked again on every call.
+ */
+export const broker =
+  (
+    authorizer: Authorizer,
+    store: Pick<InstallationStore, "get">,
+    core: CoreOperations,
+    data: ReturnType<typeof serialized> | undefined,
+    blockedBy: BlockedBy,
+    mayOpen: PluginPorts["mayOpen"],
+    now: () => number,
+  ) =>
+  async (run: Run, operation: unknown, input: unknown, late?: AbortSignal): Promise<OperationResult> => {
+    const over = () => run.ended || run.expires <= now() || late?.aborted === true;
+    if (over()) return { ok: false, error: "denied" };
+    run.calls += 1;
+    if (run.calls > MAX_CALLS) return { ok: false, error: "denied" };
+    const { member, manifest } = run;
+    if (!isOperation(operation) || !manifest.operations.includes(operation)) return { ok: false, error: "undeclared" };
+    if (!run.operations.includes(operation)) return { ok: false, error: "denied" };
+    const recorded = async (): Promise<Decision> => {
+      const state = await store.get(member, manifest.name);
+      return state?.enabled === true &&
+        state.version === run.version &&
+        consented(state, manifest) &&
+        state.operations.includes(operation)
+        ? "allow"
+        : "deny";
+    };
+    const record = await recorded().catch((): Decision => "unavailable");
+    if (record !== "allow") return refusal(record);
+    const principal = { kind: "member", did: member } as const;
+    // Read last, so a run that ended while the checks were made changes nothing.
+    const projected = async (): Promise<Decision> => {
+      const installation = { kind: "installation", id: `${member}/${manifest.name}` } as const;
+      const decision = await authorizer.may(principal, grantOf(operation), installation);
+      return over() ? "deny" : decision;
+    };
+    const granted = projected();
+    const allowed: StillAllowed = async () => {
+      const decision = both(await recorded(), await projected());
+      if (decision === "unavailable") throw new Error("plugin permission not read");
+      return decision === "allow";
+    };
+    switch (operation) {
+      case "sh.unset.plugin.event.profileChanged":
+        return { ok: false, error: "undeclared" };
+      case "sh.unset.plugin.profile.read": {
+        const params = parseInput(operation, input);
+        const profile = params === null ? null : params.did === undefined ? member : parseDid(params.did);
+        if (profile === null) return { ok: false, error: "invalid" };
+        const reader = profile !== member && (await blockedBy(profile, member)) ? principalOf(null) : principal;
+        const readable = both(
+          profile === member ? "allow" : await mayOpen(profile),
+          await authorizer.may(reader, "read", {
+            kind: "profile",
+            id: profile,
+          }),
+        );
+        const decision = both(await granted, readable);
+        if (decision !== "allow") return refusal(decision);
+        const value = await core.readProfile(member, profile);
+        return value === null ? { ok: false, error: "not_found" } : { ok: true, value };
+      }
+      case "sh.unset.plugin.storage.read": {
+        const params = parseInput(operation, input);
+        if (params === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const value = await data.read(member, manifest.name, params.key).catch(() => null);
+        if (value === null) return { ok: false, error: "unavailable" };
+        return {
+          ok: true,
+          value: value === undefined ? { key: params.key } : { key: params.key, value },
+        };
+      }
+      case "sh.unset.plugin.settings.read": {
+        if (parseInput(operation, input) === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const stored = await data.read(member, manifest.name, SETTINGS_KEY).then(
+          (value) => ({ value }),
+          () => null,
+        );
+        if (stored === null) return { ok: false, error: "unavailable" };
+        return { ok: true, value: { values: settingValues(manifest.settings ?? [], stored.value) } };
+      }
+      case "sh.unset.plugin.storage.write": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        if (data === undefined) return { ok: false, error: "unavailable" };
+        const written = await data
+          .write(member, manifest.name, body.key, body.value as object, allowed)
+          .catch(() => null);
+        if (written === null) return { ok: false, error: "unavailable" };
+        return written === "ok" ? { ok: true, value: undefined } : { ok: false, error: written };
+      }
+      case "sh.unset.plugin.notify": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const from = { name: manifest.name, title: manifest.title };
+        const sent = await core.notify(member, from, body, { allowed, version: run.version }).catch(() => null);
+        if (sent === null) return { ok: false, error: "unavailable" };
+        if (sent === "no_inbox") return { ok: false, error: "not_found" };
+        return sent === "sent" ? { ok: true, value: undefined } : { ok: false, error: sent };
+      }
+      case "sh.unset.plugin.bookmark.add": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const target = body.subject === undefined ? { href: body.href as string } : { subject: body.subject };
+        const saved = await core.saveBookmark(member, manifest.name, target, allowed).catch(() => null);
+        if (saved === null) return { ok: false, error: "unavailable" };
+        if (saved === "invalid") return { ok: false, error: "invalid" };
+        if (saved === "full") return { ok: false, error: "too_large" };
+        if (saved === "rate_limited" || saved === "denied") return { ok: false, error: saved };
+        return { ok: true, value: { key: saved.key } };
+      }
+      case "sh.unset.plugin.bookmark.list": {
+        const params = parseInput(operation, input);
+        if (params === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const all = await core.listBookmarks(member, manifest.name).catch(() => null);
+        if (all === null) return { ok: false, error: "unavailable" };
+        const from = Number(params.cursor ?? "0");
+        const to = from + (params.limit ?? 50);
+        return {
+          ok: true,
+          value: { bookmarks: all.slice(from, to), ...(to < all.length ? { cursor: String(to) } : {}) },
+        };
+      }
+      case "sh.unset.plugin.bookmark.remove": {
+        const body = parseInput(operation, input);
+        if (body === null) return { ok: false, error: "invalid" };
+        const decision = await granted;
+        if (decision !== "allow") return refusal(decision);
+        const removed = await core.removeBookmark(member, manifest.name, body.key, allowed).catch(() => null);
+        if (removed === null) return { ok: false, error: "unavailable" };
+        return removed === "removed" ? { ok: true, value: undefined } : { ok: false, error: removed };
+      }
+    }
+  };
+
+export type PluginPorts = {
+  readonly catalog: PluginCatalog;
+  readonly packages: PackageStore;
+  readonly store: InstallationStore;
+  readonly projection: InstallationProjection;
+  readonly runner: PluginRunner;
+  readonly authorizer: Authorizer;
+  readonly core: CoreOperations;
+  /** A member a profile's owner blocked reads that profile through a plugin as a visitor would. */
+  readonly blockedBy: BlockedBy;
+  /** Whether a profile may be shown to anyone but its owner at all (shared/authz/public-page.ts). */
+  readonly mayOpen: (owner: Did) => Promise<Decision>;
+  /** Where plugins' values are kept; without it, storage calls answer `unavailable`. */
+  readonly data?: PluginData;
+  /** Keeps one member's values of one plugin to one writer at a time; this process's own queue when absent. */
+  readonly serialize?: Serialize;
+  /** Keeps one member's installs and removals of one plugin to one at a time; a removal takes `serialize` inside it. */
+  readonly serializeInstall?: Serialize;
+  /** Shared by every API process when Valkey is configured; this process's own otherwise. */
+  readonly slots?: RunSlots;
+  readonly now?: () => number;
+  /** Where a failure answered as `unavailable` is logged, by its kind only. */
+  readonly log?: { readonly logError: (error: unknown) => void };
+  /** Told when a failed install could not put the earlier record back. */
+  readonly onRollbackFailed?: () => void;
+  /** The author's handle, verified both ways (shared/identity); null when it does not verify or cannot be checked. */
+  readonly handleOf?: (did: string) => Promise<string | null>;
+};
+
+export type { OperationResult, RunOutcome };
+
+export type PluginListing = CatalogEntry & {
+  readonly installation: InstallationState | null;
+  /** The installation's consent was to another author: it runs nothing until the member installs it again. */
+  readonly authorChanged: boolean;
+  readonly authorHandle: string | null;
+};
+type Unknown = { readonly ok: false; readonly reason: "unknown" };
+
+/** Runs one member may have going at once; past it a run answers `unavailable`. */
+export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
+
+/** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
+export function createPlugins(ports: PluginPorts) {
+  const now = ports.now ?? Date.now;
+  const slots = ports.slots ?? createLocalSlots();
+  const serialize = ports.serialize ?? localQueue();
+  const data = ports.data === undefined ? undefined : serialized(ports.data, serialize);
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  const oneChange = <T>(did: Did, name: string, work: () => Promise<T>) => serializeInstall(`${did}/${name}`, work);
+  const answer = broker(ports.authorizer, ports.store, ports.core, data, ports.blockedBy, ports.mayOpen, now);
+  const entry = async (name: string) => (await ports.catalog.list()).find((e) => e.manifest.name === name);
+  const installed = async (did: Did, name: string) => {
+    const found = await entry(name);
+    if (found === undefined) return undefined;
+    const state = await ports.store.get(did, name);
+    return state?.enabled === true && consented(state, found.manifest) ? { ...found, state } : undefined;
+  };
+  const start = async (
+    did: Did,
+    found: CatalogEntry & { readonly state: HeldInstallation },
+    input: unknown,
+    signal?: AbortSignal,
+  ): Promise<RunOutcome> => {
+    const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
+    const place = await slots.take(did, deadline).catch(() => null);
+    if (place === null) return { ok: false, error: "unavailable" };
+    let run: Run | undefined;
+    try {
+      const module = await ports.packages.file(found.backend);
+      if (module === null) return { ok: false, error: "unavailable" };
+      const mine: Run = {
+        member: did,
+        manifest: found.manifest,
+        operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
+        version: found.state.version,
+        expires: now() + deadline,
+        calls: 0,
+        ended: false,
+      };
+      run = mine;
+      const call: RunCall = (operation, sent, late) => answer(mine, operation, sent, late);
+      return await ports.runner.run(found.package, module, input, call, signal);
+    } catch (error) {
+      ports.log?.logError(error);
+      return { ok: false, error: "unavailable" };
+    } finally {
+      // A step a call already sent to another service may still take effect.
+      if (run !== undefined) run.ended = true;
+      // A place the store could not release expires with the run.
+      // ast-grep-ignore: no-silent-catch
+      await slots.give(did, place).catch(() => {});
+    }
+  };
+  return {
+    async list(did: Did): Promise<PluginListing[]> {
+      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
+      const authors = [...new Set(catalog.map((e) => e.manifest.author))];
+      const handles = new Map(
+        await Promise.all(
+          authors.map(async (author) => [author, (await ports.handleOf?.(author).catch(() => null)) ?? null] as const),
+        ),
+      );
+      return catalog.map((e) => {
+        const installation = mine.get(e.manifest.name) ?? null;
+        return {
+          ...e,
+          installation,
+          authorChanged: installation !== null && !consented(installation, e.manifest),
+          authorHandle: handles.get(e.manifest.author) ?? null,
+        };
+      });
+    },
+
+    /**
+     * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
+     * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
+     * gives the plugin more than it holds is decided there too, from the record as it is by then, and refused as
+     * `unconfirmed` when the member did not just confirm, so a removal or revoke that came first stands. The record is
+     * written first, so a failed projection write never grants more than chosen; the earlier record is then put back,
+     * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
+     * for one member run one at a time, so a rollback never undoes another tab's change.
+     */
+    async install(
+      did: Did,
+      name: string,
+      operations: readonly OperationName[],
+      author: string,
+      confirmed: boolean,
+    ): Promise<
+      { ok: true } | Unknown | { ok: false; reason: "not_requested" | "author_changed" | "unconfirmed" | "unavailable" }
+    > {
+      return oneChange(did, name, async () => {
+        const found = await entry(name);
+        if (found === undefined) return { ok: false, reason: "unknown" } as const;
+        if (found.manifest.author !== author) return { ok: false, reason: "author_changed" } as const;
+        const previous = await ports.store.get(did, name);
+        if (!confirmed && widens(previous, operations, author)) return { ok: false, reason: "unconfirmed" } as const;
+        if (!operations.every((op) => found.manifest.operations.includes(op)))
+          return { ok: false, reason: "not_requested" } as const;
+        const state = { enabled: true, operations: [...new Set(operations)], author };
+        await ports.store.save(did, name, state);
+        try {
+          await ports.projection.project(did, name, state);
+          return { ok: true } as const;
+        } catch {
+          try {
+            await (previous === null ? ports.store.remove(did, name) : ports.store.save(did, name, previous));
+            await ports.projection.project(did, name, previous);
+          } catch {
+            ports.onRollbackFailed?.();
+          }
+          return { ok: false, reason: "unavailable" } as const;
+        }
+      });
+    },
+
+    /**
+     * Switches the plugin off, revokes the grants, deletes its stored values and the places in its page among the
+     * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
+     * fails the plugin can do nothing more, whoever decides; it stays installed, and removing again finishes the job.
+     * Throws when the record cannot be read or written.
+     */
+    async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
+      return oneChange(did, name, async () => {
+        const installation = await ports.store.get(did, name);
+        if (installation !== null) await ports.store.save(did, name, { ...installation, enabled: false });
+        try {
+          await ports.projection.project(did, name, null);
+        } catch {
+          return "authorization_unavailable";
+        }
+        if (data !== undefined) {
+          try {
+            await data.clear(did, name);
+          } catch {
+            return "data_unavailable";
+          }
+        }
+        try {
+          await ports.core.clearBookmarkPlaces(did, name);
+        } catch {
+          return "data_unavailable";
+        }
+        await ports.store.remove(did, name);
+        return "removed";
+      });
+    },
+
+    /**
+     * Every plugin the member installed, with what it may do, and what any plugin stored for them, for their data
+     * export. Throws when the store cannot answer.
+     */
+    async held(did: Did): Promise<readonly HeldPlugin[]> {
+      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
+      const names = [...new Set([...mine.keys(), ...catalog.map((e) => e.manifest.name)])].toSorted();
+      const held = await Promise.all(
+        names.map(async (name): Promise<HeldPlugin | null> => {
+          const values = data === undefined ? {} : await data.all(did, name);
+          const installed = mine.get(name) ?? null;
+          return installed === null && Object.keys(values).length === 0 ? null : { name, installed, values };
+        }),
+      );
+      return held.filter((plugin) => plugin !== null);
+    },
+
+    /** Each plugin Core offers, by name, with its title. */
+    async titles(): Promise<ReadonlyMap<string, string>> {
+      return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
+    },
+
+    /** Writes each of the member's installations to the authorizer again, so its tuples match what they chose. */
+    async sync(did: Did): Promise<void> {
+      const mine = await ports.store.list(did);
+      await Promise.all([...mine].map(([name, state]) => ports.projection.project(did, name, state)));
+    },
+
+    /**
+     * Deletes what every plugin stored for the member, as their account is erased. Throws when the store cannot answer;
+     * repeating is harmless.
+     */
+    async forget(did: Did): Promise<void> {
+      if (data === undefined) return;
+      const [catalog, mine] = await Promise.all([ports.catalog.list(), ports.store.list(did)]);
+      const names = new Set([...catalog.map((e) => e.manifest.name), ...mine.keys()]);
+      await Promise.all([...names].map((name) => data.clear(did, name)));
+    },
+
+    /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */
+    async ui(did: Did, name: string): Promise<{ readonly html: string; readonly hash: string } | null> {
+      const found = await installed(did, name);
+      const html = found === undefined ? null : await ports.packages.file(found.ui);
+      return found === undefined || html === null ? null : { html, hash: found.ui };
+    },
+
+    /**
+     * The options the member set for an enabled plugin, each with its value; null when it is not installed and enabled,
+     * `unavailable` when the values cannot be read. A plugin with no settings answers an empty list.
+     */
+    async settings(
+      did: Did,
+      name: string,
+    ): Promise<{ readonly settings: readonly Setting[]; readonly values: SettingValues } | null | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined) return null;
+      const { settings } = found.manifest;
+      if (settings.length === 0) return { settings, values: {} };
+      if (data === undefined) return "unavailable";
+      const stored = await data.read(did, name, SETTINGS_KEY).then(
+        (value) => ({ value }),
+        () => null,
+      );
+      return stored === null ? "unavailable" : { settings, values: settingValues(settings, stored.value) };
+    },
+
+    /** Saves the options the member sent for an enabled plugin, each checked against its setting. */
+    async saveSettings(
+      did: Did,
+      name: string,
+      sent: unknown,
+    ): Promise<"saved" | "not_found" | { readonly refused: string } | "too_large" | "unavailable"> {
+      const found = await installed(did, name);
+      if (found === undefined || found.manifest.settings.length === 0) return "not_found";
+      const parsed = parseSettingValues(found.manifest.settings, sent);
+      if (!parsed.ok) return { refused: parsed.refused };
+      if (data === undefined) return "unavailable";
+      const allowed = async () => (await installed(did, name))?.state.version === found.state.version;
+      const written = await data.write(did, name, SETTINGS_KEY, parsed.values, allowed).catch(() => null);
+      if (written === null) return "unavailable";
+      if (written === "denied") return "not_found";
+      return written === "too_large" ? "too_large" : "saved";
+    },
+
+    /** The plugin's answer, or null when the caller has no enabled installation of it. */
+    async invoke(did: Did, name: string, input: unknown): Promise<RunOutcome | null> {
+      const found = await installed(did, name);
+      return found === undefined ? null : await start(did, found, input);
+    },
+
+    /**
+     * Runs the plugin for an event Core raised for the installation `version` names; null when that is no longer the
+     * member's installation, or it is off or does not hold the event, as read now. Once `signal` aborts the run is stopped and answers `unavailable`.
+     */
+    async runEvent(
+      raised: { readonly did: Did; readonly plugin: string; readonly event: EventName; readonly version: string },
+      input: unknown,
+      signal?: AbortSignal,
+    ): Promise<RunOutcome | null> {
+      const { did, plugin: name, event } = raised;
+      const found = await installed(did, name);
+      if (found === undefined || found.state.version !== raised.version) return null;
+      if (!found.manifest.operations.includes(event) || !found.state.operations.includes(event)) return null;
+      const decision = await ports.authorizer.may({ kind: "member", did }, grantOf(event), {
+        kind: "installation",
+        id: `${did}/${name}`,
+      });
+      if (decision === "deny") return null;
+      if (decision === "unavailable") return { ok: false, error: "unavailable" };
+      return await start(did, found, input, signal);
+    },
+  };
+}
+export type Plugins = ReturnType<typeof createPlugins>;

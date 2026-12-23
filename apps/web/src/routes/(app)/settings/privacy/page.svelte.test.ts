@@ -35,6 +35,20 @@ test("a refused save is the focus target too", () => {
   expect(refused).toHaveAttribute("tabindex", "-1");
 });
 
+test("a choice refused while the page's level cannot be read says so, not that nothing was changed", () => {
+  const props = { data: { ...data, visibility: null, error: "x" }, form: { error: "Not saved." } };
+  const { container } = render(Page, { props: props as unknown as Props });
+  expect(container.querySelector("#result")).toHaveTextContent("Not saved.");
+  expect(screen.queryByText("Who can see your page couldn't be loaded")).not.toBeInTheDocument();
+});
+
+test("a page opened to more people whose cards reach them later says it is saved, and that nothing is left to do", () => {
+  const { container } = draw({ saved: "public", unmoved: 0, finishing: false, late: true });
+  expect(container.querySelector("#result")).toHaveTextContent(
+    "Saved. Cards for followers, friends or close friends may take a little longer to reach them. You don't have to do anything.",
+  );
+});
+
 test("each Save button has its own name", () => {
   const { container } = draw(null);
   const names = [...container.querySelectorAll("button[form]")].map((button) => button.textContent?.trim());

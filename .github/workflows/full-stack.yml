@@ -1,10 +1,12 @@
 name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
-# (deploy/environments/chatbrowser), built from this commit, and the Synapse black-box suites, which ci.yml runs only
+# (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here when
+# dispatched on another branch, which has none), and the Synapse black-box suites, which ci.yml runs only
 # when a change selects chat. Alex chose to run it on every push to staging and nightly, never on
 # a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local ones on the runner, which are
-# never uploaded.
+# never uploaded. The job summary counts each Playwright project's tests, and non-chat-browser says whether the
+# projects other than chat passed. The run still fails when anything does, chat included.
 
 on:
   push:
@@ -25,8 +27,13 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
+      actions: read # find the image runs of this commit
+      packages: read # pull their images
+      attestations: read # and check where they were built
     env:
       UNSET_COMMIT: ${{ github.sha }}
+    outputs:
+      non-chat: ${{ steps.projects.outputs.non-chat }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,12 +51,30 @@ jobs:
       - name: Install Chromium and WebKit for Playwright
         working-directory: apps/web
         run: bunx playwright install --with-deps chromium webkit
-      - name: Build and start the chatbrowser stack
+      - name: Fetch the images published for this commit
+        if: github.ref == 'refs/heads/staging'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          bash .github/scripts/staging-published-images.sh "$GITHUB_SHA" api=unset-chatbrowser-api:dev web=unset-chatbrowser-web:dev \
+            chat-door=unset-chatbrowser-door:dev image-worker=unset-chatbrowser-image-worker:dev \
+            chat-server-policy=unset-chatbrowser-synapse:dev
+          echo "CHATBROWSER_BUILD=0" >> "$GITHUB_ENV"
+      - name: Start the chatbrowser stack
         run: deploy/environments/chatbrowser/up.sh
       - name: Browser suites (chat, no-js, iphone, pixel)
         working-directory: apps/web
-        run: bun run e2e
-      - name: Real-PDS checks (space copy, spaces, PDS contract)
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright.json
+        # dot is Playwright's default in CI; json is what the next step reads.
+        run: bun run e2e --reporter=dot,json
+      - name: Results per browser project
+        id: projects
+        if: ${{ !cancelled() }}
+        run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Real-PDS checks (space copy, spaces, PDS contract, new card race)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
         run: |
@@ -58,7 +83,7 @@ jobs:
             -w /app pds-setup test ./deploy/environments/chatbrowser/space-copy.check.ts
           docker compose -p chatbrowser run --rm -T --entrypoint bun \
             -w /app pds-setup test ./apps/api/src/libs/atproto/spaces.check.ts \
-              ./apps/api/src/libs/atproto/pds-contract.check.ts
+              ./apps/api/src/libs/atproto/pds-contract.check.ts ./apps/api/src/libs/atproto/new-card-race.check.ts
       - name: Service logs on failure
         if: failure()
         working-directory: deploy/environments/chatbrowser
@@ -79,6 +104,24 @@ jobs:
         if: always()
         working-directory: deploy/environments/chatbrowser
         run: docker compose -p chatbrowser down -v
+
+  # The browser projects other than chat as their own result, so a failing chat test does not hide them. No output
+  # (no report, or the job stopped early) fails it.
+  non-chat-browser:
+    needs: full-stack
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Browser projects other than chat passed
+        env:
+          NON_CHAT: ${{ needs.full-stack.outputs.non-chat }}
+        run: |
+          if [ "$NON_CHAT" != success ]; then
+            echo "::error::Browser projects other than chat: ${NON_CHAT:-no result}. See the full-stack job summary."
+            exit 1
+          fi
 
   chat-synapse:
     runs-on: ubuntu-24.04

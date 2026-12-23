@@ -1,12 +1,12 @@
 // A member's plugins: what Core offers, installing one with the grants they choose, removing it, its UI page and
 // running it. Each route acts on the caller's own installations; installing more access also needs a fresh confirmation.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Plugins } from "../../domains/plugins/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { Plugins } from "./broker.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   AuthorChanged,
@@ -117,20 +117,16 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
       async ({ request, session, params, body, status }) => {
         if (plugins === undefined) return status(404, problem(404, "not_found"));
         if (!body.operations.every(isOperation)) return status(400, problem(400, "not_requested"));
-        const listed = (await plugins.list(session.did)).find(({ manifest }) => manifest.name === params.name);
-        if (listed === undefined) return status(404, problem(404, "not_found"));
-        if (listed.manifest.author !== body.author) return status(409, problem(409, "author_changed"));
-        const held = listed.installation;
-        const widens =
-          !held?.enabled ||
-          held.author !== body.author ||
-          body.operations.some((operation) => !held.operations.includes(operation));
-        if (widens) {
+        const { operations, author } = body;
+        const install = (confirmed: boolean) =>
+          plugins.install(session.did, params.name, operations, author, confirmed);
+        let result = await install(false);
+        if (!result.ok && result.reason === "unconfirmed") {
           const gate = await passkeys.gate(request.headers);
           if (gate === "no_session") return status(401, problem(401, "no_session"));
           if (gate !== null) return status(403, problem(403, gate));
+          result = await install(true);
         }
-        const result = await plugins.install(session.did, params.name, body.operations, body.author);
         if (result.ok) return status(204, undefined);
         if (result.reason === "unknown") return status(404, problem(404, "not_found"));
         if (result.reason === "author_changed") return status(409, problem(409, "author_changed"));
@@ -153,8 +149,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
         detail: {
           summary: "Remove a plugin",
           description:
-            "Revokes every grant the installation held, deletes what the plugin stored for the caller, then the " +
-            "installation. On a 503 the plugin stays installed with its grants revoked; removing again finishes. " +
+            "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
+            "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
             "Removing one not installed is harmless.",
           tags: ["plugins"],
         },

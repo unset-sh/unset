@@ -1,10 +1,10 @@
-import type { CardRepo } from "../../domains/page/card-repo.ts";
+import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { createCommunityNotices } from "../../domains/communities/notices.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps } from "../../server/http/test-deps/index.ts";
-import { problemOf } from "../../server/http/test-deps/requests.ts";
+import { type Did, type Handle, type HandleVerdict, parseDid } from "../../shared/identity/index.ts";
+import { createCommunityNotices } from "./notices.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { problemOf } from "../../app-tests/test-deps/requests.ts";
 
 const unusedWrite = async (): Promise<never> => {
   throw new Error("the join form was written");
@@ -419,22 +419,14 @@ describe("a member and their communities", () => {
             allowed
               ? {
                   ok: true,
-                  value: [
-                    {
-                      did: ME,
-                      handle: "me.unset.test",
-                      roles: ["admin", "member"],
-                    },
-                  ],
+                  value: [{ did: ME, roles: ["admin", "member"] }],
                 }
               : { ok: false, failure: "forbidden" },
         }),
       }),
     );
     const listed = await call(app, "GET", "/communities/riders.c.unset.test/members");
-    expect(await listed.json()).toEqual({
-      data: [{ did: ME, handle: "me.unset.test", roles: ["admin", "member"] }],
-    });
+    expect(await listed.json()).toEqual({ data: [{ did: ME, roles: ["admin", "member"] }] });
     allowed = false;
     expect((await call(app, "GET", "/communities/riders.c.unset.test/members")).status).toBe(403);
   });
@@ -537,7 +529,6 @@ describe("a member and their communities", () => {
             member
               ? { ok: true, value: [{ did: ME, createdAt: "2026-12-01T00:00:00.000Z" }] }
               : { ok: false, failure: "forbidden" },
-          members: async () => ({ ok: true, value: [{ did: ME, handle: "me.unset.test", roles: ["member"] }] }),
           standing: async () => ({
             ok: true,
             value: admits
@@ -556,15 +547,75 @@ describe("a member and their communities", () => {
     expect(await (await read()).json()).toEqual({
       data: [
         { kind: "asked", did: OTHER, at: "2026-12-02T00:00:00.000Z", message: "Hello" },
-        { kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" },
+        { kind: "joined", did: ME, at: "2026-12-01T00:00:00.000Z" },
       ],
     });
     admits = false;
     expect(await (await read()).json()).toEqual({
-      data: [{ kind: "joined", did: ME, handle: "me.unset.test", at: "2026-12-01T00:00:00.000Z" }],
+      data: [{ kind: "joined", did: ME, at: "2026-12-01T00:00:00.000Z" }],
     });
     member = false;
     expect((await read()).status).toBe(403);
+  });
+
+  describe("the people in a community", () => {
+    const person = (letter: string) => parseDid(`did:plc:${letter.repeat(24)}`) as Did;
+    const [VERIFIED, LAPSED, LOST, SLOW] = [person("d"), person("e"), person("f"), person("g")];
+    const verdicts = new Map<Did, HandleVerdict>([
+      [VERIFIED, { status: "verified", handle: "dee.unset.test" as Handle }],
+      [LAPSED, { status: "last_known", handle: "eve.unset.test" as Handle }],
+      [LOST, { status: "invalid" }],
+    ]);
+    const everyone = [VERIFIED, LAPSED, LOST, SLOW];
+    const at = "2026-12-01T00:00:00.000Z";
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        // The slow one's name never comes: anyone can put a host that hangs behind theirs.
+        memberHandle: (did) => {
+          const verdict = verdicts.get(did);
+          return verdict === undefined ? new Promise(() => undefined) : Promise.resolve(verdict);
+        },
+        membership: membership({
+          members: async () => ({ ok: true, value: everyone.map((did) => ({ did, roles: ["member"] })) }),
+          joined: async () => ({ ok: true, value: everyone.map((did) => ({ did, createdAt: at })) }),
+          standing: async () => ({
+            ok: true,
+            value: {
+              status: "member",
+              admits: true,
+              tabs: ["public", "members", "admins"],
+              requests: everyone.map((did) => ({ did, createdAt: at })),
+            },
+          }),
+        }),
+      }),
+    );
+    /** Each person as an answer names them: `handle` is checked, `lastHandle` is words only. */
+    const named = [
+      { did: VERIFIED, handle: "dee.unset.test" },
+      { did: LAPSED, lastHandle: "eve.unset.test" },
+      { did: LOST },
+      { did: SLOW },
+    ];
+    const read = async (path: string) => (await call(app, "GET", path)).json();
+
+    test("are all listed, each under the handle that verifies now or by DID", async () => {
+      expect(await read("/communities/riders.c.unset.test/members")).toEqual({
+        data: named.map((each) => ({ ...each, roles: ["member"] })),
+      });
+    });
+
+    test("are named so in the requests waiting and in the activity too", async () => {
+      const standing = (await read("/me/communities/riders.c.unset.test")) as { requests: unknown };
+      expect(standing.requests).toEqual(named.map((each) => ({ ...each, createdAt: at })));
+      const activity = (await read("/communities/riders.c.unset.test/activity")) as { data: { kind: string }[] };
+      for (const kind of ["joined", "asked"])
+        expect(activity.data.filter((entry) => entry.kind === kind).toReversed()).toEqual(
+          named.map((each) => ({ kind, ...each, at })),
+        );
+    });
   });
 
   test("activity says the host is unreachable rather than showing nothing", async () => {
@@ -617,11 +668,11 @@ describe("a member and their communities", () => {
   test("an admin's picture draft becomes the community's avatar; an old draft or a forbidden admin is refused", async () => {
     const DRAFT_ID = "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f";
     const WEBP = new Uint8Array([1, 2, 3]);
-    const set: [Did, Did, Uint8Array | null][] = [];
-    let answer: { ok: true; value: null } | { ok: false; failure: "forbidden" } | { ok: false; code: "image_limit" } = {
-      ok: true,
-      value: null,
-    };
+    const set: [Did, Did, Uint8Array | null, string][] = [];
+    let answer:
+      | { ok: true; value: null }
+      | { ok: false; failure: "forbidden" }
+      | { ok: false; code: "image_limit" | "conflict" } = { ok: true, value: null };
     const app = internalApi(
       testDeps({
         sessions: signedIn,
@@ -630,8 +681,9 @@ describe("a member and their communities", () => {
           draft: async (did, id) => (did === ME && id === DRAFT_ID ? { webp: WEBP, width: 1, height: 1 } : undefined),
         },
         membership: membership({
-          setAvatar: async (member, group, webp) => {
-            set.push([member, group, webp]);
+          avatar: async () => ({ ok: true, value: { cid: "about-1", avatar: "file-1" } }),
+          setAvatar: async (member, group, webp, cid) => {
+            set.push([member, group, webp, cid]);
             return answer;
           },
         }),
@@ -642,9 +694,11 @@ describe("a member and their communities", () => {
         new Request("http://backend/communities/riders.c.unset.test/avatar", {
           method: "PUT",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ draft }),
+          body: JSON.stringify({ draft, cid: "about-1" }),
         }),
       );
+    const read = await app.handle(new Request("http://backend/communities/riders.c.unset.test/avatar"));
+    expect([read.status, await read.json()]).toEqual([200, { cid: "about-1", avatar: "file-1" }]);
     expect((await put(DRAFT_ID)).status).toBe(204);
     const gone = await put("0f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f");
     expect([gone.status, ((await gone.json()) as { code: string }).code]).toEqual([404, "image_draft_missing"]);
@@ -652,16 +706,57 @@ describe("a member and their communities", () => {
     expect((await put(DRAFT_ID)).status).toBe(429);
     answer = { ok: false, failure: "forbidden" };
     expect((await put(DRAFT_ID)).status).toBe(403);
-    const removed = await app.handle(
-      new Request("http://backend/communities/riders.c.unset.test/avatar", { method: "DELETE" }),
-    );
-    expect(removed.status).toBe(403);
+    const remove = (query: string) =>
+      app.handle(new Request(`http://backend/communities/riders.c.unset.test/avatar${query}`, { method: "DELETE" }));
+    expect((await remove("?cid=about-1")).status).toBe(403);
+    answer = { ok: false, code: "conflict" };
+    for (const late of [await put(DRAFT_ID), await remove("?cid=about-1")])
+      expect([late.status, ((await late.json()) as { code: string }).code]).toEqual([409, "conflict"]);
+    // One that names no version changes nothing, whatever the group would answer.
+    answer = { ok: true, value: null };
+    expect((await remove("")).status).toBe(409);
     expect(set).toEqual([
-      [ME, GROUP, WEBP],
-      [ME, GROUP, WEBP],
-      [ME, GROUP, WEBP],
-      [ME, GROUP, null],
+      [ME, GROUP, WEBP, "about-1"],
+      [ME, GROUP, WEBP, "about-1"],
+      [ME, GROUP, WEBP, "about-1"],
+      [ME, GROUP, null, "about-1"],
+      [ME, GROUP, WEBP, "about-1"],
+      [ME, GROUP, null, "about-1"],
     ]);
+  });
+
+  test("avatar changes sent at once take turns, so only the first is made over the version both name", async () => {
+    let stored = "about-1";
+    let turn: Promise<unknown> = Promise.resolve();
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        communities: riders,
+        tabLease: {
+          run: (name, save) => {
+            expect(name).toBe(`${GROUP} about`);
+            const next = turn.then(save);
+            turn = next;
+            return next;
+          },
+          guard: (repo) => repo,
+        },
+        membership: membership({
+          setAvatar: async (_member, _group, _webp, cid) => {
+            if (cid !== stored) return { ok: false, code: "conflict" };
+            await Bun.sleep(1);
+            stored = "about-2";
+            return { ok: true, value: null };
+          },
+        }),
+      }),
+    );
+    const remove = () =>
+      app.handle(
+        new Request("http://backend/communities/riders.c.unset.test/avatar?cid=about-1", { method: "DELETE" }),
+      );
+    const answers = await Promise.all([remove(), remove()]);
+    expect(answers.map(({ status }) => status).sort()).toEqual([204, 409]);
   });
 
   test("an admin changes how people join, as the group; one the host lets write nothing there is forbidden", async () => {

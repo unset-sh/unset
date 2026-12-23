@@ -20,15 +20,15 @@ describe("an XRPC answer held to its output lexicon", () => {
 
   test("fails a body from a method with no output, and a name that is no method", () => {
     expect(() => xrpcOutput("sh.unset.plugin.notify", { sent: true })).toThrow(/has no output/u);
-    expect(() => xrpcOutput("sh.unset.plugin.event.hourly", {})).toThrow(/not an XRPC method/u);
+    expect(() => xrpcOutput("sh.unset.plugin.event.profileChanged", {})).toThrow(/not an XRPC method/u);
     expect(() => xrpcOutput("app.bsky.actor.getProfile", {})).toThrow(/not an XRPC method/u);
   });
 
   test("checks only the successful answers of a call", async () => {
-    const call = lexiconCheckedCall(async (_token: unknown, operation: unknown) =>
+    const call = lexiconCheckedCall(async (operation: unknown) =>
       operation === LIST ? { ok: true as const, value: { bookmarks: 1 } } : { ok: false as const },
     );
-    expect(await call("t", "sh.unset.plugin.notify", {})).toEqual({ ok: false });
-    expect(call("t", LIST, {})).rejects.toThrow(/output lexicon/u);
+    expect(await call("sh.unset.plugin.notify", {})).toEqual({ ok: false });
+    await expect(call(LIST, {})).rejects.toThrow(/output lexicon/u);
   });
 });

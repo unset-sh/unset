@@ -14,6 +14,9 @@ can differ. [The inventory](README.md) lists the remaining available skills.
 | Suspected credentials or secret-detection work                            | [secrets-scan](skills/secrets-scan/SKILL.md); report sanitized locations, never values.                                                                                                                                                                                     | Trivy secret scanning on the selected files; redact matches.                                                                                      |
 | Human documentation                                                       | [org-documentation](../.claude/skills/org-documentation/SKILL.md); maintain it in the owning `docs/`.                                                                                                                                                                       | File/link checks and formatter; no MCP is required for a prose-only edit.                                                                         |
 
+The `openfga` skill applies until N13, wherever a folder guide or specialist names it. After that the permission rules are
+`may()` and each route's declared policy ([what changes, and when](../docs/current-status.md#rules-that-are-changing)).
+
 If a client omits a skill from its native list, read the linked `SKILL.md` directly before the matching
 work. Keep the bodies on demand; do not
 paste the whole skill inventory into always-loaded instructions.

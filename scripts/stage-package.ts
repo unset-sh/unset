@@ -1,6 +1,6 @@
 // Completes a built package for publishing (docs/plugins.md): writes dist/package.json from the package's own, with
 // the exports its publishConfig names, and copies LICENSE and README.md beside it. Run from the package folder after
-// tsc. `bun publish` then runs in dist/, so the workspace keeps exporting sources (Bun 1.4.5's pack ignores
+// tsc. `bun publish` then runs in dist/, so the workspace keeps exporting sources (Bun 1.5.0's pack ignores
 // publishConfig's exports and runs no prepack under bunfig's ignoreScripts). dist/ is outside the workspace, so
 // `bun publish` cannot rewrite workspace:* there: this does, to the sibling's version, as it would.
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";

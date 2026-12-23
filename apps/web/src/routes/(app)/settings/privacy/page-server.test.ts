@@ -50,6 +50,11 @@ describe("a tab opened before another save", () => {
     expect(edits()).toEqual([{ publicFriends: true }, { publicFollows: false }]);
   });
 
+  test("a choice saved with its audience copies late is saved, and says so", async () => {
+    setVisibility.mockResolvedValue({ ok: true, visibility: "public", late: true });
+    expect(await actions.visibility?.(event({ visibility: "public" }))).toMatchObject({ saved: "public", late: true });
+  });
+
   test("content from other sites sends only a changed choice, and never an unknown one", async () => {
     await actions.external?.(event({ externalContent: "always", externalContentWas: "click" }));
     await actions.external?.(event({ externalContent: "never", externalContentWas: "never" }));

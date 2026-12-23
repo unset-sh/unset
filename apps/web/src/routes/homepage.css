@@ -61,24 +61,10 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-3);
+    justify-content: center;
     flex-shrink: 0;
-    font: var(--font-weight-semibold) 1.5rem / 1 var(--font-heading);
-    letter-spacing: -0.04em;
-  }
-
-  .brand-mark {
-    display: block;
-    width: 43px;
-  }
-
-  .brand-mark img {
-    width: 100%;
-    height: auto;
-  }
-
-  .brand-suffix {
-    color: var(--ink-muted);
+    min-width: 44px;
+    min-height: 44px;
   }
 
   .header-note {
@@ -195,19 +181,6 @@
     text-wrap: pretty;
   }
 
-  .signin-guidance {
-    max-width: 48ch;
-    margin-bottom: var(--space-4);
-    font-size: 0.875rem;
-    color: var(--ink-muted);
-  }
-
-  .handle-example {
-    white-space: nowrap;
-    font-family: var(--font-mono);
-    color: var(--ink);
-  }
-
   .hero-actions {
     display: flex;
     align-items: stretch;
@@ -219,23 +192,6 @@
     min-height: var(--space-12);
     flex: 1 1 auto;
     padding-inline: var(--space-6);
-  }
-
-  .visitor-note {
-    margin-top: var(--space-3);
-    color: var(--ink-muted);
-    font-size: 0.875rem;
-  }
-
-  .identity-note {
-    display: flex;
-    align-items: flex-start;
-    gap: var(--space-3);
-    border-top: 1px solid var(--line);
-    margin-top: var(--space-8);
-    padding-top: var(--space-6);
-    color: var(--ink-muted);
-    font: var(--font-weight-normal) 0.8125rem / 1.7 var(--font-sans);
   }
 
   .hero-status {
@@ -382,13 +338,6 @@
       flex-wrap: wrap;
       padding-block: var(--space-3);
     }
-    .brand {
-      font-size: 1.25rem;
-      gap: var(--space-2);
-    }
-    .brand-mark {
-      width: 32px;
-    }
     .site-header nav {
       gap: var(--space-2);
     }
@@ -431,10 +380,6 @@
     .hero-actions {
       flex-direction: column;
       gap: var(--space-3);
-    }
-    .identity-note {
-      margin-top: var(--space-6);
-      padding-top: var(--space-4);
     }
     .hero-status {
       margin-top: auto;
@@ -479,9 +424,6 @@
     .wrap {
       width: calc(100% - 2rem);
     }
-    .brand-mark {
-      display: none;
-    }
     .status-actions {
       width: 100%;
       justify-content: space-between;
@@ -506,23 +448,5 @@
     .motion-control {
       display: none;
     }
-  }
-}
-
-.homepage .mark-light {
-  display: none;
-}
-:root[data-theme="light"] .homepage .mark-dark {
-  display: none;
-}
-:root[data-theme="light"] .homepage .mark-light {
-  display: block;
-}
-@media (prefers-color-scheme: light) {
-  :root[data-theme="system"] .homepage .mark-dark {
-    display: none;
-  }
-  :root[data-theme="system"] .homepage .mark-light {
-    display: block;
   }
 }

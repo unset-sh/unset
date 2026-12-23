@@ -1,9 +1,9 @@
 // The graph routes: the caller's own side, a request to an account with no inbox, and the inbox with names.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
-import { DEFAULT_STYLE } from "../../domains/profile/style.ts";
-import { internalApi } from "../../server/http/internal-api.ts";
-import { testDeps, WEB_ORIGIN } from "../../server/http/test-deps/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
+import { internalApi } from "../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
 
 const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
@@ -30,18 +30,19 @@ describe("graph routes", () => {
     expect(response.status).toBe(409);
   });
 
-  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives it back", async () => {
+  test("a new member past today's allowance is new_member_limit and nothing is asked; a failed ask gives back what it was charged", async () => {
     const asked: string[] = [];
     const refunded: string[] = [];
-    const app = (answer: "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
+    let spentFor: Date | undefined;
+    const app = (answer: "charged" | "ok" | "limited" | "unavailable", ask: "ok" | "failed") =>
       internalApi(
         testDeps({
           sessions: signedIn,
           authorizer: allowed,
           trust: {
             ...testDeps().trust,
-            allow: async (_did, action) => (asked.push(action), answer),
-            refund: async (_did, action) => void refunded.push(action),
+            allow: async (_did, action, at) => (asked.push(action), (spentFor = at), answer),
+            refund: async (_did, action, at) => void refunded.push(at === spentFor ? action : "another moment"),
           },
           graph: {
             ask: async () =>
@@ -53,10 +54,12 @@ describe("graph routes", () => {
     expect([limited.status, ((await limited.json()) as { code: string }).code]).toEqual([429, "new_member_limit"]);
     const unknown = await app("unavailable", "ok").handle(send("PUT", `/users/${OTHER}/follow`));
     expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([503, "trust_unavailable"]);
-    expect((await app("ok", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
-    expect(refunded).toEqual([]);
+    expect((await app("charged", "ok").handle(send("PUT", `/users/${OTHER}/follow`))).status).toBe(200);
+    // Not limited, so not charged: giving one back would undo an earlier action's.
     expect((await app("ok", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
-    expect(asked).toEqual(["friend", "follow", "follow", "friend"]);
+    expect(refunded).toEqual([]);
+    expect((await app("charged", "failed").handle(send("PUT", `/users/${OTHER}/friend`))).status).toBe(503);
+    expect(asked).toEqual(["friend", "follow", "follow", "friend", "friend"]);
     expect(refunded).toEqual(["friend"]);
   });
 
@@ -76,7 +79,7 @@ describe("graph routes", () => {
                   kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
-                { did: ME, kind: "follow", createdAt: "2026-12-01T00:00:00Z" },
+                { did: ME, kind: "friend", createdAt: "2026-12-01T00:00:00Z" },
               ],
               notices: [],
             },
@@ -93,6 +96,75 @@ describe("graph routes", () => {
     expect(body.requests.map((request) => request.newMember)).toEqual([true, undefined]);
   });
 
+  test("only a friend request is answered: a follow needs no answer, so one is refused with nothing done", async () => {
+    const answered: unknown[] = [];
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          answer: async (...args: unknown[]) => {
+            answered.push(args);
+            return { ok: true, value: undefined };
+          },
+        } as never,
+      }),
+    );
+    const answer = (kind: string) =>
+      app.handle(
+        new Request("http://backend/me/inbox/answers", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ did: OTHER, kind, answer: "approved" }),
+        }),
+      );
+    const refused = await answer("follow");
+    expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([422, "invalid_request"]);
+    expect(answered).toEqual([]);
+    expect((await answer("friend")).status).toBe(200);
+    expect(answered).toHaveLength(1);
+  });
+
+  test("the inbox answers one part, and the next for the cursor it gave", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          inbox: async (_me: string, cursor?: string) => ({
+            ok: true,
+            value: { requests: [], notices: [], ...(cursor === undefined ? { cursor: "3kaaa" } : {}) },
+          }),
+        } as never,
+      }),
+    );
+    const part = async (query: string) => app.handle(new Request(`http://backend/me/inbox${query}`));
+    expect(await (await part("")).json()).toEqual({ requests: [], notices: [], cursor: "3kaaa" });
+    expect(await (await part("?cursor=3kaaa")).json()).toEqual({ requests: [], notices: [] });
+    expect((await part(`?cursor=${"x".repeat(513)}`)).status).toBe(422);
+  });
+
+  test("an asker whose own server never answers is listed without a name, not waited for", async () => {
+    const app = internalApi(
+      testDeps({
+        sessions: signedIn,
+        authorizer: allowed,
+        graph: {
+          inbox: async () => ({
+            ok: true,
+            value: { requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }], notices: [] },
+          }),
+        } as never,
+        publicProfiles: { read: () => new Promise(() => undefined) },
+      }),
+    );
+    const response = await app.handle(new Request("http://backend/me/inbox"));
+    expect(await response.json()).toEqual({
+      requests: [{ did: OTHER, kind: "friend", createdAt: "2026-12-02T00:00:00Z" }],
+      notices: [],
+    });
+  }, 8_000);
+
   test("the inbox names each asker from their public profile", async () => {
     const app = internalApi(
       testDeps({
@@ -105,7 +177,7 @@ describe("graph routes", () => {
               requests: [
                 {
                   did: OTHER,
-                  kind: "follow",
+                  kind: "friend",
                   createdAt: "2026-12-02T00:00:00Z",
                 },
               ],
@@ -131,7 +203,7 @@ describe("graph routes", () => {
           did: OTHER,
           handle: "b.test",
           displayName: "Bea",
-          kind: "follow",
+          kind: "friend",
           createdAt: "2026-12-02T00:00:00Z",
         },
       ],
@@ -182,7 +254,10 @@ describe("graph routes", () => {
         sessions: signedIn,
         authorizer: allowed,
         graph: {
-          block: async (_me: Did, other: Did) => (asked.push(`block ${other}`), { ok: true, value: undefined }),
+          block: async (_me: Did, other: Did) => (
+            asked.push(`block ${other}`),
+            { ok: true, value: { waiting: false } }
+          ),
           unblock: async (_me: Did, other: Did) => (asked.push(`unblock ${other}`), { ok: true, value: undefined }),
           mute: async (_me: Did, other: Did, on: boolean) => (
             asked.push(`mute ${on} ${other}`),
@@ -206,9 +281,9 @@ describe("graph routes", () => {
   test("People I choose lists, adds and drops for the caller, and refuses a blocked account or a full list", async () => {
     const calls: unknown[] = [];
     const answer: {
-      current: { ok: true; value: undefined } | { ok: false; failure: string };
+      current: { ok: true; value: { waiting: boolean } } | { ok: false; failure: string };
     } = {
-      current: { ok: true, value: undefined },
+      current: { ok: true, value: { waiting: false } },
     };
     const graph = {
       chosen: async () => ({ ok: true, value: [OTHER] }),

@@ -1,6 +1,6 @@
 // receive.ts: one upload per member and a few per process, claimed before the body is read; the file goes to backend
 // as it came, under a deadline of its own; every refusal is a catalog code as plain text.
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import { MAX_IN_FLIGHT } from "./limits.ts";
 import { createInFlight, receivePicture } from "./receive.ts";
 
@@ -13,16 +13,26 @@ function upload(file: Blob | string = new File([new Uint8Array([0xff, 0xd8, 0xff
   return new Request("https://unset.test/me/images", { method: "POST", body });
 }
 
-/** A request whose body is never read without the test knowing. */
-function watched() {
-  const request = upload();
-  let read = false;
-  const formData = request.formData.bind(request);
-  request.formData = () => {
-    read = true;
-    return formData();
-  };
-  return { request, read: () => read };
+/** A request whose body stops after its first part, and what became of it: read at all, or cancelled. */
+function unfinished() {
+  const seen = { read: false, cancelled: false };
+  const body = new ReadableStream<Uint8Array>(
+    {
+      pull(controller) {
+        if (seen.read) return new Promise<void>(() => {});
+        seen.read = true;
+        controller.enqueue(new TextEncoder().encode('--b\r\ncontent-disposition: form-data; name="picture"'));
+        return undefined;
+      },
+      cancel() {
+        seen.cancelled = true;
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  const headers = { "content-type": "multipart/form-data; boundary=b" };
+  const init = { method: "POST", headers, body, duplex: "half" };
+  return { request: new Request("https://unset.test/me/images", init), seen };
 }
 
 describe("receiving a picture", () => {
@@ -45,6 +55,29 @@ describe("receiving a picture", () => {
     expect(seen[0]?.deadline.aborted).toBe(false);
   });
 
+  test("a member who leaves while backend works ends its call and gives the place back", async () => {
+    const leaving = new AbortController();
+    const inFlight = createInFlight();
+    const started = Promise.withResolvers<AbortSignal>();
+    const answer = receivePicture({
+      request: new Request(upload(), { signal: leaving.signal }),
+      did: "did:plc:a",
+      deadline: deadline(),
+      inFlight,
+      upload: (_picture, signal) => {
+        started.resolve(signal);
+        return new Promise((done) =>
+          signal.addEventListener("abort", () => done({ ok: false, code: "service.unavailable" })),
+        );
+      },
+    });
+    const signal = await started.promise;
+    expect(signal.aborted).toBe(false);
+    leaving.abort();
+    expect((await answer).status).toBe(503);
+    expect(inFlight).toEqual({ members: new Set(), size: 0 });
+  });
+
   test("a second upload from the same member is busy, and its body is never read", async () => {
     const inFlight = createInFlight();
     let finish = (_: { ok: true; draft: typeof DRAFT }) => {};
@@ -61,7 +94,7 @@ describe("receiving a picture", () => {
           started();
         }),
     });
-    const second = watched();
+    const second = unfinished();
     const answer = await receivePicture({
       request: second.request,
       did: "did:plc:a",
@@ -71,7 +104,7 @@ describe("receiving a picture", () => {
     });
     expect(answer.status).toBe(503);
     expect(await answer.text()).toBe("picture.busy\n");
-    expect(second.read()).toBe(false);
+    expect(second.seen.read).toBe(false);
     await going;
     finish({ ok: true, draft: DRAFT });
     expect((await first).status).toBe(201);
@@ -83,7 +116,7 @@ describe("receiving a picture", () => {
     const inFlight = createInFlight();
     for (let i = 0; i < MAX_IN_FLIGHT; i += 1) inFlight.members.add(`did:plc:${i}`);
     inFlight.size = MAX_IN_FLIGHT;
-    const other = watched();
+    const other = unfinished();
     const answer = await receivePicture({
       request: other.request,
       did: "did:plc:other",
@@ -92,40 +125,35 @@ describe("receiving a picture", () => {
       upload: async () => ({ ok: true, draft: DRAFT }),
     });
     expect(await answer.text()).toBe("picture.crowded\n");
-    expect(other.read()).toBe(false);
+    expect(other.seen.read).toBe(false);
   });
 
-  test("a body past its budget is the deadline, and its claim holds until the read settles", async () => {
+  test("bodies that never end are answered at the deadline, then cut off, and their places are free again", async () => {
     const inFlight = createInFlight();
-    const request = upload();
-    let settle = () => {};
-    request.formData = () => new Promise((_, fail) => (settle = () => fail(new TypeError("connection closed"))));
-    const answer = await receivePicture({
-      request,
-      did: "did:plc:a",
-      deadline: deadline(),
-      inFlight,
-      bodyReadMs: 10,
-      upload: async () => ({ ok: true, draft: DRAFT }),
-    });
-    expect(answer.status).toBe(503);
-    expect(await answer.text()).toBe("http.deadline\n");
-    expect(answer.headers.get("connection")).toBe("close");
-    // The body may still be arriving: the member and the place stay taken.
-    expect(inFlight).toEqual({ members: new Set(["did:plc:a"]), size: 1 });
-    const again = watched();
-    const busy = await receivePicture({
-      request: again.request,
-      did: "did:plc:a",
-      deadline: deadline(),
-      inFlight,
-      upload: async () => ({ ok: true, draft: DRAFT }),
-    });
-    expect(await busy.text()).toBe("picture.busy\n");
-    expect(again.read()).toBe(false);
-    settle();
-    await new Promise((done) => setTimeout(done, 0));
-    expect(inFlight).toEqual({ members: new Set(), size: 0 });
+    const slow = Array.from({ length: MAX_IN_FLIGHT }, unfinished);
+    const receive = (request: Request, did: string, bodyReadMs?: number) =>
+      receivePicture({
+        request,
+        did,
+        deadline: deadline(),
+        inFlight,
+        ...(bodyReadMs === undefined ? {} : { bodyReadMs, cutAfterMs: 10 }),
+        upload: async () => ({ ok: true, draft: DRAFT }),
+      });
+    const answers = await Promise.all(slow.map(({ request }, at) => receive(request, `did:plc:${at}`, 10)));
+    for (const answer of answers) {
+      expect(answer.status).toBe(503);
+      expect(await answer.text()).toBe("http.deadline\n");
+      expect(answer.headers.get("connection")).toBe("close");
+    }
+    // Until it is cut off, a body may still be arriving: the member and the place stay taken.
+    expect(inFlight.size).toBe(MAX_IN_FLIGHT);
+    const again = unfinished();
+    expect(await (await receive(again.request, "did:plc:0")).text()).toBe("picture.busy\n");
+    expect(again.seen.read).toBe(false);
+    await vi.waitFor(() => expect(inFlight).toEqual({ members: new Set(), size: 0 }));
+    expect(slow.every(({ seen }) => seen.cancelled)).toBe(true);
+    expect((await receive(upload(), "did:plc:0")).status).toBe(201);
   });
 
   test("no picture, and backend's refusals, are plain-text catalog codes", async () => {

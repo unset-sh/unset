@@ -5,7 +5,9 @@ params:
   doc_kind: reference
 ---
 
-Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves.
+Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves. What it says
+of `src/domains/`, OpenFGA, plugin runs and hourly sweeps describes today
+([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
 
 This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
 source files carry a one-line header and point here for the longer contract.
@@ -33,12 +35,43 @@ content (`save-content.ts`). The route has already required `may(update)` on the
 surface did not change is omitted. The page record is rewritten only when its entries change: a card added or deleted,
 or a named card moved or laid out anew. A missing card is a conflict, not a create.
 
-The save is a compare-and-swap on the repo commit (`@atproto/api` 0.32.7 `applyWrites` `swapCommit`; there is no
+The save is a compare-and-swap on the repo commit (`com.atproto.repo.applyWrites` has a `swapCommit` and no
 per-record swap). The head is read first, then the page and cards, and the commit is refused if anything was written
 to the repo in between. The editor's CIDs are compared against those reads, so a card changed since the editor opened
 it is a conflict, and the page is rewritten from the copy the swap protects, its visibility included. A delete names
 the CID too, as do a place-only entry (orders or lays out a card without its content), a restyle (changes only its
 surface) and a content write.
+
+A new card may name its record key (`key`, a TID, which atproto lets the writer choose: atproto.com/specs/record-key).
+The editor chooses it once per card, so a create sent again after its answer was lost cannot make a second card. A key
+that already holds a card, on the page or not, in the repo or in the personal space, is a conflict: the API cannot tell
+whether that card is this editor's, or was changed since, so it never writes over it. So a create reads its key in the
+store the card would not go to, and the commit's own read covers the other one. When that store gives no answer, the
+card is left unsaved.
+
+There is one exception. A sign-in without the permission for the personal space gets `scope_missing` there, and a create
+for the repo goes on without that look, since otherwise such a member could save nothing. This sign-in can have made no
+card in the space. An earlier one of theirs may have, under the same key: the card is then in both stores, and nothing
+in this save can see it.
+
+The editor reads the page, finds
+its card by the key and saves what is left as an edit on that card's CID. A create without a key gets one from the API.
+
+The PDS answers a create at a taken key with a 500, as it answers its own faults. So when a commit gets no clear answer
+and it made a card under a chosen key, that key is read once more. No card there means the commit, which is all or
+nothing, did not land: its cards are reported as unsaved. Anything else is a conflict, and the editor reads the page.
+
+An entry that writes words, items or pictures says in `audience` whom the editor showed as reading them: the card's own
+level, else the page's. The save compares it with the card's level now, unfinished narrowings included, before anything
+is uploaded or written. When more people would read it, that entry is refused (`audience_widened`) and the others go on.
+The CID cannot do this: it is a hash of the record, so a card moved between the personal space and the repo keeps it. An
+entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
+needs none.
+
+Each store's commit is built on the page that comparison read, so a level another app gives a card in between is a
+conflict. When the save itself moves a card into the space first, it reads both pages again and compares every entry
+again. The page's own level is in the repo's page record, which a commit to the space cannot name: another app may change
+it in the moment before a private card's commit. Those words then stay in the space, for the people that change lets in.
 
 ### Page entry order
 
@@ -78,13 +111,200 @@ app's nested metadata survives an edit; an entry the save removes or re-addresse
 A card is stored where its level puts it, against the page's own level (`visibility.ts` `cardVisibility`): a public
 card in the member's repo, any other in their personal space. A change within one store rewrites only the card's page
 entry. A change across stores writes the card and its entry in the new store first, then deletes them from the old
-one, so a failure part way leaves the card in both places, never in neither. The next change of its level keeps the
-copy where that level puts it and deletes the other.
+one, so a failure part way leaves the card in both places, never in neither.
+
+#### Changes to fewer people
+
+Making a card or a page less open takes several writes, in stores that share no transaction. If one fails, a reader of
+the store it missed would still find the card open. So the change is recorded in `app.page_narrowing` before anything
+else (`narrowing.ts`, [decision 0023](../../../docs/decisions/0023-a-pending-change-only-removes-access.md)). While it is
+there, every read by someone else takes the stricter of the recorded level and what the records say: a card with an
+unfinished change leaves the page before its content is read, and its picture goes with it.
+
+This diagram follows one public card that its owner makes visible to themselves only. Arrows are calls at run time.
+
+```mermaid
+sequenceDiagram
+    actor M as Member
+    participant A as API
+    participant P as Postgres
+    participant S as Member's spaces
+    participant R as Public repo
+    participant W as Page job
+    M->>A: Show this card to me only
+    A->>P: Take the page's lease, record the change (moving)
+    Note over A,P: From here nobody else is shown the card
+    A->>S: Withdraw the audiences' copies
+    A->>S: Write the private card and its page entry
+    A->>R: Delete the public card, its page entry and its pictures
+    A->>S: Check the private card is there, or write it again
+    A->>S: Publish what each audience may still see
+    alt every write landed
+        A->>P: Mark the change settling
+        A-->>M: 200
+    else a write failed or its answer was lost
+        A->>P: Queue the page
+        A-->>M: 200, unfinished: moving
+        W->>P: Take the lease, read the change
+        W->>S: Repeat what is missing
+        W->>R: Delete the public card if it still matches
+        W->>P: Mark the change settling
+    end
+    W->>R: Look for the card once more
+    W->>P: Mark it finished, with the repo's revision
+```
+
+The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
+It moves through these states:
+
+| State      | Meaning                                                             | Ends when                                               |
+| ---------- | ------------------------------------------------------------------- | ------------------------------------------------------- |
+| `moving`   | Writes are left at the PDS or in an audience's space                | The page job, or the member asking again, finishes them |
+| `settling` | Every write landed; the public repo is still to be seen without it  | The job has looked                                      |
+| `conflict` | The copies differ, it was opened elsewhere, or a deletion failed    | The member chooses a version or a level, or deletes it  |
+| `finished` | Index versions up to one repo revision stay hidden; later ones show | The card is opened to everyone again here               |
+
+For example, a member hides a card and the PDS stops answering before the public copy is deleted. The member gets
+`unfinished: "moving"` and sees the card as private. A visitor's next page has no such card, though the public repo
+still holds it. The page job tries again after 30 seconds, then waits longer each time, up to about an hour, and does not
+give up.
+
+A second example: the PDS is away when a member with a public page chooses their followers. The page cannot be read, so
+`changeUnread` (`narrowing.ts`) compares the choice with what others are shown now, by the index and the changes on
+record (`libs/atproto/public-profile.ts` `shownLevel`):
+
+| The choice, against what others are shown | Recorded | The member gets                    | Others                                       |
+| ----------------------------------------- | -------- | ---------------------------------- | -------------------------------------------- |
+| As many people or fewer                   | yes      | 200, `unfinished: "moving"`        | held to it at once; the page job writes it   |
+| More people, or `public`                  | no       | 503, not saved                     | as before; a stricter change on record stays |
+| Cannot be told                            | yes      | 503, not saved: choose again later | held to it at once, or to a stricter page    |
+
+The last row happens when nobody can say what the page holds, for example when the index never had it. The record can
+only close the page, so it is kept, and the page job ends with the stricter of the two. A later choice of more people,
+made once the PDS answers, replaces it as any other. A card's own level follows the same table
+(`card-visibility.ts` `recordUnread`).
+
+- A failure never puts the wider level back. The member's next choice does, once it has finished.
+- The copy left behind is deleted only while moving it again would make exactly the private copy
+  (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
+- `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
+  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`).
+- Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
+  close friends could not be published. They are [owed](#copies-the-audiences-are-owed) by then, so the page job
+  publishes them and nobody has to save again.
+- Taking someone off the close friends list is not such a change. The list is on the member's PDS and nowhere else, so
+  it fails while that PDS is away. The person can read nothing kept there meanwhile, and stays on the list until the
+  member removes them again.
+- A finished change keeps the public repo's revision (`rev`), not a CID. The index stores the revision of each record,
+  so an old event delivered again stays hidden whichever version it carries, and content published later shows.
+- A change is finished only when the repo answers that it has no record under that card's own key. A record that breaks
+  the lexicon, or that the page no longer names, still counts: it moves with its page, or the change becomes a
+  `conflict`. One that cannot be read leaves the change `settling` for the next turn.
+- Deleting a card is recorded before anything is asked of the PDS (`own-documents.ts` `holdDeletes`), with the version the
+  member deleted. Nobody else sees the card from then on. How it ends:
+
+  | What the PDS did                                | The row                     | What happens next                                           |
+  | ----------------------------------------------- | --------------------------- | ----------------------------------------------------------- |
+  | Deleted it                                      | `settling`, then `finished` | Nothing                                                     |
+  | Was away, or the sign-in had ended              | `moving`                    | The page job deletes it, also right after the next sign-in  |
+  | Gave no answer, or one that proves nothing      | `moving`                    | The page job looks, and deletes it once if it is there      |
+  | Refused: a broken request, a missing permission | `conflict`                  | The member deletes it again or shows it again               |
+  | Refused, as the page had changed                | as before the deletion      | The save is a conflict, and the editor reads the page again |
+
+  The job (`card-visibility.ts` `finishDelete`) asks the member instead when the card is no longer that version, or
+  when its own try got no answer and the card is still there. The save's answer lists such deletions in `undeleted`, with
+  `again` while the job goes on, and `GET /me/page/documents` marks the card `deleting`. Words in the same save stay in
+  the editor until a try succeeds. An edited card shows its old words until the index hears of it.
+
+- A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
+  change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people
+  for that card: the member is asked then (`conflict`), as another app may have chosen that since.
+- If Postgres cannot say what is unfinished, everyone but the member gets 503.
+- A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
+  answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is
+  gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
+  answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
+  the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
+  version, which stays ([what a member ended](libs.md#what-a-member-ended)).
+- Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
+  meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
+- What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
+  it, held to an unfinished change. A card that is not public any more but has not moved yet is moved before its new
+  content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
+  (`own-documents.ts` `saveOwnedPages`). A sign-in without the permission for personal spaces is one such case: the
+  member is asked to sign in again.
+- That choice and the write belong to one revision of the repo. The save names the head read before the page it was
+  judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
+  reload.
+
+One process at a time changes a member's page, under a lease in Postgres (`page-lease.ts`,
+[decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A write outside a lease is refused. Each write
+asks first whether the lease is still held, and each request that writes asks again as it leaves, after any token renewal
+and when it is sent a second time (`write-check.ts`). A page that stays busy for five seconds answers 503 `busy` with
+`Retry-After`. A public write also names the repo head it was built from, and every move changes that head, so
+the public repo refuses a write from a process that lost the lease. A space has no such check. So each batch to the
+personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
+makes the next (`libs/atproto/pds/space-fence.ts`,
+[decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)).
+A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
+Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
+built on.
+
+A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
+`pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
+anything, and a turn that can write the fence waits until nobody holds it (`libs/postgres/page-turns.ts`). Every other
+batch goes with the fence or not at all. An API image from before the fence takes neither. After taking the
+public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
+publish to an audience starts with an empty page, so that taking copies away always meets something to end
+(`modules/page/audience-copies.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
+shows there.
+
+These rules cover what unset shows. The member's own PDS answers anyone directly until the public copy is deleted, and
+another app may keep what it has already read.
+
+The behaviour is tested by interrupting each step in
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
+cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
+`bun run duplicates:count --all` in `apps/api`.
+
+#### Copies the audiences are owed
+
+A save writes the member's page first and the audiences' copies after it, in other spaces, so it can end between the
+two. `app.page_unpublished` therefore says that a publication is owed from before the first of these writes until one
+publication has finished (`modules/page/copies.ts`). If it cannot be recorded, nothing is saved.
+
+For example, a member changes the words of a card for friends, and the API is stopped before it reaches the friends'
+space. The member's own page has the new words and their friends still see the old ones. The page job finds the row
+within about a minute and publishes the page as it stands now. The member does nothing.
+
+#### Pictures of a moved card
+
+When another app deletes the page record, the cards of a page that was closed are still in the personal space and its
+audiences' spaces. Until a page record names its level they are the owner's alone: nobody else is shown one, a "Preview
+as" shows none, the audiences' copies are taken back, and none is moved to the repo. Without a record nobody else sees
+the page at all; a new record with no level is a public page with only the cards in the repo.
+
+A member's first save can leave a page with no level too. Its level is written out as public just before its first
+card moves to the personal space, so that card reaches the people it is for. This is not done while the space already
+holds cards, as they can be a closed page's: those wait, visible to their owner, until the owner chooses a level. Home
+asks a member whose page names none to do so.
 
 A card's pictures go with it: each library image record it names gets a record of the same file in the new store,
 written in the same commit as the card, and the card names that one. Leaving the repo, a picture no other public card
 names leaves it too, so a picture is public on the network exactly while a public card shows it; the space keeps its
 copy for the member's pictures page.
+
+A card names each picture by address and version (CID), and another app can replace the record at that address. A private
+picture is copied into the repo only as the version the card names. If it was replaced, nothing is published: a member
+who opened the card gets `conflict`, and a card that was to follow its opened page waits for the member, shown to nobody
+else. A public picture that was replaced moves to the space as it is, since everyone could see it already and it must not
+keep a card from being closed. The audiences' spaces get no picture copies: their cards name the private record, which is
+served only at the version named.
+
+Unset serves a picture only to its owner, or with a card that shows it and that the caller is shown (`modules/image`),
+wherever the picture is kept. One left in the repo by a failed delete, or by a record no page lists, is not served to
+anyone else. This costs one read of the owner's page per picture.
 
 ### The pictures page
 
@@ -94,34 +314,80 @@ private picture is copied into the repo when a public card uses it. A new pictur
 private until a card uses it. Deleting one removes it from every card first, then deletes its records. The lexicon
 already says a reader shows nothing for a reference to a deleted image, so this only keeps the cards tidy. A markdown
 card loses the picture's `![...](at://...)` from its text too; a text that still names the picture some other way is
-refused rather than left pointing at nothing.
+left as it is, and so is the picture (`card_kept`).
+
+The deletion is recorded in `app.page_narrowing` before the PDS is asked, as a card's is (`picture-deletion.ts`). The
+row's key is the picture's file; it holds the keys of the library records with that file, which the caller sends
+(`records`) because the PDS that knows them may be away. `withoutPicturesIn` takes those records out of each card before
+anyone else is shown it, from every store, and the picture's own route follows the cards. How it ends:
+
+| What happened                                                 | The row    | What happens next                                                 |
+| ------------------------------------------------------------- | ---------- | ----------------------------------------------------------------- |
+| Deleted                                                       | `finished` | Nothing; older versions of the cards stay without it              |
+| The PDS was away, the sign-in had ended, or a card changed    | `moving`   | The page job deletes it                                           |
+| The answer said nothing                                       | `moving`   | The job deletes it if it is there, once; then the member is asked |
+| Refused, or a card's text names it in a form not removed here | `conflict` | The member deletes it again or shows it again                     |
+
+`DELETE /me/pictures/:file` answers 202 with `again` while the page job goes on, `GET /me/pictures` marks the picture
+`deleting`, and `POST /me/pictures/:file/keep` shows it again. A card moved meanwhile gets new records for its pictures;
+their keys join the row before they are written (`card-visibility.ts` `noteCopies`).
+
+A finished row keeps each key with the public repo's revision from just before the deletion (`key@rev`). The index can
+still hold cards from then or earlier, which are shown without the picture. A later card with the same key means another
+picture, and shows it. If another app put a picture under the key before the deletion was over, the row also keeps the
+CID of that record (`key@rev@cid`): the index does not say how far it is in a repo, so a card from then or earlier shows
+the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
+same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
+by the time it was read (`modules/image` `memberAvatar`).
 
 ## Pictures and uploads
 
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side.
+by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
+([Limits](libs.md#limits)).
+
+Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
+out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
 
 The device strips a picture's metadata before sending it (`@unset-sh/picture-metadata`). The same strip runs again in
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
+
+A picture is up to 30 MB and stays in memory until it is converted, so one API process limits them twice
+(`shared/http/upload-places.ts`). It holds six at most, still arriving or whole, and checks and converts two at a time.
+A member has one picture under way at a time. That, their session and a new member's allowance for the day are asked
+before any of the picture is read; an upload that never became a picture gives its allowance back. A slow picture
+therefore holds memory and keeps nobody from being converted. A picture taken from the member's own library is small, so
+it needs no place in memory, but it takes the member's one place and a place to be converted like any other. An upload waits up to 4 seconds for each of its two
+places and then gets `busy`. A picture has 20 seconds to arrive; past them the read ends with `invalid_request`. Both
+places are given back once the request is over, however it ended, and a caller who leaves is out of both lines at once.
 
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone
 configured, the only check is `skipCheckForTestAccounts`, mounted only on the closed list of web origins whose
 accounts are all test accounts; that list does not grow by configuration.
 
+A picture read back from a PDS passes the same check before anyone but its owner is given it, whether it is in the repo
+or in the personal space, since another client can put one in either (`modules/image/served.ts`). The owner always
+gets their own private pictures, to see, move or remove them. Ozone cannot label a record in a space, so for those the
+labels that count are the account's and those of a public copy under the same key.
+
+An avatar another app wrote as PNG or JPEG is converted once and the WebP kept in the API's memory, 32 MiB in all
+(`libs/image-worker/kept.ts`), so readers do not take the worker's places from uploads. Every read still asks for the
+profile, the file and the check, so a removed or blocked avatar is gone at once.
+
 ### The known-abuse screen
 
-The last step before a draft is kept is the screen (`domains/image/safety.ts`), so drafts, private pictures and public
+The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
 ones are all covered. The worker answers the PDQ hash of the very WebP it wrote, and the API matches it in memory
 against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match,
 and a hash of quality under 50 matches nothing. No picture or hash leaves unset for this check. A picture reused from
 the library is screened the same way; the worker only hashes it, and the stored file is kept as it is.
 
 On a match nothing is kept or published, and the member sees `refused`, the same answer as any other refusal. The API
-seals an evidence package (`domains/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
+seals an evidence package (`modules/image/evidence.ts`): the picture, the DID and the handle, the upload time, the
 address and the browser and system name that web passed on with the upload, and the match. It holds nothing else:
 nothing is collected after a match that unset did not already have. The package is sealed to `EVIDENCE_PUBLIC_KEY`
 with a `b1` box (`packages/seal`), whose private key Alex keeps offline, and a plaintext manifest holds the SHA-256 of
@@ -143,7 +409,7 @@ holds.
 ## Text safety
 
 Every card a save writes, on a member's page, in their personal space or on a community tab, passes the automatic text
-checks (`domains/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
+checks (`shared/text-safety`) on unset's own servers; no words are sent anywhere else. The checks read every string a
 record holds except types, links to records and blobs, CIDs and dates, and the web addresses in it, alone or inside
 words, with or without `http(s)://`.
 
@@ -160,7 +426,7 @@ words, with or without `http(s)://`.
   Tracking parameters are not removed from addresses: address matching is exact by design. Once a card is saved, a
   listed term or a classifier label scored at or above the threshold sends it to review in Ozone as unset itself,
   through the automatic reports of
-  `domains/moderation` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
+  `shared/reports` (marked automated). A list hit reports as child sexual abuse material, a child-safety label as
   child safety, anything else as other. Nothing is removed automatically; moderators decide. A record in a repo is reported by its strong ref. Ozone cannot name a space record, so one in a space is
   reported by its author's account and where it is, without its words.
 - The checks after a save run in the background, so a classifier that is down never holds a save; it is logged
@@ -176,21 +442,25 @@ sequence-classification model served by Text Embeddings Inference inside the sta
 ## Plugins
 
 A plugin is a package of one name and exact version, its UI and backend stored by hash, that Core runs for one
-member's installation of it. Each run gets a run token from Core (`RunGrant`): who the plugin acts for, which package,
-the operations granted when the run began, its call budget and the run's deadline. The runner presents it as the
-bearer credential of each call it makes to Core over HTTPS (`server/plugin-calls.ts`); plugin code never holds it, nor
-any session.
+member's installation of it. Core keeps what each run stands for (`Run`): who the plugin acts for, the operations
+granted when the run began, its call budget and its deadline. The API process that started a run holds it, and answers
+the calls that arrive on that run's WebSocket (`libs/plugin-sandbox`). The runner and the plugin are given no token or
+session.
 
-The plugin reaches Core only through `call`, which answers an operation only for a live token that names it, after
+The plugin reaches Core only through its run, which answers an operation only while the run lasts and was granted it, after
 three more checks: the installation record (the authority) is enabled and holds the operation; OpenFGA's projection of
-it agrees; and the member may do it on the resource. Installing writes the record first, so until the projection
-agrees every call is refused. When the projection write fails, the earlier record (or none) is put back and its
+it agrees; and the member may do it on the resource. A write that waited its turn is checked again right before it is
+made, in the turn a removal's delete also takes; a notice is checked again right before it is delivered. A member with an erasure on record (`app.erasure_pending`) has no
+installation to these checks, so runs stop calling Core as soon as it begins. A run holds one of the member's places as
+a lease of its own on Valkey, which expires with the longest run. Installing writes the record first, so until the projection
+agrees every call is refused (unless Postgres decides, as it does by default: then the record is all there is to agree). When the projection write fails, the earlier record (or none) is put back and its
 tuples written again, so the sign-in sync never makes a failed install live. Installs and removals of one plugin for
 one member run one at a time, so that rollback never undoes another tab's change. That lock comes from its own pool,
 apart from the plugin-data locks a removal takes inside it. If the record cannot be put back
 either, `plugin.install_rollback_failed` is logged and the new record stays: the next sign-in sync makes it live,
-although the member was told it failed. Removing revokes the grants, deletes the plugin's stored values, then the
-record; a step that fails leaves the plugin installed so removing again finishes the job.
+although the member was told it failed. Removing switches the plugin off in the
+record, revokes the grants, deletes the plugin's stored values, then the record; a step that fails leaves the plugin
+installed but off, whoever decides, and removing again finishes the job.
 
 ## Chat accounts and the door
 
@@ -222,7 +492,7 @@ as members signed in through it, and only while that unset.sh session lasts. Com
 
 ## New member limits
 
-A new account earns trust (`src/domains/trust/trust.ts`). For seven days after a member first signed in to unset.sh
+A new account earns trust (`src/shared/trust.ts`). For seven days after a member first signed in to unset.sh
 (their Better Auth user's creation) they are limited: 20 follows, 10 friend requests and 20 picture uploads a UTC day,
 no new conversation with someone who neither follows them nor is their friend, and no founding a community. Unset's own
 accounts may still found one. The rules live in the API, so web, chat and a future mobile app refuse the same things:
@@ -243,9 +513,12 @@ over ten minutes old.
 
 Only the resulting standing is stored (`app.member_trust`): `limited`, `held`, `restricted` or `lifted`, when the
 seven days end and when the ways were last looked at. The ways themselves are never stored. Today's use of each
-allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); without Valkey one
-API process counts alone. A spend that then fails for the server's reasons (a PDS or the image worker down) is given
-back; a picture the check refused is not.
+allowance is a counter in Valkey that expires after two days (`libs/valkey/daily-counts.ts`); with no queue Valkey, which
+only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
+([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
+charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
+worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the
 limits and the page way stops counting, but the other three ways still do, so one report alone cannot keep someone
@@ -264,6 +537,11 @@ stays on their sign-in server. Its records, the private space on their PDS inclu
 asks for `DELETE /me/account?records=delete`: then every record unset.sh wrote on their PDS is deleted first, while the
 grant still allows it, and if that does not finish nothing on unset.sh is deleted.
 
+Each collection is emptied from its first page until nothing is listed, so no way of paging hides a record and those
+written meanwhile go too. A server that still lists what it deleted fails the try. One try takes at most 60 seconds and
+the next has less to do. The inboxes of the people on the member's lists count as cleared for an hour, in the API
+process's memory, so a long list of followers is not read again from its start.
+
 A member who has a way to confirm must use it to delete. One who can no longer use it asks instead
 (`POST /me/account/deletion-request`, from a session signed in within ten minutes). The request is one verification row,
 `account-delete-request:<userId>`, holding when it was made. It can be used by `DELETE /me/account` from a session
@@ -281,13 +559,16 @@ start. The order keeps that retry open as long as possible: chat, what plugins s
 which leave the session and its permission in place; then the AT Protocol grant, whose token set takes every session of
 the member with it (migration 0006); the authorization facts last. Better Auth deletes the user, accounts and passkeys
 after this returns (`libs/auth/user-erasure.ts`, run from `better-auth.ts` `beforeDelete`). The rows step also
-deletes other members' follow and friend notifications that name the member by DID or handle, and records the DID in
-`app.erased_member`; once every step is done, this process drops its cached DID document and handle verdict (others
-expire theirs within `DID_DOC_CACHE_TTL_S` and `HANDLE_VERIFY_TTL_S`). Chat deletes every key backup version before the
+deletes other members' follow and friend notifications about the member, whatever handle they had then, and records the DID in
+`app.erased_member`. A follow, friend, community or plugin notification written at that moment lands before the deletion or not at all: both
+take the member's `LockNamespace.memberRows` in their transaction. Once every step is done, this process drops its cached DID document and handle (others
+stop using theirs within `IDENTITY_CACHE_TTL_S`, and drop them within the hour). Chat deletes every key backup version before the
 Matrix user is deactivated, since the deactivation ends the sign-in that needs.
 
 Every erasure is recorded in `app.erasure_pending` before its first step, so one that stops anywhere finishes without
-the member: an hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
+the member. From then on nobody else sees them, even while a later step fails and waits: their page, pictures and plugins
+answer others as if they were gone, and people search and the index leave them out. They keep what they need to finish
+the deletion, or to sign in and stay. Page and graph work begins no write for them. An hourly retry (`createErasureRetry`, 60 s per run) takes up to 20 due DIDs, longest waiting first, finds
 each one's Better Auth user older than the erasure, runs the whole erasure again and deletes the user, whose foreign keys
 take its sessions, accounts, passkeys, two-factor rows and agent tokens and consents. A DID becomes due 15 minutes after
 its erasure began; a failed try waits an hour, doubling to a day. Once the user is gone the row is deleted, so finished
@@ -304,20 +585,27 @@ erasure lock, so it never races a retry that rechecks and erases an abandoned si
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A deletion that began under a minute ago may still be running in its request (20 seconds at most), so a
-sign-in on the old user leaves both rows: a member who signs in within that minute of a deletion that then stalls is
-still erased by the retry about 15 minutes later. A sign-up after the old user is gone forgets the erasure at once.
-Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
-until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so the retry stops before its next step and leaves the user for the next try. The retry rechecks
+leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
+(`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
+account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
+its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
+sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
+later. A sign-up after the old user is gone forgets the erasure at once.
+Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
+a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
+process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
+one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
+turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
+only while that erasure is on record, which a sign-in ends, and only once no community grant is left: one stored after
+the grants were revoked stops the try, and the next one revokes it (`member-rows.ts`). The erasure stops without the turn
+after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
 `app.erased_member`. A failed try is logged with its step and attempt number.
 
 ## Data export
 
-`GET /me/export` (`domains/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
+`GET /me/export` (`modules/account/export.ts`) answers everything unset.sh keeps about the caller, for a session signed
 in within the day: the account and its agreements, sign-ins with their addresses, passkeys, the agents they allowed
 (Better Auth's `oauthConsent`: client, scopes and times), notifications, Search and AI choices, new member limits, the
 chat account, community grants and plugin data. It also reads, with the member's own grant, their records in each of
@@ -326,7 +614,7 @@ marked `available: false` rather than failing the export. The chat server is ask
 many rooms they are in; their messages are encrypted on their devices and are only listed as held.
 
 `sections` labels each part with its source (unset, your PDS, chat server) and how long it is kept, from one table
-(`domains/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
+(`modules/account/held.ts`) whose unset rows must quote the privacy notice's "How long we keep it" (`held.test.ts`).
 Secrets stay out: session tokens, the authenticator secret and backup codes, sealed grants and keys, the chat key copy.
 So do sealed picture-safety evidence and the public records in the member's repo, which their PDS's own copy holds.
 
@@ -335,27 +623,32 @@ So do sealed picture-safety evidence and the public records in the member's repo
 Every store that holds something about a member, and what happens to it. Retention matches the privacy notice's "How
 long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set by the backups work (P05).
 
-| Store                                                                       | Export (`GET /me/export`)                                        | Erase (account deletion)                                               | Expiry                                                                                                            | Backup        |
-| --------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------- |
-| `auth.user`, `account`, `passkey`, `twoFactor`                              | Account, agreements, security email, passkeys (secrets left out) | User deleted; foreign keys cascade                                     | Abandoned sign-up (no terms, no sign-in for 30 days, created from 2026-12-15) queued hourly for the erasure retry | Set by P05    |
-| `auth.session`                                                              | Sign-ins and their addresses                                     | Cascaded with the user                                                 | Until sign-out or 7 days without use; address 30 days at most                                                     | Set by P05    |
-| `auth.oauthConsent`, `oauthAccessToken`, `oauthRefreshToken`, `oauthClient` | Agent consents (tokens left out)                                 | Cascaded with the user                                                 | Tokens expire; consents until revoked                                                                             | Set by P05    |
-| `auth.verification`                                                         | Not exported (codes and step-ups)                                | Member's keys deleted (`forgetVerifications`)                          | Email codes 10 minutes; others by their `expiresAt`                                                               | Set by P05    |
-| `app.oauth_session`                                                         | Not exported (sealed grant)                                      | Grant ended                                                            | Ends with the last session                                                                                        | Set by P05    |
-| `app.notification*`                                                         | Notifications                                                    | Deleted, and others' follow and friend notifications naming the member | 30 days                                                                                                           | Set by P05    |
-| `app.discoverability`                                                       | Search and AI choices                                            | Deleted                                                                | Until turned off                                                                                                  | Set by P05    |
-| `app.member_trust`                                                          | New member limits                                                | Deleted                                                                | Until deletion                                                                                                    | Set by P05    |
-| `app.chat_account`                                                          | Chat                                                             | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
-| `app.group_grant`                                                           | Communities                                                      | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
-| `app.plugin_installation` and plugin data                                   | Plugins                                                          | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
-| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                       | Deleted                                                                | Cleared when the work runs                                                                                        | Set by P05    |
-| `app.erasure_pending`                                                       | Not exported                                                     | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
-| `app.erased_member`                                                         | Not exported                                                     | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
-| `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                         | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
-| `door.*` (chat door)                                                        | Not exported                                                     | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
-| Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted     | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |
-| OpenFGA facts                                                               | Not exported (derived)                                           | `forgetMember`                                                         | Until deletion                                                                                                    | Set by P05    |
-| Valkey (rate limits, daily counts, picture drafts, plugin queue)            | Not exported                                                     | Expire on their own                                                    | A day, two days or less                                                                                           | Not backed up |
-| Member's PDS (repo and spaces)                                              | Their own space records; the repo is the PDS's own copy          | Not deleted: the member's                                              | Theirs to keep                                                                                                    | Theirs        |
-| `evidence.package`                                                          | Not exported (sealed, by decision)                               | Outside deletion, by decision                                          | 21 days after police notification, or on dismissal; a warning after 7 days unreviewed                             | Set by P05    |
-| Container logs (journald)                                                   | Not exported (no IP or account identifier)                       | Not applicable                                                         | 30 days (`MaxRetentionSec`)                                                                                       | Not backed up |
+| Store                                                                       | Export (`GET /me/export`)                                                            | Erase (account deletion)                                               | Expiry                                                                                                            | Backup        |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ------------- |
+| `auth.user`, `account`, `passkey`, `twoFactor`                              | Account, agreements, security email, passkeys (secrets left out)                     | User deleted; foreign keys cascade                                     | Abandoned sign-up (no terms, no sign-in for 30 days, created from 2026-12-15) queued hourly for the erasure retry | Set by P05    |
+| `auth.session`                                                              | Sign-ins and their addresses                                                         | Cascaded with the user                                                 | Until sign-out or 7 days without use; address 30 days at most                                                     | Set by P05    |
+| `auth.oauthConsent`, `oauthAccessToken`, `oauthRefreshToken`, `oauthClient` | Agent consents (tokens left out)                                                     | Cascaded with the user                                                 | Tokens deleted within an hour of expiry; consents until revoked                                                   | Set by P05    |
+| `auth.verification`                                                         | Not exported (codes and step-ups)                                                    | Member's keys deleted (`forgetVerifications`)                          | Email codes 10 minutes; others by their `expiresAt`                                                               | Set by P05    |
+| `app.oauth_session`                                                         | Not exported (sealed grant)                                                          | Grant ended                                                            | Ends with the last session                                                                                        | Set by P05    |
+| `app.notification*`                                                         | Notifications                                                                        | Deleted, and others' follow and friend notifications naming the member | 30 days                                                                                                           | Set by P05    |
+| `app.discoverability`                                                       | Search and AI choices                                                                | Deleted                                                                | Until turned off                                                                                                  | Set by P05    |
+| `app.member_trust`                                                          | New member limits                                                                    | Deleted                                                                | Until deletion                                                                                                    | Set by P05    |
+| `app.chat_account`                                                          | Chat                                                                                 | Deleted after the chat server is erased                                | Until deletion                                                                                                    | Set by P05    |
+| `app.group_grant`                                                           | Communities                                                                          | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
+| `app.plugin_installation` and plugin data                                   | Plugins                                                                              | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
+| `app.profile_level`                                                         | Not exported (follows the page record)                                               | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
+| `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)                      | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |
+| `app.page_unpublished`                                                      | Not exported (work queue)                                                            | Deleted                                                                | Until the publication is done, minutes as a rule                                                                  | Set by P05    |
+| `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                                           | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
+| `app.access_ended`                                                          | What the member asked for, not what others ended with them, nor a list being checked | Deleted, for both people                                               | Until the records on the data servers say the same                                                                | Set by P05    |
+| `app.erasure_pending`                                                       | Not exported                                                                         | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
+| `app.erased_member`                                                         | Not exported                                                                         | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
+| `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                                             | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
+| `door.*` (chat door)                                                        | Not exported                                                                         | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
+| Synapse and its media in RustFS                                             | Devices and joined rooms; messages listed as held, encrypted                         | Key backups deleted, user deactivated with erase, uploads deleted      | Chat sessions 24 hours; history until deleted                                                                     | Set by P05    |
+| OpenFGA facts                                                               | Not exported (derived)                                                               | `forgetMember`                                                         | Until deletion                                                                                                    | Set by P05    |
+| Valkey (rate limits, daily counts, picture drafts, plugin queue)            | Not exported                                                                         | Expire on their own                                                    | A day, two days or less                                                                                           | Not backed up |
+| Member's PDS (repo and spaces)                                              | Their own space records; the repo is the PDS's own copy                              | Not deleted: the member's                                              | Theirs to keep                                                                                                    | Theirs        |
+| `evidence.package`                                                          | Not exported (sealed, by decision)                                                   | Outside deletion, by decision                                          | 21 days after police notification, or on dismissal; a warning after 7 days unreviewed                             | Set by P05    |
+| Container logs (journald)                                                   | Not exported (no IP or account identifier)                                           | Not applicable                                                         | 30 days (`MaxRetentionSec`)                                                                                       | Not backed up |
+| `app.work_lease`                                                            | Not exported (a lock on running work, usually named by a DID)                        | Not deleted: sooner than an hour would break the leases' order         | Deleted by an hourly job once unused for an hour                                                                  | Set by P05    |

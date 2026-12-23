@@ -1,5 +1,5 @@
 // The `app` schema's tables, as migrations 0005 and later create them, and the chat door's `door` schema. Drizzle Kit reads this file through
-// drizzle.config.ts and writes each change's migration into migrations/, which the API's migrate process applies.
+// drizzle.config.ts and writes each change's migration into migrations/, which src/migrate-cli.ts applies.
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -84,6 +84,8 @@ export const notification = app.table(
     userId: uuid("user_id").notNull(),
     reason: text("reason").notNull(),
     topic: text("topic"),
+    /** The member a follow or friend entry is about, whatever handle `topic` shows; null for the others. */
+    about: did("about"),
     text: text("text"),
     /** A plugin's notice only: the plugin's name, whose page it opens, and the place in that page. */
     plugin: text("plugin"),
@@ -198,7 +200,7 @@ export const chatSessionEnd = app.table("chat_session_end", {
 
 /**
  * An account whose unset.sh account was deleted, so people search stops listing it although its public profile record
- * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (domains/account
+ * may stay on its PDS, and in the index, for a while or for good. The one fact kept after an erasure (modules/account
  * erasure.ts), and only until the account signs in again.
  */
 export const erasedMember = app.table("erased_member", {
@@ -232,7 +234,114 @@ export const erasurePending = app.table(
 );
 
 /**
- * A member's standing as a new account (apps/api domains/trust): limited, held by a report, restricted by a moderator,
+ * A change to fewer people that has not finished (apps/api shared/documents/narrowing.ts), written before any other effect:
+ * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
+ * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
+ * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
+ * started from; a `finished` row hides what the index has up to the repo revision `rev`. Two rows hold
+ * nobody to anything and only carry a version: `/`, and `/ended` for the last time the member ended something with
+ * someone. No card content is kept.
+ */
+export const pageNarrowing = app.table(
+  "page_narrowing",
+  {
+    did: did().notNull(),
+    card: text().notNull(),
+    level: text().notNull(),
+    ownLevel: text("own_level"),
+    withPage: boolean("with_page").notNull().default(false),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    state: text().notNull().default("moving"),
+    sourceCid: text("source_cid"),
+    rev: text(),
+    dueAt: timestamp("due_at", { withTimezone: true, mode: "date" }).notNull(),
+    attempts: integer().notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ name: "page_narrowing_key", columns: [table.did, table.card] }),
+    index("page_narrowing_due")
+      .on(table.dueAt)
+      .where(sql`${table.state} IN ('moving', 'settling')`),
+    check("page_narrowing_state", sql`${table.state} IN ('moving', 'settling', 'conflict', 'finished')`),
+    check("page_narrowing_card", sql`length(${table.card}) <= 512`),
+  ],
+);
+
+/**
+ * Who may work on one thing now, for work that calls other servers (apps/api work-lease.ts). `namespace` says what kind
+ * of work and `key` on what, usually a member's DID. A holder has it until `expires_at`, by this database's clock.
+ * `generation` comes from one sequence for the whole table, so it never repeats, also after a row was deleted.
+ */
+export const workLease = app.table(
+  "work_lease",
+  {
+    namespace: integer().notNull(),
+    key: text().notNull(),
+    holder: uuid().notNull(),
+    generation: bigint({ mode: "bigint" }).notNull().generatedAlwaysAsIdentity(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
+    index("work_lease_expires").on(table.expiresAt),
+  ],
+);
+
+/**
+ * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
+ * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
+ */
+export const pageUnpublished = app.table("page_unpublished", {
+  did: did().primaryKey(),
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  since: timestamp({ withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+});
+
+/**
+ * Access a member has taken back and whose records may still say otherwise (apps/api modules/graph/ended.ts): written
+ * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
+ * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
+ * friendship it ends, once that is known, and `record` names the record they meant, by its time and request.
+ *
+ * An `admit_*` row is the other half: `other` is being put on a list of `actor`'s, so it stands from before that write
+ * until the list was checked. It takes nothing away until an ending makes it `stale`. `attempt` is then when the follow
+ * it is for was made.
+ */
+export const accessEnded = app.table(
+  "access_ended",
+  {
+    actor: did().notNull(),
+    other: did().notNull(),
+    action: text().notNull(),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    askedAt: timestamp("asked_at", { withTimezone: true, mode: "date" }).notNull(),
+    state: text().notNull().default("pending"),
+    attempt: text(),
+    record: text(),
+  },
+  (table) => [
+    primaryKey({ name: "access_ended_key", columns: [table.actor, table.other, table.action] }),
+    index("access_ended_other").on(table.other, table.actor),
+    check(
+      "access_ended_action",
+      sql`${table.action} IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block', 'admit_followers', 'admit_friends', 'admit_chosen')`,
+    ),
+    check("access_ended_record", sql`length(${table.record}) <= 512`),
+    check("access_ended_state", sql`${table.state} IN ('pending', 'settling', 'conflict', 'stale')`),
+    check("access_ended_attempt", sql`length(${table.attempt}) <= 128`),
+  ],
+);
+
+/**
+ * A member's standing as a new account (apps/api shared/trust.ts): limited, held by a report, restricted by a moderator,
  * or lifted. Only the resulting state is kept, never the ways that lifted it. `lifts_at` is seven days after they
  * joined; `checked_at` is when the ways were last looked at.
  */
@@ -242,6 +351,18 @@ export const graphDue = app.table("graph_due", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
+  // Where the last visit stopped in the member's inbox (apps/api modules/graph/inbox.ts). It names nobody who wrote there.
+  place: text(),
+  /** Since when the member is owed a visit, through every one that failed (apps/api graph-due.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  /** Changes with each ask and each visit, so a visit ends only the ask it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
+  /** Visits begun since the last that got somewhere; `attempts` is above zero only while a failure is waited out. */
+  tries: integer().notNull().default(0),
 });
 
 export const memberTrust = app.table(
@@ -293,7 +414,7 @@ export const discoverability = app.table(
 );
 
 /**
- * A member's installation of a plugin (apps/api domains/plugins): enabled or not, the Core operations they granted it,
+ * A member's installation of a plugin (apps/api modules/plugins): enabled or not, the Core operations they granted it,
  * and the author's DID they consented to (null on rows from before it was kept, filled at the next consent).
  * Authoritative: OpenFGA holds a projection, and a plugin's call needs both to allow, so a projection that lags behind a
  * revocation or a failed write never grants more than this row.
@@ -317,6 +438,34 @@ export const pluginInstallation = app.table(
     check("plugin_installation_operations", sql`jsonb_typeof(${table.operations}) = 'array'`),
   ],
 );
+
+/**
+ * Who sees a member's page, as the permission decision holds it (apps/api libs/postgres/authorizer.ts): written before
+ * a page is narrowed and after it is widened. The page record on the member's PDS is the choice itself; no row here
+ * means their page is theirs alone. So does a row not `verified`: its level was copied from the index, or its member
+ * just came back from an erasure, and the record has not confirmed it. `read_at` is when the level was read from the
+ * record, or when its member came back; one read earlier never replaces it. A level copied from the index has none.
+ */
+export const profileLevel = app.table(
+  "profile_level",
+  {
+    did: did().primaryKey(),
+    visibility: text().notNull(),
+    verified: boolean().notNull(),
+    readAt: timestamp("read_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`'-infinity'`),
+  },
+  (table) => [check("profile_level_visibility", sql`${table.visibility} IN ('public', 'signed-in', 'owner-only')`)],
+);
+
+/**
+ * The DID of each account that has signed in to unset.sh and still exists, from Better Auth's own table, so the API's
+ * role learns that and nothing else of `auth`. Read-only: it is granted no write.
+ */
+export const member = app
+  .view("member", { did: text().notNull() })
+  .as(sql`SELECT "accountId" AS did FROM auth.account WHERE "providerId" = 'atproto'`);
 
 /** The chat door's own tables (apps/chat-door), read and written only by its role `door`. */
 const door = pgSchema("door");
@@ -547,7 +696,7 @@ export const doorPasskeyChallenge = door.table(
 );
 
 /**
- * The AppView's index (apps/indexer): a derived copy of members' public sh.unset records, as Tap delivered them from
+ * The AppView's index (the API's indexer process, `apps/api/src/indexer.ts`): a derived copy of members' public sh.unset records, as Tap delivered them from
  * their repos, written only by role `indexer` and read by `backend`. Never authoritative: the PDS is, and the index can
  * be dropped and filled again from Tap.
  */
@@ -575,16 +724,29 @@ export const appviewRecord = appview.table(
   ],
 );
 
-/** An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted). */
-export const appviewAccount = appview.table("account", {
-  did: did().primaryKey(),
-  handle: text(),
-  active: boolean().notNull(),
-  status: text().notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
-    .notNull()
-    .default(sql`now()`),
-});
+/**
+ * An account Tap reported: its handle and whether its host still serves it (deactivated, taken down, deleted).
+ * `check_due_at` is set while an inactive account's PDS is still to be asked whether it is active again.
+ */
+export const appviewAccount = appview.table(
+  "account",
+  {
+    did: did().primaryKey(),
+    handle: text(),
+    active: boolean().notNull(),
+    status: text().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .default(sql`now()`),
+    checkDueAt: timestamp("check_due_at", { withTimezone: true, mode: "date" }),
+    checkAttempts: integer("check_attempts").notNull().default(0),
+  },
+  (table) => [
+    index("account_check_due")
+      .on(table.checkDueAt)
+      .where(sql`${table.checkDueAt} IS NOT NULL`),
+  ],
+);
 
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),
@@ -592,10 +754,25 @@ export const appviewPageChange = appview.table("page_change", {
     .notNull()
     .default(sql`now()`),
   attempts: integer().notNull().default(0),
+  /** The first of the tries in a row that could not read the page; null once one could. A new change leaves it. */
+  unreadSince: timestamp("unread_since", { withTimezone: true, mode: "date" }),
+  /**
+   * `due_at` as it was when a try found that only the member's sign-in is missing. Any other time there, or none, means
+   * that something was asked for or tried since.
+   */
+  signInAwaited: timestamp("sign_in_awaited", { withTimezone: true, mode: "date" }),
+  /** Since when something is owed to the page, through every try (apps/api page-changes.ts). */
+  owedSince: timestamp("owed_since", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  /** Changes with each ask and each try, so a try ends only the change it began on. */
+  version: uuid()
+    .notNull()
+    .default(sql`pg_catalog.gen_random_uuid()`),
 });
 
 /**
- * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
  * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
  * 21 days after the police were notified unless a court order holds them longer.

@@ -33,14 +33,17 @@ the `Secret` type, the JSON logger and the health probe.
 - Every `catch` does one of three things: handles the error with a comment saying why that is safe, rethrows it with
   context, or logs it at ERROR.
 - The API has one global Elysia error handler that turns errors into problem responses. An unhandled error logs at
-  FATAL and stops the process.
+  ERROR and stops the process.
 
 ## Traces
 
-- Traces start at Traefik ([0019](../decisions/0019-tracing-comes-from-traefik-and-opentelemetry.md)) and follow
-  OpenTelemetry over OTLP. Each process passes the trace context on to the next call.
-- Trace headers from outside (`traceparent`, `tracestate`, `baggage`) are removed at the Pangolin gate, so outsiders
-  can't join our traces.
+- Trace context from outside (`traceparent`, `tracestate`, `baggage`) is never trusted. This binds today: no process may
+  continue a trace, or decide what to sample, from headers an outsider sent, and the public edge must remove them before
+  any process reads trace context. Check that removal at the edge in use first; don't assume it.
+- No process exports traces yet (until L3, [what changes](../current-status.md#rules-that-are-changing)). Until then
+  the request ID Traefik makes ties log lines together.
+- The target is [0019](../decisions/0019-sveltekit-starts-trusted-traces.md): SvelteKit starts the trace, each of our
+  processes passes the context on to the next, and Traefik is the edge that removes the outside headers.
 - Route handlers are named functions, so spans have readable names.
 
 ## Health checks
@@ -48,7 +51,7 @@ the `Secret` type, the JSON logger and the health probe.
 - Every long-running process answers health checks, on a listener the platform can reach.
 - Today every process answers `GET /health` through server-kit's probe, as a readiness check: it answers 503 until
   its dependencies are up.
-- The target splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
+- The target (C6) splits it in two: liveness (`/health/live`, the process is running, no dependency checks) and readiness
   (`/health/ready`, the process can serve now).
 - A worker loop keeps a heartbeat, so a stuck loop reads as down.
 

@@ -1,13 +1,13 @@
-// The caller's unset.sh account: a copy of what unset.sh keeps about them (domains/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
+// The caller's unset.sh account: a copy of what unset.sh keeps about them (modules/account/export.ts), and deleting it. The route asks the authorizer, then wraps Better Auth's `deleteUser`
 // (src/libs/auth/accounts.ts), whose `beforeDelete` erases what unset.sh keeps about the member
-// (domains/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
+// (modules/account/erasure.ts). Their AT Protocol account and records stay on their sign-in server.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
-import type { MemberExport } from "../../domains/account/export.ts";
-import type { PasskeysPort } from "../passkey/contracts.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
+import type { MemberExport } from "./export.ts";
+import type { PasskeysPort } from "../security/passkey/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   DeleteRefused,
@@ -72,6 +72,7 @@ const exportBody = (held: MemberExport) => ({
       ? null
       : { ...held.chat, historyDeletedAt: iso(held.chat.historyDeletedAt), keyResetAt: iso(held.chat.keyResetAt) },
   communities: held.communities.map((c) => ({ ...c, since: c.since.toISOString() })),
+  removals: held.removals.map((r) => ({ ...r, askedAt: r.askedAt.toISOString() })),
   plugins: held.plugins.map((p) => ({
     name: p.name,
     installed:
@@ -189,17 +190,10 @@ export function plugin({
           tags: ["account"],
         },
       },
-      async ({ request, query, session, status }) => {
+      async ({ request, query, status }) => {
         const gate = await passkeys.gate(request.headers);
         if (gate === "no_session") return status(401, problem(401, "no_session"));
-        const erase = async () => {
-          if (query.records === "delete") {
-            const cleared = await clearRecords(session.did);
-            if (cleared === "session_ended") return "no_session" as const;
-            if (cleared === "failed") return "records_failed" as const;
-          }
-          return accounts.delete(request.headers);
-        };
+        const erase = () => accounts.delete(request.headers, query.records === "delete" ? clearRecords : undefined);
         const answer = (outcome: Awaited<ReturnType<typeof erase>>) => {
           switch (outcome) {
             case "ok":

@@ -39,7 +39,7 @@ unset's own, only for pages: a community has three pages, its Public, Members an
 `sh.unset.actor.page/self` and `sh.unset.card` records (card URIs `at://<group>/sh.unset.card/<rkey>`) in a space of
 type `sh.unset.community` under the group: skey `public`, whose `org.atgrp.policy` is `publicRead`; skey `members`;
 and skey `admins`. Tabs nest by role: one ordered list of roles, lowest first (`member`, `admin`, in
-`apps/api/src/domains/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
+`apps/api/src/modules/communities/tabs.ts`), names the lowest role that reads each tab, and every role above it reads
 it too, so a new role such as a moderator is one entry there. Each space is made with `createSpace` on its first save,
 under a policy built from that list that also gives the editing role (`admin`) its write permissions there. Only records the group itself wrote there count.
 
@@ -133,7 +133,7 @@ the page's own address. The founding form shows the whole handle as it is typed,
 
 When a request waits on an admin, unset tells each member who holds its grant on the group and whom the host still lets
 admit (`getGroup` as them), one inbox entry per community a day (`community_join_request`). Letting someone in tells
-them (`community_accepted`). Both name the community by its handle and open its page. Admins who never approved unset
+them (`community_accepted`). Both name the community by the handle it had then and open its page by its DID, as a handle can become another's. Admins who never approved unset
 for the group are not told yet.
 
 A community's Activity tab (`?tab=activity`, `GET /communities/:actor/activity`) shows members what happened, newest
@@ -153,7 +153,12 @@ save takes. unset asks `org.atgrp.internal.getGroupAuth` with the admin's servic
 for that one token, and writes as the group with the 15-minute token the host answers, scoped to what the admin's roles
 may write there. The first save makes the space, under a policy that gives `admin` the page and card writes there, and
 gives read to each role that reads the tab; a fresh token then holds those writes. A member the host gives no write there is
-`forbidden`. Reads for the editor come from the space index, as the admin.
+`forbidden`. Reads for the editor come from the space index, as the admin. One save of a tab runs at a time, under a
+lock named by the group and the tab: the host takes no swap, so each save reads the tab after the one before it is
+written, and two admins' new cards both stay on its page. The lock stays held while its process sleeps, so a late write
+never goes over a newer save ([0026](../decisions/0026-long-work-holds-a-lease.md)). A save asks whether it still holds it
+before each write to the host (a picture, the space, its policy and the cards), so one that lost it with its connection
+writes nothing more and reports its cards as unsaved. Only a write already sent can still land.
 
 A picture on a tab starts as the admin's own upload (`POST /me/images`: stripped on the device, re-encoded to WebP by the
 image worker and scanned), then goes to the host as the group with `com.atproto.repo.uploadBlob`, and an
@@ -164,7 +169,10 @@ updated to the image collection on the first save that needs it.
 
 On the community's page, an admin sees "Edit page" (`?edit`), which opens the same card editor as a member's own page
 (`apps/web/src/lib/page-editor/`, target `communityTarget`): every kind of card, pictures included, with layout, sizes and
-styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. The editor
+styles, saved to the tab's `?/save` action. The tab is the audience, so cards have no audience of their own. Each editor belongs
+to one community and one tab: going to another, once the warning about unsaved changes is accepted, opens a new editor
+without the words left behind. Every save names its tab, the Public one too. One that names none, or a tab there is not,
+is refused rather than taken for the Public tab, though a visit with such an address still shows that tab. The editor
 needs JavaScript and says so without it.
 
 The editor's picture chooser offers the admin's own pictures and the tab's (`GET
@@ -173,7 +181,11 @@ of the tab's is uploaded again as a new draft, so a picture moves between tabs o
 
 The avatar is changed on the community's settings page, cropped as a member's own is. The admin's picture draft is
 uploaded as the group, and the about record (`org.atgrp.about`) in the meta space holds it, written with the admin's
-as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). It is served from unset's origin like a member's
+as-group token (`PUT` and `DELETE /communities/<actor>/avatar`). The settings page reads the avatar with the record's CID
+(`GET` on the same address), and a change names it: when another admin, or another app, changed the record since, nothing
+is written and the page shows the community as it is now. The host takes no swap here either, so a change reads the
+record and writes it inside one turn, under a lock named by the group. The rest of the record is written back as it was
+read. The avatar is served from unset's origin like a member's
 (`/avatars/<group DID>`): the CID getGroup gives, read from the meta space with `getSpaceBlob` as unset, so only while
 the meta space is one anyone may read.
 

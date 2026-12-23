@@ -1,0 +1,130 @@
+# The two Valkeys of compose.yaml on K3s. Clients cross nodes here, so both speak TLS only (`port 0` and the
+# certificate lines are in the config file each mounts from its Secret, with the passwords and ACL users).
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  selector: { app: valkey }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: valkey
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: valkey } }
+  template:
+    metadata:
+      labels: { app: valkey }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      # The image's own user is 999, which can be an account of the node; one above 10000 is not.
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: valkey
+          image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command:
+            [valkey-server, /run/secrets/valkey.conf, --save, "", --appendonly, "no", --maxmemory-policy, allkeys-lru]
+          ports: [{ containerPort: 6379 }]
+          # PONG, or NOAUTH: either proves the server is up without the password appearing here.
+          readinessProbe: &ping
+            exec:
+              {
+                command:
+                  [sh, -c, "valkey-cli --tls --cacert /run/secrets/data-ca.crt ping 2>&1 | grep -qE 'PONG|NOAUTH'"],
+              }
+            timeoutSeconds: 5
+          livenessProbe: { <<: *ping, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: data, mountPath: /data }]
+      volumes:
+        - { name: secrets, secret: { secretName: valkey, defaultMode: 0440 } }
+        - { name: data, emptyDir: { sizeLimit: 16Mi } }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: valkey-queue
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  selector: { app: valkey-queue }
+  ports: [{ port: 6379 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: valkey-queue
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  replicas: 1
+  serviceName: valkey-queue
+  selector: { matchLabels: { app: valkey-queue } }
+  template:
+    metadata:
+      labels: { app: valkey-queue }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 65532,
+          runAsGroup: 65532,
+          fsGroup: 65532,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: valkey
+          image: valkey/valkey:9.2.2@sha256:4f4df4329a2987d49cc51196136f523cbba2f8bd331cca23a7d85ca058e2d28d
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command:
+            [
+              valkey-server,
+              /run/secrets/valkey.conf,
+              --save,
+              "",
+              --appendonly,
+              "yes",
+              --appendfsync,
+              always,
+              --maxmemory-policy,
+              noeviction,
+              --dir,
+              /data,
+            ]
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: &ping
+            exec:
+              {
+                command:
+                  [sh, -c, "valkey-cli --tls --cacert /run/secrets/data-ca.crt ping 2>&1 | grep -qE 'PONG|NOAUTH'"],
+              }
+            timeoutSeconds: 5
+          livenessProbe: { <<: *ping, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 50m, memory: 64Mi }, limits: { cpu: 500m, memory: 256Mi } }
+          volumeMounts: [{ name: secrets, mountPath: /run/secrets, readOnly: true }, { name: data, mountPath: /data }]
+      volumes:
+        - { name: secrets, secret: { secretName: valkey-queue, defaultMode: 0440 } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }

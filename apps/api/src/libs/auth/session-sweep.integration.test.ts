@@ -1,11 +1,11 @@
 // The expired-session sweep against the migrated database: grants with no live session are ended, a grant with one
 // stays, and expired rows go.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createPdsCall } from "../atproto/pds/pds-call.ts";
 import { NetGuardError } from "../egress/index.ts";
-import { grantsNotRefreshedSince } from "../postgres/oauth-stores.ts";
+import { grantsNotRefreshedSince, grantsOlderThan, oauthSessionExists } from "../postgres/oauth-stores.ts";
 import type { Pool } from "../postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { createAuthDatabase } from "./database.ts";
@@ -20,12 +20,17 @@ const log = createLogger({
   env: "test",
   write: (line) => lines.push(line),
 });
-const noGrantsDue: LiveGrants = { notRefreshedSince: async () => [], check: async () => "live" };
+const noGrantsDue: LiveGrants = {
+  notRefreshedSince: async () => [],
+  olderThan: (ageS) => grantsOlderThan(backend, ageS),
+  check: async () => "live",
+};
 const GONE = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 
 let postgres: TestPostgres;
 let database: string;
+let backend: Pool;
 let close: () => Promise<void>;
 let authDatabase: ReturnType<typeof createAuthDatabase>;
 let sweep: ReturnType<typeof createSessionSweep>;
@@ -36,6 +41,7 @@ const admin = (text: string) => postgres.sql(database, text);
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend", 1);
   authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 2,
@@ -60,6 +66,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await close?.();
+  await backend?.close();
   await postgres?.stop();
 });
 
@@ -101,6 +108,15 @@ test("a grant whose sessions all expired is ended, a live one stays, and expired
   expect(await admin(`SELECT did FROM app.oauth_session`)).toBe(BACK);
   expect(await admin(`SELECT token FROM auth."session"`)).toBe("back-live");
   expect(await sweep()).toBe(0);
+});
+
+test("a grant no session was ever made for is ended once it is an hour old, unless a sign-in took it up", async () => {
+  const [LEFT, FRESH] = ["did:plc:ffffffffffffffffffffffff", "did:plc:gggggggggggggggggggggggg"];
+  await admin(`INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES
+    ('${LEFT}', 's1.k1.x', 'k1', now() - interval '61 minutes'), ('${FRESH}', 's1.k1.x', 'k1', now())`);
+  await sweep();
+  expect(ended.map(({ did }) => did).sort()).toEqual([GONE, LEFT] as Did[]);
+  expect(await admin(`SELECT did FROM app.oauth_session ORDER BY did`)).toBe([BACK, FRESH].join("\n"));
 });
 
 test("a grant that fails to end does not stop the others, and the run reports it", async () => {
@@ -169,10 +185,11 @@ describe("a live session's grant is checked with its PDS once a day", () => {
           return { fetchHandler: async () => new Response() };
         },
       },
+      attempt: (use) => use(),
       endSessions: async (member) => {
         await backend`DELETE FROM app.oauth_session WHERE did = ${member}`;
       },
-      tokenSetRemains: async () => true,
+      tokenSetRemains: (member) => oauthSessionExists(backend, member),
       log,
     });
     return createSessionSweep(
@@ -180,6 +197,7 @@ describe("a live session's grant is checked with its PDS once a day", () => {
       { endIfLast: async () => undefined },
       {
         notRefreshedSince: (dids, olderThanS, limit) => grantsNotRefreshedSince(backend, dids, olderThanS, limit),
+        olderThan: async () => [],
         check: checkGrant,
       },
       log,

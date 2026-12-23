@@ -69,6 +69,25 @@ const when = (iso: string) =>
     timeZoneName: "short",
   }).format(new Date(iso));
 
+test("today's use of a new member's allowances says so when it is unknown, instead of a number", () => {
+  const trust = {
+    limited: true,
+    reason: "new",
+    waysNeeded: 2,
+    ways: { strongSignIn: false, networkHistory: false, friend: false, filledPage: false },
+    today: { follow: { used: 0, limit: 20 }, friend: { used: null, limit: 10 }, upload: { used: 4, limit: 20 } },
+  };
+  render(Page, { props: { data: { ...data, account, trust }, form: null } as unknown as Props });
+  const shown = screen.getAllByRole("listitem").map((item) => item.textContent?.trim());
+  expect(shown).toEqual(
+    expect.arrayContaining([
+      "Follows today: 0 of 20",
+      "Friend requests today: unknown right now (up to 10 a day)",
+      "Picture uploads today: 4 of 20",
+    ]),
+  );
+});
+
 test("before asking, the deletion request says when deletion becomes possible, when it lapses, and what goes and stays", () => {
   render(Page, {
     props: {

@@ -1,4 +1,5 @@
-// Deploy to Staging verifies each image's attestation against the tooling commit that signed it (--signer-digest).
+// Deploy to Staging and the test stacks verify each image's attestation against the tooling commit that signed it
+// (--signer-digest in .github/scripts/staging-verify-image.sh).
 // That commit must be the one the image-staging-*.yml callers pin, or every deploy refuses its images. Renovate bumps
 // them together (.github/renovate.json); this holds them together when anyone edits one by hand.
 import { expect, test } from "bun:test";
@@ -16,7 +17,7 @@ const pins = callers.flatMap((file) =>
 );
 const signer = /--signer-digest ([0-9a-f]{40})/g;
 const digests = [
-  ...all(read(".github/workflows/deploy-staging.yml"), signer),
+  ...all(read(".github/scripts/staging-verify-image.sh"), signer),
   ...all(read("deploy/environments/staging/README.md"), signer),
 ];
 

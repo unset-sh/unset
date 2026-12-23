@@ -1,8 +1,9 @@
 // The profile routes' request and response schemas.
 import { t } from "elysia";
-import { FieldProblem, Problem } from "../../server/http/problem.ts";
-import { cardSchema } from "../../server/http/card-schema.ts";
-import { closed, Layout, Style } from "../../server/http/schema.ts";
+import { FieldProblem, Problem } from "../../shared/http/problem.ts";
+import { cardSchema } from "../../shared/http/card-schema.ts";
+import { CidOrNew } from "../../shared/http/document-schema.ts";
+import { closed, HandleNames, Layout, Style } from "../../shared/http/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({
@@ -16,6 +17,8 @@ export const PreviewQuery = t.Object({
 /** A profile as web sees it: the DID, the handle only when it verifies both ways, each field when set. */
 export const ProfileBody = closed({
   did: t.String({ minLength: 1 }),
+  /** The version of the profile record: its CID, empty while there is no record. */
+  cid: CidOrNew,
   handle: t.Optional(t.String({ minLength: 1 })),
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
@@ -37,7 +40,8 @@ const PublicCard = cardSchema(
  */
 export const PublicProfileBody = closed({
   did: t.String({ minLength: 1 }),
-  handle: t.String({ minLength: 1 }),
+  /** `handle` is `handle.invalid` when it does not verify; absent when it could not be checked. */
+  ...HandleNames,
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
   avatar: t.Optional(t.String({ minLength: 1 })),
@@ -53,7 +57,7 @@ export const PublicProfileBody = closed({
   /** The member is new, still under the new-account limits (GET /me/trust); shown beside their name. */
   newMember: t.Optional(t.Literal(true)),
   /**
-   * How the page meets search (domains/profile/discoverability.ts `searchPresence`): `indexable` only for a public page
+   * How the page meets search (modules/profile/discoverability/discoverability.ts `searchPresence`): `indexable` only for a public page
    * whose member let search engines list it, and the member's search title and description once they opted into
    * search engines or AI search. A read of the choices that fails answers not indexable and no override.
    */
@@ -71,19 +75,21 @@ export const PublicProfileBody = closed({
  */
 export const ProfileEditBody = closed(
   {
+    /** The version the edit was chosen over, as the profile's own read answered it. */
+    cid: CidOrNew,
     displayName: t.Optional(t.String({ maxLength: 640 })),
     description: t.Optional(t.String({ maxLength: 2560 })),
     /** A picture draft from `POST /me/images` to show as the avatar, or null to go back to the generated one. */
     avatar: t.Optional(t.Nullable(t.String({ format: "uuid" }))),
   },
-  { minProperties: 1 },
+  { minProperties: 2 },
 );
 
 /** Refusals both routes share: no session, the grant gone, not allowed, or a server that did not answer. */
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */

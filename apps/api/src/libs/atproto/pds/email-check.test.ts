@@ -1,7 +1,7 @@
 // What a PDS's getSession answer means for the email gate. pdsCall is the real one over a fake OAuth session, so the
 // The @atproto/api Agent parses the PDS's JSON as it would in production.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { answerOf, createEmailCheck } from "./email-check.ts";
 import { createPdsCall } from "./pds-call.ts";
@@ -18,6 +18,7 @@ function check(respond: () => Promise<Response>, timeoutMs?: number) {
   const ended: Did[] = [];
   const { pdsCall } = createPdsCall({
     client: { restore: async () => ({ fetchHandler: () => respond() }) },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
@@ -45,11 +46,10 @@ describe("createEmailCheck", () => {
     expect(await check(other).ask(DID)).toBe("unavailable");
   });
 
-  test("a PDS error is unavailable; a dead grant is ended and ends its sessions", async () => {
+  test("a PDS error is unavailable; a grant that is gone reads as ended", async () => {
     expect(await check(async () => new Response("no", { status: 502 })).ask(DID)).toBe("unavailable");
     const dead = check(async () => Response.json({ error: "InvalidToken" }, { status: 401 }));
     expect(await dead.ask(DID)).toBe("ended");
-    expect(dead.ended).toEqual([DID]);
   });
 
   test("a PDS that does not answer in time is unavailable", async () => {

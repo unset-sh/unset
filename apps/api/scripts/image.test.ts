@@ -57,28 +57,13 @@ describe("the build context", () => {
       "!packages/lexicons/lexicons/",
       "!packages/lexicons/lexicons.json",
       "!packages/lexicons/tsconfig.types.json",
-      "!packages/lexicons/scripts/sort-exports.ts",
-      "!packages/avatar/src/",
+      "!packages/lexicons/scripts/sort-generated.ts",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
       "!packages/plugin-contract/generated.ts",
       "!packages/plugin-contract/manifest.ts",
       "!packages/plugin-contract/operations.ts",
       "!packages/plugin-contract/settings.ts",
-      "!packages/rendering/tsconfig.json",
-      "!packages/rendering/tsconfig.build.json",
-      "!packages/rendering/scripts/clean.ts",
-      "!packages/rendering/src/",
-      "!packages/brand/src/",
-      "!packages/brand/scripts/build.mjs",
-      "!packages/brand/scripts/lib/",
-      "!packages/brand/provenance/assets.json",
-      "!packages/brand/provenance/selection.md",
-      "!docs/decisions/0005-brand-contract-and-guide.md",
-      "!docs/decisions/0007-brand-design-system-carry-back.md",
-      "!packages/brand/fonts/",
-      "!packages/brand/icons/",
-      "!packages/brand/logo/",
     ]);
   });
 
@@ -119,30 +104,14 @@ describe("the build context", () => {
     expect(included("packages/server-kit/src/load.test.ts")).toBe(false);
   });
 
-  test("holds the generated avatar: packages/avatar, rendering's and brand's builds and the brand files it reads", () => {
-    expect(dockerfile).toContain("COPY packages/avatar/src /app/packages/avatar/src");
-    expect(included("packages/avatar/src/ascii-framed.ts")).toBe(true);
-    expect(included("packages/avatar/src/ascii-framed.test.ts")).toBe(false);
-    // Built in its own stage from its sources; only dist/ reaches the runtime.
-    expect(dockerfile).toContain("RUN bun run --filter @unset-sh/rendering build");
-    expect(dockerfile).toContain("COPY --from=rendering /app/packages/rendering/dist /app/packages/rendering/dist");
-    expect(included("packages/rendering/src/index.ts")).toBe(true);
-    expect(included("packages/rendering/src/contract/parse.test.ts")).toBe(false);
-    expect(dockerfile).toContain("COPY --from=rendering /app/packages/brand/dist /app/packages/brand/dist");
-    for (const folder of ["fonts", "logo"]) {
-      expect(dockerfile).toContain(`COPY packages/brand/${folder} /app/packages/brand/${folder}`);
-    }
-    expect(ignore).not.toContain("!packages/brand/dist/");
-    expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
-    expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
-  });
-
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
     .map((file) => `src/${file}`)
-    .filter((file) => file.endsWith(".ts"));
+    .filter((file) => file.endsWith(".ts"))
+    // The order of a folder is the file system's own, and a missing file is reported for the first that imports it.
+    .toSorted();
 
   test("leaves out the tests and their helpers", () => {
-    for (const file of ["src/main.test.ts", "src/server/http/test-deps/index.ts", "src/libs/egress/remote.fake.ts"]) {
+    for (const file of ["src/main.test.ts", "src/app-tests/test-deps/index.ts", "src/libs/egress/remote.fake.ts"]) {
       expect(sources).toContain(file);
       expect(included(`${APP}/${file}`)).toBe(false);
     }
@@ -165,7 +134,8 @@ describe("the build context", () => {
         : included(path) && from.some((source) => covers(source, path)),
     );
 
-  test("holds every file a source in the image imports", () => {
+  /** Each import, from the image's sources on, of a file `holds` says is not in it. */
+  function missingImports(holds: (path: string) => boolean): string[] {
     const transpiler = new Bun.Transpiler({ loader: "ts" });
     const queue = sources.filter((source) => included(`${APP}/${source}`)).map((source) => join(ROOT, source));
     const seen = new Set(queue);
@@ -179,13 +149,24 @@ describe("the build context", () => {
         if (at.startsWith("..") || at.includes("node_modules/") || seen.has(target)) continue;
         if (at.startsWith(GENERATED)) continue;
         seen.add(target);
-        if (!inImage(at)) {
+        if (!holds(at)) {
           missing.push(`${relative(CONTEXT, file)} -> ${at}`);
           continue;
         }
         queue.push(target);
       }
     }
-    expect(missing).toEqual([]);
+    return missing;
+  }
+
+  test("holds every file a source in the image imports", () => {
+    expect(missingImports(inImage)).toEqual([]);
+  });
+
+  test("a package file left out is found, with who imports it", () => {
+    const left = "packages/authz/src/openfga/index.ts";
+    expect(missingImports((path) => path !== left && inImage(path))).toEqual([
+      `${APP}/src/libs/openfga/compare-cli.ts -> ${left}`,
+    ]);
   });
 });

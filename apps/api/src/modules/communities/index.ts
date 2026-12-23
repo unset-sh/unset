@@ -1,21 +1,28 @@
 // Communities are Atmosphere Groups on unset's group host (docs/protocol/community.md). The caller founds one for
 // themselves: unset vouches for them to the host and keeps its grant on the new group.
 import { Elysia, t } from "elysia";
-import type { StoreFailure } from "../../domains/profile/store.ts";
-import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../domains/page/own-documents.ts";
-import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
-import { presentCards } from "../../domains/page/public-page.ts";
-import { IMAGE_COLLECTION } from "../../domains/page/page-commit.ts";
-import { parseImageRecord } from "../../domains/image/image.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
-import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
-import { ALWAYS, Problem, problem } from "../../server/http/problem.ts";
-import { activityEntries, activityPage } from "../../domains/communities/activity.ts";
-import { checkFounding } from "../../domains/communities/founding.ts";
-import { checkAnswers, joinFormRecord, joinMessage } from "../../domains/communities/join-form.ts";
-import type { TrustPort } from "../trust/contracts.ts";
-import type { CommunityNotices } from "../../domains/communities/notices.ts";
+import type { StoreFailure } from "../../shared/store-failure.ts";
+import { type DraftPictures, readOwnedDocuments, saveOwnedDocuments } from "../../shared/documents/own-documents.ts";
+import type { createPageLease } from "../../shared/documents/page-lease.ts";
+import { OPEN_SCREEN, type TextScreen, type Where } from "../../shared/text-safety/screen.ts";
+import { presentCards } from "../../shared/documents/public-page.ts";
+import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
+import { parseImageRecord } from "../../shared/records/image.ts";
+import {
+  DocumentEditBody,
+  namesEachCardOnce,
+  OwnedDocumentsBody,
+  SavedDocumentsBody,
+} from "../../shared/http/document-schema.ts";
+import { type Did, type HandleVerdict, namesOf, parseDid } from "../../shared/identity/index.ts";
+import { within } from "../../utils/within.ts";
+import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { ALWAYS, Problem, problem } from "../../shared/http/problem.ts";
+import { activityEntries, activityPage } from "./activity.ts";
+import { checkFounding } from "./founding.ts";
+import { checkAnswers, joinFormRecord, joinMessage } from "./join-form.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
+import type { CommunityNotices } from "./notices.ts";
 
 const BadTabBody = Problem(400, ["invalid_request"]);
 import {
@@ -34,7 +41,9 @@ import {
 import {
   CommunityBody,
   CommunityAvatarBody,
+  CommunityAvatarRead,
   CommunityAvatarRefused,
+  CommunityAvatarVersion,
   CommunityListBody,
   CommunityListRefused,
   CommunityParams,
@@ -54,6 +63,7 @@ import {
   PublicTabRefused,
   StandingBody,
   StandingRefused,
+  TabSaveBusy,
   ActivityBody,
   ActivityQuery,
   TabBody,
@@ -67,15 +77,19 @@ export type CommunityDeps = AuthzDeps & {
   readonly communities: CommunityDirectoryPort;
   readonly listedCommunities: CommunityListPort;
   readonly membership: MembershipPort;
+  /** A member's handle, checked both ways. Never throws. */
+  readonly memberHandle: (did: Did) => Promise<HandleVerdict>;
   readonly tabs: CommunityTabsPort;
   readonly tabStore: TabStorePort;
-  /** The caller's uploaded picture drafts (domains/image/upload.ts), which a tab save publishes as the group. */
+  /** One save of a tab, or of the avatar, at a time (shared/documents/page-lease.ts): each is built from what the last left. */
+  readonly tabLease: Pick<ReturnType<typeof createPageLease>, "run" | "guard">;
+  /** The caller's uploaded picture drafts (modules/image/upload.ts), which a tab save publishes as the group. */
   readonly images?: DraftPictures;
   readonly joinForms: JoinFormPort;
   readonly trust: Pick<TrustPort, "allow">;
   /** Unset's own accounts, which may found a community under a reserved name. Left out, none is. */
   readonly official?: (did: Did) => boolean;
-  /** The automatic text checks on what a tab save writes (domains/text-safety). Left out, nothing is checked. */
+  /** The automatic text checks on what a tab save writes (shared/text-safety). Left out, nothing is checked. */
   readonly textScreens?: (where: Where) => TextScreen;
   readonly notices?: CommunityNotices;
 };
@@ -97,6 +111,9 @@ function refuseMember<S extends (code: never, body: never) => unknown>(status: S
   return send(MEMBER_FAILURE_STATUS[failure], problem(MEMBER_FAILURE_STATUS[failure], failure));
 }
 
+/** The turn a change to the community's about record takes, beside those of its tabs. */
+const aboutTurn = (group: Did) => `${group} about`;
+
 /** A tab store's failure, as the group host's. */
 const memberFailureOf = (failure: StoreFailure): MemberFailure =>
   failure === "pds_unreachable" ? "host_unreachable" : failure;
@@ -111,15 +128,8 @@ const memberRefusals = {
   503: StandingRefused[503],
 };
 
-/** A standing as the route answers it. */
-function standingBody(did: Did, { requests, tabs, ...standing }: Standing) {
-  return {
-    did,
-    ...standing,
-    tabs: [...tabs],
-    ...(requests === undefined ? {} : { requests: requests.map((each) => ({ ...each })) }),
-  };
-}
+/** How long a list waits for all of its names together: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 2_000;
 
 export function plugin({
   sessions,
@@ -128,8 +138,10 @@ export function plugin({
   communities,
   listedCommunities,
   membership,
+  memberHandle,
   tabs,
   tabStore,
+  tabLease,
   images,
   joinForms,
   trust,
@@ -146,6 +158,23 @@ export function plugin({
     const failure: MemberFailure = read.reason === "not_found" ? "not_found" : "host_unreachable";
     return { ok: false as const, failure };
   };
+
+  /** Everyone in `people`, each with the names an answer may give them; one that cannot be checked in time has none. */
+  const named = <T extends { readonly did: Did }>(people: readonly T[]) =>
+    Promise.all(
+      people.map(async (person) => ({
+        ...person,
+        ...namesOf(await within(memberHandle(person.did), NAME_PATIENCE_MS, { status: "unavailable" })),
+      })),
+    );
+
+  /** A standing as the route answers it. */
+  const standingBody = async (did: Did, { requests, tabs, ...standing }: Standing) => ({
+    did,
+    ...standing,
+    tabs: [...tabs],
+    ...(requests === undefined ? {} : { requests: await named(requests) }),
+  });
 
   return new Elysia({ name: "communities" })
     .use(authz({ sessions, authorizer }))
@@ -326,6 +355,30 @@ export function plugin({
         return refuseMember(status, set.failure);
       },
     )
+    .get(
+      "/communities/:actor/avatar",
+      {
+        caller: true,
+        params: CommunityParams,
+        response: { ...memberRefusals, 200: CommunityAvatarRead },
+        detail: {
+          summary: "A community's avatar, to change it",
+          description:
+            "The CID of the avatar's file, absent when the community has none, and `cid`, the version of the about " +
+            "record holding it, which a change names. Read from the meta space as the caller.",
+          tags: ["communities"],
+        },
+      },
+      async ({ session, params, status }) => {
+        const group = await groupOf(params.actor);
+        if (!group.ok)
+          return group.failure === "unavailable"
+            ? status(503, problem(503, "communities_unavailable"))
+            : refuseMember(status, group.failure);
+        const read = await group.membership.avatar(session.did, group.did);
+        return read.ok ? { ...read.value } : refuseMember(status, read.failure);
+      },
+    )
     .put(
       "/communities/:actor/avatar",
       {
@@ -337,6 +390,7 @@ export function plugin({
           ...memberRefusals,
           204: t.Void(),
           404: t.Union([StandingRefused[404], CommunityAvatarRefused[404]]),
+          409: t.Union([StandingRefused[409], CommunityAvatarRefused[409]]),
           429: CommunityAvatarRefused[429],
           503: t.Union([StandingRefused[503], CommunityAvatarRefused[503]]),
         },
@@ -347,7 +401,8 @@ export function plugin({
             "`actor` names: uploaded as the group (com.atproto.repo.uploadBlob) and held by its about record " +
             "(org.atgrp.about) in its meta space, written as the caller, whose roles must let them change it; " +
             "`forbidden` when they may not. `image_draft_missing`: the draft expired or is not the caller's. " +
-            "`image_limit`: the group host's upload limits.",
+            "`image_limit`: the group host's upload limits. `cid` is the version the picture was chosen over " +
+            "(`GET /communities/{actor}/avatar`): `conflict`, with nothing written, when the about record changed since.",
           tags: ["communities"],
         },
       },
@@ -361,10 +416,14 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const set = await group.membership.setAvatar(session.did, group.did, draft.webp);
+        const set = await tabLease.run(aboutTurn(group.did), () =>
+          group.membership.setAvatar(session.did, group.did, draft.webp, body.cid),
+        );
         if (set.ok) return status(204, undefined);
-        if ("code" in set) return status(429, problem(429, set.code));
-        return refuseMember(status, set.failure);
+        if ("failure" in set) return refuseMember(status, set.failure);
+        return set.code === "conflict"
+          ? status(409, problem(409, "conflict"))
+          : status(429, problem(429, "image_limit"));
       },
     )
     .delete(
@@ -372,23 +431,33 @@ export function plugin({
       {
         caller: true,
         params: CommunityParams,
-        response: { ...memberRefusals, 204: t.Void() },
+        query: CommunityAvatarVersion,
+        response: {
+          ...memberRefusals,
+          204: t.Void(),
+          409: t.Union([StandingRefused[409], CommunityAvatarRefused[409]]),
+        },
         detail: {
           summary: "Take a community's avatar away",
           description:
             "Writes the community's about record without its avatar, as the caller, whose roles must let them change " +
-            "it; `forbidden` when they may not. The host then drops the file.",
+            "it; `forbidden` when they may not. The host then drops the file. `cid` and `conflict` are as for a new " +
+            "one; left out, it is a `conflict`.",
           tags: ["communities"],
         },
       },
-      async ({ session, params, status }) => {
+      async ({ session, params, query: { cid }, status }) => {
+        if (cid === undefined) return status(409, problem(409, "conflict"));
         const group = await groupOf(params.actor);
         if (!group.ok)
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const set = await group.membership.setAvatar(session.did, group.did, null);
+        const set = await tabLease.run(aboutTurn(group.did), () =>
+          group.membership.setAvatar(session.did, group.did, null, cid),
+        );
         if (set.ok) return status(204, undefined);
+        if ("code" in set && set.code === "conflict") return status(409, problem(409, "conflict"));
         return refuseMember(status, "failure" in set ? set.failure : "failed");
       },
     )
@@ -677,20 +746,15 @@ export function plugin({
           return group.failure === "unavailable"
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
-        const [joined, listed, standing] = await Promise.all([
+        const [joined, standing] = await Promise.all([
           group.membership.joined(session.did, group.did),
-          group.membership.members(session.did, group.did),
           group.membership.standing(session.did, group.did),
         ]);
         if (!joined.ok) return refuseMember(status, joined.failure);
-        const entries = activityEntries(
-          joined.value,
-          listed.ok ? listed.value : [],
-          standing.ok ? (standing.value.requests ?? []) : [],
-        );
+        const entries = activityEntries(joined.value, standing.ok ? (standing.value.requests ?? []) : []);
         const page = activityPage(entries, query.cursor);
         return {
-          data: page.entries.map((entry) => ({ ...entry })),
+          data: await named(page.entries),
           ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
         };
       },
@@ -705,7 +769,8 @@ export function plugin({
           summary: "A community's members",
           description:
             "The first hundred members of the community `actor` names, each with their roles, for a caller the " +
-            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise.",
+            "group host lets read its members (org.atgrp.internal.listMembers as the caller); `forbidden` otherwise. " +
+            "`handle` is one that verifies both ways, `lastHandle` the last that did while it cannot be checked.",
           tags: ["communities"],
         },
       },
@@ -716,14 +781,9 @@ export function plugin({
             ? status(503, problem(503, "communities_unavailable"))
             : refuseMember(status, group.failure);
         const listed = await group.membership.members(session.did, group.did);
-        if (listed.ok)
-          return {
-            data: listed.value.map((member) => ({
-              ...member,
-              roles: [...member.roles],
-            })),
-          };
-        return refuseMember(status, listed.failure);
+        if (!listed.ok) return refuseMember(status, listed.failure);
+        const members = await named(listed.value);
+        return { data: members.map((member) => ({ ...member, roles: [...member.roles] })) };
       },
     )
     .get(
@@ -864,6 +924,7 @@ export function plugin({
           ...memberRefusals,
           200: SavedDocumentsBody,
           400: BadTabBody,
+          503: TabSaveBusy,
         },
         detail: {
           summary: "Save a community tab's cards",
@@ -878,36 +939,34 @@ export function plugin({
         },
       },
       async ({ session, params, body, status }) => {
-        const seen = new Set<string>();
-        for (const { rkey, cid } of body.documents) {
-          if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey)))
-            return status(400, problem(400, "invalid_request"));
-          seen.add(rkey);
-        }
+        if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
         const group = await groupOf(params.actor);
         if (!group.ok || tabStore === undefined)
           return !group.ok && group.failure !== "unavailable"
             ? refuseMember(status, group.failure)
             : status(503, problem(503, "communities_unavailable"));
-        const store = await tabStore(session.did, group.did, params.tab);
-        if (!store.ok) return refuseMember(status, store.failure);
-        const result = await saveOwnedDocuments(
-          store.value,
-          group.did,
-          body.documents,
-          new Date().toISOString(),
-          // A draft is the admin's own upload, kept under their DID; it is published as the group's.
-          images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
-          textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
-        );
-        return {
-          saved: result.saved.map((document) => ({ ...document })),
-          deleted: result.deleted.map((document) => ({ ...document })),
-          conflicts: result.conflicts.map((document) => ({ ...document })),
-          refused: result.refused.map((document) => ({ ...document })),
-          unsaved: result.unsaved.map((document) => ({ ...document })),
-          ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
-        };
+        // The store reads the tab as it is made, so that is inside the turn too.
+        return tabLease.run(`${group.did} ${params.tab}`, async () => {
+          const store = await tabStore(session.did, group.did, params.tab);
+          if (!store.ok) return refuseMember(status, store.failure);
+          const result = await saveOwnedDocuments(
+            tabLease.guard(store.value),
+            group.did,
+            body.documents,
+            new Date().toISOString(),
+            // A draft is the admin's own upload, kept under their DID; it is published as the group's.
+            images === undefined ? undefined : { draft: (_group, id) => images.draft(session.did, id) },
+            textScreens({ author: session.did, space: `community ${group.did}, tab ${params.tab}` }),
+          );
+          return {
+            saved: result.saved.map((document) => ({ ...document })),
+            deleted: result.deleted.map((document) => ({ ...document })),
+            conflicts: result.conflicts.map((document) => ({ ...document })),
+            refused: result.refused.map((document) => ({ ...document })),
+            unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...(result.stopped === undefined ? {} : { stopped: result.stopped }),
+          };
+        });
       },
     );
 }

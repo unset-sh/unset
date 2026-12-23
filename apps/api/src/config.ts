@@ -2,7 +2,7 @@
 // LISTEN_PORT) and those of each dependency it builds. A missing or invalid key refuses boot (exit 78). Secrets come
 // only from `<KEY>_FILE` files, which the operator places.
 import { authSecretsFile } from "./libs/auth/secrets.ts";
-import { ed25519KeyFile, requiredEd25519KeyFile } from "./libs/chat-server/index.ts";
+import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { openFgaFields } from "./libs/openfga/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
@@ -14,10 +14,12 @@ import {
   int,
   isDevOrTest,
   list,
+  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
   origin,
+  type Secret,
   secretFile,
   str,
   url,
@@ -65,8 +67,8 @@ const oauthHolds = (config: Readonly<Record<string, unknown>>): boolean => {
 
 /**
  * The internal API's TLS (mutual TLS with its callers, staging included): backend's server certificate and key, and
- * the CA that signs its callers' client certificates; web, chat-door and the plugin worker each present one. Each is
- * a PEM file named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
+ * the CA that signs its callers' client certificates; web and chat-door each present one. Each is a PEM file
+ * named by `<KEY>_FILE`, made with unset-sh/deployment's scripts/internal-tls.sh. All three or none; none
  * only where UNSET_ENV is dev or test, which serve plain HTTP.
  */
 const TLS_KEYS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
@@ -81,7 +83,7 @@ const tlsFields = {
 };
 
 /**
- * Picture uploads (domains/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
+ * Picture uploads (modules/image/upload.ts): the image worker's origin and the CA that signed its certificate, and
  * the Valkey that keeps drafts. All optional together: with none, uploads answer `uploads_off`. The worker is
  * https with its CA outside dev and test, and the API shows INTERNAL_TLS_CERT and _KEY as its client certificate.
  */
@@ -113,16 +115,16 @@ const uploadFields = {
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
-   * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
-   * (VALKEY_QUEUE_PASSWORD), never in the URL. Unset: both live at VALKEY_URL.
+   * The Valkey that keeps what a restart must not lose, the background jobs, apart from the
+   * cache at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
+   * (VALKEY_QUEUE_PASSWORD), never in the URL. Only dev and test may leave it out: both then live at VALKEY_URL, and
+   * without that no job runs.
    */
-  VALKEY_QUEUE_URL: withRule(
-    optionalUrl({ protocols: ["redis:", "rediss:"] }),
-    (config) =>
-      typeof config.VALKEY_QUEUE_URL !== "string" ||
-      (typeof config.VALKEY_URL === "string" &&
-        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol),
+  VALKEY_QUEUE_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), (config) =>
+    typeof config.VALKEY_QUEUE_URL === "string"
+      ? typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol
+      : isDevOrTest(config),
   ),
   VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
@@ -187,7 +189,7 @@ const classifierHolds = (config: Readonly<Record<string, unknown>>): boolean =>
 const LABEL = str({ pattern: /[A-Za-z0-9_/ -]{1,64}/ });
 const textSafetyFields = {
   /**
-   * The known-abuse address and term list file the operator places (domains/text-safety/lists.ts). Unset, no address
+   * The known-abuse address and term list file the operator places (shared/text-safety/lists.ts). Unset, no address
    * is refused and no term flagged; a file that does not load refuses the start.
    */
   TEXT_SAFETY_LISTS: optionalStr({ pattern: /\/[^\0]{1,4095}/ }),
@@ -206,12 +208,12 @@ const screenHolds = (config: Readonly<Record<string, unknown>>): boolean =>
   (config.PICTURE_HASH_LIST === undefined) === (config.EVIDENCE_PUBLIC_KEY === undefined);
 const screenFields = {
   /**
-   * The PDQ hash list every new picture is matched against (domains/image/safety.ts): one hash per line, optionally
+   * The PDQ hash list every new picture is matched against (modules/image/safety.ts): one hash per line, optionally
    * followed by the list's name. Read at start; a damaged file stops the API. Unset, only test origins take uploads.
    */
   PICTURE_HASH_LIST: withRule(optionalStr({ pattern: /\/[A-Za-z0-9._/-]+/ }), screenHolds),
   /**
-   * The raw X25519 public key, base64url, that evidence packages are sealed to (domains/image/evidence.ts). Its private
+   * The raw X25519 public key, base64url, that evidence packages are sealed to (modules/image/evidence.ts). Its private
    * half is kept offline by Alex and never by any service.
    */
   EVIDENCE_PUBLIC_KEY: withRule(rawPublicKey, screenHolds),
@@ -252,10 +254,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "backend_auth" }),
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
-  /** The advisory lock's own pool (lock.ts), so waiting on a lock never takes a connection from queries. */
+  /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
   ...sealFields,
   ...openFgaFields,
+  /**
+   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
+   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
+   */
+  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.
@@ -295,12 +302,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
-  DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),
-  DID_DOC_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
-  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts).
-  HANDLE_VERIFY_TTL_S: int({ min: 1, max: 3_600, default: 600 }),
-  HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
-  HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
+  /**
+   * How long a DID document or a handle's DID is used without asking again (libs/atproto/identity.ts). Under the ten
+   * minutes the OAuth spec recommends for sign-in flows, which use it too (atproto.com/specs/oauth).
+   */
+  IDENTITY_CACHE_TTL_S: int({ min: 1, max: 599, default: 300 }),
+  /** The same for a refusal: a handle or DID that does not exist, or a handle its account does not name. */
+  IDENTITY_ABSENT_TTL_S: int({ min: 1, max: 599, default: 60 }),
+  /** Accounts kept in memory, for members and for everyone else each. */
+  IDENTITY_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
   ...chatFields,
@@ -329,19 +339,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginDataHolds),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginDataHolds),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
-  /**
-   * The plugin worker's raw Ed25519 public key, base64url (key id `plugin-worker`): it signs the envelope that opens its
-   * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
-   */
-  PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
-  /** The plugin runner's calls to Core (server/http/serve.ts `servePluginCalls`), when plugins are configured. */
-  PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
   /**
    * Unset's own accounts, by DID: they carry the official badge and may use the reserved names
-   * (domains/identity/reserved-names.ts). Empty, no account is official.
+   * (shared/identity/reserved-names.ts). Empty, no account is official.
    */
   OFFICIAL_ACCOUNTS: list(str({ pattern: /^did:(?:plc:[a-z2-7]{24}|web:[a-z0-9.-]+)$/ }), { default: [] }),
   /**
@@ -356,45 +359,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
 /** @public */
 export type BackendConfig = Config<typeof backendConfig.fields>;
 
-/** Mutual TLS to the API's internal listener: the worker's client certificate, its key and the API's CA, or none in dev and test. */
-const WORKER_TLS = ["API_TLS_CERT", "API_TLS_KEY", "API_CA"] as const;
-const workerTlsHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const set = WORKER_TLS.filter((key) => config[key] !== undefined).length;
-  const https = String(config.API_INTERNAL_URL).startsWith("https:");
-  return (set === WORKER_TLS.length && https) || (set === 0 && isDevOrTest(config));
-};
-const workerTlsFile = () => withRule(optionalSecretFile({ minBytes: 64 }), workerTlsHolds);
-
-/**
- * The plugin worker (src/plugin-worker.ts), run from this image as its own service. It holds no secret it shares with
- * the API (decision 9): its own signing key, whose public half the API holds, opens a 10-minute session token, and the
- * API raises events and runs plugins for it. Besides that it has its own client certificate to the API and the queue
- * Valkey it takes events from. No database role, OpenFGA key, package store key or runner address.
- */
-export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
-  /** The API's internal listener, https://api:8080 outside dev and test. */
-  API_INTERNAL_URL: withRule(url({ protocols: ["https:", "http:"] }), workerTlsHolds),
-  API_TLS_CERT: workerTlsFile(),
-  API_TLS_KEY: workerTlsFile(),
-  API_CA: workerTlsFile(),
-  /** The worker's own Ed25519 private key, PKCS #8 PEM; the API's PLUGIN_WORKER_PUBLIC_KEY is its public half. */
-  PLUGIN_WORKER_SIGNING_KEY: requiredEd25519KeyFile(),
-  /** The queue Valkey (VALKEY_QUEUE_URL in the API's configuration) as the worker's own ACL user, its password and CA. */
-  VALKEY_URL: url({ protocols: ["redis:", "rediss:"] }),
-  VALKEY_USER: valkeyUser(),
-  VALKEY_PASSWORD: withRule(
-    optionalSecretFile({ minBytes: 32 }),
-    (config) => isDevOrTest(config) || config.VALKEY_PASSWORD !== undefined,
-  ),
-  VALKEY_TLS_CA: withRule(
-    optionalSecretFile({ minBytes: 64 }),
-    (config) => config.VALKEY_TLS_CA === undefined || String(config.VALKEY_URL).startsWith("rediss:"),
-  ),
-  VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
-  /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */
-  PROBE_PORT: int({ min: 1024, max: 65535, default: 8081 }),
-});
-
 /**
  * The indexer (src/indexer.ts), run from this image as its own service: Tap's channel in, the AppView index out, as
  * Postgres role `indexer`. The database and Tap passwords come only from `<KEY>_FILE`.
@@ -402,8 +366,10 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password (TAP_ADMIN_PASSWORD there), sent as basic auth; none only when Tap has none. */
-  TAP_ADMIN_PASSWORD: optionalSecretFile({ minBytes: 16 }),
+  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
+    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
+  ),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

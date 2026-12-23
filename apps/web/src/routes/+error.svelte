@@ -22,10 +22,10 @@
     <p class="flex gap-4">
       {#if page.status >= 500}
         <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the page just requested, again -->
-        <a href={page.url.href}>Try again</a>
+        <a data-role="text-link" href={page.url.href}>Try again</a>
       {/if}
-      <a href={resolve("/")}>Go to the home page</a>
-      {#if ownActor === null}<a href={resolve("/login")}>Sign in</a>{/if}
+      <a data-role="text-link" href={resolve("/")}>Go to the home page</a>
+      {#if ownActor === null}<a data-role="text-link" href={resolve("/login")}>Sign in</a>{/if}
     </p>
   </div>
 </ShellFrame>

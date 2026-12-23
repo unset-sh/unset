@@ -5,14 +5,25 @@
 import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { bookmarkAction, bookmarkOf } from "#lib/server/bookmarks.ts";
 import { pageSubject } from "#lib/bookmarks/subject.ts";
 import { outsideAction, viewerChoicesOf } from "#lib/server/outside-content.ts";
-import { tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
+import { COMMUNITY_TABS, tabOf as cardTabOf, type CommunityTab } from "#lib/community-tabs.ts";
 import type { Actions, PageServerLoad } from "./$types";
+
+type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
+/** Where the viewer stands, and for one who admits people, who waits. */
+const standingOf = ({ requests, ...standing }: Standing) => ({
+  ...only(standing, "status", "tabs", "joinPolicy", "memberCount", "admits"),
+  ...(requests === undefined
+    ? {}
+    : { requests: requests.map((each) => only(each, "did", "handle", "lastHandle", "message")) }),
+});
 
 export const load: PageServerLoad = async ({ params, url, locals, setHeaders, cookies }) => {
   const read = await services().accounts.community(params.actor, locals.deadline);
@@ -49,17 +60,22 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
       : null,
   ]);
   return {
-    community: read.community,
+    community: only(read.community, "did", "handle", "about"),
     self: member?.did ?? null,
     tab,
     /** Null on a role tab for anyone not in the community, who is told so, or when the tab failed to load. */
     cards: cards?.ok === true ? cards.cards : null,
     tabProblem: cards !== null && !cards.ok ? messageOf(refusalCode(cards, cookies)) : null,
-    standing: standing?.ok ? standing.standing : null,
+    standing: standing?.ok ? standingOf(standing.standing) : null,
     /** The Activity tab's page for a member; null elsewhere, for anyone not in, or when it failed to load. */
-    activity: activity?.ok ? { entries: activity.entries, cursor: activity.cursor ?? null } : null,
+    activity: activity?.ok
+      ? {
+          entries: activity.entries.map((entry) => only(entry, "kind", "did", "handle", "lastHandle", "at", "message")),
+          cursor: activity.cursor ?? null,
+        }
+      : null,
     activityProblem: activity !== null && !activity.ok,
-    members: members?.ok ? members.members : null,
+    members: members?.ok ? members.members.map((each) => only(each, "did", "handle", "lastHandle", "roles")) : null,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,
@@ -124,13 +140,25 @@ const TAB_CODES: SaveCodes = {
   unreachable: "community.unreachable",
 };
 
-/** Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. */
+/**
+ * Saves the tab the editor shows (?tab), as the group; the API refuses anyone the host lets write nothing there. A
+ * save that names no tab there is, as an editor opened before the Public tab was named, is not taken for any.
+ */
 async function saveTab({ params, locals, request, url }: Parameters<Actions[string]>[0]) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
-  const tab = cardTabOf(url.searchParams.get("tab"));
+  const asked = url.searchParams.get("tab");
+  const tab = COMMUNITY_TABS.find((each) => each === asked);
+  if (tab === undefined)
+    return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
+  // A handle can move to another community while the editor is open, so the save names the one it was opened for.
+  const opened = url.searchParams.get("community");
+  const now = await services().accounts.community(params.actor, locals.deadline);
+  if (!now.ok) return fail(ERROR_CODES[now.code].status, { error: messageOf(now.code), save: null });
+  if (now.community.did !== opened)
+    return fail(ERROR_CODES["community.moved"].status, { error: messageOf("community.moved"), save: null });
   return savePage(request, TAB_CODES, (documents) =>
-    services().accounts.saveCommunityTab(member.token, params.actor, tab, documents, locals.deadline),
+    services().accounts.saveCommunityTab(member.token, opened, tab, documents, locals.deadline),
   );
 }
 

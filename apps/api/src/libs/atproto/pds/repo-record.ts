@@ -1,22 +1,33 @@
 // One record in the member's own repo, read and written over pdsCall: the profile (profile-record.ts) and each card
 // (card-records.ts). A repo without the record answers RecordNotFound, which is not a failure. Values are returned
-// unparsed, as the JSON the PDS sent: the Agent turns a blob into a BlobRef and a link into a CID and `lexToJson`
-// turns them back, so the owning domain reads and validates the record's JSON. putRecord sends a JSON blob back unchanged.
-import { type Agent, type ComAtprotoRepoApplyWrites, lexToJson } from "@atproto/api";
-import type { DocumentWrite } from "../../../domains/page/page-commit.ts";
-import type { Did } from "../../../domains/identity/index.ts";
-import type { PdsContext, PdsResult } from "./pds-call.ts";
+// unparsed, as the JSON the PDS sent: the client turns links and bytes into objects and `toJson` turns them back, so the
+// owning domain reads and validates the record's JSON. putRecord sends a JSON blob back unchanged.
+import type { Agent } from "@atproto/api";
+import type { Client } from "@atproto/lex-client";
+import { toJson } from "@unset-sh/lexicons";
+import { com } from "@unset-sh/lexicons/atproto";
+import type { DocumentWrite } from "../../../shared/documents/page-commit.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import type { CallOpts, PdsContext, PdsResult } from "./pds-call.ts";
+import { INVALID_SWAP, isRefusal, notFound, writeFailure } from "./pds-errors.ts";
 
 export type RecordAddress = { readonly collection: string; readonly rkey: string };
 export type StoredRecord = { readonly value: unknown; readonly cid: string | null };
 
+/**
+ * One operation on the member's PDS, over one session: `client` for public records and files, `xrpc` for what the
+ * official client has no typed call for here (spaces, service tokens, reports).
+ */
+export type PdsOperation<T> = (xrpc: Agent, client: Client) => Promise<T>;
+
 export type PdsCall = <T>(
   ctx: PdsContext | null,
   did: Did,
-  op: (xrpc: Agent) => Promise<T>,
-  opts: { readonly idempotent: boolean; readonly timeoutMs?: number },
+  op: PdsOperation<T>,
+  opts: CallOpts,
 ) => Promise<PdsResult<T>>;
 
+/** For what goes through the old Agent, whose errors carry the name alone; the official client's: `isRefusal`. */
 export function isXrpcError(error: unknown, name: string): boolean {
   return typeof error === "object" && error !== null && (error as { error?: unknown }).error === name;
 }
@@ -27,15 +38,16 @@ export function loadRecord(
   did: Did,
   at: RecordAddress,
 ): Promise<PdsResult<StoredRecord | null>> {
-  return pdsCall(ctx, did, (agent) => getRecord(agent, did, at), { idempotent: true });
+  return pdsCall(ctx, did, (_xrpc, client) => getRecord(client, did, at), { idempotent: true });
 }
 
-async function getRecord(agent: Agent, did: Did, at: RecordAddress): Promise<StoredRecord | null> {
+async function getRecord(client: Client, did: Did, at: RecordAddress): Promise<StoredRecord | null> {
   try {
-    const { data } = await agent.com.atproto.repo.getRecord({ repo: did, collection: at.collection, rkey: at.rkey });
-    return { value: lexToJson(data.value), cid: data.cid ?? null };
+    const params = { repo: did, collection: at.collection, rkey: at.rkey } as com.atproto.repo.getRecord.$Params;
+    const { body } = await client.xrpc(com.atproto.repo.getRecord, { params });
+    return { value: toJson(body.value), cid: body.cid ?? null };
   } catch (error: unknown) {
-    if (isXrpcError(error, "RecordNotFound")) return null;
+    if (isRefusal(error, notFound("RecordNotFound"))) return null;
     throw error;
   }
 }
@@ -44,8 +56,11 @@ export type BuiltRecord<C extends string> =
   { readonly ok: true; readonly record: Readonly<Record<string, unknown>> } | { readonly ok: false; readonly code: C };
 
 export type SaveOutcome<C extends string> =
-  /** `rev` is the commit's revision (a TID, so revisions sort by time), absent when the PDS wrote nothing new. */
-  | { readonly kind: "saved"; readonly rev?: string }
+  /**
+   * `cid` is the record's version now; `rev` is the commit's revision (a TID, so revisions sort by time), absent when
+   * the PDS wrote nothing new.
+   */
+  | { readonly kind: "saved"; readonly cid: string; readonly rev?: string }
   | { readonly kind: "refused"; readonly code: C }
   /** The record changed between our read and our write (another tab or client); nothing was written. */
   | { readonly kind: "conflict" };
@@ -60,44 +75,56 @@ export async function saveRecord<C extends string>(
   ctx: PdsContext | null,
   did: Did,
   at: RecordAddress,
-  build: (existing: unknown) => BuiltRecord<C>,
+  build: (existing: unknown, cid: string | null) => BuiltRecord<C>,
 ): Promise<PdsResult<SaveOutcome<C>>> {
   const stored = await loadRecord(pdsCall, ctx, did, at);
   if (stored.kind !== "ok") return stored;
-  const built = build(stored.value === null ? null : stored.value.value);
+  const built = build(stored.value?.value ?? null, stored.value?.cid ?? null);
   if (!built.ok) return { kind: "ok", value: { kind: "refused", code: built.code } };
+  // A record that is there but came without its CID cannot be swapped on, and null would say there is none.
+  if (stored.value !== null && stored.value.cid === null)
+    return { kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" };
   const swap = stored.value?.cid ?? null;
   return pdsCall(
     ctx,
     did,
-    async (agent): Promise<SaveOutcome<C>> => {
+    async (_xrpc, client): Promise<SaveOutcome<C>> => {
       try {
-        const { data } = await agent.com.atproto.repo.putRecord({
-          repo: did,
-          collection: at.collection,
-          rkey: at.rkey,
-          record: { ...built.record },
-          swapRecord: swap,
+        // Client.putRecord takes no null `swapRecord`.
+        const { body } = await client.xrpc(com.atproto.repo.putRecord, {
+          body: {
+            repo: did,
+            collection: at.collection,
+            rkey: at.rkey,
+            record: { ...built.record },
+            swapRecord: swap,
+          } as com.atproto.repo.putRecord.$InputBody,
         });
         // A PDS answers no commit when the record was already exactly this.
-        return data.commit === undefined ? { kind: "saved" } : { kind: "saved", rev: data.commit.rev };
+        const saved = { kind: "saved", cid: body.cid } as const;
+        return body.commit === undefined ? saved : { ...saved, rev: body.commit.rev };
       } catch (error: unknown) {
-        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
-        throw error;
+        if (isRefusal(error, INVALID_SWAP)) return { kind: "conflict" };
+        throw writeFailure(error);
       }
     },
     { idempotent: false },
   );
 }
 
-/** The repo's current commit CID (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
-export function latestCommit(pdsCall: PdsCall, ctx: PdsContext | null, did: Did): Promise<PdsResult<string>> {
+/** The repo's current commit, its CID and revision (com.atproto.sync.getLatestCommit). Read before the records a save builds on, so `applyRecordWrites` can swap on it. */
+export function latestCommit(
+  pdsCall: PdsCall,
+  ctx: PdsContext | null,
+  did: Did,
+): Promise<PdsResult<{ readonly cid: string; readonly rev: string }>> {
   return pdsCall(
     ctx,
     did,
-    async (agent) => {
-      const { data } = await agent.com.atproto.sync.getLatestCommit({ did });
-      return data.cid;
+    async (_xrpc, client) => {
+      const params = { did } as unknown as com.atproto.sync.getLatestCommit.$Params;
+      const { body } = await client.xrpc(com.atproto.sync.getLatestCommit, { params });
+      return { cid: body.cid, rev: body.rev };
     },
     { idempotent: true },
   );
@@ -126,53 +153,47 @@ export function applyRecordWrites(
   return pdsCall(
     ctx,
     did,
-    async (agent): Promise<ApplyOutcome> => {
+    async (_xrpc, client): Promise<ApplyOutcome> => {
       try {
-        const { data } = await agent.com.atproto.repo.applyWrites({
-          repo: did,
-          writes: writes.map(applyWrite),
-          swapCommit,
+        const { body } = await client.xrpc(applyWrites, {
+          body: { repo: client.assertDid, writes: writes.map(applyWrite), swapCommit },
         });
-        const records = recordsOf(data.results, writes);
+        const records = recordsOf(body.results, did, writes);
         return records === undefined ? { kind: "unconfirmed" } : { kind: "saved", records };
       } catch (error: unknown) {
-        if (isXrpcError(error, "InvalidSwap")) return { kind: "conflict" };
-        throw error;
+        if (isRefusal(error, INVALID_SWAP)) return { kind: "conflict" };
+        throw writeFailure(error);
       }
     },
     { idempotent: false },
   );
 }
 
-function applyWrite(
-  write: DocumentWrite,
-): ComAtprotoRepoApplyWrites.Create | ComAtprotoRepoApplyWrites.Update | ComAtprotoRepoApplyWrites.Delete {
-  if (write.op === "delete") {
-    return { $type: "com.atproto.repo.applyWrites#delete", collection: write.collection, rkey: write.rkey };
-  }
-  const value = { ...write.record };
-  if (write.op === "create") {
-    return { $type: "com.atproto.repo.applyWrites#create", collection: write.collection, rkey: write.rkey, value };
-  }
-  return { $type: "com.atproto.repo.applyWrites#update", collection: write.collection, rkey: write.rkey, value };
+const { applyWrites } = com.atproto.repo;
+
+function applyWrite(write: DocumentWrite) {
+  const { collection, rkey } = write;
+  if (write.op === "delete") return applyWrites.delete.$build({ collection, rkey });
+  // The record is the domain's own JSON, which the client sends as it is.
+  const value = { ...write.record } as com.atproto.repo.applyWrites.Create["value"];
+  return applyWrites[write.op].$build({ collection, rkey, value });
 }
 
-/** Each create's and update's record, in write order. A delete's result (#deleteResult) carries no CID. */
-function recordsOf(
-  results: ComAtprotoRepoApplyWrites.OutputSchema["results"],
-  writes: readonly DocumentWrite[],
-): ApplyRecords | undefined {
-  if (results === undefined || results.length !== writes.length) return undefined;
+type Results = com.atproto.repo.applyWrites.$OutputBody["results"];
+
+/**
+ * Each create's and update's record, in write order. Undefined unless every result is that of its own write: the kind of
+ * operation, and the repo, collection and key. A deletion's result has no more than its kind.
+ */
+function recordsOf(results: Results, did: Did, writes: readonly DocumentWrite[]): ApplyRecords | undefined {
+  if (results?.length !== writes.length) return undefined;
   const records: { rkey: string; cid: string }[] = [];
-  for (let index = 0; index < writes.length; index += 1) {
-    const write = writes[index];
+  for (const [index, { op, collection, rkey }] of writes.entries()) {
     const result = results[index];
-    if (write === undefined || result === undefined) return undefined;
-    if (write.op === "delete") continue;
-    if (!("cid" in result) || typeof result.cid !== "string" || result.cid === "") return undefined;
-    if (!("uri" in result) || typeof result.uri !== "string" || !result.uri.endsWith(`/${write.rkey}`))
-      return undefined;
-    records.push({ rkey: write.rkey, cid: result.cid });
+    if (result?.$type !== `com.atproto.repo.applyWrites#${op}Result`) return undefined;
+    if (op === "delete") continue;
+    if (!("uri" in result) || result.uri !== `at://${did}/${collection}/${rkey}`) return undefined;
+    records.push({ rkey, cid: result.cid });
   }
   return records;
 }

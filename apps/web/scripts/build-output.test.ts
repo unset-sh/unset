@@ -20,16 +20,29 @@ function sources(directory: string): string[] {
   });
 }
 
+/** The modules `source` imports that the image does not carry. */
+const bareImports = (source: string) =>
+  source.split("\n").flatMap((line) => {
+    const specifier = STATIC_IMPORT.exec(line)?.[1];
+    return specifier !== undefined && !/^(?:\.|\/|#|node:|bun$)/.test(specifier) ? [specifier] : [];
+  });
+
 describe("the built server", () => {
   test("imports nothing from node_modules, which the image does not carry", () => {
     expect(existsSync(SERVER), "no build: run `bun run build` first").toBe(true);
-    const bare = new Set<string>();
-    for (const path of sources(SERVER)) {
-      for (const line of readFileSync(path, "utf8").split("\n")) {
-        const specifier = STATIC_IMPORT.exec(line)?.[1];
-        if (specifier !== undefined && !/^(?:\.|\/|#|node:|bun$)/.test(specifier)) bare.add(specifier);
-      }
-    }
-    expect([...bare]).toEqual([]);
+    const files = sources(SERVER);
+    expect(files.length).toBeGreaterThan(0);
+    expect([...new Set(files.flatMap((path) => bareImports(readFileSync(path, "utf8"))))]).toEqual([]);
+  });
+
+  test("an import left bare is found, and the runtime's own modules are not", () => {
+    const planted = [
+      'import { a } from "left-external";',
+      'export { b } from "@scope/left";',
+      'import "for-effect";',
+      'import fs from "node:fs";',
+      'import { c } from "./chunk.js";',
+    ];
+    expect(bareImports(planted.join("\n"))).toEqual(["left-external", "@scope/left", "for-effect"]);
   });
 });

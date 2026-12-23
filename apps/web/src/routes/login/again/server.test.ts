@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { POST } from "./+server.ts";
+import { AppError } from "#lib/errors/index.ts";
 import { ROUTES } from "#lib/server/http/routes.ts";
 
 const { startSignIn, signOut } = vi.hoisted(() => ({ startSignIn: vi.fn(), signOut: vi.fn() }));
@@ -69,6 +70,14 @@ describe("POST /login/again", () => {
     signOut.mockResolvedValue({ ok: false, code: "logout.failed" });
     const { run, set, deleted } = event(MEMBER);
     expect(await thrown(run)).toMatchObject({ status: 503 });
+    expect(deleted).not.toContain("__Host-sid");
+    expect(set.size).toBe(0);
+  });
+
+  test("a sign-out whose answer is lost keeps the cookie and says it is unavailable", async () => {
+    signOut.mockRejectedValue(new AppError("service.unavailable"));
+    const { run, set, deleted } = event(MEMBER);
+    expect(await thrown(run)).toMatchObject({ status: 303, location: "/login?error=service.unavailable" });
     expect(deleted).not.toContain("__Host-sid");
     expect(set.size).toBe(0);
   });

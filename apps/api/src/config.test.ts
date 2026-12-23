@@ -1,7 +1,11 @@
 // config.ts: the internal API's TLS is all three files or none, and none only in dev and test:
 // mutual TLS between web and backend, staging included, and staging runs as prod.
-import { describe, expect, test } from "bun:test";
-import { backendConfig, indexerConfig, oauthRedirectUri, pluginWorkerConfig } from "./config.ts";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { ConfigError, loadConfig } from "@unset-sh/server-kit";
+import { backendConfig, indexerConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
 
@@ -162,8 +166,12 @@ describe("the queue Valkey", () => {
   const holds = (config: Record<string, unknown>) =>
     backendConfig.rules.filter((rule) => rule.key === "VALKEY_QUEUE_URL").every((rule) => rule.holds(config as never));
 
-  test("is optional, and beside a cache Valkey of the same scheme only", () => {
-    expect(holds({})).toBe(true);
+  test("may be left out in dev and test only, where the jobs then use the cache or do not run", () => {
+    expect(["dev", "test", "prod"].map((UNSET_ENV) => holds({ UNSET_ENV }))).toEqual([true, true, false]);
+    expect(holds({ UNSET_ENV: "prod", VALKEY_URL: "redis://valkey:6379" })).toBe(false);
+  });
+
+  test("stands beside a cache Valkey of the same scheme only", () => {
     expect(holds({ VALKEY_URL: "redis://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(true);
     expect(holds({ VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
     expect(holds({ VALKEY_URL: "rediss://valkey:6379", VALKEY_QUEUE_URL: "redis://valkey-queue:6379" })).toBe(false);
@@ -174,8 +182,6 @@ describe("the queue Valkey", () => {
     expect(backendConfig.fields.VALKEY_QUEUE_URL.parse("redis://api@valkey-queue:6379")).toBeUndefined();
     expect(backendConfig.fields.VALKEY_QUEUE_USER.parse("api")).toBe("api");
     expect(backendConfig.fields.VALKEY_QUEUE_USER.default).toBe("default");
-    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("plugin-worker")).toBe("plugin-worker");
-    expect(pluginWorkerConfig.fields.VALKEY_USER.parse("a b")).toBeUndefined();
   });
 
   test("has its own password outside dev and test, and none without a queue", () => {
@@ -202,52 +208,6 @@ describe("Better Auth's secret", () => {
     expect(holds({ BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
     expect(holds({ BETTER_AUTH_SECRET: "single", BETTER_AUTH_SECRETS: "versioned" })).toBe(true);
     expect(holds({})).toBe(false);
-  });
-});
-
-describe("the plugin worker", () => {
-  test("holds no secret it shares with the API: no database role, OpenFGA, package store or API key", () => {
-    const keys = Object.keys(pluginWorkerConfig.fields);
-    for (const key of [
-      "PG_PASSWORD",
-      "PG_USER",
-      "PG_AUTH_PASSWORD",
-      "PG_POOL_MAX",
-      "OPENFGA_URL",
-      "OPENFGA_KEY",
-      "PLUGIN_RUNNER_URL",
-      "PLUGIN_STORE_URL",
-      "PLUGIN_STORE_ACCESS_KEY",
-      "PLUGIN_STORE_SECRET_KEY",
-      "PLUGIN_PACKAGES",
-      "INTERNAL_HOSTS",
-      "BETTER_AUTH_SECRET",
-      "SEAL_KEYRING",
-      "ATPROTO_OAUTH_KEYSET",
-      "SERVICE_SIGNING_KEY",
-      "CHAT_TICKET_SIGNING_KEY",
-      "CHAT_ERASE_SIGNING_KEY",
-      "CHAT_MEDIA_SECRET_KEY",
-      "MAIL_SMTP_URL",
-      "PLUGIN_DATA_SECRET_KEY",
-      "INTERNAL_TLS_KEY",
-    ])
-      expect(keys).not.toContain(key);
-    expect(keys).toContain("PLUGIN_WORKER_SIGNING_KEY");
-    expect(keys).toContain("API_INTERNAL_URL");
-  });
-
-  test("its TLS to the API is all three files over https, or none only in dev and test", () => {
-    const refusedTls = (config: Record<string, unknown>) =>
-      pluginWorkerConfig.rules
-        .filter((rule) => ["API_TLS_CERT", "API_TLS_KEY", "API_CA", "API_INTERNAL_URL"].includes(rule.key))
-        .filter((rule) => !rule.holds(config as never))
-        .map((rule) => rule.key);
-    const files = { API_TLS_CERT: {}, API_TLS_KEY: {}, API_CA: {} };
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080", ...files })).toEqual([]);
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "http://api:8080", ...files })).toHaveLength(4);
-    expect(refusedTls({ UNSET_ENV: "prod", API_INTERNAL_URL: "https://api:8080" })).toHaveLength(4);
-    expect(refusedTls({ UNSET_ENV: "dev", API_INTERNAL_URL: "http://api:8080" })).toEqual([]);
   });
 });
 
@@ -280,5 +240,77 @@ describe("the indexer", () => {
     const keys = Object.keys(indexerConfig.fields);
     for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
       expect(keys).not.toContain(key);
+  });
+});
+
+describe("the indexer's Tap password file", () => {
+  const hex = "0123456789abcdefABCDEF0123456789".repeat(2);
+  let directory: string;
+  beforeAll(() => {
+    directory = mkdtempSync(join(tmpdir(), "unset-tap-password-"));
+  });
+  afterAll(() => rmSync(directory, { recursive: true, force: true }));
+
+  /** Why boot refuses the password file, or undefined when it does not. */
+  const refusal = (content: string | undefined, mode = 0o600) => {
+    const file = join(directory, crypto.randomUUID());
+    if (content !== undefined) {
+      writeFileSync(file, content);
+      chmodSync(file, mode);
+    }
+    try {
+      loadConfig(indexerConfig, { TAP_ADMIN_PASSWORD_FILE: file });
+    } catch (error) {
+      if (error instanceof ConfigError) return error.problems.find(({ key }) => key === "TAP_ADMIN_PASSWORD")?.reason;
+      throw error;
+    }
+    return undefined;
+  };
+  /** Its rule runs only once every key has parsed, so the rest of the settings are valid here. */
+  const load = (content: string) => {
+    const file = join(directory, crypto.randomUUID());
+    const other = join(directory, crypto.randomUUID());
+    writeFileSync(file, content, { mode: 0o600 });
+    writeFileSync(other, "p".repeat(64), { mode: 0o600 });
+    return () =>
+      loadConfig(indexerConfig, {
+        UNSET_ENV: "test",
+        UNSET_SERVICE: "indexer",
+        UNSET_COMMIT: "1".repeat(40),
+        LISTEN_PORT: "8080",
+        PG_HOST: "postgres",
+        PG_DATABASE: "unset",
+        PG_SSLMODE: "disable",
+        PG_PASSWORD_FILE: other,
+        TAP_URL: "http://tap:2480",
+        TAP_ADMIN_PASSWORD_FILE: file,
+      }).TAP_ADMIN_PASSWORD.reveal();
+  };
+
+  test.each([
+    ["no line end", hex],
+    ["LF", `${hex}\n`],
+    ["CRLF", `${hex}\r\n`],
+  ])("is read without its line end: %s", (_, content) => {
+    expect(load(content)()).toBe(hex);
+  });
+
+  test.each([
+    ["too long", `${hex}0`],
+    ["not hexadecimal", `${hex.slice(1)}g`],
+    ["two line ends", `${hex}\n\n`],
+    ["two lines", `${hex}\n${hex}\n`],
+  ])("refuses boot when it is %s", (_, content) => {
+    expect(load(content)).toThrow("TAP_ADMIN_PASSWORD invalid");
+  });
+
+  test.each([
+    ["empty", "", 0o600, "missing"],
+    ["whitespace only", " ".repeat(64), 0o600, "missing"],
+    ["too short", hex.slice(1), 0o600, "invalid"],
+    ["absent", undefined, 0o600, "unreadable"],
+    ["not permitted", hex, 0o000, "unreadable"],
+  ] as const)("refuses boot when it is %s", (_, content, mode, reason) => {
+    expect(refusal(content, mode)).toBe(reason);
   });
 });

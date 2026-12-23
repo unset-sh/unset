@@ -58,6 +58,16 @@ describe("untilAbort", () => {
     expect(cancels()).toBe(1);
   });
 
+  test("refuses a result that arrives after the deadline, when the cancel came too late to stop the query", async () => {
+    const { promise, resolve } = Promise.withResolvers<number>();
+    const query = Object.assign(promise, { cancel: () => undefined });
+    const controller = new AbortController();
+    const pending = untilAbort(query, controller.signal).catch((e: unknown) => e);
+    controller.abort();
+    resolve(7);
+    expect(await pending).toMatchObject({ code: "store.deadline" });
+  });
+
   test("rethrows a database error unchanged while the deadline has not fired", async () => {
     const failure = new Error("duplicate key value");
     const { query, cancels } = fakeQuery<number>((_, reject) => reject(failure));

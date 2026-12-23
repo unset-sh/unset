@@ -1,6 +1,6 @@
 // The one atproto OAuth client. DPoP-bound tokens; state and token sets live in the sealed Postgres stores
-// (postgres/oauth-stores.ts); a refresh is serialised across replicas by the advisory lock; every request goes through
-// the egress guard; identities resolve through the identity domain (identity-resolvers.ts). Localhost uses atproto's
+// (postgres/oauth-stores.ts); a refresh is serialised across replicas by a lease; every request goes through
+// the egress guard; identities resolve through the shared resolver (../identity.ts). Localhost uses atproto's
 // loopback exception; HTTPS uses private_key_jwt with an API-only keyset the operator places.
 import { JoseKey } from "@atproto/jwk-jose";
 import {
@@ -9,6 +9,7 @@ import {
   Keyset,
   OAuthClient,
   type OAuthClientMetadataInput,
+  type OAuthSession,
   type RuntimeImplementation,
   type RuntimeLock,
   type Session,
@@ -17,13 +18,15 @@ import {
   TokenRevokedError,
 } from "@atproto/oauth-client";
 import { buildAtprotoLoopbackClientMetadata } from "@atproto/oauth-types";
-import type { Consistency, Did, IdentityNetwork, ResolvedDid } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
+import { StoreError } from "../../../shared/store-error.ts";
 import { ConfigError, type Secret } from "@unset-sh/server-kit";
 import type { OAuthClientMetadata } from "../../../modules/session/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
-import { didResolverForOAuth, handleResolverForOAuth } from "./identity-resolvers.ts";
+import type { Identity } from "../identity.ts";
+import { writeCheckedFetch } from "../write-check.ts";
 import { SCOPE } from "./scopes.ts";
 
 /** A private JWK as the library writes one (`Key.privateJwk`); read back with JoseKey.fromJWK. */
@@ -47,6 +50,15 @@ function privateJwkOf(key: Key): PrivateJwk {
   return jwk;
 }
 
+/** Names a key by the public members of its JWK, the ones RFC 7638 (section 3.2) tells keys apart by. */
+const publicPart = (jwk: PrivateJwk | undefined): string =>
+  JSON.stringify(["kty", "crv", "x", "y", "n", "e"].map((member) => jwk?.[member] ?? null));
+/** The key a stored token set is bound to. Never throws: a set without a readable key is refused where it is loaded. */
+export const keyOfSet = (saved: SavedSession): string => publicPart(saved.dpopJwk);
+/** The key a restored session signs with, for as long as it lives. */
+export const keyOfSession = (session: Pick<OAuthSession, "server">): string =>
+  publicPart(session.server.dpopKey.bareJwk);
+
 /** A session the library made outside a sign-in (a member's grant on a community), as the stores keep one. */
 export function savedSession(session: Session): SavedSession {
   const { dpopKey, ...rest } = session;
@@ -65,14 +77,45 @@ function withJwk<V extends { dpopKey: Key }, S extends { dpopJwk: PrivateJwk }>(
     async get(key, options) {
       const saved = await store.get(key, options);
       if (saved === undefined) return undefined;
-      const { dpopJwk, ...rest } = saved;
-      return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
+      try {
+        const { dpopJwk, ...rest } = saved;
+        return { ...rest, dpopKey: await JoseKey.fromJWK(dpopJwk) } as unknown as V;
+      } catch (error) {
+        // The seal proved the value is what we stored, so a key that does not load is our fault, or our release's. The
+        // library would take a TypeError here for bad credentials and delete them.
+        throw new StoreError("store.unavailable", { cause: error });
+      }
     },
     async set(key, value) {
       const { dpopKey, ...rest } = value;
       await store.set(key, { ...rest, dpopJwk: privateJwkOf(dpopKey) } as unknown as S);
     },
     del: (key) => store.del(key),
+  };
+}
+
+/**
+ * `store`, where the token set of an account known to be hosted elsewhere by now reads as expired. The library sends to
+ * the PDS a set was issued for until it renews the set, so without this a member who moved would go on writing to the
+ * server they left while their token lasts. The renewal asks for their identity afresh, then goes on at the new PDS, or
+ * ends the session when that names another authorization server.
+ */
+function followingMoves(
+  store: SavedStore<SavedSession>,
+  knownPds: OAuthClientOptions["knownPds"],
+): SavedStore<SavedSession> {
+  return {
+    async get(did, options) {
+      const saved = await store.get(did, options);
+      // A set without these is one the library refuses by itself.
+      const aud = saved?.tokenSet?.aud;
+      if (saved === undefined || aud === undefined || !URL.canParse(aud)) return saved;
+      const known = knownPds(did as Did);
+      if (known === undefined || known.origin === new URL(aud).origin) return saved;
+      return { ...saved, tokenSet: { ...saved.tokenSet, expires_at: new Date(0).toISOString() } };
+    },
+    set: (did, value) => store.set(did, value),
+    del: (did) => store.del(did),
   };
 }
 
@@ -208,7 +251,7 @@ export type OAuthClientOptions = {
   readonly signingKeyset?: Secret;
   readonly stateStore: SavedStore<SavedState>;
   readonly sessionStore: SavedStore<SavedSession>;
-  /** The advisory lock (src/libs/postgres/lock.ts createRequestLock), so two replicas never spend one refresh. */
+  /** A lease (src/libs/postgres/work-lease.ts createRequestLock), so two replicas never spend one refresh. */
   readonly requestLock: RuntimeLock;
   /**
    * The lock for unset's grants on communities (`clientFor`), outside any member's sign-in scope: an erasure revokes
@@ -217,16 +260,11 @@ export type OAuthClientOptions = {
   readonly groupLock?: RuntimeLock;
   /** The egress guard's libraryFetch: the `atproto` policy. */
   readonly fetch: Fetch;
-  readonly network: IdentityNetwork;
-  readonly resolveDid: (did: Did, consistency: Consistency) => Promise<ResolvedDid>;
+  /** identity.ts `oauth`: at most minutes old when a sign-in starts, fresh whenever a token's `sub` is checked. */
+  readonly identityResolver: Identity["oauth"];
+  /** identity.ts `knownPds`: where an account's repo was minutes ago, if this process has looked. */
+  readonly knownPds: Identity["knownPds"];
   readonly log: Logger;
-};
-
-/** A cache that never holds anything, so every identity lookup reaches the domain's resolvers. */
-const NO_CACHE = {
-  get: () => Promise.resolve(undefined),
-  set: () => Promise.resolve(),
-  del: () => Promise.resolve(),
 };
 
 /**
@@ -245,19 +283,14 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       clientMetadata: clientMetadata(options.redirectUri),
       ...(keyset ? { keyset } : {}),
       stateStore: withJwk<InternalStateData, SavedState>(options.stateStore),
-      sessionStore: withJwk<Session, SavedSession>(sessionStore),
+      sessionStore: withJwk<Session, SavedSession>(followingMoves(sessionStore, options.knownPds)),
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
-      fetch: Object.assign(boundAtprotoFetch(options.fetch), {
+      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(options.fetch)), {
         preconnect: () => undefined,
       }),
-      handleResolver: handleResolverForOAuth(options.network),
-      didResolver: didResolverForOAuth(options.resolveDid),
-      // No library cache in front of ours: by default it keeps DID documents an hour and handles ten minutes, longer
-      // than the OAuth spec allows and past our own "fresh" lookup.
-      didCache: NO_CACHE,
-      handleCache: NO_CACHE,
+      identityResolver: options.identityResolver,
       allowHttp: false,
       onSessionDeleted,
     });

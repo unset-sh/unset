@@ -2,9 +2,9 @@
 // The public paths need no session (the server checks its own tokens); consent and connection routes need
 // `manage_security`.
 import { Elysia, t } from "elysia";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import { authz } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { AgentsPort } from "./contracts.ts";
 import {
@@ -135,7 +135,7 @@ export function plugin({ sessions, authorizer, agents }: AgentDeps) {
           summary: "The agents that can act for the caller",
           description:
             "Every client the caller allowed, the most recently allowed first, with the scopes allowed, when it " +
-            "connected and when it last got a token (`lastUsedAt`, absent before its first).",
+            "connected and when it last got a token (`lastUsedAt`, absent when none is stored: an expired one is deleted).",
           tags: ["agents"],
         },
       },

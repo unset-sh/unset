@@ -1,9 +1,10 @@
 // The community routes' request and response schemas.
 import { t } from "elysia";
-import { Problem } from "../../server/http/problem.ts";
-import { cardSchema } from "../../server/http/card-schema.ts";
-import { closed, Layout } from "../../server/http/schema.ts";
-import { ROLE_TABS, TAB_NAMES } from "../../domains/communities/tabs.ts";
+import { Problem } from "../../shared/http/problem.ts";
+import { cardSchema } from "../../shared/http/card-schema.ts";
+import { CidOrNew } from "../../shared/http/document-schema.ts";
+import { closed, HandleNames, Layout } from "../../shared/http/schema.ts";
+import { ROLE_TABS, TAB_NAMES } from "./tabs.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
 const JoinPolicyField = t.UnionEnum(["open", "approval", "invite"]);
@@ -96,7 +97,7 @@ export const StandingBody = closed({
     t.Array(
       closed({
         did: t.String(),
-        handle: t.Optional(t.String()),
+        ...HandleNames,
         createdAt: t.String(),
         /** What they wrote with the request: each join form question with its answer. */
         message: t.Optional(t.String()),
@@ -123,12 +124,14 @@ export const StandingRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+/** Another save of the tab may keep its turn too. */
+export const TabSaveBusy = Problem(503, ["host_unreachable", "communities_unavailable", "busy"]);
 
 export const MembersBody = closed({
   data: t.Array(
     closed({
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       roles: t.Array(t.String()),
     }),
   ),
@@ -142,7 +145,7 @@ export const ActivityBody = closed({
     closed({
       kind: t.Union([t.Literal("joined"), t.Literal("asked")]),
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       at: t.String(),
       message: t.Optional(t.String()),
     }),
@@ -162,11 +165,18 @@ export const PublicTabRefused = {
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
 
-/** The community's new avatar: a picture draft of the caller's (POST /me/images). */
-export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }) });
+/** A community's avatar as its admins change it: its file's CID, and the version of the about record that holds it. */
+export const CommunityAvatarRead = closed({ cid: t.String(), avatar: t.Optional(t.String()) });
+
+/** The community's new avatar: a picture draft of the caller's (POST /me/images), chosen over the version `cid`. */
+export const CommunityAvatarBody = closed({ draft: t.String({ format: "uuid" }), cid: CidOrNew });
+
+/** The version an avatar is taken away from; one left out is a conflict. */
+export const CommunityAvatarVersion = t.Object({ cid: t.Optional(CidOrNew) });
 
 export const CommunityAvatarRefused = {
   404: Problem(404, ["image_draft_missing"]),
+  409: Problem(409, ["conflict"]),
   429: Problem(429, ["image_limit"]),
   503: Problem(503, ["drafts_unavailable"]),
 } as const;

@@ -1,0 +1,124 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f5787370-a151-45f5-acce-d6f814f23545",
+  "prevIds": [
+    "639441e9-6b8c-47d0-aaed-66bdda7ca4da"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "account",
+        "check_due_at"
+      ],
+      "writes": [
+        "s|col|appview.account.check_due_at",
+        "n|col|appview.account.check_due_at",
+        "e|col|appview.account.check_due_at"
+      ],
+      "reads": [
+        "n|tbl|appview.account",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "account",
+        "check_attempts"
+      ],
+      "writes": [
+        "s|col|appview.account.check_attempts",
+        "n|col|appview.account.check_attempts",
+        "e|col|appview.account.check_attempts"
+      ],
+      "reads": [
+        "n|tbl|appview.account",
+        "n|sch|appview"
+      ]
+    },
+    {
+      "statementType": "create_index",
+      "statementTarget": [
+        "index",
+        "appview",
+        "account",
+        "account_check_due"
+      ],
+      "writes": [
+        "s|idx|appview.account_check_due",
+        "n|idx|appview.account_check_due",
+        "e|idx|appview.account_check_due",
+        "n|rel|appview.account_check_due"
+      ],
+      "reads": [
+        "n|tbl|appview.account",
+        "n|sch|appview",
+        "n|col|appview.account.check_due_at"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "account",
+        "name": "check_due_at",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "account",
+        "name": "check_attempts",
+        "type": "integer",
+        "typeSchema": null,
+        "notNull": true,
+        "dimensions": 0,
+        "default": "0",
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    },
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "account",
+        "name": "account_check_due",
+        "nameExplicit": true,
+        "columns": [
+          {
+            "value": "check_due_at",
+            "isExpression": false,
+            "asc": true,
+            "nullsFirst": false,
+            "opclass": null
+          }
+        ],
+        "isUnique": false,
+        "where": "\"check_due_at\" IS NOT NULL",
+        "with": "",
+        "method": "btree",
+        "entityType": "indexes"
+      }
+    }
+  ]
+}

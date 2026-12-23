@@ -1,8 +1,8 @@
 // Web search and people search for a signed-in member. A session is all either needs; no resource is asked of the
 // authorizer. A query is never logged.
 import { Elysia } from "elysia";
-import { authz, type AuthzDeps } from "../../server/http/route-guards.ts";
-import { ALWAYS, problem } from "../../server/http/problem.ts";
+import { authz, type AuthzDeps } from "../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import {
   PeopleQuery,
   PeopleResults,
@@ -22,7 +22,7 @@ import {
   type WebSearchPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
+import { parseDid, type Did } from "../../shared/identity/index.ts";
 
 export type SearchDeps = AuthzDeps & {
   readonly searchWeb: WebSearchPort;

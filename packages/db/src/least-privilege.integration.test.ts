@@ -1,0 +1,106 @@
+// Who may change the schema: only `migrator`. Each runtime role connects as its process does and is refused, by the
+// command and by Postgres itself. And who may touch the leases of running work: only `backend`, within what a lease needs.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { SQL } from "bun";
+import { MIGRATIONS, migrate } from "./migrate.ts";
+import { createMigrateLogger } from "./migrate-log.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+let database: string;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+});
+afterAll(() => postgres.stop());
+
+const ROLES = ["backend", "backend_auth", "door", "indexer"] as const;
+const LEDGER = "drizzle.__drizzle_migrations";
+const CHANGES = [
+  ["creates a schema", "CREATE SCHEMA intruder"],
+  ["creates a table", "CREATE TABLE app.intruder (id int)"],
+  ["alters a table", "ALTER TABLE app.erased_member ADD COLUMN intruder int"],
+  ["drops a table", "DROP TABLE app.erased_member"],
+  ["records a migration", `INSERT INTO ${LEDGER} (hash, created_at) VALUES ('x', 1)`],
+  ["rewrites a recorded migration", `UPDATE ${LEDGER} SET hash = 'x'`],
+  ["forgets a migration", `DELETE FROM ${LEDGER}`],
+  ["becomes migrator", "SET ROLE migrator"],
+] as const;
+
+/** What Postgres says to `statement` as `role`: `allowed`, or the SQLSTATE it refused with. */
+async function answerTo(role: (typeof ROLES)[number], statement: string): Promise<unknown> {
+  const client = new SQL({ adapter: "postgres", ...(await postgres.connectionAs(database, role)), max: 1 });
+  try {
+    return await client.unsafe(statement).then(
+      () => "allowed",
+      (error: unknown) => (error as { errno?: unknown }).errno,
+    );
+  } finally {
+    await client.close();
+  }
+}
+
+describe.each(ROLES)("%s", (role) => {
+  test("is refused by the migration command", async () => {
+    const log = createMigrateLogger({
+      service: "migrate",
+      commit: "0".repeat(40),
+      env: "test",
+      write: () => undefined,
+    });
+    const connection = await postgres.connectionAs(database, role);
+    expect(await migrate({ connection, ...MIGRATIONS, log, retryDelaysMs: [] })).toMatchObject({
+      ok: false,
+      exit: 1,
+      reason: "not_migrator",
+    });
+  });
+
+  test.each(CHANGES)("is refused by Postgres when it %s", async (_what, statement) => {
+    expect(await answerTo(role, statement)).toBe("42501");
+  });
+});
+
+describe("the leases of running work", () => {
+  const HOLDER = "'00000000-0000-4000-8000-000000000000'";
+  const USES = [
+    ["reads", "SELECT holder, generation, expires_at FROM app.work_lease"],
+    [
+      "takes",
+      `INSERT INTO app.work_lease (namespace, key, holder, expires_at) VALUES (1, 'k', ${HOLDER}, now())
+       ON CONFLICT (namespace, key) DO UPDATE SET holder = EXCLUDED.holder, generation = DEFAULT, expires_at = now()`,
+    ],
+    ["renews", "UPDATE app.work_lease SET expires_at = now() WHERE key = 'k'"],
+    ["clears", "DELETE FROM app.work_lease WHERE key = 'k'"],
+  ] as const;
+
+  test.each(USES)("backend %s them", async (_what, statement) => {
+    expect(await answerTo("backend", statement)).toBe("allowed");
+  });
+
+  test.each(ROLES.filter((role) => role !== "backend").flatMap((role) => USES.map((use) => [role, ...use] as const)))(
+    "%s never %s them",
+    async (role, _what, statement) => {
+      expect(await answerTo(role, statement)).toBe("42501");
+    },
+  );
+
+  test.each([
+    ["gives a lease to other work", "UPDATE app.work_lease SET key = 'other'", "42501"],
+    ["empties the table", "TRUNCATE app.work_lease", "42501"],
+    ["turns the generations back", "SELECT setval('app.work_lease_generation_seq', 1)", "42501"],
+    ["chooses a generation", "UPDATE app.work_lease SET generation = 1", "428C9"],
+  ])("backend never %s", async (_what, statement, refusal) => {
+    expect(await answerTo("backend", statement)).toBe(refusal);
+  });
+});
+
+test("migrator is no superuser and holds only LOGIN and CREATEROLE", async () => {
+  expect(
+    await postgres.sql(
+      database,
+      `SELECT rolcanlogin, rolcreaterole, rolsuper, rolcreatedb, rolreplication, rolbypassrls
+         FROM pg_roles WHERE rolname = 'migrator'`,
+    ),
+  ).toBe("t|t|f|f|f|f");
+});

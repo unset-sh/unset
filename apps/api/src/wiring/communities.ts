@@ -14,25 +14,31 @@ import { createTabStore } from "../libs/atproto/group-host/tab-store.ts";
 import { createCommunityTabs } from "../libs/atproto/group-host/tabs.ts";
 import { serviceDid } from "../libs/atproto/service-identity.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
-import { type CommunityNotices, createCommunityNotices } from "../domains/communities/notices.ts";
-import { parseDid } from "../domains/identity/index.ts";
-import { MAX_FILE_BYTES } from "../domains/image/image.ts";
-import { checkedRead } from "../domains/image/served.ts";
-import { notify } from "../domains/notifications/notifications.ts";
-import { communitySource } from "../domains/notifications/settings.ts";
-import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
+import {
+  type CommunityNoticeDeps,
+  type CommunityNotices,
+  createCommunityNotices,
+} from "../modules/communities/notices.ts";
+import { parseDid } from "../shared/identity/index.ts";
+import { MAX_FILE_BYTES } from "../shared/records/image.ts";
+import { checkedRead } from "../modules/image/served.ts";
+import { communitySource } from "../modules/preferences/notification-settings/settings.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { createPageLease } from "../shared/documents/page-lease.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";
+import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
   stores: Stores,
-  { pictureCheck, verdicts, imageConverter }: Images,
+  { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, plcUrl, serviceIdentity, groupGrants, memberUser, notificationStore } =
-    stores;
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants } = stores;
+  const { memberUser, notificationStore, identity } = stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const foundCommunity =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -45,7 +51,7 @@ export function wireCommunities(
           pdsCall,
           scope: GROUP_SCOPE,
           saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           log,
         });
   const communityDirectory =
@@ -55,7 +61,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const actAsGroup =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -65,8 +71,9 @@ export function wireCommunities(
           did: groupHostDid,
           client,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
+  const tabLease = wireTabLease(stores);
   const communityMembership =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -75,7 +82,8 @@ export function wireCommunities(
           did: groupHostDid,
           pdsCall,
           asGroup: actAsGroup,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
+          stillHeld: tabLease.stillHeld,
         });
   const communityTabs =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -85,7 +93,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -94,8 +102,9 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
+          stillHeld: tabLease.stillHeld,
         });
   const communityJoinForms =
     config.GROUP_HOST_URL === undefined ||
@@ -107,7 +116,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
         });
   const communityImages =
@@ -118,7 +127,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });
   const communityAvatars =
@@ -128,9 +137,9 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
-          convert: imageConverter,
+          convert: avatarConverter,
         });
   /** Community notices whose failures, which the routes pass over, are logged. */
   const warnedNotices = (ports: Parameters<typeof createCommunityNotices>[0]): CommunityNotices => {
@@ -151,24 +160,7 @@ export function wireCommunities(
             const standing = await communityMembership.standing(member, group);
             return standing.ok && standing.value.admits;
           },
-          tell: async (to, reason, group, topic) => {
-            try {
-              const userId = await memberUser(to);
-              if (userId === null) return;
-              await notify(
-                {
-                  insert: async (notification) => {
-                    const choice = await notificationSettings.choose(to, notification);
-                    if (!choice.show) return;
-                    await notificationStore.insertUnder(userId, { ...notification, counted: choice.badge }, 1, 24);
-                  },
-                },
-                { reason, community: group, ...(topic === undefined ? {} : { topic }) },
-              );
-            } catch {
-              log.warn("communities.tell_failed", { reason });
-            }
-          },
+          tell: communityTell({ log, memberUser, settings: notificationSettings, store: notificationStore }),
           forget: async (member, group) => {
             await notificationSettings.forget(member, communitySource(group));
           },
@@ -200,11 +192,32 @@ export function wireCommunities(
       communities: communityDirectory,
       listedCommunities: (limit: number) => groupGrants.newest(limit),
       membership: communityMembership,
+      memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
+      tabLease,
       joinForms: communityJoinForms,
       ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     },
+  };
+}
+
+/**
+ * One writer at a time for a community's tab, in every process. The group host takes a tab's writes without a version to
+ * compare, so the lock is one that a paused process keeps.
+ */
+export const wireTabLease = ({ log, pageLockPool }: Pick<Stores, "log" | "pageLockPool">) =>
+  createPageLease(lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience));
+
+/** What a member's inbox gets from a community. A failure is only logged. */
+export function communityTell({ log, ...deps }: MemberNoticeDeps & Pick<Stores, "log">): CommunityNoticeDeps["tell"] {
+  const tellMember = memberNotices(deps);
+  return async (to, reason, group, topic) => {
+    try {
+      await tellMember(to, { reason, community: group, ...(topic === undefined ? {} : { topic }) });
+    } catch {
+      log.warn("communities.tell_failed", { reason });
+    }
   };
 }
 

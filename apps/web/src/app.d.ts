@@ -12,9 +12,11 @@ declare global {
       reqId: string;
       /** How long each named step took (timing.ts), for Server-Timing and the log line. */
       steps: import("./lib/server/timing.ts").StepTime[];
-      /** Backend reads this GET or HEAD request shares (shared-reads.ts); absent for any other method. */
-      reads?: Map<string, unknown>;
-      /** The route's deadline: loads and actions pass it to every call they make. */
+      /** The `Set-Cookie` line with which the gate renewed or removed the session cookie, for a refusal before the route runs. */
+      sessionCookie?: string;
+      /** The member's chat setup, asked at most once a request (setup.ts `chatSetupOf`). */
+      chatSetup?: Promise<import("./lib/shell/nav.ts").ChatSetup | null>;
+      /** Aborts at the route's deadline, or when the caller hangs up: loads and actions pass it to every call they make. */
       deadline: AbortSignal;
       /** The client's address as the edge named it, or null: unknown, a probe route, or socket mode (the peer is a proxy). */
       clientIp: import("./lib/server/http/client-ip.ts").ClientIp | null;
@@ -28,6 +30,8 @@ declare global {
       hideCounts?: boolean;
       /** The signed-in member's DID, or null when signed out (root layout). */
       ownActor?: string | null;
+      /** The member this window was opened for, or null when signed out (root layout). */
+      openedFor?: string | null;
       /** The page's colours and type, on a page that draws a member's page. */
       style?: import("./lib/page-style/choices.ts").PageStyle | null;
       /** The search page's query and filters, which the tab row keeps across categories. */

@@ -1,21 +1,29 @@
 // The container image's health probe answer, and the heartbeat a worker loop keeps so a stuck loop reads as down.
 import { X509Certificate } from "node:crypto";
 
+/** The body cap of a listener that answers GET /health and reads no body; Bun's own default is 128 MiB. */
+export const NO_BODY_BYTES = 1_024;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Well under the 3 s the image's HEALTHCHECK waits for the whole answer. */
+const COUNTS_WITHIN_MS = 1_000;
 export const CERT_WARN_DAYS = 21;
 
 /**
  * The answer to the image's HEALTHCHECK, for a plain HTTP listener each app opens on 127.0.0.1 only: under mutual TLS
  * a probe inside the container has no client certificate, and must not be given one. Only GET /health answers; a
- * `ready` that throws counts as down. Web-standard Request and Response, so each app hosts it with its own server.
+ * `ready` that throws counts as down. `counts` are shown for whoever watches: they never change the status, and are left
+ * out when they fail or take over a second. Web-standard Request and Response, so each app hosts it with its own server.
  */
 export function probeAnswer(
   ready: () => Promise<boolean>,
   certificate?: string,
+  counts?: () => Promise<Record<string, number>>,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     if (request.method !== "GET" || new URL(request.url).pathname !== "/health")
       return new Response(null, { status: 404 });
+    const counted = withinLimit(counts);
     let ok = await ready().catch(() => false);
     let days = {};
     if (certificate !== undefined) {
@@ -25,8 +33,23 @@ export function probeAnswer(
         ok = false;
       }
     }
-    return Response.json({ status: ok ? "ok" : "unavailable", ...days }, { status: ok ? 200 : 503 });
+    return Response.json(
+      { status: ok ? "ok" : "unavailable", ...days, ...(await counted) },
+      { status: ok ? 200 : 503 },
+    );
   };
+}
+
+/** The counts, or none when they fail or are late: the status is what matters to whoever restarts a container. */
+async function withinLimit(counts?: () => Promise<Record<string, number>>): Promise<Record<string, number>> {
+  if (counts === undefined) return {};
+  const late = Promise.withResolvers<Record<string, number>>();
+  const timer = setTimeout(() => late.resolve({}), COUNTS_WITHIN_MS);
+  try {
+    return await Promise.race([counts().catch(() => ({})), late.promise]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 export function certificateDaysLeft(pem: string, now: number = Date.now()): number {

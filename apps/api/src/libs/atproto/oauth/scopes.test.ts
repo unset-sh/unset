@@ -4,8 +4,8 @@ import { isAtprotoOauthScope, ScopePermissions, SpacePermission } from "@atproto
 import { sh } from "@unset-sh/lexicons";
 import {
   ACCOUNT_EMAIL_SCOPE,
+  allowsFence,
   allowsKeyCopy,
-  AVATAR_BLOB_SCOPE,
   grantCovers,
   GRAPH_DECLARATION_SCOPE,
   PICTURE_SCOPES,
@@ -143,9 +143,9 @@ describe("scopes", () => {
     });
   });
 
-  test("only_the_collections_written_today_png_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
+  test("only_the_collections_written_today_webp_and_key_copy_uploads_the_spaces_set_and_the_email_are_asked_for", () => {
     expect(SCOPE).toBe(
-      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card blob:image/png " +
+      "atproto repo:sh.unset.actor.profile repo:sh.unset.actor.page repo:sh.unset.card " +
         "blob:image/webp repo:sh.unset.embed.image repo:sh.unset.actor.style blob:application/json " +
         `${GRAPH_DECLARATION_SCOPE} ` +
         `repo:sh.unset.graph.follow repo:sh.unset.graph.friend ${SPACES_SCOPE} ${ACCOUNT_EMAIL_SCOPE} ` +
@@ -160,6 +160,24 @@ describe("scopes", () => {
       Array.isArray(permission.options.collection) ? permission.options.collection.map(String) : [],
     );
     expect(collections.filter((collection) => !permissions.allowsRepo({ collection, action: "create" }))).toEqual([]);
+  });
+
+  test("allowsFence_only_with_the_fence_in_every_space_a_page_is_kept_in", () => {
+    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    expect(allowsFence(SCOPE, did)).toBe(true);
+    // As a PDS writes the grant out.
+    const written = SCOPE.replaceAll(/(space:[^ ?]+\?)(?!authority=)/g, `$1authority=${did}&`);
+    expect(written).not.toBe(SCOPE);
+    expect(allowsFence(written, did)).toBe(true);
+    expect(allowsFence(written, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")).toBe(false);
+    expect(allowsFence(SCOPE.replaceAll("&collection=sh.unset.fence", ""), did)).toBe(false);
+    const inThree = SCOPE.split(" ").map((token) =>
+      token.startsWith("space:sh.unset.space.chosen?") && !token.includes("authority=")
+        ? token.replace("&collection=sh.unset.fence", "")
+        : token,
+    );
+    expect(allowsFence(inThree.join(" "), did)).toBe(false);
+    expect(allowsFence("atproto", did)).toBe(false);
   });
 
   test("allowsKeyCopy_only_with_a_json_blob_scope", () => {
@@ -228,22 +246,22 @@ describe("scopes", () => {
     expect(grantCovers(before)).toEqual({ ok: true });
   });
 
-  test("the_blob_scopes_allow_png_and_webp_uploads_and_nothing_else", () => {
+  test("the_blob_scopes_allow_webp_uploads_and_no_other_picture", () => {
     const permissions = new ScopePermissions(SCOPE.split(" "));
-    expect(permissions.allowsBlob({ mime: "image/png" })).toBe(true);
+    expect(permissions.allowsBlob({ mime: "image/png" })).toBe(false);
     expect(permissions.allowsBlob({ mime: "image/webp" })).toBe(true);
     expect(permissions.allowsBlob({ mime: "image/jpeg" })).toBe(false);
     expect(permissions.allowsRepo({ collection: "sh.unset.embed.image", action: "create" })).toBe(true);
   });
 
-  test("grantCovers_a_grant_from_before_the_blob_and_picture_scopes", () => {
-    // The avatar and card pictures are optional: a session granted before they were asked for still starts.
+  test("grantCovers_a_grant_from_before_the_picture_scopes_and_one_with_the_png_scope_no_longer_asked_for", () => {
+    // Pictures are optional: a session granted before they were asked for still starts. So does one whose grant is wider.
     const before = SCOPE.split(" ")
-      .filter((token) => token !== AVATAR_BLOB_SCOPE && !(PICTURE_SCOPES as readonly string[]).includes(token))
+      .filter((token) => !(PICTURE_SCOPES as readonly string[]).includes(token))
       .join(" ");
-    expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/png" })).toBe(false);
     expect(new ScopePermissions(before.split(" ")).allowsBlob({ mime: "image/webp" })).toBe(false);
     expect(grantCovers(before)).toEqual({ ok: true });
+    expect(grantCovers(`${SCOPE} blob:image/png`)).toEqual({ ok: true });
   });
 
   test("the_style_scope_writes_the_style_record_and_a_grant_from_before_it_still_starts", () => {

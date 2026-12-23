@@ -64,36 +64,40 @@ All names above have the `sh.unset.` prefix. The [source Lexicons](../../package
 3. Ordinary acceptance echoes the request identity. If both people have pending requests, explicit acceptance chooses the lexicographically smaller ID as the canonical friendship ID. Crossing requests alone do not grant access.
 4. `peerRequestId` on a notice targets the recipient's exact original pending request when it differs from the canonical ID. Store that peer identity on the accepting person's friend record and durable delivery. An unrelated ID cannot accept or end a newer attempt. An answer retains the original incoming ID; `delivery.responseTo` preserves it across recovery.
 5. Save the delivery intent before applying acceptance or withdrawal. Retry the same notice key and payload. Recovery repairs the private answer, friend state, and native membership before completing delivery. Repeating an already completed answer does not create another notice.
-6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal; failed local writes are reported and retried. A new friendship requires a new request identity.
-7. Apply ending notices before acceptances in a synchronization batch. A tombstoned attempt cannot be restored by delayed acceptance. The API displays `ended` as no friendship.
+6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal. In unset an ending holds for both people, and in the lists both publish, before any of these writes: it is recorded in `app.access_ended` first and finished by the graph job ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). A new friendship requires a new request identity.
+7. Apply ending notices before acceptances in a synchronization batch. A tombstoned attempt cannot be restored by delayed acceptance. The API displays `ended` as no friendship. An ending the owner holds no friend record for writes none, unless it ends an acceptance still in their deliveries: the notice may have been read before the owner's records went, by an erasure for example. The request it ends is neither shown nor accepted while the notice lies beside it, and no request is shown while its sender's notices cannot be read. An `ended` record keeps `peerRequestId`, so a notice that ended a crossed request is recognised again when removing the membership failed.
 8. Legacy records without IDs use timestamp ordering only against other unversioned records. Unversioned notices cannot mutate identified attempts. New writers always issue IDs; legacy peers do not provide the same stale-message guarantees.
 
 The delivery record is a write journal as well as an outbox. A failed response after persisting intent can still finish during recovery. Unknown delivery kinds are retained and ignored for forward compatibility. Completed deliveries are removed; ended records remain as tombstones. When withdrawal delivery completes, the sender removes its old request if it still belongs to the current attempt. Old queued endings do not remove a newer request or revoke newer local membership.
 
 ## Synchronization and operation
 
-Relationship reads already synchronize a peer; inbox reads synchronize its writers. The new standalone worker also reconciles authorized accounts without anyone opening either view:
+Relationship reads already synchronize a peer; inbox reads synchronize its writers. The API's [graph job](../../apps/api/docs/libs.md#graph-work) also reconciles authorized accounts without anyone opening either view. It visits two accounts at a time per copy of the API and checks that a saved grant exists before each visit, so a revoked grant cannot be used to keep synchronizing. A visit that fails is made again after 30 seconds, then after twice as long each time, up to an hour.
 
-```sh
-bun run --cwd apps/api graph:worker
-```
+Anyone can write to an inbox, from as many accounts as they like, so no number of writers may shut it. Each writer has their own share of a read: 200 notices and 256 KiB. A read names writers eight at a time, in the order of their last write, and stops after 8 seconds or 1,000 writers. A blocked or removed writer costs only their name. Of one writer, a read applies the five newest notices of each kind: older ones are history.
 
-Run it with the same backend configuration, OAuth keys and database access as the API. It does not start an HTTP listener. It enumerates saved grants in pages of 100, processes two accounts concurrently, and checks authorization before reconciliation. Successful complete passes wait 30 seconds; failures back off from 20 seconds to five minutes. Revoked grants cannot be used to keep synchronizing.
+- **Opening Notifications** shows what one read found. When writers are left, `GET /me/inbox` answers a `cursor` and the page links to the next part. A host that takes over 5 seconds is passed over.
+- **The graph job** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer.
+- **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The job reads the inbox again within the hour, and nobody else's requests wait for it.
 
-API and worker operations share a per-account PostgreSQL advisory lock, with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown stops scheduling accounts and waits for active reconciliation to settle.
+The member's lock is free while other people's hosts are read. Opening someone's profile reads what they left the same way, waits 3 seconds for their host at most, and takes the lock only to apply it to the member's records as they are by then. The steps a member takes themselves (follow, ask, answer, end, block, unblock) still call the other account's host under the lock, as does applying an ended follow.
 
-New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not enable the worker rollout without testing consent upgrade on the target host.
+**Known limit: 10,000 followers.** A member's follower list is read whole, and one of more than 10,000 is unavailable rather than cut short. For that member, "someone stopped following" notices then fail the inbox read they are in, a friend request when only followers may ask fails, and so does the repair of a block that stopped half-way. Following, removing a follower and blocking go on working. From 5,000 on, each read logs `graph.list_long` with the size in whole thousands and no account. When that line appears, plan reading these lists in parts.
 
-Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline or has no valid grant, Alice can revoke Bob's access to Alice's content immediately after her local membership write succeeds; Bob's private view and grants update when his compatible app processes Alice's notice. Revocation cannot erase content already downloaded.
+Requests and the graph job share a per-account lock in PostgreSQL ([0026](../decisions/0026-long-work-holds-a-lease.md)). This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity once the lock's connection is gone. Compatible apps must preserve idempotency and identity checks. Shutdown gives a visit under way five seconds; one that is cut off is made again.
+
+New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not roll the job out without testing consent upgrade on the target host.
+
+Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline or has no valid grant, Alice ends Bob's access to her content through unset at once, and through any other app once her local membership write succeeds; Bob's private view and grants update when his compatible app processes Alice's notice. Revocation cannot erase content already downloaded.
 
 ## Compatibility checks
 
-The reusable [JSON fixtures](../../apps/api/src/domains/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/domains/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
+The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
 
 Run the focused tests with the repository's pinned Bun:
 
 ```sh
-bun test apps/api/src/domains/graph/graph.test.ts apps/api/src/server/jobs/graph-worker.test.ts
+bun test apps/api/src/modules/graph/graph.test.ts apps/api/src/modules/graph/graph-visit.test.ts
 bun test apps/api/src/libs/atproto/space-reader.test.ts apps/api/src/libs/atproto/pds/space-repo.test.ts apps/api/src/libs/atproto/oauth/scopes.test.ts
 bun run --cwd packages/lexicons check
 ```

@@ -35,7 +35,7 @@ export const plc: Policy = {
   hosts: ["plc.directory"],
 };
 
-/** Bluesky's public AppView, for an account's public history elsewhere on the network (domains/trust). */
+/** Bluesky's public AppView, for an account's public history elsewhere on the network (shared/trust.ts). */
 export const networkHistory: Policy = {
   name: "network-history",
   kind: "fixed",
@@ -71,8 +71,10 @@ export const atprotoBlobUpload: Policy = {
 };
 
 /** True when `origin` is exactly the serialised origin of an http or https URL (no path, case or default port). */
-const isHttpOrigin = (origin: string): boolean =>
-  URL.canParse(origin) && ["http:", "https:"].includes(new URL(origin).protocol) && new URL(origin).origin === origin;
+function isHttpOrigin(origin: string): boolean {
+  const url = URL.parse(origin);
+  return url !== null && ["http:", "https:"].includes(url.protocol) && url.origin === origin;
+}
 
 const validCap = (bytes: number): boolean => Number.isInteger(bytes) && bytes > 0 && bytes <= REQUEST_BODY_CEILING;
 
@@ -88,8 +90,8 @@ export function requestCap(policy: Policy): number {
  * request cap that is not a whole number of bytes up to REQUEST_BODY_CEILING.
  */
 export function internalPolicy(name: string, origins: readonly string[], requestBytes?: number): Policy {
-  const bad = origins.filter((origin) => !isHttpOrigin(origin));
-  if (origins.length === 0 || bad.length > 0) throw new TypeError("internal policy origins must be http(s) origins");
+  if (origins.length === 0 || !origins.every(isHttpOrigin))
+    throw new TypeError("internal policy origins must be http(s) origins");
   if (requestBytes === undefined) return { name, kind: "internal", origins: [...origins] };
   if (!validCap(requestBytes)) throw new RangeError("requestBytes must be an integer in (0, 66 MiB]");
   return { name, kind: "internal", origins: [...origins], requestBytes };

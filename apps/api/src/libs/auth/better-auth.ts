@@ -3,6 +3,7 @@
 // reachable. Web keeps the session token in its own cookie and sends it as `Authorization: Bearer`.
 // Options that have a default are set anyway, so an upgrade or an environment variable cannot change them.
 import { createHash } from "node:crypto";
+import { domainToASCII } from "node:url";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { APIError, getSessionFromCtx } from "better-auth/api";
@@ -16,8 +17,8 @@ import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
-import type { AuthzFacts } from "../../domains/authz/index.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import type { AuthzFacts } from "../../shared/authz/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -70,12 +71,18 @@ export const emailCodeKey = (sessionId: string) => `email-code:${sessionId}`;
 export const codeMailKey = (feature: string, email: string) =>
   `code-mail:${feature}:${createHash("sha256").update(inbox(email)).digest("hex")}`;
 
-/** The inbox an address delivers to: Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. */
+/**
+ * The inbox an address delivers to, whatever its spelling: letter case, compatibility forms and the domain's Unicode or
+ * `xn--` form do not matter, Gmail ignores dots and a `+tag` in the local part, and googlemail.com is gmail.com. The
+ * domain is mapped as the mailer maps it (UTS 46), so both mean the same host.
+ */
 function inbox(email: string): string {
-  const address = email.trim().toLowerCase();
+  const address = email.trim();
   const at = address.lastIndexOf("@");
-  const [local, domain] = [address.slice(0, at), address.slice(at + 1)];
-  if (domain !== "gmail.com" && domain !== "googlemail.com") return address;
+  const local = address.slice(0, at).normalize("NFKC").toLowerCase();
+  const written = address.slice(at + 1);
+  const domain = (domainToASCII(written) || written.toLowerCase()).replace(/\.$/, "");
+  if (domain !== "gmail.com" && domain !== "googlemail.com") return `${local}@${domain}`;
   return `${local.split("+")[0]?.replaceAll(".", "")}@gmail.com`;
 }
 /** A member's failed code tries across every code method, for the lockout (confirmations.ts). */
@@ -116,7 +123,7 @@ export type AuthOptions = {
   /** Web's origin, the one trusted origin: a request that carries a cookie must come from it. */
   readonly webOrigin: string;
   readonly grant: Grant;
-  /** Where a sign-in records that the member owns their profile and account (domains/authz). */
+  /** Where a sign-in records that the member owns their profile and account (shared/authz). */
   readonly facts: Pick<AuthzFacts, "recordProfileOwner" | "recordAccountOwner">;
   /**
    * Erases everything unset.sh keeps about a user but the user row itself (user-erasure.ts), before Better Auth deletes
@@ -170,7 +177,7 @@ export function createAuth(options: AuthOptions) {
     // Account deletion is Better Auth's `deleteUser`, with a delete token accounts.ts mints after the route's fresh
     // confirmation. `beforeDelete` erases the rest first; when it throws, nothing is deleted. No mail is sent.
     // `emailVerified` holds the member's PDS's last answer on whether their email is confirmed and `emailCheckedAt`
-    // when it gave it (null: never; domains/identity/email.ts). `legalTerms`, `legalPrivacy` and `legalAcceptedAt` are
+    // when it gave it (null: never; shared/identity/email.ts). `legalTerms`, `legalPrivacy` and `legalAcceptedAt` are
     // the versions the member last agreed to and when. Server-only (`input: false`).
     user: {
       additionalFields: {

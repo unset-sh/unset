@@ -81,6 +81,11 @@ test("consume beats on open, after each event and while the channel is idle, and
 test("a step that throws is logged and the messages behind it are still handled", async () => {
   const second = JSON.stringify({ ...(JSON.parse(raw) as object), id: 5 });
   const acks: string[] = [];
+  const reasons: (string | undefined)[] = [];
+  const handled = Promise.withResolvers<void>();
+  const settle = () => {
+    if (acks.length === 2 && reasons.length === 2) handled.resolve();
+  };
   const tap = Bun.serve({
     port: 0,
     fetch: (request, server) => (server.upgrade(request) ? undefined : new Response(null, { status: 400 })),
@@ -89,23 +94,28 @@ test("a step that throws is logged and the messages behind it are still handled"
         socket.send(raw);
         socket.send(second);
       },
-      message: (_socket, message) => void acks.push(String(message)),
+      message: (_socket, message) => {
+        acks.push(String(message));
+        settle();
+      },
     },
   });
   const stop = new AbortController();
-  const reasons: (string | undefined)[] = [];
   let beats = 0;
   const running = consume({
     url: new URL(`http://127.0.0.1:${tap.port}`),
     store: { apply: async () => {} },
-    log: (event, fields) => void (event === "event_refused" && reasons.push(fields?.reason)),
+    log: (event, fields) => {
+      if (event === "event_refused") reasons.push(fields?.reason);
+      settle();
+    },
     signal: stop.signal,
     beat: () => {
       beats += 1;
       if (beats > 1) throw new Error("beat failed");
     },
   });
-  for (let tries = 0; tries < 100 && (acks.length < 2 || reasons.length < 2); tries++) await Bun.sleep(10);
+  await handled.promise;
   expect(acks).toEqual(['{"type":"ack","id":4}', '{"type":"ack","id":5}']);
   expect(reasons).toEqual(["unhandled", "unhandled"]);
   stop.abort();

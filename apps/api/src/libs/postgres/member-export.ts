@@ -1,7 +1,7 @@
-// What `backend` keeps about one member, read for their data export (domains/account/export.ts): the same tables
+// What `backend` keeps about one member, read for their data export (modules/account/export.ts): the same tables
 // erasure deletes (member-rows.ts), less the AppView's copy of their public records, which their PDS holds.
-import type { AppHeld } from "../../domains/account/export.ts";
-import type { Did } from "../../domains/identity/index.ts";
+import type { AppHeld } from "../../modules/account/export.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
 type Notification = AppHeld["notifications"][number];
@@ -15,7 +15,7 @@ type Search = {
 
 export function createMemberExport(pool: Pool) {
   return async (userId: string, did: Did): Promise<AppHeld> => {
-    const [notifications, search, trust, chat, groups] = await Promise.all([
+    const [notifications, search, trust, chat, groups, ended] = await Promise.all([
       pool`
         SELECT reason, topic, text, plugin, created_at AS "createdAt", seen_at AS "seenAt"
           FROM app.notification WHERE user_id = ${userId}::uuid ORDER BY created_at DESC` as Promise<Notification[]>,
@@ -33,6 +33,12 @@ export function createMemberExport(pool: Pool) {
       pool`
         SELECT group_did AS "group", updated_at AS since
           FROM app.group_grant WHERE member_did = ${did} ORDER BY group_did` as Promise<{ group: Did; since: Date }[]>,
+      // Only what the member asked for: what others ended with them is not theirs to know.
+      pool`
+        SELECT action AS "ended", other AS "with", asked_at AS "askedAt"
+          FROM app.access_ended WHERE actor = ${did} AND action NOT LIKE 'admit%' ORDER BY asked_at` as Promise<
+        AppHeld["removals"]
+      >,
     ]);
     const [choices] = search;
     return {
@@ -50,6 +56,7 @@ export function createMemberExport(pool: Pool) {
       newMemberLimits: trust[0] ?? null,
       chat: chat[0] ?? null,
       communities: groups,
+      removals: ended,
     };
   };
 }

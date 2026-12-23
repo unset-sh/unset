@@ -6,12 +6,13 @@ params:
 ---
 
 Unset uses Drizzle ORM and Kit `1.0.0-rc.6`. Generate changes from the owning schema, review the SQL, then
-apply them through the API's migration runner. It owns role checks, locking and history validation;
+apply them through `packages/db`'s migration command, the only one. It owns role checks, locking and history validation;
 `drizzle-kit push` and `drizzle-kit migrate` bypass those safeguards and must not be used.
 
 ## Generate and review a change
 
-Use Bun `1.4.5` and installed workspace dependencies. From `apps/api`:
+Use Bun `1.5.0` and installed workspace dependencies. From `packages/db` (or `apps/api`, which
+forwards both):
 
 ```sh
 bun run db:generate --name <change>
@@ -61,16 +62,46 @@ source of truth for the auth tables and the `types.did`/`types.sealed` domains. 
 changes no table; it only moves the snapshot baseline to the corrected schemas, so its SQL is `SELECT 1`. Do not
 copy that pattern for a real change.
 
-## Apply through the existing runner
+## Apply through the one command
 
-The existing `bun run migrate` process uses the separately provisioned migrator connection. Verify its
-target and task authorization before invoking it; deployment supplies credentials through existing
+`bun run migrate` in `packages/db` (`src/migrate-cli.ts`) uses the separately provisioned migrator connection. Verify
+its target and task authorization before invoking it; deployment supplies credentials through existing
 file-based configuration. Application and auth runtime roles do not apply migrations.
+
+The API image holds the command, so the image that needs a schema also brings it there. The command takes no input and
+ends with an exit code, so it runs the same as a one-shot Compose service (`migrate`) or a Kubernetes Job: image
+arguments `/app/packages/db/src/migrate-cli.ts`, the `PG_*` configuration, and the role password files in
+`/run/secrets`.
+
+| Exit | Meaning                                                                                              |
+| ---- | ---------------------------------------------------------------------------------------------------- |
+| 0    | Every migration is applied and the role passwords are set, or the database is ahead of this release  |
+| 1    | It could not finish (connection, role, lock, SQL or password file); no migration was applied in part |
+| 2    | An applied migration was edited                                                                      |
+| 3    | A pending migration does not follow the applied ones                                                 |
+| 78   | The configuration is invalid                                                                         |
+
+Running it again is safe after any of these. A run cut off midway leaves nothing applied; Postgres may hold its lock
+until the statement it was running ends, and the next run waits up to a minute for it.
+
+The role passwords are read and set before the lock is released, so two runs never interleave them. The lock does not
+know which files are newer: the run that takes it last wins. Rotate a password only when no other run can overlap
+([staging](../../../deploy/environments/staging/README.md)).
+
+## The check at startup
+
+The API and the indexer never apply migrations. Before opening a pool each compares its own migration
+files with the ledger, as its own role (`schemaState` in `packages/db`), and exits 1 with `database.schema_refused` if
+one is missing, was applied from other SQL, or the ledger cannot be read. While Postgres does not answer it retries for
+about 31 seconds first. A database ahead of the release is accepted, so an older release starts after a rollback.
+A database from before `ledger_read` (2026-12-22) reports `ledger_unreadable`, since that migration grants the reading.
+The chat door makes no such check.
 
 The runner lints local SQL before connecting, checks `current_user`, takes a session advisory lock, then
 compares applied hashes. It rejects an edited applied migration and a missing folder that sorts before
-an already-applied folder. If the database has migrations absent from this checkout, it reports
-`database_ahead` and applies nothing, supporting rollback to compatible application code. This does not
+an already-applied folder. If the database has every migration of this checkout and more, it reports
+`database_ahead` and applies nothing, supporting rollback to compatible application code. If it has others but lacks one of this checkout, the histories have
+parted and the run fails with `mixed_history`; the startup check gives the same answer. This does not
 make an incompatible contract migration reversible.
 
 Drizzle's ledger upgrade and all pending SQL run inside one outer transaction. Failure rolls both back;
@@ -94,17 +125,14 @@ correct source history and investigate before applying anything.
 
 ## Verify before deployment
 
-Run API type/boundary checks, `auth:check`, `db:check` and PostgreSQL/auth integration suites against an
+Run `packages/db`'s tests, API type/boundary checks, `auth:check`, `db:check` and PostgreSQL/auth integration suites against an
 explicitly selected disposable server. The test helper creates temporary databases and changes test
 role passwords; never point it at a shared or live database. Serialize suites sharing a fixture.
-For the complete API check, select OpenSSL 3 on `PATH` for its disposable TLS fixtures; the macOS
-LibreSSL binary produced EC decoding errors in the verified Bun 1.4.5 test environment.
 The [egress fixtures](../src/libs/egress/dial.test.ts) require standard IPv4 (`127.0.0.1`) and IPv6 (`::1`)
-loopback support. The earlier v1 upgrade and merged runtime OpenAPI contracts passed a complete Linux
-check with Bun 1.4.5: 865 tests, zero failures, including migration and auth regressions.
+loopback support.
 Verify deployment backup/recovery separately before a live ledger upgrade.
 
-Implementation: [runner](../src/libs/postgres/migrate.ts), [regression tests](../src/libs/postgres/migrate.test.ts),
-[SQL lint](../src/libs/postgres/sql-lint.ts), [drift check](../../../packages/db/scripts/migrations-check.ts).
+Implementation: [runner](../../../packages/db/src/migrate.ts), [regression tests](../../../packages/db/src/migrate.test.ts),
+[SQL lint](../../../packages/db/src/sql-lint.ts), [startup check](../../../packages/db/src/schema-state.ts), [drift check](../../../packages/db/scripts/migrations-check.ts).
 Upstream: [upgrade guide](https://orm.drizzle.team/docs/upgrade-v1) and
 [pinned RC6 migration program](https://github.com/drizzle-team/drizzle-orm/blob/f163324decffcc67b47c6f3dda43ca7bb5aaec49/drizzle-orm/src/up-migrations/pg-program.ts).

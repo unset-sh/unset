@@ -1,0 +1,251 @@
+// Follows, friendships and the requests between them, kept where atproto keeps them (packages/lexicons/lexicons/sh/unset/graph/*):
+// - each account's own side in its private space: `follow` and `friend` records with a state, and its `answer` to
+//   each request it received;
+// - a request or notice in the other account's inbox (sh.unset.space.inbox, anyone writes, only the owner reads),
+//   written by the asker into its own repo there;
+// - who may read a page for followers, friends or the people chosen: the member list of that space, which the space
+//   host enforces;
+// - blocks and mutes: `block` and `mute` records in the member's private space, keyed by the other account's DID; a
+//   blocked account is also barred from the inbox (packages/lexicons/lexicons/sh/unset/graph/block.json) and ignored in chat.
+// Unset stores none of this, only what a member ended until the records say so too (./ended.ts): the inbox is read when the member opens it, and the notices in it bring the
+// member's own records up to date then. Every step is safe to repeat, so a failure part way is finished by the next.
+// This file composes the steps, each in its own file, behind the member's lock and the public copies.
+import type { Did } from "../../shared/identity/index.ts";
+import type { Audience } from "../../shared/records/audience.ts";
+import { createBlocks } from "./blocks.ts";
+import { createChosen } from "./chosen.ts";
+import { createContext, type Watch } from "./context.ts";
+import type { EndedAction } from "./contracts.ts";
+import { closedAudiences } from "./ended.ts";
+import { createFollows } from "./follows.ts";
+import { createFriendships } from "./friendships.ts";
+import { createInbox, PAGE_PATIENCE_MS, SYNC_PATIENCE_MS, type Visit } from "./inbox.ts";
+import { createPublisher } from "./publish.ts";
+import { createRemovals, type Removed } from "./removals.ts";
+import { fail, OK, type GraphPorts, type Kind, type Notice, type Outcome, type Request, type State } from "./types.ts";
+
+export type { Removed } from "./removals.ts";
+export {
+  ANSWER,
+  BLOCK,
+  CHOSEN_LIMIT,
+  FOLLOW,
+  FOLLOW_REQUEST,
+  FRIEND,
+  FRIEND_REQUEST,
+  INBOX,
+  MUTE,
+  NOTICE,
+  spaceOf,
+  UNREAD,
+  type Failure,
+  type GraphPorts,
+} from "./types.ts";
+
+export function createGraph(ports: GraphPorts) {
+  const ctx = createContext(ports);
+  const follows = createFollows(ctx);
+  const friendships = createFriendships(ctx);
+  const blocks = createBlocks(ctx, follows, friendships);
+  const inbox = createInbox(ctx, friendships, blocks);
+  const chosen = createChosen(ctx);
+  const removals = createRemovals(ctx, {
+    remove_chosen: { finish: ({ actor, other }) => chosen.takeOff(actor, other) },
+    remove_follower: { finish: follows.finishRemoveFollower, overtaken: follows.followedAgain },
+    unfollow: { finish: follows.finishUnfollow, see: follows.see, settle: inbox.settleUnfollow },
+    end_friendship: { finish: friendships.finishEnd, see: friendships.see, settle: friendships.settleEnd },
+    block: { finish: blocks.finishBlock },
+  });
+  const { publish, publishing } = createPublisher(ctx);
+
+  const graph = {
+    side: follows.side,
+
+    /**
+     * Follows `other`, or asks them to be friends. Anyone may follow anyone: the follow is made at
+     * once, `other`'s followers list included, with `other`'s own grant, unless `other` blocked the member. A
+     * friendship is asked for, and holds once `other` approves: the member's side waits as pending.
+     */
+    ask: async (me: Did, other: Did, watching: Watch, kind: Kind): Promise<Outcome<State>> => {
+      if (me === other) return fail("self");
+      return kind === "follow" ? follows.follow(me, other, inbox.sync, watching) : friendships.ask(me, other);
+    },
+
+    /** Answers a friend request the member received: approving makes them friends and tells the asker. */
+    answer: async (me: Did, other: Did, _watching: Watch, approved: boolean): Promise<Outcome> => {
+      const answered = await friendships.answer(me, other, approved, inbox.sync);
+      // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
+      if (answered.ok) await ctx.untell(me, other);
+      return answered;
+    },
+
+    ensureInbox: inbox.ensureInbox,
+    settleInbox: inbox.settleInbox,
+    sendPending: inbox.sendPending,
+    applyNotices: inbox.applyNotices,
+    ...blocks,
+    ...chosen,
+  };
+
+  // The composition root supplies a cross-replica actor lock. Internal calls use `graph`, avoiding nested locks.
+  const locked =
+    <Args extends readonly unknown[], T>(operation: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    async (me: Did, ...args: Args): Promise<Outcome<T>> => {
+      try {
+        return ports.serialize ? await ports.serialize(me, () => operation(me, ...args)) : await operation(me, ...args);
+      } catch {
+        return fail("failed");
+      }
+    };
+  /**
+   * A read of what one member's own records say now, which no lock makes truer. Others ask it about a member too, and
+   * that member's server may be slow, so it holds none.
+   */
+  const reading =
+    <Args extends readonly unknown[], T>(read: (me: Did, ...args: Args) => Promise<Outcome<T>>) =>
+    (me: Did, ...args: Args): Promise<Outcome<T>> =>
+      read(me, ...args).catch(() => fail("failed"));
+  const unchoose = removals.remove(["remove_chosen"], locked);
+  /** Ends a relationship, and brings the public copies in line. */
+  const removing = (...actions: readonly EndedAction[]) =>
+    removals.remove(actions, (work) =>
+      locked(async (me: Did) => {
+        const done = await work(me);
+        return done.ok ? publish(me) : done;
+      }),
+    );
+  const ends = { follow: removing("unfollow"), friend: removing("end_friendship") } as const;
+  /**
+   * `operation`, which lets `other` in, once an earlier end of the same (`action`) is finished. What was asked for last
+   * holds: nobody is let in when either ended something after this was asked and while it waited for the lock, finished
+   * or not. `admit` asks again around the write, which the lock does not cover on the other person's side.
+   */
+  const lettingIn =
+    <Args extends readonly unknown[], T>(
+      action: EndedAction,
+      operation: (me: Did, other: Did, watching: Watch, ...args: Args) => Promise<Outcome<T>>,
+    ) =>
+    async (me: Did, other: Did, ...args: Args): Promise<Outcome<T>> => {
+      const watching = await ctx.watch(me, other).catch(() => null);
+      if (watching === null) return fail("failed");
+      return locked(async () => {
+        if (!(await watching.unchanged())) return fail("failed");
+        const first = await removals.finishFirst(me, other, action);
+        return first.ok ? operation(me, other, watching, ...args) : first;
+      })(me);
+    };
+  // A block ends the member's own follow and friendship too, each finished as when they end only that.
+  const shutOut = removing("block", "unfollow", "end_friendship");
+  const pick = lettingIn("remove_chosen", graph.choose);
+  const asks = {
+    follow: lettingIn("unfollow", publishing(graph.ask)),
+    friend: lettingIn("end_friendship", publishing(graph.ask)),
+  } as const;
+  return {
+    side: reading(graph.side),
+    ask: (me: Did, other: Did, kind: Kind): Promise<Outcome<State>> => asks[kind](me, other, kind),
+    /** Withdraws a request, or ends a follow or a friendship, telling the other account when it had accepted. */
+    end: (me: Did, other: Did, kind: Kind): Promise<Outcome<Removed>> => ends[kind](me, other),
+    answer: lettingIn("end_friendship", publishing(graph.answer)),
+    /** Stops `other` following the member, and tells them. */
+    removeFollower: removing("remove_follower"),
+    /**
+     * One part of the inbox, from the start or after `cursor`; the `cursor` it answers asks for the next part. The
+     * remote reads run outside the lock, so a slow host cannot hold up the member's block or answer.
+     */
+    async inbox(
+      me: Did,
+      cursor?: string,
+    ): Promise<Outcome<{ requests: Request[]; notices: Notice[]; cursor?: string }>> {
+      try {
+        const space = await locked(graph.ensureInbox)(me);
+        if (!space.ok) return space;
+        const fetched = await inbox.fetchInbox(me, space.value, cursor, PAGE_PATIENCE_MS);
+        if (!fetched.ok) return fetched;
+        const settled = await locked(publishing(graph.settleInbox))(me, fetched.value);
+        if (!settled.ok) return settled;
+        const { requests, notices, cursor: next } = settled.value;
+        return { ok: true, value: { requests, notices, ...(next === undefined ? {} : { cursor: next }) } };
+      } catch {
+        return fail("failed");
+      }
+    },
+    hidden: locked(graph.hidden),
+    safety: reading(graph.safety),
+    /** Blocks `other`, on the chat side too. */
+    block: async (me: Did, other: Did): Promise<Outcome<Removed>> => {
+      const blocked = await shutOut(me, other);
+      if (!blocked.ok) return blocked;
+      // Not once the member has lifted it again meanwhile.
+      const chat = await locked(async () => {
+        const held = await ctx.blocked(me, other);
+        return held.ok && !held.value ? OK : graph.blockInChat(me, other);
+      })(me);
+      return chat.ok ? blocked : chat;
+    },
+    /**
+     * Brings the member's side with `other` up to date from the notices `other` left them: a profile shows a follow or
+     * friendship accepted, or ended, as soon as it is. As in `inbox`, the lock is free while `other`'s host is read.
+     */
+    sync: reading(async (me: Did, other: Did): Promise<Outcome> => {
+      const left = await inbox.noticesFrom(me, other, SYNC_PATIENCE_MS);
+      if (!left.ok) return left;
+      return left.value.length === 0 ? OK : locked(graph.applyNotices)(me, other, left.value);
+    }),
+    unblock: lettingIn("block", graph.unblock),
+    mute: locked(graph.mute),
+    chosen: locked(graph.chosen),
+    /** Adds `other` to the people the member picked (`on`), once an earlier removal is finished, or takes them off. */
+    choose: async (me: Did, other: Did, on: boolean): Promise<Outcome<Removed>> => {
+      if (!on) return unchoose(me, other);
+      const added = await pick(me, other);
+      return added.ok ? { ok: true, value: { waiting: false } } : added;
+    },
+    /** The audiences of `owner` that something ended keeps from `viewer`; fails when that cannot be read. */
+    closed: async (viewer: Did, owner: Did): Promise<Outcome<ReadonlySet<Audience>>> => {
+      const ended = await ctx.ended.between(viewer, owner).catch(() => null);
+      return ended === null ? fail("failed") : { ok: true, value: closedAudiences(ended, owner, viewer) };
+    },
+    /**
+     * Finishes what the member ended and what others ended with them, checks the lists someone was put on, retries
+     * portable deliveries, consumes inbox updates and takes blocked accounts off the member's lists: one visit of the
+     * graph job. It takes the inbox writers it has time for and answers the `place` the next one goes on from; the
+     * caller keeps it. `againMs` is when a list has to be looked at once more. As in `inbox`, the lock is free while other people's hosts are read.
+     */
+    async reconcile(me: Did, place?: string): Promise<Visit> {
+      // What the member ended goes before anything that could let someone in.
+      const removed = await locked(removals.finishAll)(me);
+      const sent = await locked(graph.sendPending)(me);
+      const fetched = sent.ok ? await inbox.fetchNext(me, sent.value.space, place).catch(() => fail("failed")) : sent;
+      let next = place;
+      let againMs: number | null = null;
+      const settle = async (): Promise<Outcome<string | null>> => {
+        if (!sent.ok) return sent;
+        if (!fetched.ok) {
+          // The host may no longer know the cursor, so a failed read starts over.
+          next = undefined;
+          return fetched;
+        }
+        const visit = await inbox.settleNext(me, sent.value, fetched.value, place);
+        next = visit.place;
+        return visit;
+      };
+      const result = await locked(async (): Promise<Outcome<string | null>> => {
+        const visited = await settle();
+        const over = await removals.settleAll(me);
+        const lists = await inbox.settleAdmissions(me);
+        const failed = [visited, over, lists].find(({ ok }) => !ok);
+        if (lists.ok) againMs = lists.value;
+        const settled = failed !== undefined && !failed.ok ? failed : visited;
+        const published = await publish(me, true);
+        return settled.ok && !published.ok ? published : settled;
+      })(me);
+      const all = result.ok && !removed.ok ? removed : result;
+      return { ...all, ...(next === undefined ? {} : { place: next }), ...(againMs === null ? {} : { againMs }) };
+    },
+    /** After the member changes publicFollows or publicFriends: publishes, or clears, both lists. */
+    publish: locked((me: Did) => publish(me, true)),
+  };
+}
+
+export type Graph = ReturnType<typeof createGraph>;

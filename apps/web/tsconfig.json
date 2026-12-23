@@ -2,9 +2,7 @@
   "extends": ["../../tsconfig.base.json", "$app/tsconfig"],
   "compilerOptions": {
     "paths": {
-      "#lib/*": ["./src/lib/*"],
-      "elysia": ["./node_modules/elysia"],
-      "elysia/types": ["./node_modules/elysia/dist/types.d.ts"]
+      "#lib/*": ["./src/lib/*"]
     },
     "types": ["$app/types", "bun"]
   },

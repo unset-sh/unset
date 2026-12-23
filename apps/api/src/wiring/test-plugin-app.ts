@@ -1,0 +1,76 @@
+// The API's plugin events (plugin-events.ts) as a process of its own, for plugin-events.integration.test.ts: its queue,
+// installations, permission decision and runner client are the real ones. The runner is the test's, so every process's
+// runs meet there. A line on its stdin, `<member>/<time>`, raises that member's event.
+import type { Manifest } from "@unset-sh/plugin-contract";
+import type { Connection } from "@unset-sh/server-kit";
+import { type Did, parseDid } from "../shared/identity/index.ts";
+import { createPlugins } from "../modules/plugins/broker.ts";
+import { memoryData } from "../modules/plugins/test-ports.ts";
+import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
+import { createPostgresAuthorizer } from "../libs/postgres/authorizer.ts";
+import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
+import { createPool } from "../libs/postgres/pool.ts";
+import type { ValkeyOptions } from "../libs/valkey/client.ts";
+import { createJobs } from "../libs/valkey/jobs.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { wirePluginEvents } from "./plugin-events.ts";
+
+export type PluginAppOptions = {
+  readonly postgres: Connection;
+  readonly valkey: ValkeyOptions;
+  readonly prefix: string;
+  /** Where the test's plugin runner listens. */
+  readonly runner: string;
+};
+
+export const CHANGED = "sh.unset.plugin.event.profileChanged";
+export const READ = "sh.unset.plugin.storage.read";
+/** The plugins Core offers here; each run is sent under its plugin's name. */
+export const PLUGINS = ["notes", "feed"] as const;
+
+if (import.meta.main) {
+  const options = JSON.parse(process.env.APP ?? "") as PluginAppOptions;
+  const write = (line: string) => process.stdout.write(line);
+  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
+  const pool = createPool({ connection: options.postgres, service: "plugin-app", max: 4, connectTimeoutS: 5 });
+  const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
+  const installations = createPluginInstallations(pool);
+  const nothing = () => Promise.reject(new Error("not asked for here"));
+  const plugins = createPlugins({
+    catalog: {
+      list: () =>
+        Promise.resolve(
+          PLUGINS.map((name) => ({
+            package: name,
+            manifest: { name, title: name, operations: [CHANGED, READ], settings: [] } as unknown as Manifest,
+            backend: "b",
+            ui: "u",
+          })),
+        ),
+    },
+    packages: { file: () => Promise.resolve("module") },
+    store: installations,
+    projection: { project: nothing },
+    runner: createPluginRunner({ url: options.runner, timeoutMs: 20_000 }),
+    authorizer: createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 }),
+    core: {
+      readProfile: nothing,
+      notify: nothing,
+      saveBookmark: nothing,
+      listBookmarks: nothing,
+      removeBookmark: nothing,
+      clearBookmarkPlaces: nothing,
+    },
+    blockedBy: () => Promise.resolve(false),
+    mayOpen: () => Promise.resolve("allow"),
+    data: memoryData(new Map()),
+  });
+  const raise = wirePluginEvents({ log, installations, plugins }, jobs);
+  process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
+  // An event raised before the queue was first reached is dropped, as in an outage.
+  while ((await jobs.exhausted()) === undefined) await Bun.sleep(20);
+  for await (const line of console) {
+    const [member = "", at = ""] = line.split("/");
+    raise(parseDid(member) as Did, CHANGED, new Date(at));
+  }
+}

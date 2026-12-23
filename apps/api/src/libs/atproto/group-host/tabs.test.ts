@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { type Did, parseDid } from "../../../domains/identity/index.ts";
-import { CARD_COLLECTION } from "../../../domains/page/public-page.ts";
-import { PAGE_COLLECTION } from "../../../domains/page/visibility.ts";
+import { type Did, parseDid } from "../../../shared/identity/index.ts";
+import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
 import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
@@ -39,7 +39,7 @@ function tabs(host: (query: URLSearchParams) => Response, ungranted: readonly st
         },
       },
     };
-    const value = await op(agent as never);
+    const value = await op(agent as never, undefined as never);
     return refused ? { kind: "scope_missing" } : { kind: "ok", value };
   }) as PdsCall;
   const identity = {

@@ -112,6 +112,48 @@ test("finds the app images", () => {
   expect(apps).toContain("chat-server-policy");
 });
 
+describe("the Bun version", () => {
+  /** Every Bun image `text` names, pinned or not; the image's Docker Hub page is a link, not an image. */
+  const bunImages = (text: string) => text.match(/(?<!hub\.docker\.com\/r\/)\boven\/bun\b[\w.:@-]*/g) ?? [];
+  // Prose, the package lists of Renovate and the advisory check, the runner's test of a refused image, and this file's
+  // own patterns run nothing.
+  const elsewhere = [
+    ".agents/vendor",
+    "*.md",
+    ".github/renovate.json",
+    "scripts/repository-advisories.json",
+    "apps/plugin-runner/src/sandbox.test.ts",
+    "scripts/dockerfiles.test.ts",
+  ];
+  const files = Bun.spawnSync(["git", "grep", "-lF", "oven/bun", "--", ".", ...elsewhere.map((path) => `:!${path}`)], {
+    cwd: ROOT,
+  })
+    .stdout.toString()
+    .split("\n")
+    .filter((line) => line !== "");
+
+  test("is .bun-version's in every image the repository names, with one digest per variant", () => {
+    const images = files.flatMap((file) => bunImages(readFileSync(join(ROOT, file), "utf8")));
+    const pin = new RegExp(`^oven/bun:${RegExp.escape(bunVersion)}-(distroless|slim)@sha256:[0-9a-f]{64}$`);
+    expect(images.filter((image) => !pin.test(image))).toEqual([]);
+    const variants = ["distroless", "slim"].map((variant) => `oven/bun:${bunVersion}-${variant}`);
+    expect([...new Set(images)].map((image) => image.split("@")[0]).sort()).toEqual(variants);
+  });
+
+  test("is looked for in images without a digest or tag too", () => {
+    const pinned = `oven/bun:1.5.0-slim@sha256:${"0".repeat(64)}`;
+    const text = `# https://hub.docker.com/r/oven/bun\nFROM ${pinned} AS deps\nimage: "oven/bun:1.5.0-slim"\nFROM oven/bun\n`;
+    expect(bunImages(text)).toEqual([pinned, "oven/bun:1.5.0-slim", "oven/bun"]);
+  });
+
+  test("is the one @types/bun describes", () => {
+    const { workspaces } = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
+      workspaces: { catalog: Record<string, string> };
+    };
+    expect(workspaces.catalog["@types/bun"]).toBe(bunVersion);
+  });
+});
+
 describe.each(apps)("apps/%s/Dockerfile", (app) => {
   const dir = join(ROOT, "apps", app);
   const instructions = instructionsOf(readFileSync(join(dir, "Dockerfile"), "utf8"));
@@ -202,7 +244,7 @@ const brandBuilders = apps
   .sort();
 
 test("finds the images that build brand", () => {
-  expect(brandBuilders).toEqual(["api", "chat-door", "web"]);
+  expect(brandBuilders).toEqual(["chat-door", "web"]);
   expect(brandInputs.length).toBeGreaterThan(6);
 });
 

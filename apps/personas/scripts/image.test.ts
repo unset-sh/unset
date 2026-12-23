@@ -22,6 +22,7 @@ describe("the build context", () => {
         .map((name) => `${folder}/${name}/package.json`)
         .filter((manifest) => existsSync(join(CONTEXT, manifest))),
     );
+    expect(manifests).toContain("apps/personas/package.json");
     for (const manifest of manifests) {
       expect(dockerfile).toContain(`COPY ${manifest} ${dirname(manifest)}/`);
       expect(ignore).toContain(`!${manifest}`);

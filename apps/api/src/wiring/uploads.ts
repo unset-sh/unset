@@ -1,22 +1,22 @@
 // Picture uploads: a check clears the picture, the image worker converts, Valkey keeps the drafts. Worker and Valkey are
 // configured together (config.ts); without them, or without a check, uploads answer `uploads_off`
-// (domains/image/upload.ts). The known-abuse screen comes last before a draft is kept.
+// (modules/image/upload.ts). The known-abuse screen comes last before a draft is kept.
 import { boxPublicKey, sealTo } from "@unset-sh/seal";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createServiceReports } from "../libs/ozone/service-report.ts";
 import { createEvidenceStore } from "../libs/postgres/evidence-store.ts";
 import { sealedContext } from "../libs/postgres/sealed-columns.ts";
 import { createDraftStore } from "../libs/valkey/image-drafts.ts";
-import { createEvidenceKeeper } from "../domains/image/evidence.ts";
-import { createPictureScreen, parseHeldList } from "../domains/image/safety.ts";
-import { createImageUploads, uploadsAllowed } from "../domains/image/upload.ts";
-import { REASON_TYPES } from "../domains/moderation/report.ts";
+import { createEvidenceKeeper } from "../modules/image/evidence.ts";
+import { createPictureScreen, parseHeldList } from "../modules/image/safety.ts";
+import { createImageUploads, uploadsAllowed } from "../modules/image/upload.ts";
+import { REASON_TYPES } from "../shared/reports/report.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Images } from "./images.ts";
 import type { Stores } from "./stores.ts";
 
 export async function wireUploads(
-  { config, log, pool, guard, valkey, serviceIdentity, handles }: Stores,
+  { config, log, pool, guard, valkey, queueValkey, serviceIdentity, identity }: Stores,
   { pictureCheck, imageConverter }: Images,
 ) {
   const ozone = config.OZONE_URL === undefined ? undefined : new URL(config.OZONE_URL).origin;
@@ -57,7 +57,7 @@ export async function wireUploads(
             },
             store: evidenceStore.keep,
             handleOf: warnOnFailure(log, "evidence.handle_failed", async (did) => {
-              const verdict = await handles.verifyHandle(did);
+              const verdict = await identity.handleOf(did);
               return verdict.status === "verified" ? verdict.handle : undefined;
             }),
           }),
@@ -87,7 +87,10 @@ export async function wireUploads(
       check: pictureCheck,
       convert: imageConverter,
       screen: pictureScreen,
-      drafts: valkey === undefined ? undefined : createDraftStore(valkey),
+      drafts:
+        valkey === undefined || queueValkey === undefined
+          ? undefined
+          : createDraftStore({ cache: valkey, queue: queueValkey }),
     }),
   };
 }

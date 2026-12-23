@@ -3,11 +3,13 @@
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
-import { createServer } from "node:net";
+import { connect, createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { FRAME_SOURCES } from "#lib/embeds/providers.ts";
 import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
+import { HEADLINE } from "#lib/homepage-text.ts";
+import { readPage } from "./read-page.ts";
 
 const SEARCH_SETTINGS_MAX_BODY = ROUTES["/(app)/settings/search"].maxBody ?? 0;
 
@@ -222,24 +224,27 @@ describe("csp", () => {
     );
   });
 
-  test("a_page_loads_brand_styles_and_fonts_from_the_build_only", async () => {
+  test("a_page_loads_brand_styles_fonts_and_pictures_from_the_build_only", async () => {
     const answer = await call("/");
     const csp = String(answer.headers["content-security-policy"]);
     expect(csp).toContain(`style-src ${ORIGIN}/_app/`);
     expect(csp).toContain(`font-src ${ORIGIN}/_app/`);
     const sheets = [...answer.body.matchAll(/<link href="([^"]+)" rel="stylesheet">/g)].map((m) => m[1]);
     expect(sheets.length).toBeGreaterThan(0);
-    const fonts: (string | undefined)[] = [];
+    const files: (string | undefined)[] = [];
     for (const sheet of sheets) {
       expect(sheet).toMatch(/^\/?(\.\/)?_app\/immutable\/assets\/[\w.-]+\.css$/);
       const css = await call(`/${String(sheet).replace(/^\.?\//, "")}`);
       expect(css.status).toBe(200);
       // Relative to the sheet, so under /_app/immutable/assets/ too.
-      fonts.push(...[...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]));
+      files.push(...[...css.body.matchAll(/url\(([^)]+)\)/g)].map((m) => m[1]));
     }
     // Route-specific sheets need no fonts of their own; the shared brand sheet supplies them.
-    expect(fonts.length).toBeGreaterThan(0);
-    for (const font of fonts) expect(font).toMatch(/^\.\/[\w.-]+\.woff2$/);
+    expect(files.filter((file) => file?.endsWith(".woff2")).length).toBeGreaterThan(0);
+    for (const file of files) {
+      expect(file).toMatch(/^\.\/[\w.-]+\.(?:woff2|webp)$/);
+      expect((await call(`/_app/immutable/assets/${String(file).slice(2)}`)).status, file).toBe(200);
+    }
   });
 
   test("sign-in routes run no script", async () => {
@@ -277,21 +282,46 @@ describe("csp", () => {
   });
 });
 
-describe("the welcome page", () => {
-  test("a_visitor_can_continue_to_the_existing_app_shell", async () => {
-    const answer = await call("/");
-    expect(answer.status).toBe(200);
-    expect(answer.body).toContain("Your corner");
-    expect(answer.body).not.toContain('<nav aria-label="Main"');
-    const links = [...answer.body.matchAll(/<a\b[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g)];
-    const visitor = links.find((link) => link[2]?.includes("Preview the early app"));
-    expect(visitor).toBeDefined();
-    expect(new URL(visitor?.[1] ?? "", ORIGIN).pathname).toBe("/home");
-    expect((await call("/home")).status).toBe(200);
-    const csp = String(answer.headers["content-security-policy"]);
+// No backend runs in this file, so every answer here is also the page with the API down.
+describe("the visitor's page at the root", () => {
+  const visit = async (path: string) => {
+    const answer = await call(path);
+    return { ...answer, page: readPage(answer.body, `${ORIGIN}${path}`) };
+  };
+
+  test("a_visitor_reads_it_with_the_api_down", async () => {
+    const { status, headers, page } = await visit("/");
+    expect(status).toBe(200);
+    expect(page.getByRole("heading", { level: 1, name: HEADLINE })).toBeDefined();
+    for (const landmark of ["banner", "main", "contentinfo"]) expect(page.getByRole(landmark), landmark).toBeDefined();
+    expect(headers["cache-control"]).toBe("private, no-store");
+    expect(String(headers.vary)).toContain("Cookie");
+    const csp = String(headers["content-security-policy"]);
     expect(csp).toMatch(/script-src [^;]*'sha256-/);
     expect(csp).not.toContain("unsafe-inline");
     expect(csp).toContain("require-trusted-types-for 'script'");
+  });
+
+  test("it_asks_a_visitor_for_nothing", async () => {
+    const { page } = await visit("/");
+    expect(page.document.forms).toHaveLength(0);
+    for (const control of ["textbox", "checkbox", "button"]) expect(page.queryAllByRole(control), control).toEqual([]);
+  });
+
+  test("its_links_lead_where_their_names_say", async () => {
+    const { page } = await visit("/");
+    expect(page.leadsTo("GitHub")).toBe("https://github.com/unset-sh/unset");
+    for (const [name, title] of [
+      ["Sign in", "Sign in"],
+      ["Privacy", "Privacy notice"],
+      ["unset.sh", HEADLINE],
+    ] as const) {
+      const to = new URL(page.leadsTo(name) ?? "https://no-such-link.test/");
+      expect(to.origin, name).toBe(ORIGIN);
+      const next = await visit(to.pathname);
+      expect(next.status, name).toBe(200);
+      expect(next.page.getByRole("heading", { level: 1, name: title }), name).toBeDefined();
+    }
   });
 });
 
@@ -538,6 +568,32 @@ describe("agents' protocol calls", () => {
     expect(answer.body).toBe("service.unavailable\n");
   });
 
+  test("one address asking for made-up agents is stopped, on every route that looks an agent up, and another is not", async () => {
+    const madeUp = (i: number) => encodeURIComponent(`https://agent-${i}.example.com/client.json`);
+    const form = { "content-type": "application/x-www-form-urlencoded" };
+    const asks = [
+      (i: number, from: Record<string, string>) =>
+        call(`/api/auth/oauth2/authorize?client_id=${madeUp(i)}`, { headers: from }),
+      ...["token", "revoke"].map(
+        (route) => (i: number, from: Record<string, string>) =>
+          call(`/api/auth/oauth2/${route}`, {
+            method: "POST",
+            headers: { ...form, ...from },
+            body: `client_id=${madeUp(i)}`,
+          }),
+      ),
+    ];
+    const statuses: (number | undefined)[] = [];
+    for (let i = 0; i < 200; i += 1)
+      statuses.push((await asks[i % asks.length]?.(i, { "x-forwarded-for": "203.0.113.21" }))?.status);
+    // Nothing listens at BACKEND_URL, so a call that passed ends in an error, not in a 429. The limit is 20 at once, and
+    // a slow run earns some back; the authorization server looks up 120 agents a minute for everybody.
+    const passed = statuses.filter((status) => status !== 429);
+    expect(passed.length).toBeGreaterThanOrEqual(20);
+    expect(passed.length).toBeLessThan(40);
+    for (const ask of asks) expect((await ask(0, { "x-forwarded-for": "203.0.113.22" })).status).not.toBe(429);
+  });
+
   test("the mcp endpoint answers only post", async () => {
     const answer = await call("/mcp");
     expect(answer.status).toBe(405);
@@ -551,6 +607,134 @@ describe("agents' protocol calls", () => {
       body: "x".repeat(70 * 1024),
     });
     expect(answer.status).toBe(413);
+  });
+
+  /** A caller that sends `first` bytes of a `total` body, then the rest once it has the start of an answer. */
+  function sendsInTwo(total: number, first: number) {
+    return new Promise<{ sent: number; answer: string; broken: boolean }>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const result = { sent: 0, answer: "", broken: false };
+      const send = (bytes: number) => socket.write("x".repeat(bytes), (failed) => (result.sent += failed ? 0 : bytes));
+      socket.on("data", (chunk: Buffer) => {
+        if (result.answer === "") send(total - first);
+        result.answer += chunk.toString("utf8");
+      });
+      socket.once("error", () => (result.broken = true));
+      socket.once("close", () => done(result));
+      socket.write(
+        `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ncontent-length: ${total}\r\n\r\n`,
+      );
+      send(first);
+    });
+  }
+
+  test("a caller still sending a body over the cap reads the 413 and is not cut off", async () => {
+    const { sent, answer, broken } = await sendsInTwo(3_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 [^]*http\.payload_too_large\n/);
+    expect({ sent, broken }).toEqual({ sent: 3_000_000, broken: false });
+  });
+
+  /** Sends `head` and a first chunk with no declared length, then a byte every 100 ms until something answers. */
+  function trickles(head: string, first: string) {
+    return new Promise<string>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const byte = setInterval(() => socket.write("1\r\nx\r\n"), 100);
+      const end = (answer: string) => {
+        clearInterval(byte);
+        socket.destroy();
+        done(answer);
+      };
+      socket.once("data", (chunk: Buffer) => end(chunk.toString("utf8")));
+      socket.once("error", () => end(""));
+      socket.once("close", () => end(""));
+      socket.write(
+        `${head}\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ntransfer-encoding: chunked\r\n\r\n` +
+          `${first.length.toString(16)}\r\n${first}\r\n`,
+      );
+    });
+  }
+
+  test("an agent body with no declared length is refused at the cap while it still arrives", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "x".repeat(70 * 1024))).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("a form with no declared length is refused before it is read", async () => {
+    const head = `POST /logout HTTP/1.1\r\norigin: ${ORIGIN}\r\ncontent-type: application/x-www-form-urlencoded`;
+    expect(await trickles(head, "a=")).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("an agent body that trickles in is refused once its time is up", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "{")).toMatch(/^HTTP\/1\.1 408 /);
+  }, 15_000);
+
+  test("a caller that sends far past the cap is not read to the end", async () => {
+    const { sent, answer } = await sendsInTwo(60_000_000, 70 * 1024);
+    expect(answer).toMatch(/^HTTP\/1\.1 413 /);
+    expect(sent).toBeLessThan(60_000_000);
+  });
+
+  test("an agent body passes up to 32 KiB, declared or not, and not a byte past it", async () => {
+    for (const path of [
+      "/mcp",
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/xrpc/com.atproto.space.notifySpaceUpdate",
+    ]) {
+      for (const [size, status] of [
+        [32_767, 503],
+        [32_768, 503],
+        [32_769, 413],
+      ] as const) {
+        const body = "x".repeat(size);
+        const declared = await call(path, { method: "POST", body, headers: { "content-length": String(size) } });
+        const chunked = await call(path, { method: "POST", body, headers: { "transfer-encoding": "chunked" } });
+        // Nothing listens at BACKEND_URL, so a call that was passed on is unavailable.
+        expect([path, size, declared.status, chunked.status]).toEqual([path, size, status, status]);
+      }
+    }
+  });
+
+  test("the mcp endpoint refuses a page of another origin before its body, and serves unset's own and clients without one", async () => {
+    // A body is announced and none is sent: only a refusal that does not wait for it answers here.
+    const announced = (origin: string) =>
+      new Promise<string>((done) => {
+        const socket = connect(port, "127.0.0.1");
+        socket.once("data", (chunk: Buffer) => (socket.destroy(), done(chunk.toString("utf8"))));
+        socket.write(
+          `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\n${origin}content-length: 1000\r\n\r\n`,
+        );
+      });
+    for (const origin of ["https://evil.example", `${ORIGIN}.evil.example`, `http://${HOST}`, "null", ""])
+      expect([origin, await announced(`origin: ${origin}\r\n`)]).toEqual([
+        origin,
+        expect.stringMatching(/^HTTP\/1\.1 403 [^]*http\.forbidden_origin\n/),
+      ]);
+    expect(await announced(`origin: ${ORIGIN}\r\norigin: https://evil.example\r\n`)).toMatch(/^HTTP\/1\.1 40[03] /);
+    const answered = (headers: Record<string, string>) => call("/mcp", { method: "POST", headers, body: "{}" });
+    // Passed on: nothing listens at BACKEND_URL.
+    expect((await answered({ origin: ORIGIN })).status).toBe(503);
+    expect((await answered({})).status).toBe(503);
+  });
+
+  test("web passes none of the API's private routes on, its description included", async () => {
+    for (const path of [
+      "/openapi",
+      "/openapi/json",
+      "/me/trust",
+      "/me/preferences",
+      "/chat-door/space-copies",
+      "/chat-door/passkeys/verify",
+      "/auth/sign-in/atproto/callback",
+      "/visitor-reports",
+      "/api/openapi/json",
+      "/mcp/../openapi/json",
+      "/mcp%2f..%2fopenapi%2fjson",
+    ]) {
+      for (const method of ["GET", "POST"]) {
+        const answer = await call(path, { method, headers: { origin: ORIGIN } });
+        // 503 would mean web asked backend, where nothing listens.
+        expect([method, path, [404, 405].includes(answer.status)]).toEqual([method, path, true]);
+      }
+    }
   });
 
   test("a form post elsewhere with no origin is still refused", async () => {
@@ -579,6 +763,21 @@ describe("limits", () => {
     }
     expect(refused?.status).toBe(429);
     expect(Number(refused?.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  test("addresses_a_client_writes_itself_do_not_get_it_past_its_limit", async () => {
+    // The edge appends the address it saw, so whatever the client wrote stands to its left.
+    let refused = false;
+    for (let i = 0; i < 100 && !refused; i += 1) {
+      const headers = {
+        "x-forwarded-for": `198.51.100.${i}, 203.0.113.12`,
+        "x-real-ip": `198.51.100.${i}`,
+        "client-address": `198.51.100.${i}`,
+      };
+      refused = (await call("/", { headers })).status === 429;
+    }
+    expect(refused).toBe(true);
+    expect((await call("/", { headers: { "x-forwarded-for": "203.0.113.13" } })).status).toBe(200);
   });
 
   test("a_form_action_posted_by_script_over_its_limit_gets_sveltekits_failure", async () => {
@@ -631,14 +830,14 @@ describe("policies and logs", () => {
     // The gate refuses a POST to a route whose policy has no maxBody (hooks.server.ts requestProblem), so a form there
     // could never be sent.
     const routes = join(WEB, "src", "routes");
-    const missing: string[] = [];
-    for (const file of readdirSync(routes, { recursive: true, encoding: "utf8" })) {
-      if (!file.endsWith("+page.server.ts")) continue;
-      if (!/export const actions\b/.test(readFileSync(join(routes, file), "utf8"))) continue;
-      const folder = file.slice(0, -"+page.server.ts".length);
-      if (policyOf(routeIdOfFolder(folder))?.maxBody === undefined) missing.push(folder);
-    }
-    expect(missing).toEqual([]);
+    const withActions = readdirSync(routes, { recursive: true, encoding: "utf8" })
+      .filter((file) => file.endsWith("+page.server.ts"))
+      .filter((file) => /export const actions\b/.test(readFileSync(join(routes, file), "utf8")))
+      .map((file) => file.slice(0, -"+page.server.ts".length));
+    const takesNoBody = (folder: string) => policyOf(routeIdOfFolder(folder))?.maxBody === undefined;
+    expect(withActions).toContain("(app)/settings/search/");
+    expect(withActions.filter(takesNoBody)).toEqual([]);
+    expect(takesNoBody("planted/")).toBe(true);
   });
 
   test("every_response_is_logged_by_route_id_without_address_or_path", async () => {

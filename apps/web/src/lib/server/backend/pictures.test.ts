@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
 import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -42,9 +42,9 @@ const authenticated = [
   },
   {
     name: "delete_picture",
-    run: (accounts: Accounts, signal: AbortSignal) => accounts.deletePicture(TOKEN, CID, signal),
+    run: (accounts: Accounts, signal: AbortSignal) => accounts.deletePicture(TOKEN, CID, [RKEY], signal),
     method: "DELETE",
-    path: `/me/pictures/${CID}`,
+    path: `/me/pictures/${CID}?records=${RKEY}`,
     body: undefined,
     status: 204,
     response: undefined,
@@ -136,15 +136,35 @@ describe("backend pictures", () => {
     ).toEqual({ ok: false, code: "picture.unavailable" });
   });
 
+  test.each([[404, "not_found", "pictures.not_found"]] as const)(
+    "picture_deletion_preserves_%s_%s",
+    async (status, code, expected) => {
+      expect(await over(status, problem(status, code)).accounts.deletePicture(TOKEN, CID, [RKEY], deadline())).toEqual({
+        ok: false,
+        code: expected,
+      });
+    },
+  );
+
+  test("picture_deletion_sends_its_records_and_says_what_is_left", async () => {
+    const left = { again: false, reason: "card_kept" } as const;
+    const { accounts, seen } = over(202, left);
+    expect(await accounts.deletePicture(TOKEN, CID, [RKEY, "other"], deadline())).toEqual({ ok: true, held: left });
+    expect(new URL(seen[0]?.url ?? "").searchParams.get("records")).toBe(`${RKEY},other`);
+    const kept = respondWith(() => new Response(null, { status: 204 }));
+    expect(await kept.accounts.keepPicture(TOKEN, CID, deadline())).toEqual({ ok: true });
+    expect(kept.seen[0]?.method).toBe("POST");
+    expect(kept.seen[0]?.url).toMatch(/\/me\/pictures\/[^/]+\/keep$/);
+  });
+
   test.each([
-    [409, "card_kept", "pictures.in_text"],
-    [409, "conflict", "pictures.changed"],
-    [404, "not_found", "pictures.not_found"],
-  ] as const)("picture_deletion_preserves_%s_%s", async (status, code, expected) => {
-    expect(await over(status, problem(status, code)).accounts.deletePicture(TOKEN, CID, deadline())).toEqual({
-      ok: false,
-      code: expected,
-    });
+    ["202 with no body", 202, undefined],
+    ["202 that does not say what is left", 202, {}],
+    ["200", 200, {}],
+  ])("a_picture_deletion_answered_%s_is_not_called_deleted", async (_what, status, body) => {
+    await expect(over(status, body).accounts.deletePicture(TOKEN, CID, [RKEY], deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
   });
 
   test("a_picture_provider_refusal_is_returned", async () => {

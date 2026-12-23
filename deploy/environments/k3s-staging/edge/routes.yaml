@@ -1,0 +1,82 @@
+# The edge's routes (Traefik's file provider). `websecure` is the LAN's; `internal` is for this cluster's own pods, which
+# need the PDS by its public name, the PLC directory (the PDS alone) and the site's OAuth client document.
+tls:
+  options:
+    default:
+      # Refuse names the certificate does not carry.
+      sniStrict: true
+  certificates:
+    - { certFile: /run/secrets/edge.crt, keyFile: /run/secrets/edge.key }
+http:
+  routers:
+    web:
+      entryPoints: [websecure]
+      rule: Host(`k3s.unset.sh`)
+      middlewares: [request-id-page, compress]
+      service: web
+    login:
+      entryPoints: [websecure]
+      rule: Host(`k3s.unset.sh`) && (Path(`/login`) || PathPrefix(`/login/`))
+      middlewares: [request-id-page, login-per-address, compress]
+      service: web
+    report:
+      entryPoints: [websecure]
+      rule: Host(`k3s.unset.sh`) && Path(`/report`) && Method(`POST`)
+      middlewares: [request-id-page, report-per-address, compress]
+      service: web
+    images:
+      entryPoints: [websecure]
+      rule: Host(`k3s.unset.sh`) && (PathPrefix(`/avatars/`) || PathPrefix(`/images/`))
+      middlewares: [request-id-page, images-per-address]
+      service: web
+    # As on staging, the PDS's admin and invite-code calls are not routed, in any letter case.
+    pds:
+      entryPoints: [websecure, internal]
+      rule: Host(`k3s.unset.ac`) && !PathRegexp(`(?i)^/xrpc/com\.atproto\.(admin\.|server\.createinvitecode)`)
+      middlewares: [pds-headers]
+      service: pds
+    # What checks a password or a reset code, as on staging (../../staging/traefik/pds.yaml).
+    pds-passwords:
+      entryPoints: [websecure]
+      rule: Host(`k3s.unset.ac`) && PathRegexp(`(?i)^/(xrpc/com\.atproto\.server\.(createsession|requestpasswordreset|resetpassword|deleteaccount)|@atproto/oauth-provider/~api/(sign-in|reset-password-))`)
+      priority: 1000
+      middlewares: [pds-headers, password-per-address]
+      service: pds
+    # A handle's own name only proves whose it is (https://atproto.com/specs/handle#handle-resolution).
+    pds-handles:
+      entryPoints: [websecure, internal]
+      rule: HostRegexp(`^[a-z0-9-]+\.k3s\.unset\.name$`) && Path(`/.well-known/atproto-did`)
+      middlewares: [pds-headers]
+      service: pds
+    plc:
+      entryPoints: [internal]
+      rule: Host(`plc.k3s.unset.ac`)
+      service: plc
+    oauth-client:
+      entryPoints: [internal]
+      rule: Host(`k3s.unset.sh`) && Path(`/oauth-client-metadata.json`) && Method(`GET`)
+      middlewares: [request-id]
+      service: web
+  middlewares:
+    request-id: { plugin: { requestid: {} } }
+    request-id-page: { plugin: { requestid: { errorPage: true } } }
+    compress: { compress: {} }
+    # Staging's limits (../../staging/traefik/web.yaml), by the connection's address: nothing sits in front of this edge.
+    login-per-address:
+      rateLimit: { average: 30, period: 1m, burst: 20, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+    report-per-address:
+      rateLimit: { average: 10, period: 1h, burst: 5, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+    images-per-address:
+      rateLimit: { average: 600, period: 1m, burst: 200, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+    password-per-address:
+      rateLimit: { average: 6, period: 1m, burst: 20, sourceCriterion: { ipStrategy: { ipv6Subnet: 64 } } }
+    pds-headers:
+      headers:
+        stsSeconds: 86400
+        stsIncludeSubdomains: true
+        contentTypeNosniff: true
+        customResponseHeaders: { X-Powered-By: "" }
+  services:
+    web: { loadBalancer: { servers: [{ url: "http://web.unset.svc.cluster.local:3000" }] } }
+    pds: { loadBalancer: { servers: [{ url: "http://pds.unset.svc.cluster.local:2583" }] } }
+    plc: { loadBalancer: { servers: [{ url: "http://plc.unset.svc.cluster.local:2582" }] } }

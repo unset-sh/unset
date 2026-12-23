@@ -1,42 +1,82 @@
-// The AppView's index (schema appview, written by apps/indexer from Tap), as `backend`, which may only read it. A copy
-// of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so a miss is not
-// a "not found" and the caller asks the member's PDS.
+// The AppView's index (schema appview, written by the indexer process from Tap), as `backend`, which may only read it. A copy
+// of members' public records, never authoritative: a record it lacks may simply not be indexed yet, so `missing` is not
+// a "not found" and the caller asks the member's PDS. `hidden` and `unavailable` are answers: neither is read elsewhere.
 import { SHARED_VISIBILITIES } from "@unset-sh/authz/visibility";
-import type { PersonCandidate } from "../../domains/profile/people.ts";
-import type { PublicRecordRead } from "../../domains/page/public-page.ts";
+import type { PersonCandidate } from "../../modules/search/people.ts";
 import type { Pool } from "./pool.ts";
 
 /** A Lexicon `datetime` (RFC 3339 with a zone); Postgres still checks the date exists before it is read as one. */
 const DATETIME = String.raw`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$`;
 
+export type IndexRead =
+  | { readonly state: "found"; readonly value: unknown; readonly cid: string; readonly rev: string }
+  /** Not indexed, for an account nothing hides. */
+  | { readonly state: "missing" }
+  /** The account was erased from unset.sh or is being erased, or its host does not serve it. */
+  | { readonly state: "hidden" }
+  | { readonly state: "unavailable" };
+
+/**
+ * `erased`: it deleted its unset.sh account and has not signed in since (app.erased_member), or that is under way
+ * (app.erasure_pending). `inactive`: its host does
+ * not serve it. `unrecorded`: Tap never reported it.
+ */
+export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
+
 export function createAppviewIndex(pool: Pool) {
+  /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
+  async function readAll(did: string, collection: string, rkeys: readonly string[]): Promise<readonly IndexRead[]> {
+    try {
+      const rows = (await pool`
+        SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+            OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+            OR EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS hidden,
+          r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+        FROM unnest(${rkeys}::text[]) WITH ORDINALITY AS asked (rkey, place) LEFT JOIN appview.record r
+          ON r.did = ${did} AND r.collection = ${collection} AND r.rkey = asked.rkey
+        ORDER BY asked.place`) as { hidden: boolean; found: boolean; value: unknown; cid: string; rev: string }[];
+      return rkeys.map((_, place) => {
+        const row = rows[place];
+        if (row === undefined) return { state: "unavailable" };
+        if (row.hidden) return { state: "hidden" };
+        return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
+      });
+    } catch {
+      return rkeys.map(() => ({ state: "unavailable" }));
+    }
+  }
+
   return {
-    /** The indexed record, or undefined when the index has none, cannot answer, or the account was erased from unset.sh. */
-    async read(did: string, collection: string, rkey: string): Promise<PublicRecordRead | undefined> {
+    readAll,
+
+    async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
+      const [found] = await readAll(did, collection, [rkey]);
+      return found ?? { state: "unavailable" };
+    },
+
+    async standing(did: string): Promise<Standing> {
       try {
-        const rows = (await pool`
-          SELECT r.value FROM appview.record r
-          LEFT JOIN appview.account a ON a.did = r.did
-          WHERE r.did = ${did} AND r.collection = ${collection} AND r.rkey = ${rkey} AND a.active IS NOT FALSE
-            AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = r.did)`) as {
-          value: unknown;
+        const [row] = (await pool`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
+            (SELECT active FROM appview.account WHERE did = ${did}) AS active`) as {
+          erased: boolean;
+          active: boolean | null;
         }[];
-        return rows[0] === undefined ? undefined : { ok: true, value: rows[0].value };
+        if (row === undefined) return "unavailable";
+        if (row.erased) return "erased";
+        if (row.active === null) return "unrecorded";
+        return row.active ? "active" : "inactive";
       } catch {
-        return undefined;
+        return "unavailable";
       }
     },
 
-    /** Whether the account deleted its unset.sh account and has not signed in since (app.erased_member). Throws when the database cannot answer. */
-    async erased(did: string): Promise<boolean> {
-      const rows = (await pool`SELECT 1 FROM app.erased_member WHERE did = ${did}`) as unknown[];
-      return rows.length > 0;
-    },
-
     /**
-     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted (app.erased_member), whose
+     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted, nor begun to, whose
      * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
-     * owner-only), whose handle, display name or description holds `words` (every one, when null),
+     * owner-only), no unfinished change closes (narrowing.ts) and is not closed until its record is read again
+     * (app.profile_level, authorizer.ts), whose handle, display name or description holds `words` (every one, when null),
      * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
      * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
      * Throws when the database cannot answer.
@@ -55,12 +95,18 @@ export function createAppviewIndex(pool: Pool) {
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
       return await pool<PersonCandidate[]>`
-        SELECT p.did, a.handle, p.value FROM appview.record p
+        SELECT p.did, p.value FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE
           AND (g.value->'visibility' IS NULL OR g.value->>'visibility' = ANY(${SHARED_VISIBILITIES}::text[]))
           AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = p.did)
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = p.did)
+          AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
+            WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${SHARED_VISIBILITIES}::text[])
+              AND (n.state <> 'finished' OR g.rev <= n.rev))
+          AND NOT EXISTS (SELECT 1 FROM app.profile_level l
+            WHERE l.did = p.did AND NOT l.verified AND l.read_at > '-infinity')
           AND p.did <> ALL(${excluded}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})

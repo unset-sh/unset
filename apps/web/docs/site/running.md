@@ -11,15 +11,21 @@ The web process is SvelteKit's adapter-node build, served by `server.ts` on Bun.
 `bun install --frozen-lockfile` at the repository root and with the settings below supplied:
 
 ```sh
+bun run prerequisites
 bun run build
 bun server.ts
 ```
 
+`prerequisites` generates what web imports from the other workspace packages. Without it, a fresh checkout's build fails
+with `Could not resolve '@unset-sh/ui/...'`. Run it again when one of those packages changes.
+
 Settings come from the environment. They are declared to SvelteKit in `src/env.ts`
 ([environment variables](https://svelte.dev/docs/kit/environment-variables)) from the fields in
 `src/lib/server/config/web.ts`, and app code reads them from `$app/env/private`. SvelteKit checks each one when the app
-starts; the rules across settings run right after. `server.ts` checks the same variables before it listens. A missing
-or invalid setting stops the process with exit code 78 and names the setting, never its value. While SvelteKit builds,
+starts; the rules across settings run right after. Before that, `server.ts` reads the same fields with the loader every
+app uses. A missing or invalid setting stops the process with exit code 78 and a `config.invalid` line for each one,
+which names the setting (`BACKEND_TLS_KEY` for a bad `BACKEND_TLS_KEY_FILE`), never its value. An `UNSET_*` variable web
+does not read is named in a `config.unknown_keys` line, and web starts. While SvelteKit builds,
 no setting is read, so the build needs no runtime values and never sees a secret.
 
 | Setting                 | Required         | What it is                                                                                                                                                                                                                                                                                |
@@ -95,7 +101,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 - Set the security headers every response carries and check the host, before the handler, so static files (which
   adapter-node serves before any hook) and SvelteKit's own refusals get them too.
 - Pass agents' protocol calls past SvelteKit (`src/lib/server/agents/lane.ts`): SvelteKit's Origin check runs before
-  `handle`, and a token request is a form post without an Origin.
+  `handle`, and a token request is a form post without an Origin. These paths never reach SvelteKit: without the
+  handler for them they answer 503. An agent that leaves stops its call to the API.
 - Log what it answers itself and the refusals SvelteKit sends before the hook.
 - Find the build's stylesheet for the gate's refusal page, which only the build's manifest names.
 - Listen, and on SIGTERM drain: `/health` answers 503, in-flight requests finish within `SHUTDOWN_GRACE_MS`, then the
@@ -104,8 +111,8 @@ adapter-node documents a [custom server](https://svelte.dev/docs/kit/adapter-nod
 Everything else lives on the SvelteKit side. The `init` hook builds the services (`src/lib/server/compose.ts`),
 Valkey's shared rate-limit store included. Headers that depend on the route (CSP, indexing, caching) are set in the
 `handle` hook, which also answers a page's conditional GET itself so its 304 keeps every header of the 200. The hook
-puts the request id, the step times and the shared reads on `event.locals` and writes the log line; code that is not
-handed the event reads them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
+puts the request id and the step times on `event.locals` and writes the log line; code that is not handed the event reads
+them through SvelteKit's `getRequestEvent` (`src/lib/server/request.ts`).
 
 adapter-bun has no such entry point. Its generated server owns `Bun.serve`'s `fetch` and `routes`, and immutable
 files are answered by Bun's static routes before any code runs, so those responses would carry no CSP, `nosniff` or
@@ -134,14 +141,19 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   `deploy/environments/staging/traefik/README.md`). With
   `VALKEY_URL` set, the per-address, per-member and per-sign-in-client limits are shared by every copy of web, and
   each copy keeps its own site-wide ceiling. When Valkey does not answer, each copy limits from its own memory until
-  it does, and logs `ratelimit.shared_unavailable` at most once a minute.
+  it does, and logs `ratelimit.shared_unavailable` at most once a minute. A connection that stops answering is replaced,
+  so limits are shared again within seconds of Valkey's return.
 - A picture upload (`POST /me/images`, and a draft from the member's pictures) passes the client address and the
   browser's user agent on to the API as `client-address` and `user-agent` (the address only in `header` mode, where
   the edge names it). The API keeps them only in the sealed
   evidence package of an upload that matches known abuse (`apps/api/docs/domains.md`); nothing else stores them.
 - Only `GET`, `HEAD` and `POST`. A `POST` must be a form, from the site's own origin, to a route that takes a body,
   with a declared length within that route's limit.
-- A deadline. Past it the visitor gets 503.
+- A deadline, `REQUEST_DEADLINE_MS` unless the route has its own, counted from the first rate limit. Past it the visitor
+  gets 503. The calls to the API made for the request stop then, and also when the browser goes away first, which is
+  logged with the status 499. A session read cut short this way never signs anyone out.
+- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
+  refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers
@@ -158,9 +170,8 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   method, such as `notifications` or `chat-count`) and the page's own render (`resolve`) are timed. The response
   carries them as a `Server-Timing` header (`session;dur=42.1`), so a browser's network panel shows them, and the log
   line as `steps` (`session=42,notifications=30`). Steps can overlap, since loads call backend side by side.
-- Shared reads. Within one GET or HEAD request, the profile, chat setup, page visibility and confirmation methods are
-  read from backend once per member, so a layout and a page, or two helpers of one page, share the answer. A form post
-  reads them again, after its action.
+- No repeated reads on Home. The page hands the profile it read to the setup check (`src/lib/server/setup.ts`), and the
+  shell and the setup check share one chat setup read, kept on that request's `event.locals`.
 
 Each route has one row in `src/lib/server/http/routes.ts`, keyed by its SvelteKit route id (`event.route.id`), which
 `handle` reads before any load, action or endpoint runs. The row names the route's group, session, rate limit and body
@@ -169,14 +180,29 @@ fails the type check. `routes.test.ts` compares the table with `route-access.jso
 change updates both, and the diff shows the change in access. Layout loads are not used for this: they run beside page loads rather than before them, and
 `+server.ts` endpoints never run them. `server.ts` sets the adapter's body cap to the largest route limit; there is no separate
 environment setting for a default body limit. A route without a policy is refused. A page whose route reads the session is sent `private, no-store`, because
-what it shows can differ for each browser. The one exception is a route with `visitorCacheSeconds`, today the public
-profile (60 seconds): its HTML for a GET that sent no cookie at all is `public, max-age=60`, so a visitor may see a
-page up to a minute behind a visibility or audience change.
+what it shows can differ for each browser. A public profile is no exception, so a page its member closes is gone for
+everyone at the next request.
 
 ## The app shell
 
-The welcome page at `/` sits outside the app shell. Sign in opens `/login`; Continue as a visitor opens `/home`.
-With no saved preference, the welcome page follows the device’s light or dark theme.
+The homepage, `/`, sits outside the app shell and depends on who asks:
+
+| Who asks                                      | What they get                                                                                                                                                       |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A visitor without a session                   | The public page (`src/routes/visitor-welcome.svelte`): a headline, a sentence, **Sign in** to `/login`, and links to GitHub and the privacy notice. It has no form. |
+| A signed-in member                            | `src/routes/member-welcome.svelte`, with a link to `/home` and the Appearance buttons.                                                                              |
+| A browser with a session cookie, the API down | The error page with 503, since nothing can say whose the session is.                                                                                                |
+
+The visitor's page asks the API for nothing, so it shows while the API is down. With no saved preference, both pages
+follow the device’s light or dark theme.
+
+The visitor's headline and sentence are a placeholder and may change. They live in `src/lib/homepage-text.ts`, with
+the search description; the title is made from the headline. Change them there: the page, its metadata and the tests
+read that file. The member's page has its own words, in its component.
+
+The mountains (`src/lib/components/welcome/mountains/`) are stills of the design's dot pattern, drawn in brand's ink on
+a transparent ground: one file per theme for phones, and two sizes per theme for wider screens.
+
 Pages under `src/routes/(app)/`, including `/home`, share one layout: a top bar that stays in place while the page
 scrolls, and a row of tabs at the top of the content area that scrolls away with it. A visitor sees the menu, search and Sign in. A
 member also sees Create, Messages, Notifications and an account menu with Sign out. Notifications is the inbox:
@@ -259,8 +285,10 @@ start when `CHAT_ORIGIN` names its own `ORIGIN`.
 
 ## Search and sharing
 
-The welcome page's title, description, canonical URL, sharing tags and WebSite structured data are present in its
-initial HTML. The canonical origin comes from `ORIGIN`, never a request header or query parameter.
+The homepage's title, description, canonical URL, sharing tags and WebSite structured data are present in its
+initial HTML, the same for a visitor and a member. A shared link shows the page's sentence, not the search
+description; pages without a preview of their own share that sentence under the title "unset". The canonical origin
+comes from `ORIGIN`, never a request header or query parameter.
 `/sharing/unset.png` is the standard 1200 × 630 Unset card when there is no specialised image.
 
 Keep `SEARCH_LISTING=off` for local development and staging. `/robots.txt` disallows crawling and `/sitemap.xml`
@@ -271,7 +299,7 @@ contains no entries, and no member's choice is read. With the setting `on`, both
   so search engines can read each page's indexing instructions, and refuses the named AI search crawlers every `/@`
   path except an `Allow: /@<handle or DID>$` line for each member who turned AI search on. Those lines come last, at
   most 10,000 and within 450 KiB. The crawler tokens are listed [below](#crawler-tokens).
-- the sitemap lists the welcome page and each member who let search engines list their page, at most 50,000 URLs.
+- the sitemap lists the homepage and each member who let search engines list their page, at most 50,000 URLs.
 - only a public page whose member opted in is listed; the API decides that and verifies each handle. Web writes only
   `/@` plus DID or handle characters.
 - a listing the API cannot give answers 503 (`no-store`), which RFC 9309 tells crawlers to read as "disallow
@@ -325,7 +353,7 @@ Web holds no grant and no account data. It keeps three cookies, all `__Host-`, `
 - `__Host-login_target`: for two minutes, where `/login/continue` sends the browser next. It is `SameSite=Strict`,
   so only our own sign-in form leads there.
 
-`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback.
+`/login` takes a handle and sends the browser to that account's server, which sends it back to `/auth/callback`. Its "Create an account" posts to `/login/create`, which sends the browser to the API's sign-up server (`SIGN_UP_SERVER`, prompt=create) instead, back through the same callback. Sign-up is closed unless the API has that setting: the button is still shown, and pressing it answers "Creating an account here isn't open yet."
 A member whose sign-in predates a permission unset now asks for gets "Sign in again", a form posting to `/login/again`: it starts the authorization for the member's own DID, ends this browser's session only once that has started, and brings them back to the page they were on (`next`).
 The settings pages need a session; without one they send the visitor to `/login`. `POST /logout` ends this browser's session
 only, and the account's other browsers stay signed in.
@@ -335,6 +363,26 @@ The gate asks backend whose a session is, then reuses that answer for page reads
 always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
 takes effect at once. `__Host-sid` is sent again only when backend moves the session's end, which it does at most once
 a day.
+
+One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
+Each form or upload that publishes, deletes, or changes who sees or may do something therefore names the member its page
+was drawn for (`src/lib/shell/opened-for.ts` `asOpened`), and its route's policy says `openedFor`. The gate compares the
+two before it counts the request, applies the setup gates or reads the body, and answers a mismatch or a missing name
+with 409 `account.changed`: nothing is sent to backend, and an editor keeps its words. A window keeps the member it was
+opened for as long as its document lives (`openFor`, called by the root layout). Every sign-in and sign-out loads a new
+document. Signing in to the page's own account again lets the same window save. The terms are agreed to only by the
+member they were shown to. A form drawn for a visitor, such as a report, names nobody and is refused once somebody
+signed in; one drawn for a member and sent after they signed out goes to `/login`, never on as a visitor's. A new route
+that takes a member's post must set `openedFor`, or be listed with its reason in `src/lib/server/http/routes.test.ts`.
+This guards against a mix-up, not an attack: backend still authorises every operation by the session.
+
+The same holds for what a window's scripts read. SvelteKit reads a page's data again while the page stays open, so the
+root's client wraps `window.fetch` (`src/lib/shell/window-reads.svelte.ts`) and every read says whom the window was
+opened for (`x-opened-for`: a DID, or `visitor`). The gate answers 409 `account.changed` when another member is signed
+in, before anything of theirs is read. A refused read of the page on screen leaves its data and typed words as they are,
+and a notice above the page asks for a reload; it goes once the window's own member is signed in again. A link followed
+then opens a new document, which is the new member's. A window left open since before this check sends no header and is
+let through.
 
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
@@ -375,7 +423,7 @@ page, script or log line holds it, and a fragment never reaches a server or a `R
 
 ## The image
 
-`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun 1.4.5 stage
+`Dockerfile` builds the image that deployment runs: `vite build` in a build stage, then a distroless Bun stage
 that runs `bun server.ts` as uid 65532 with no `node_modules`, because the build bundles every dependency. The image
 takes every setting above from its environment and holds no secret. It sets `LISTEN_HOST=0.0.0.0` so the private
 container network can reach it; local published ports must be restricted to loopback. A host process instead defaults

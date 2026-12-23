@@ -1,24 +1,12 @@
-// The declaration `bun scripts/app-types.ts` emits: the internal API's type, for Eden Treaty in web. The function is
-// never called; it gives tsc a return type to write out in full, so the emitted file imports only `elysia`. Macros
-// (server/http/route-guards.ts) are left out since they name backend types.
-import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
-import { internalApi } from "../src/server/http/internal-api.ts";
+// The internal API's routes as a type, for Eden Treaty in web. `bun run generate` compiles this file to
+// dist/scripts/app-type.d.ts, which the package exports as `@unset-sh/api/app`. The function is never called: its
+// inferred return type makes tsc write every route out in full, so the declaration imports nothing.
+import { internalApi } from "../src/app.ts";
 
-/* eslint-disable @typescript-eslint/no-unused-vars -- only their return types are used, by the emitter. */
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- only its return type is used, by the emitter.
 function routes() {
   return internalApi(undefined as never)["~Routes"];
 }
-function errors() {
-  return internalApi(undefined as never)["~Definitions"];
-}
-/* eslint-enable @typescript-eslint/no-unused-vars */
 
-/** The internal API: its routes, their request schemas and every response by status. */
-export type App = Elysia<
-  "",
-  "local",
-  DefaultSingleton,
-  ReturnType<typeof errors>,
-  DefaultMetadata,
-  ReturnType<typeof routes>
->;
+/** Every route: its request schemas and every response by status. The caller puts it in its own `Elysia` type. */
+export type Routes = ReturnType<typeof routes>;

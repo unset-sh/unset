@@ -2,8 +2,11 @@
 
 A plugin is a package of three files: `manifest.json`, one backend module and one HTML page. Members install it from
 Settings > Plugins and agree to each operation it asks for; adding one, or granting it more, first asks them to confirm
-it's them (passkey or code). The worked example below is a "daily quote" plugin; the sample that ships in the repo is
+it's them (passkey or code). The worked example below is a "profile log" plugin; the sample that ships in the repo is
 `packages/plugins/hello`.
+
+This page describes Core 2, which stays until N47 ([what changes, and when](current-status.md#rules-that-are-changing)).
+No event comes by the clock: Core runs a plugin because its member did something, or opened its page.
 
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
 
@@ -12,17 +15,17 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```json
 {
   "$type": "sh.unset.plugin.manifest",
-  "name": "daily-quote",
+  "name": "profile-log",
   "version": "0.1.0",
   "author": "did:web:example.com",
   "core": "^2.0.0",
-  "title": "Daily quote",
-  "description": "Sends you one short quote every few hours, and remembers when it last did.",
+  "title": "Profile log",
+  "description": "Tells you when your profile was changed, and remembers when that last was.",
   "operations": [
     "sh.unset.plugin.storage.read",
     "sh.unset.plugin.storage.write",
     "sh.unset.plugin.notify",
-    "sh.unset.plugin.event.hourly"
+    "sh.unset.plugin.event.profileChanged"
   ],
   "backend": "backend.js",
   "ui": "ui.html"
@@ -40,25 +43,31 @@ newer Core fails loudly instead of losing options. A refusal names only the firs
 Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a plain-words line the member agrees to
 (`packages/plugin-contract/operations.ts`):
 
-| Operation                              | The member agrees to                                 |
-| -------------------------------------- | ---------------------------------------------------- |
-| `sh.unset.plugin.profile.read`         | Read profiles you can see, your own included         |
-| `sh.unset.plugin.storage.read`         | Read what it stored for you                          |
-| `sh.unset.plugin.storage.write`        | Store data for you                                   |
-| `sh.unset.plugin.notify`               | Send you notifications                               |
-| `sh.unset.plugin.settings.read`        | Read the options you set for it                      |
-| `sh.unset.plugin.bookmark.add`         | Save things to your bookmarks                        |
-| `sh.unset.plugin.bookmark.list`        | See the bookmarks it saved                           |
-| `sh.unset.plugin.bookmark.remove`      | Remove the bookmarks it saved                        |
-| `sh.unset.plugin.event.hourly`         | Run on its own about once an hour, while you're away |
-| `sh.unset.plugin.event.daily`          | Run on its own about once a day, while you're away   |
-| `sh.unset.plugin.event.profileChanged` | Run when you change your profile                     |
+| Operation                              | The member agrees to                         |
+| -------------------------------------- | -------------------------------------------- |
+| `sh.unset.plugin.profile.read`         | Read profiles you can see, your own included |
+| `sh.unset.plugin.storage.read`         | Read what it stored for you                  |
+| `sh.unset.plugin.storage.write`        | Store data for you                           |
+| `sh.unset.plugin.notify`               | Send you notifications                       |
+| `sh.unset.plugin.settings.read`        | Read the options you set for it              |
+| `sh.unset.plugin.bookmark.add`         | Save things to your bookmarks                |
+| `sh.unset.plugin.bookmark.list`        | See the bookmarks it saved                   |
+| `sh.unset.plugin.bookmark.remove`      | Remove the bookmarks it saved                |
+| `sh.unset.plugin.event.profileChanged` | Run when you change your profile             |
 
-The `event.*` entries are not called; Core runs your backend for them, with `{ $type, at }` as input: `at` is the start
-of the hour or UTC day for `hourly` and `daily` (Core 2.2.0 for `daily`), and when the member saved their profile for
-`profileChanged`, which says nothing else (call `profile.read` for the new one). Switch on `input.$type`. An event may
-arrive more than once if a run did not finish. Core refuses a package that
-lists an operation not in this table.
+The `event.*` entry is not called; Core runs your backend for it, with `{ $type, at }` as input. `at` is when the member
+saved their profile, and nothing else is said: call `profile.read` for the new one. Switch on `input.$type`.
+
+- **An event is best effort.** It usually arrives within seconds. One raised while Core's queue is away is lost, so read
+  the current state when it matters instead of counting events.
+- **One that Core queued is tried several times, and may arrive more than once.** Core starts it again after a run that
+  was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
+  can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
+  to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
+  permissions again, before the run started, the event runs nothing. The next event does.
+
+Core refuses a package that lists an operation not in this table.
 
 ## Options
 
@@ -82,18 +91,23 @@ plugin's storage and count toward its size limit. `packages/plugin-contract/sett
 One bundled ES module whose default export is `(input, core) => result` (`packages/plugin-sdk`). Input and result are
 JSON. `core.call(operation, input)` is typed: a wrong operation name or input is a compile error. It answers
 `{ ok: true, value }` or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
-`denied` (the member did not grant it, or un-ticked it later), `not_found`, `too_large`, `rate_limited`, `unavailable`.
-Handle `denied` on every call.
+`denied` (the member did not grant it, or changed or removed your plugin since the run began), `not_found`, `too_large`, `rate_limited`, `unavailable`.
+Handle `denied` on every call: a run goes on only under the choices it began with, so any change the member saves, even
+one that grants more, ends what that run may still do. The next run has the new choices.
+
+`unavailable` means Core could not say how the call ended, not that nothing happened: a write that took longer than 5
+seconds may have been made. Read the value again before you repeat a write that must not happen twice. Every other
+error means nothing was changed.
 
 ```ts
 import type { Backend } from "@unset-sh/plugin-sdk";
 
 export const backend: Backend = async (input, core) => {
-  // The hourly event arrives as { at } and so can anything the page sends. Treat both as untrusted.
+  // The event arrives as { $type, at }, and so can anything the page sends. Treat both as untrusted.
   const at = (input as { at?: string } | null)?.at;
   if (typeof at !== "string") return { error: "unknown input" };
   const sent = await core.call("sh.unset.plugin.notify", {
-    text: "Make it work, then make it right.",
+    text: "Your profile was changed.",
   });
   return sent.ok ? { sent: true } : { sent: false, error: sent.error };
 };
@@ -101,18 +115,17 @@ export default backend;
 ```
 
 Storage values are objects, not strings or numbers; a key matches `[A-Za-z0-9._:-]{1,128}` (a bad key fails at run
-time with `invalid`, not at compile time). To send at most once every N hours, keep a `settings` object and a last-sent
-time in storage, read both on each run and write the time back after notifying. The sample that ships in the repo is
+time with `invalid`, not at compile time). To send at most once every N hours, keep a last-sent
+time in storage, read it on each run and write it back after notifying. The sample that ships in the repo is
 `packages/plugins/hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
-storage, sends a notice or bookmarks its page on request, and stores the time of each hourly run.
-Core runs a plugin at most once an hour, so "every N hours" means keeping your own last-run time.
+storage, and sends a notice or bookmarks its page on request.
 
 A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
 
 ```ts
 await core.call("sh.unset.plugin.notify", {
   text: "2 reminders are due",
-  topic: "Reminders", // shown after your title: "Daily quote · Reminders"
+  topic: "Reminders", // shown after your title: "Profile log · Reminders"
   href: "due?list=7", // the member's inbox opens your page, and your page opens with this as its location hash
   dedupeKey: "due", // replaces your earlier notice with this key, which moves to the top as unseen
 });
@@ -136,6 +149,10 @@ opens your page with `href` as its location hash. A plugin lists and removes onl
 the member already keeps answers its key and leaves it theirs. The member's 1,000 bookmarks are shared by them and every
 plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). When the member removes
 your plugin, the places in your page go with it; records you saved stay theirs.
+
+What your plugin stored goes too. One thing can stay: when its very first write is still on its way as the member removes
+it, an empty object may be left in Core's store. It holds none of your values, but its name holds the member's DID. It goes
+when their account is erased, unless Core no longer offers the plugin by then.
 
 Bundle it with `bun build backend.ts --format=esm --outfile=backend.js`. One file, default export, no `node:` imports.
 
@@ -203,17 +220,14 @@ it, nothing is requested from that site.
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
 | `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
-| `apps/plugin-runner`                                                                                              | The process that runs each backend call in a workerd isolate                         |
+| `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
-| `apps/api/src/domains/plugins`                                                                                    | Run tokens, call checks, install and remove ordering, events                         |
+| `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
 | `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/modules/plugin-calls`                                                                               | The listener for the runner's calls back to Core                                     |
-| `apps/api/src/modules/plugin-worker`                                                                              | Routes the plugin worker uses to raise events and run plugins                        |
-| `apps/api/src/plugin-worker.ts`                                                                                   | The plugin worker process entry                                                      |
-| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner                                                   |
+| `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                    |
+| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
-| `apps/api/src/libs/plugin-worker`                                                                                 | The worker's signed session with the API                                             |
 | `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                    |
 | `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                         |
 | `apps/web/src/routes/(app)/settings/plugins`                                                                      | Settings > Plugins: install, grants, options                                         |
@@ -230,18 +244,18 @@ review flow, and manifest signing waits for outside authors.
 - **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
   token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
   plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
-  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  (from `publishConfig`), because Bun 1.5.0's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
   importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `unset-plugin-dev` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
-  calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
+  calls per run, 2 concurrent runs per member, 2 of one plugin and 4 in all at once (one more answers `unavailable`), 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.
-- **Few events, no network, little member content.** The events are hourly, daily and profile changes. The isolate has no outbound network. The
+- **Few events, no network, little member content.** The one event is a profile change. The isolate has no outbound network. The
   only member data a plugin can read is a profile, through `profile.read`.
 - **The backend does not know who it runs for** unless it calls `profile.read` and the member granted it.
 - **No communities, cards or marketplace.** The contract has no operation for them (the roadmap calls a marketplace research).

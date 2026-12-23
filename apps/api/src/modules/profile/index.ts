@@ -1,17 +1,18 @@
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { presentCards, uniqueCards } from "../../domains/page/public-page.ts";
+import { presentCards, uniqueCards } from "../../shared/documents/public-page.ts";
 // The caller's own profile: read it, and edit its display name and description. Each route asks the authorizer before it acts.
 // Anyone's public profile record, which needs no session and no decision.
 import { Elysia } from "elysia";
-import { authz } from "../../server/http/route-guards.ts";
-import type { Authorizer } from "../../domains/authz/index.ts";
-import type { Did } from "../../domains/identity/index.ts";
-import { cardVisibility } from "../../domains/page/visibility.ts";
-import { DISCOVERABILITY_OFF, searchPresence } from "../../domains/profile/discoverability.ts";
-import type { DiscoverabilityPort } from "../discoverability/contracts.ts";
+import { authz } from "../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discoverability.ts";
+import type { DiscoverabilityPort } from "./discoverability/contracts.ts";
+import type { PublicPages } from "../../shared/authz/public-page.ts";
 import { createVisibleCards } from "./visible-cards.ts";
-import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../server/http/problem.ts";
-import { unreachable } from "../../shared/unreachable.ts";
+import { ALWAYS, fieldProblem, problem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
+import { unreachable } from "../../utils/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import {
   ActorParam,
@@ -35,7 +36,7 @@ import type {
   PublicProfilesPort,
 } from "./contracts.ts";
 import type { GraphPort } from "../graph/contracts.ts";
-import type { TrustPort } from "../trust/contracts.ts";
+import type { TrustPort } from "../account/trust/contracts.ts";
 
 export type ProfileDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
@@ -43,16 +44,18 @@ export type ProfileDeps = {
   readonly publicProfiles: PublicProfilesPort;
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
+  readonly narrowings: Pick<Narrowings, "of">;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
+  readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead">;
   readonly members: MembersPort;
   readonly audiencePages: AudiencePagesPort;
   /**
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
   readonly trust: Pick<TrustPort, "newcomer">;
 };
 
@@ -61,8 +64,10 @@ export function plugin({
   profiles,
   publicProfiles,
   privatePages,
+  narrowings,
   discoverability,
   authorizer,
+  publicPages,
   members,
   audiencePages,
   graph,
@@ -71,8 +76,10 @@ export function plugin({
   const visible = createVisibleCards({
     privatePages,
     authorizer,
+    publicPages,
     audiencePages,
     graph,
+    narrowings,
   });
   return new Elysia({ name: "profile" })
     .use(authz({ sessions, authorizer }))
@@ -138,16 +145,16 @@ export function plugin({
           summary: "Edit the caller's display name, description and avatar; an empty name or description removes it",
           description:
             "Reads the caller's `sh.unset.actor.profile/self`, changes only the fields the body names and writes it " +
-            "back with a " +
-            "compare-and-swap on the CID it read: a change made in between answers `conflict` and writes nothing. " +
+            "back with a compare-and-swap. `cid` is the version the edit was chosen over: a record changed since " +
+            "answers `conflict` and writes nothing, unless it already holds the choice. " +
             "Every other field is kept. `avatar` names a picture draft (`POST /me/images`) to show as the avatar in " +
             "every frame, sent to the caller's PDS first, or null to go back to the generated avatar. Only the " +
             "fields the body names are judged; a stored field another app broke is kept as it is.",
           tags: ["profile"],
         },
       },
-      async ({ session, body, status }) => {
-        const result = await profiles.edit(session.did, body);
+      async ({ session, body: { cid, ...edit }, status }) => {
+        const result = await profiles.edit(session.did, edit, cid);
         if (result.ok) return result.profile;
         if (result.reason === "field_refused") return status(400, fieldProblem(400, result.code, result.field));
         if (result.reason === "avatar_refused") {
@@ -192,7 +199,8 @@ export function plugin({
           summary: "A public profile by DID or handle",
           description:
             "Resolves the path with the AT Protocol identity resolver, then reads sh.unset.actor.profile/self " +
-            "from that account's PDS with no session. `handle` is the resolver's value, including handle.invalid. " +
+            "from that account's PDS with no session. `handle` is one that verifies both ways, `handle.invalid` when it " +
+            "does not, and absent when it could not be checked. " +
             "`cards` are the cards on sh.unset.actor.page/self in page order, then, for a signed-in caller, the private " +
             "cards in the member's personal space the authorizer lets them see. A page whose visibility keeps it from " +
             "the caller answers its profile with no cards and `restricted`. Cards come " +
@@ -202,15 +210,22 @@ export function plugin({
             "has no name or description. A member with neither record has their handle and no cards; an unknown actor, or an account with neither record that never signed in or opened chat, is not_found. A lookup that could not finish is pds_unreachable. " +
             "`search` says whether the page may be indexed and carries the member's search title and description " +
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
+            "A page or card the member closes for the caller meanwhile is not in the answer; when that cannot be told, or " +
+            "the page changed twice, it is pds_unreachable. " +
             "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
             "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
         },
       },
       async ({ params, query, request, status }) => {
-        const result = await publicProfiles.read(params.actor);
-        if (result.ok) {
-          const { profile, visibility } = result;
+        const viewer = await sessions.current(request.headers);
+        // A preview is an outsider's read, so what is hidden from them is hidden in it.
+        const previewing = query.as !== undefined && query.as !== "me";
+        const read = () => publicProfiles.read(params.actor, previewing ? undefined : viewer?.did);
+        let result = await read();
+        // Read once more when fewer people may see the page by the time the answer is ready.
+        for (let again = true; result.ok; again = false) {
+          const { profile, visibility, held } = result;
           const owner = profile.did as Did;
           const newcomer = trust.newcomer(owner);
           // A choice that cannot be read is no choice: the page stays out of search, and still shows.
@@ -221,7 +236,8 @@ export function plugin({
           const search = searchPresence(visibility, choices);
           const shown = {
             did: profile.did,
-            handle: profile.handle,
+            ...(profile.handle === undefined ? {} : { handle: profile.handle }),
+            ...(profile.lastHandle === undefined ? {} : { lastHandle: profile.lastHandle }),
             ...(profile.displayName === undefined ? {} : { displayName: profile.displayName }),
             ...(profile.description === undefined ? {} : { description: profile.description }),
             ...(profile.avatar === undefined ? {} : { avatar: profile.avatar }),
@@ -229,20 +245,20 @@ export function plugin({
             style: result.style,
             ...((await newcomer) ? { newMember: true as const } : {}),
           };
-          const viewer = await sessions.current(request.headers);
           const isOwner = viewer?.did === owner;
           // The owner's "Preview as": what that audience reads, worked out here by the same rule the publishing and
           // the space hosts follow, so the preview cannot show more than they would.
           if (isOwner && query.as !== undefined && query.as !== "me") {
             const as = query.as;
-            if (!audienceIncludes(as, visibility)) return { ...shown, cards: [], restricted: true as const };
-            if (as === "public")
+            if (result.noPage === true || !audienceIncludes(as, visibility))
+              return { ...shown, cards: [], restricted: true as const };
+            if (as === "public" || result.noLevel === true)
               return {
                 ...shown,
                 cards: presentCards(result.cards, result.cards),
               };
             const extra = await privatePages.read(owner, (ref) =>
-              audienceIncludes(as, cardVisibility(visibility, ref.visibility)),
+              audienceIncludes(as, levelHeld(visibility, ref, held)),
             );
             if (!extra.ok) return status(503, problem(503, "pds_unreachable"));
             return {
@@ -256,20 +272,27 @@ export function plugin({
           const seen = await visible.seen(viewer === null ? null : viewer.did, owner, result);
           if (!seen.ok) return status(503, problem(503, seen.reason));
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
-          return {
+          const answer = {
             ...shown,
             cards: presentCards(seen.cards, result.cards),
-            ...(seen.restricted || (result.noPage === true && !isOwner) ? { restricted: true as const } : {}),
+            ...(seen.restricted ? { restricted: true as const } : {}),
+            // A page kept from this reader is never offered to search, whatever its record says.
+            ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
           };
+          if (isOwner || seen.restricted) return answer;
+          const narrowed = await visible.narrowedSince(owner, result);
+          if (narrowed === "no") return answer;
+          if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
+          result = await read();
         }
         // A member who has not saved a profile or a page yet still has one: their handle, private for now, unlisted.
         if (result.reason === "no_records") {
           if (await members.has(result.did)) {
-            const viewer = await sessions.current(request.headers);
             return {
               did: result.did,
-              handle: result.handle,
+              ...(result.handle === undefined ? {} : { handle: result.handle }),
+              ...(result.lastHandle === undefined ? {} : { lastHandle: result.lastHandle }),
               cards: [],
               ...(viewer?.did === result.did ? {} : { restricted: true as const }),
               unpublished: true as const,

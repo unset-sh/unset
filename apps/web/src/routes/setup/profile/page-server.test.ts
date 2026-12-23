@@ -23,10 +23,10 @@ describe("the setup profile step needs a name", () => {
 
   test("a real name saves and goes on to privacy", async () => {
     editProfile.mockResolvedValue({ ok: true });
-    await expect(actions.default?.(event({ displayName: " Bea " }))).rejects.toMatchObject({
+    await expect(actions.default?.(event({ displayName: " Bea ", cidWas: "opened" }))).rejects.toMatchObject({
       status: 303,
       location: "/setup/privacy",
     });
-    expect(editProfile.mock.calls[0]?.[1]).toEqual({ displayName: "Bea" });
+    expect(editProfile.mock.calls[0]?.[1]).toEqual({ displayName: "Bea", cid: "opened" });
   });
 });

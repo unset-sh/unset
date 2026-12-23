@@ -4,7 +4,7 @@
 import { MAX_PICTURE_BYTES } from "#lib/image-library/picture-limit.ts";
 import { AppError } from "#lib/errors/index.ts";
 import type { ImageDraft, Refusal } from "#lib/server/accounts/index.ts";
-import { BACKEND_MS, BODY_READ_MS, MAX_IN_FLIGHT } from "./limits.ts";
+import { BACKEND_MS, BODY_READ_MS, CUT_AFTER_MS, MAX_IN_FLIGHT } from "./limits.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
 
 /** The uploads this process holds: by member, and how many in all. */
@@ -20,6 +20,13 @@ function within<T>(read: Promise<T>, ms: number): Promise<T | "deadline"> {
   return Promise.race([read, waited]);
 }
 
+/** The form in `request`'s body, or null when it holds none, breaks off, or `cut` aborts, which ends the read. */
+function formOf(request: Request, cut: AbortSignal): Promise<FormData | null> {
+  const body = request.body?.pipeThrough(new TransformStream<Uint8Array, Uint8Array>(), { signal: cut }) ?? null;
+  const type = request.headers.get("content-type") ?? "";
+  return new Response(body, { headers: { "content-type": type } }).formData().catch(() => null);
+}
+
 export async function receivePicture(input: {
   readonly request: Request;
   readonly did: string;
@@ -27,6 +34,7 @@ export async function receivePicture(input: {
   readonly inFlight: InFlight;
   readonly upload: Upload;
   readonly bodyReadMs?: number;
+  readonly cutAfterMs?: number;
   readonly backendMs?: number;
 }): Promise<Response> {
   const { request, did, inFlight } = input;
@@ -42,10 +50,13 @@ export async function receivePicture(input: {
     inFlight.members.delete(did);
     inFlight.size -= 1;
   };
-  const read = request.formData().catch(() => null);
+  const cut = new AbortController();
+  const read = formOf(request, cut.signal);
   const form = await within(read, input.bodyReadMs ?? BODY_READ_MS);
   if (form === "deadline") {
-    // The read keeps buffering until the body or connection ends, so the claim stays until it settles.
+    // Closing the connection does not end the read (seen on Bun 1.4.5 and Node), so it is cut off. That destroys the
+    // socket too, hence only once the answer is out. The claim stays until the read has settled.
+    setTimeout(() => cut.abort(), input.cutAfterMs ?? CUT_AFTER_MS);
     void read.finally(release);
     return refused("http.deadline", { connection: "close" });
   }
@@ -53,7 +64,12 @@ export async function receivePicture(input: {
     const picture = form?.get("picture");
     if (!(picture instanceof File) || picture.size === 0) return refused("http.bad_request");
     if (picture.size > MAX_PICTURE_BYTES) return refused("picture.too_large");
-    const deadline = AbortSignal.any([input.deadline, AbortSignal.timeout(input.backendMs ?? BACKEND_MS)]);
+    // A member who leaves ends the call too, which frees the places backend holds for it.
+    const deadline = AbortSignal.any([
+      input.deadline,
+      request.signal,
+      AbortSignal.timeout(input.backendMs ?? BACKEND_MS),
+    ]);
     const answer = await input.upload(picture, deadline).catch((cause: unknown) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;

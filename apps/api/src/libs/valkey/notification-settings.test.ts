@@ -1,6 +1,7 @@
 // Delivery's settings copies against a real Valkey; fails, never skips, without one (VALKEY_URL, VALKEY_PASSWORD).
 import { expect, test } from "bun:test";
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { clientOf } from "./client.ts";
 import {
   createLocalSettingsCache,
   createSettingsCache,
@@ -16,7 +17,7 @@ if (!url || !password)
 const member = () => `did:plc:${crypto.randomUUID()}` as Did;
 
 for (const [name, make] of [
-  ["Valkey", () => createSettingsCache({ url, password, timeoutMs: 2_000 })],
+  ["Valkey", () => createSettingsCache(clientOf({ url, password, timeoutMs: 2_000 }))],
   ["one process", () => createLocalSettingsCache()],
 ] as const) {
   test(`${name}: a copy reads back as written, and a dropped one is gone`, async () => {

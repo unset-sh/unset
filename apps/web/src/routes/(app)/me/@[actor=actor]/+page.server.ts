@@ -5,6 +5,7 @@ import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
+import { only } from "#lib/server/only.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { memberOf } from "#lib/server/route.ts";
 import { viewerChoicesOf } from "#lib/server/outside-content.ts";
@@ -41,7 +42,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       asPublic,
       previewAs: null,
       restricted: false,
-      pageLevel: "public" as const,
+      pageLevel: null,
       style,
       sensitivePictures,
     };
@@ -49,7 +50,8 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
   // The address names the handle when it has one; the session's DID is what ownsPage checked it against.
   const path = `/me${profilePath(read.profile)}`;
   if (url.pathname !== path) redirect(303, `${path}${url.search}`);
-  const pageLevel = page.ok ? page.visibility : "public";
+  // Null when it could not be read: the editor says so, and never takes the page for a public one.
+  const pageLevel = page.ok ? page.visibility : null;
   if (asPublic) {
     // "Preview as": the API works out what that audience reads, by the rule it publishes with; a signed-out visitor
     // (the default) is the public read itself, never the owner's own.
@@ -74,7 +76,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       };
     }
     return {
-      profile: shown.profile,
+      profile: only(shown.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
       name: profileName(shown.profile),
       cards: [],
       publicCards: shown.cards,
@@ -87,9 +89,10 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     };
   }
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "cid", "handle", "displayName", "description", "avatar"),
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
+    versions: own.ok ? (own.versions ?? []) : [],
     publicCards: [],
     asPublic: false,
     previewAs: null,

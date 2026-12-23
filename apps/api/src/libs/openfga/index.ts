@@ -1,4 +1,4 @@
-// The Authorizer port (domains/authz) and the facts it decides from, on OpenFGA through packages/authz.
+// The Authorizer port (shared/authz) and the facts it decides from, on OpenFGA through packages/authz.
 // The only folder here that imports @unset-sh/authz/openfga; @openfga/sdk itself stays inside that package.
 // Every failure is `unavailable` there; this adds the log line, readiness, the owner facts recorded at sign-in, the
 // visibility the member chooses, and their retraction when the member deletes their account.
@@ -10,15 +10,16 @@ import {
   openFgaForgetInstallations,
   openFgaReady,
 } from "@unset-sh/authz/openfga";
-import type * as Domain from "../../domains/authz/index.ts";
-import type { AuthzFacts, Authorizer } from "../../domains/authz/index.ts";
+import type * as Domain from "../../shared/authz/index.ts";
+import type { AuthzFacts, Authorizer } from "../../shared/authz/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import { int, isDevOrTest, secretFile, str, url, withRule } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import { grantOf, type Grant } from "@unset-sh/plugin-contract";
-import type { InstallationProjection } from "../../domains/plugins/index.ts";
+import type { InstallationProjection } from "../../modules/plugins/broker.ts";
 
-// The domain's port (domains/authz) and packages/authz each spell out the resources, actions and decisions, since the
+// The domain's port (shared/authz) and packages/authz each spell out the resources, actions and decisions, since the
 // domain imports no package. These lines fail the type check when the two differ.
 type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
 type Holds<T extends true> = T;
@@ -46,6 +47,10 @@ const openFgaUrlIsLocalOrHttps = (config: Readonly<Record<string, unknown>>): bo
   return isDevOrTest(config) || value.startsWith("https:");
 };
 
+/**
+ * Needed whatever AUTHZ_MODE says: OpenFGA gets every fact, also while Postgres decides. Only where OpenFGA decides
+ * (`compare`, `openfga`) does the API wait for it to answer with the API's own model before it is ready.
+ */
 export const openFgaFields = {
   /** OpenFGA's HTTP API, reachable only by backend. */
   OPENFGA_URL: withRule(url({ protocols: ["http:", "https:"] }), openFgaUrlIsLocalOrHttps),
@@ -69,7 +74,10 @@ export type OpenFgaOptions = {
 
 export function createOpenFgaAuthz(options: OpenFgaOptions): {
   authorizer: Authorizer;
-  facts: AuthzFacts;
+  /** Without the moment a level was read: only Postgres keeps when a member came back (wiring/authz.ts). */
+  facts: Omit<AuthzFacts, "readingNow" | "recordProfileVisibility"> & {
+    recordProfileVisibility(did: Did, visibility: Domain.ProfileVisibility): Promise<void>;
+  };
   plugins: InstallationProjection;
 } {
   const client = openFgaClient({

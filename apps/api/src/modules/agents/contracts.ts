@@ -1,7 +1,7 @@
 // Agents reach a member's data through Unset's MCP server, with an OAuth access token the member allowed. Each tool
 // names the one scope it needs, so a token reaches only the tools its scopes list, and each tool decides what the
 // member's data shows to it: the first reads only what anyone can see.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 
 /** The scopes an agent may ask for, one per kind of access. A later tool that reads more asks a new scope. */
 export const AGENT_SCOPES = ["profile.read"] as const;

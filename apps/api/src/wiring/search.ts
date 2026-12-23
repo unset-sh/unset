@@ -9,7 +9,7 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../libs/searxng/index.ts";
-import { personOf } from "../domains/profile/people.ts";
+import { personOf } from "../modules/search/people.ts";
 import {
   MAX_MEDIA_BYTES,
   MAX_PEOPLE,
@@ -19,9 +19,13 @@ import {
   type SearchMediaPort,
   type WebSearchPort,
 } from "../modules/search/contracts.ts";
+import { within } from "../utils/within.ts";
 import type { Stores } from "./stores.ts";
 
-export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
+/** How long the results wait for one person's handle: anyone can put a slow host behind theirs. */
+const NAME_PATIENCE_MS = 2_000;
+
+export function wireSearch({ config, guard, publicGuard, appview, identity }: Stores) {
   const searxng = config.SEARXNG_URL === undefined ? undefined : new URL(config.SEARXNG_URL).origin;
   const searchWeb: WebSearchPort =
     searxng === undefined
@@ -62,7 +66,13 @@ export function wireSearch({ config, guard, publicGuard, appview }: Stores) {
   const searchPeople: PeopleSearchPort = async (words, excluded, page, order) => {
     const rows = await appview.people(words, MAX_PEOPLE + 1, excluded, (page - 1) * MAX_PEOPLE, order);
     return {
-      people: rows.slice(0, MAX_PEOPLE).map(personOf),
+      people: await Promise.all(
+        rows
+          .slice(0, MAX_PEOPLE)
+          .map(async (row) =>
+            personOf(row, await within(identity.handleOf(row.did), NAME_PATIENCE_MS, { status: "unavailable" })),
+          ),
+      ),
       more: rows.length > MAX_PEOPLE,
     };
   };

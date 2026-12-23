@@ -1,16 +1,16 @@
-// Delivery's copy of each member's notification settings (domains/notifications/settings.ts), in the cache Valkey or,
+// Delivery's copy of each member's notification settings (modules/preferences/notification-settings/settings.ts), in the cache Valkey or,
 // without one, this process. A copy lives an hour, or five minutes when the space could not be read, and is replaced
 // by a save; the record in the member's space stays the truth. A dropped copy leaves a fence for a minute, longer than
 // any read of the space may take, so a read that started before the drop cannot fill it with what it read.
-import type { Did } from "../../domains/identity/index.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import {
   type Cached,
   type Choice,
   parseSource,
   type SettingsCache,
   type Source,
-} from "../../domains/notifications/settings.ts";
-import { clientOf, type ValkeyOptions } from "./client.ts";
+} from "../../modules/preferences/notification-settings/settings.ts";
+import type { ValkeyClient } from "./client.ts";
 
 export const READ_TTL_MS = 60 * 60_000;
 export const UNREADABLE_TTL_MS = 5 * 60_000;
@@ -48,8 +48,7 @@ function decode(text: string): Cached | null {
   }
 }
 
-export function createSettingsCache(options: ValkeyOptions): SettingsCache {
-  const client = clientOf(options);
+export function createSettingsCache(client: ValkeyClient): SettingsCache {
   return {
     async get(did) {
       const text = await client.get(keyOf(did));
@@ -67,7 +66,7 @@ export function createSettingsCache(options: ValkeyOptions): SettingsCache {
   };
 }
 
-/** The same copies in this process alone, for a deployment without Valkey. */
+/** The same copies in this process alone, for dev and test without Valkey. */
 export function createLocalSettingsCache(now: () => number = Date.now): SettingsCache {
   const copies = new Map<Did, { readonly value: Cached | null; readonly until: number }>();
   const held = (did: Did) => {

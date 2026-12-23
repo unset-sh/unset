@@ -1,6 +1,7 @@
 // The browser's half of the passkey step (lib/server/passkey-check.ts): `?/passkeyOptions` gives WebAuthn's request
 // options, the browser's own JSON methods turn them into `navigator.credentials.get` and its answer back into JSON, so
 // no WebAuthn package is needed, and `?/passkeyCheck` gives it to the API.
+import { asOpened } from "#lib/shell/opened-for.ts";
 import { deserialize } from "$app/forms";
 
 export const PASSKEY_TEXT = {
@@ -16,7 +17,11 @@ export const passkeysSupported = (): boolean =>
 async function post(action: string, fields: Record<string, string> = {}) {
   const body = new FormData();
   for (const [name, value] of Object.entries(fields)) body.set(name, value);
-  const response = await fetch(`?/${action}`, { method: "POST", body, headers: { "x-sveltekit-action": "true" } });
+  const response = await fetch(asOpened(`?/${action}`), {
+    method: "POST",
+    body,
+    headers: { "x-sveltekit-action": "true" },
+  });
   return deserialize(await response.text());
 }
 

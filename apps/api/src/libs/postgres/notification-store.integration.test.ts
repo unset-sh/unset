@@ -2,9 +2,12 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
-import type { NotificationViewer } from "../../domains/notifications/store.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
+import type { NotificationViewer } from "../../modules/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
+import { createMemberRows } from "./member-rows.ts";
+import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
@@ -46,6 +49,19 @@ async function sent(viewer: NotificationViewer, minutes: readonly number[]): Pro
 }
 
 describe("notification store", () => {
+  test("a community's notice is held by its DID, as its name can become another's", async () => {
+    const store = listingEntries();
+    const admitting = member(at(0));
+    const riders = `did:plc:${"g".repeat(24)}` as Did;
+    const notice = { reason: "community_join_request", community: riders, topic: "riders.c.unset.test" } as const;
+    expect(await store.insertUnder(admitting.userId, notice, 1, 24)).toBe(true);
+    // Renamed since: still the same community, so still too soon.
+    expect(await store.insertUnder(admitting.userId, { ...notice, topic: "bikers.c.unset.test" }, 1, 24)).toBe(false);
+    expect(await store.list(admitting, 10)).toMatchObject([
+      { community: riders, topic: "riders.c.unset.test", about: null },
+    ]);
+  });
+
   test("a member lists only their own entries, newest first", async () => {
     const store = listingEntries();
     const alice = member(at(0));
@@ -252,6 +268,105 @@ describe("notification store", () => {
     expect((await store.list(dana, 10)).map((e) => e.text)).toEqual(["2 due"]);
   });
 
+  describe("a plugin's notice under the permission its run began with", () => {
+    const DID = `did:plc:${"p".repeat(24)}` as Did;
+    const NOTIFY = "sh.unset.plugin.notify" as const;
+    const notice = { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello" } as const;
+    const granted = { enabled: true, operations: [NOTIFY] };
+    const setUp = async () => {
+      const installations = createPluginInstallations(backend);
+      await installations.save(DID, "hello", granted);
+      const version = (await installations.get(DID, "hello"))?.version ?? "";
+      const me = member(at(0));
+      const store = listingEntries();
+      return {
+        installations,
+        insert: (under?: { limit: number; hours: number }) =>
+          store.insertPermitted(me.userId, notice, { did: DID, plugin: "hello", operation: NOTIFY, version }, under),
+        listed: async () => (await store.list(me, 10)).length,
+      };
+    };
+
+    test("is stored while it holds, up to the limit asked for", async () => {
+      const { insert, listed } = await setUp();
+      expect(await insert()).toBe("inserted");
+      expect(await insert({ limit: 2, hours: 1 })).toBe("inserted");
+      expect(await insert({ limit: 2, hours: 1 })).toBe("over_limit");
+      expect(await listed()).toBe(2);
+    });
+
+    test("is denied once the plugin was switched off, narrowed, removed, given back or its member is being erased", async () => {
+      const { installations: store } = await setUp();
+      for (const change of [
+        () => store.save(DID, "hello", { ...granted, enabled: false }),
+        () => store.save(DID, "hello", { ...granted, operations: [] }),
+        () => store.remove(DID, "hello"),
+        () => store.save(DID, "hello", granted),
+        () => admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${DID}', now(), 'deletion')`),
+      ]) {
+        const { insert, listed } = await setUp();
+        await change();
+        expect(await insert()).toBe("denied");
+        expect(await listed()).toBe(0);
+      }
+      await admin("DELETE FROM app.erasure_pending");
+    });
+
+    test("waits for a removal already under way, and is denied by it", async () => {
+      const { insert, listed } = await setUp();
+      const [switched, finish] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const removal = backend.begin(async (tx) => {
+        await tx`UPDATE app.plugin_installation SET enabled = false WHERE did = ${DID} AND plugin = 'hello'`;
+        switched.resolve();
+        await finish.promise;
+      });
+      await switched.promise;
+      const sending = insert();
+      while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+      finish.resolve();
+      await removal;
+      expect(await sending).toBe("denied");
+      expect(await listed()).toBe(0);
+    });
+
+    test.each([undefined, { limit: 2, hours: 1 }])(
+      "is taken by an erasure that began while it was written: %j",
+      async (under) => {
+        await setUp();
+        const { version = "" } = (await createPluginInstallations(backend).get(DID, "hello")) ?? {};
+        const me = member(at(0));
+        const [written, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+        /** `backend`, whose transactions end only when told to. */
+        const slow = new Proxy(backend, {
+          get: (pool, key) =>
+            key === "begin"
+              ? (work: (tx: Pool) => Promise<unknown>) =>
+                  pool.begin(async (tx) => {
+                    const value = await work(tx);
+                    written.resolve();
+                    await go.promise;
+                    return value;
+                  })
+              : (Reflect.get(pool, key) as unknown),
+        });
+        const permission = { did: DID, plugin: "hello", operation: NOTIFY, version };
+        const kept = createNotificationStore(slow).insertPermitted(me.userId, notice, permission, under);
+        await written.promise;
+        const erasure = await admin(
+          `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID}', now()) RETURNING since::text`,
+        );
+        const erased = createMemberRows(backend).forget({ did: DID, userId: me.userId, sessionIds: [], erasure });
+        while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+        go.resolve();
+        expect(await kept).toBe("inserted");
+        await erased;
+        await admin(`DELETE FROM app.erased_member WHERE did = '${DID}'`);
+        await admin("DELETE FROM app.erasure_pending");
+        expect(await admin(`SELECT count(*) FROM app.notification WHERE user_id = '${me.userId}'`)).toBe("0");
+      },
+    );
+  });
+
   test("notices sent at once never pass the limit together", async () => {
     const store = listingEntries();
     const carol = member(at(0));
@@ -269,7 +384,7 @@ describe("notification store", () => {
     await store.insert(alice.userId, { reason: "friend_request", topic: "dave.test" }, at(2));
     await store.insert(alice.userId, { reason: "new_follower", topic: "carol.test" }, at(3));
     await store.insert(bob.userId, { reason: "friend_request", topic: "carol.test" }, at(4));
-    await store.retract(alice.userId, "friend_request", ["carol.test", "did:plc:carol"]);
+    await store.retract(alice.userId, "friend_request", "did:plc:carol" as Did, ["carol.test"]);
     expect((await store.list(alice, 10)).map((e) => [e.reason, e.topic])).toEqual([
       ["new_follower", "carol.test"],
       ["friend_request", "dave.test"],

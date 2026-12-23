@@ -35,10 +35,10 @@ test("a call's input is checked against its lexicon", () => {
 });
 
 test("an event is granted like an operation, and is no call", () => {
-  expect(isEvent("sh.unset.plugin.event.hourly")).toBe(true);
+  expect(isEvent("sh.unset.plugin.event.profileChanged")).toBe(true);
   expect(isEvent("sh.unset.plugin.notify")).toBe(false);
-  expect(isOperation("sh.unset.plugin.event.hourly")).toBe(true);
-  expect(consentOf("sh.unset.plugin.event.hourly")).toBe("Run on its own about once an hour, while you're away");
+  expect(isOperation("sh.unset.plugin.event.profileChanged")).toBe(true);
+  expect(consentOf("sh.unset.plugin.event.profileChanged")).toBe("Run when you change your profile");
 });
 
 test("a bookmark is exactly one of a record or a place in the plugin's page", () => {

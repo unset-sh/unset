@@ -42,21 +42,42 @@ test("finds the workspaces' dependencies", () => {
   expect(uses.length).toBeGreaterThan(100);
 });
 
-test("pins every shared or catalogued dependency through a catalog", () => {
+type Use = (typeof uses)[number];
+const shown = ({ path, name, version }: Use) => `${path} ${name}@${version}`;
+
+/** Dependencies two manifests share, or a catalog lists, that name a version of their own. */
+function unpinned(all: readonly Use[]): string[] {
   const holders = new Map<string, Set<string>>();
-  for (const { path, name } of uses) holders.set(name, (holders.get(name) ?? new Set()).add(path));
-  const pinned = uses
+  for (const { path, name } of all) holders.set(name, (holders.get(name) ?? new Set()).add(path));
+  return all
     .filter(({ name }) => catalogued.has(name) || (holders.get(name)?.size ?? 0) > 1)
     .filter(({ version }) => !version.startsWith("catalog:"))
-    .map(({ path, name, version }) => `${path} ${name}@${version}`);
-  expect(pinned).toEqual([]);
+    .map(shown);
+}
+
+/** Dependencies that name a catalog the root does not have. */
+function unknownCatalogs(all: readonly Use[]): string[] {
+  const named = new Set(Object.keys(root.workspaces?.catalogs ?? {}));
+  return all
+    .filter(({ version }) => version.startsWith("catalog:") && version !== "catalog:")
+    .filter(({ version }) => !named.has(version.slice("catalog:".length)))
+    .map(shown);
+}
+
+test("pins every shared or catalogued dependency through a catalog", () => {
+  expect(unpinned(uses)).toEqual([]);
 });
 
 test("names only catalogs that exist", () => {
-  const named = new Set(Object.keys(root.workspaces?.catalogs ?? {}));
-  const unknown = uses
-    .filter(({ version }) => version.startsWith("catalog:") && version !== "catalog:")
-    .filter(({ version }) => !named.has(version.slice("catalog:".length)))
-    .map(({ path, name, version }) => `${path} ${name}@${version}`);
-  expect(unknown).toEqual([]);
+  expect(unknownCatalogs(uses)).toEqual([]);
+});
+
+test("a version written twice, or a catalog nobody defined, is found", () => {
+  const planted = [
+    { path: "apps/a/package.json", name: "planted", version: "1.0.0" },
+    { path: "apps/b/package.json", name: "planted", version: "catalog:planted" },
+    { path: "apps/a/package.json", name: "alone", version: "1.0.0" },
+  ];
+  expect(unpinned(planted)).toEqual(["apps/a/package.json planted@1.0.0"]);
+  expect(unknownCatalogs(planted)).toEqual(["apps/b/package.json planted@catalog:planted"]);
 });

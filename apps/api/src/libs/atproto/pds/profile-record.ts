@@ -1,6 +1,6 @@
 // The member's sh.unset.actor.profile record (the profile page), read from and written to their own repo.
 // The record key is the lexicon's literal "self" (packages/lexicons/lexicons/sh/unset/profile.json).
-import type { Did } from "../../../domains/identity/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
 import type { PdsContext, PdsResult } from "./pds-call.ts";
 import {
   type BuiltRecord,

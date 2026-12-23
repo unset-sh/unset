@@ -1,5 +1,5 @@
 // The server never sees chat text, so the moderators get the messages labelled as the reporter's word.
-import { fitComment } from "../moderation/report.ts";
+import { fitComment } from "../../shared/reports/report.ts";
 
 /** `mine`: the reporter's own message. */
 export type ReportedLine = { readonly mine: boolean; readonly at: number; readonly text: string };

@@ -7,20 +7,20 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../shared/identity/index.ts";
 import {
   type CoreOperations,
   createPlugins,
   type InstallationState,
   type InstallationStore,
-  type Plugins,
-} from "../../domains/plugins/index.ts";
+  type PluginRunner,
+} from "../../modules/plugins/broker.ts";
 import { Secret } from "@unset-sh/server-kit";
+import { heldAs } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { lexiconCheckedCall } from "../../shared/xrpc-output.ts";
 import { createOpenFgaAuthz } from "../openfga/index.ts";
 import { createPluginCatalog } from "../plugin-store/catalog.ts";
-import { servePluginCalls } from "../../server/http/serve.ts";
 import { createPluginRunner } from "./index.ts";
 
 /** Core's bookmark operations for a test that calls none of them. */
@@ -61,10 +61,9 @@ const records = new Map<string, InstallationState>();
 const store: InstallationStore = {
   list: async (did) =>
     new Map([...records].filter(([k]) => k.startsWith(`${did}/`)).map(([k, v]) => [k.split("/")[1] ?? "", v])),
-  get: async (did, plugin) => records.get(`${did}/${plugin}`) ?? null,
+  get: async (did, plugin) => heldAs(records.get(`${did}/${plugin}`)),
   save: async (did, plugin, state) => void records.set(`${did}/${plugin}`, state),
   remove: async (did, plugin) => void records.delete(`${did}/${plugin}`),
-  granting: async () => [],
 };
 const plainCore: CoreOperations = {
   readProfile: async (_member, profile) => ({ did: profile }),
@@ -88,21 +87,27 @@ const storePackage = async (fixture: string): Promise<string> => {
   return sha(text);
 };
 
-/** The instance the runner's Core calls reach: each test's latest, since a run's token lives in the instance that issued it. */
-let current: Plugins | undefined;
-let pluginCalls: ReturnType<typeof servePluginCalls> | undefined;
+/** The runner's client, with every answer to a plugin's call held to the method's output lexicon. */
+const checkedRunner = (timeoutMs: number): PluginRunner => {
+  const runner = createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs });
+  return {
+    timeoutMs,
+    run: (plugin, module, input, call) => runner.run(plugin, module, input, lexiconCheckedCall(call)),
+  };
+};
 
 const plugins = (timeoutMs = 10_000, authorizer = () => access.authorizer) =>
-  (current = createPlugins({
+  createPlugins({
     catalog: createPluginCatalog(packages, catalogIds, log),
     packages,
     store,
     projection: access.plugins,
-    runner: createPluginRunner({ url: `http://127.0.0.1:${port}`, timeoutMs }),
+    runner: checkedRunner(timeoutMs),
     authorizer: authorizer(),
     blockedBy: async () => false,
+    mayOpen: async () => "allow",
     core: { readProfile: (m, p) => core.readProfile(m, p), notify: async () => "sent", ...noBookmarks },
-  }));
+  });
 
 const readProfile = (did?: string) => ({
   operation: "sh.unset.plugin.profile.read",
@@ -136,15 +141,6 @@ beforeAll(async () => {
   await access.facts.recordProfileVisibility(BOB, "public");
   await access.facts.recordProfileVisibility(CAROL, "owner-only");
 
-  pluginCalls = servePluginCalls(
-    {
-      call: lexiconCheckedCall(
-        (token, operation, input) => current?.call(token, operation, input) ?? Promise.resolve(denied),
-      ),
-    },
-    0,
-    log,
-  );
   port = freePort();
   runnerTmp = await mkdtemp(join(tmpdir(), "runner-it-"));
   runnerProcess = Bun.spawn(["bun", RUNNER], {
@@ -155,7 +151,6 @@ beforeAll(async () => {
       UNSET_SERVICE: "plugin-runner",
       UNSET_COMMIT: "a".repeat(40),
       LISTEN_PORT: String(port),
-      CORE_URL: `http://127.0.0.1:${pluginCalls.server?.port}`,
     },
     stdout: "ignore",
   });
@@ -170,7 +165,6 @@ beforeAll(async () => {
 afterAll(async () => {
   runnerProcess?.kill("SIGTERM");
   expect(await runnerProcess?.exited).toBe(0);
-  await pluginCalls?.stop();
   const left = Bun.spawnSync(["pgrep", "-f", `workerd serve ${runnerTmp}/`])
     .stdout.toString()
     .trim();
@@ -190,15 +184,21 @@ describe("the plugin boundary", () => {
     const calls = [readProfile(), readProfile(BOB), readProfile(CAROL)];
     expect(await p.invoke(ALICE, "driver", { calls })).toBeNull();
     expect(
-      await p.install(ALICE, "driver", ["account.delete@1" as "sh.unset.plugin.profile.read"], "did:web:unset.sh"),
+      await p.install(
+        ALICE,
+        "driver",
+        ["account.delete@1" as "sh.unset.plugin.profile.read"],
+        "did:web:unset.sh",
+        true,
+      ),
     ).toEqual({
       ok: false,
       reason: "not_requested",
     });
-    expect(await p.install(ALICE, "nope", [], "did:web:unset.sh")).toEqual({ ok: false, reason: "unknown" });
-    expect(await p.install(ALICE, "driver", [], "did:web:unset.sh")).toEqual({ ok: true });
+    expect(await p.install(ALICE, "nope", [], "did:web:unset.sh", true)).toEqual({ ok: false, reason: "unknown" });
+    expect(await p.install(ALICE, "driver", [], "did:web:unset.sh", true)).toEqual({ ok: true });
     expect(await p.invoke(ALICE, "driver", { calls })).toEqual({ ok: true, value: [denied, denied, denied] });
-    expect(await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh")).toEqual({
+    expect(await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true)).toEqual({
       ok: true,
     });
     // Her own and Bob's public profile; Carol's is Carol's alone, grant or not.
@@ -214,7 +214,7 @@ describe("the plugin boundary", () => {
   });
 
   test("an operation Core does not offer is refused, and bad input is invalid", async () => {
-    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh");
+    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
     const calls = [
       { operation: "profile.read@2", input: {} },
       { operation: "account.delete@1", input: {} },
@@ -231,8 +231,8 @@ describe("the plugin boundary", () => {
   });
 
   test("a plugin cannot claim another member: the installation it runs for decides", async () => {
-    await plugins().install(BOB, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh");
-    await plugins().install(CAROL, "driver", [], "did:web:unset.sh");
+    await plugins().install(BOB, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
+    await plugins().install(CAROL, "driver", [], "did:web:unset.sh", true);
     expect(await plugins().invoke(CAROL, "driver", { calls: [readProfile(BOB)], forge: BOB })).toEqual({
       ok: true,
       value: [denied],
@@ -243,7 +243,7 @@ describe("the plugin boundary", () => {
     const p = plugins();
     const calls = [readProfile(BOB), readProfile(BOB)];
     const runWith = async (after: () => Promise<void>) => {
-      await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh");
+      await p.install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
       let reads = 0;
       core = {
         ...core,
@@ -256,7 +256,7 @@ describe("the plugin boundary", () => {
     };
     const firstOnly = { ok: true as const, value: [{ ok: true, value: { did: BOB } }, denied] };
     // The member takes the grant back.
-    expect(await runWith(async () => void (await p.install(ALICE, "driver", [], "did:web:unset.sh")))).toEqual(
+    expect(await runWith(async () => void (await p.install(ALICE, "driver", [], "did:web:unset.sh", true)))).toEqual(
       firstOnly,
     );
     // The record is disabled while OpenFGA still says yes.
@@ -271,7 +271,7 @@ describe("the plugin boundary", () => {
   });
 
   test("an unavailable authorizer refuses every call", async () => {
-    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh");
+    await plugins().install(ALICE, "driver", ["sh.unset.plugin.profile.read"], "did:web:unset.sh", true);
     const down = createOpenFgaAuthz({
       url: "http://127.0.0.1:1",
       storeId: "01JAAAAAAAAAAAAAAAAAAAAAAA",

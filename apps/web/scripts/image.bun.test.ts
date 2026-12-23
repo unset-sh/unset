@@ -72,29 +72,38 @@ describe("the build context", () => {
     const packages = runtime
       .map((line) => line.match(/\/app\/node_modules\/((?:@[^/\s]+\/)?[^/\s]+)\//)?.[1])
       .filter((name): name is string => name !== undefined);
-    const missing: string[] = [];
-    const seen = new Set<string>();
-    const visit = (file: string) => {
-      if (seen.has(file)) return;
-      seen.add(file);
-      if (!included(file) || !inImage(file)) missing.push(file);
-      const text = readFileSync(join(ROOT, file), "utf8");
-      for (const match of text.matchAll(
-        /^\s*(?:import|export)\s+(?:[^"';]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']/gm,
-      )) {
-        if (/^\s*(?:import|export)\s+type\s/.test(match[0])) continue;
-        const specifier = String(match[1] ?? match[2]);
-        if (specifier.startsWith(".")) visit(relative(ROOT, join(ROOT, dirname(file), specifier)));
-        else if (specifier.startsWith("#lib/")) visit(`src/lib/${specifier.slice("#lib/".length)}`);
-        else if (/^(node:|bun$|#kit\/)/.test(specifier)) continue;
-        else if (!packages.some((name) => specifier === name || specifier.startsWith(`${name}/`))) {
-          missing.push(`${file} imports ${specifier}`);
+    /** What server.ts reaches that `holds` says is not in the image, and how many files it reaches. */
+    const reach = (holds: (path: string) => boolean) => {
+      const missing: string[] = [];
+      const seen = new Set<string>();
+      const visit = (file: string) => {
+        if (seen.has(file)) return;
+        seen.add(file);
+        if (!holds(file)) missing.push(file);
+        const text = readFileSync(join(ROOT, file), "utf8");
+        for (const match of text.matchAll(
+          /^\s*(?:import|export)\s+(?:[^"';]*?\sfrom\s*)?["']([^"']+)["']|import\(\s*["']([^"']+)["']/gm,
+        )) {
+          if (/^\s*(?:import|export)\s+type\s/.test(match[0])) continue;
+          const specifier = String(match[1] ?? match[2]);
+          if (specifier.startsWith(".")) visit(relative(ROOT, join(ROOT, dirname(file), specifier)));
+          else if (specifier.startsWith("#lib/")) visit(`src/lib/${specifier.slice("#lib/".length)}`);
+          else if (/^(node:|bun$|#kit\/)/.test(specifier)) continue;
+          else if (!packages.some((name) => specifier === name || specifier.startsWith(`${name}/`))) {
+            missing.push(`${file} imports ${specifier}`);
+          }
         }
-      }
+      };
+      visit("server.ts");
+      return { missing, reached: [...seen] };
     };
-    visit("server.ts");
-    expect(seen.size).toBeGreaterThan(5);
+    const holds = (path: string) => included(path) && inImage(path);
+    const { missing, reached } = reach(holds);
+    expect(reached.length).toBeGreaterThan(5);
     expect(missing).toEqual([]);
+    // Any one of them left out is found.
+    const left = reached.at(-1) as string;
+    expect(reach((path) => path !== left && holds(path)).missing).toEqual([left]);
   });
 });
 
