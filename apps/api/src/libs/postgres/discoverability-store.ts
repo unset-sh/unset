@@ -1,6 +1,9 @@
 // A member's "Search and AI" choices (migration 20261202204000_discoverability), as `backend`. Every statement but the
 // listing names one member's DID, the caller's own from the session. Saving all off deletes the row: no row is the
 // same as all off, so nothing is kept that says nothing.
+import { createDb } from "@unset-sh/db";
+import { eq, sql } from "drizzle-orm";
+import { discoverability } from "@unset-sh/db/schema";
 import {
   DISCOVERABILITY_OFF,
   type DiscoverabilityStore,
@@ -9,48 +12,48 @@ import {
 import type { Did } from "../../shared/identity/index.ts";
 import type { Pool } from "./pool.ts";
 
-type Row = {
-  search_engines: boolean;
-  ai_search: boolean;
-  search_title: string | null;
-  search_description: string | null;
-};
-
 export function createDiscoverabilityStore(pool: Pool): DiscoverabilityStore {
+  const db = createDb(pool);
   return {
     async get(did) {
-      const [row] = (await pool`
-        SELECT search_engines, ai_search, search_title, search_description
-          FROM app.discoverability WHERE did = ${did}`) as Row[];
+      const [row] = await db
+        .select({
+          searchEngines: discoverability.searchEngines,
+          aiSearch: discoverability.aiSearch,
+          title: discoverability.searchTitle,
+          description: discoverability.searchDescription,
+        })
+        .from(discoverability)
+        .where(eq(discoverability.did, did));
       if (row === undefined) return DISCOVERABILITY_OFF;
-      return {
-        searchEngines: row.search_engines,
-        aiSearch: row.ai_search,
-        title: row.search_title ?? "",
-        description: row.search_description ?? "",
-      };
+      return { ...row, title: row.title ?? "", description: row.description ?? "" };
     },
     async save(did, value) {
       if (isAllOff(value)) {
-        await pool`DELETE FROM app.discoverability WHERE did = ${did}`;
+        await db.delete(discoverability).where(eq(discoverability.did, did));
         return;
       }
       // One statement, so two saves at once leave the later one whole, with no read in between.
-      await pool`
-        INSERT INTO app.discoverability (did, search_engines, ai_search, search_title, search_description, updated_at)
-        VALUES (${did}, ${value.searchEngines}, ${value.aiSearch}, nullif(${value.title}, ''),
-                nullif(${value.description}, ''), now())
-        ON CONFLICT (did) DO UPDATE SET search_engines = excluded.search_engines, ai_search = excluded.ai_search,
-          search_title = excluded.search_title, search_description = excluded.search_description,
-          updated_at = excluded.updated_at`;
+      const choices = {
+        searchEngines: value.searchEngines,
+        aiSearch: value.aiSearch,
+        searchTitle: value.title || null,
+        searchDescription: value.description || null,
+        updatedAt: sql`now()`,
+      };
+      await db
+        .insert(discoverability)
+        .values({ did, ...choices })
+        .onConflictDoUpdate({ target: discoverability.did, set: choices });
     },
     async optedIn(kind, limit) {
       // Ordered by DID, so a capped list keeps the same members from one fetch to the next.
-      const rows = (
-        kind === "search-engines"
-          ? await pool`SELECT did FROM app.discoverability WHERE search_engines ORDER BY did LIMIT ${limit}`
-          : await pool`SELECT did FROM app.discoverability WHERE ai_search ORDER BY did LIMIT ${limit}`
-      ) as { did: string }[];
+      const rows = await db
+        .select({ did: discoverability.did })
+        .from(discoverability)
+        .where(eq(kind === "search-engines" ? discoverability.searchEngines : discoverability.aiSearch, true))
+        .orderBy(discoverability.did)
+        .limit(limit);
       return rows.map((row) => row.did as Did);
     },
   };
