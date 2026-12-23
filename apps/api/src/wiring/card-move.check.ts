@@ -1,24 +1,22 @@
 // A card's move between the public repo and the personal space, on a real PDS: the process dies at each batch it sends,
 // or another app changes the card before each request, and the page job goes on from what is left. Whatever happens, the
 // newest words are kept, a card on its way to fewer people ends in the space alone, and a member who is asked can end it.
-// Runs as space-fence.check.ts does (`bun run check:fence`), and fails, not skips, without the PDS and Postgres.
+// Runs as libs/atproto/space-fence.check.ts does (`bun run check:fence`), and fails, not skips, without the PDS and Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { Agent } from "@atproto/api";
-import { type CardMoves, setCardVisibility } from "../../modules/page/card-visibility.ts";
-import { finishPage } from "../../modules/page/finish-narrowings.ts";
-import type { CardRepo } from "../../shared/documents/card-repo.ts";
-import type { Narrowings } from "../../shared/documents/narrowing.ts";
-import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
-import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
-import { PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
-import { createPageNarrowings } from "../postgres/page-narrowings.ts";
-import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
-import { agentOf, newAccount } from "./accounts.check.ts";
-import { createCardRepo } from "./pds/card-repo.ts";
-import { memberClient } from "./pds/repo-client.ts";
-import type { PdsCall } from "./pds/repo-record.ts";
-import { findSpace, putRecord, readRecord } from "./pds/space-client.ts";
-import { createSpaceCardRepo } from "./pds/space-repo.ts";
+import { type CardMoves, setCardVisibility } from "../modules/page/card-visibility.ts";
+import { finishPage } from "../modules/page/finish-narrowings.ts";
+import type { CardRepo } from "../shared/documents/card-repo.ts";
+import type { Narrowings } from "../shared/documents/narrowing.ts";
+import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
+import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
+import { PAGE_COLLECTION, type Visibility } from "../shared/documents/visibility.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { agentOf, callsThrough, newAccount } from "../libs/atproto/accounts.check.ts";
+import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { findSpace, putRecord, readRecord } from "../libs/atproto/pds/space-client.ts";
+import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 
 const KEY = "3jzfcijpj2z2a";
 const PICTURE = "3jzfcijpj2z2p";
@@ -64,17 +62,7 @@ async function member(start: Place) {
     alive();
     return answer;
   };
-  const agent = new Agent({ did, fetchHandler });
-  const pdsCall = (async (_context, _did, op) => {
-    try {
-      return { kind: "ok", value: await op(agent, memberClient(agent, did)) };
-    } catch (error) {
-      const { status = 0, error: xrpcError = "" } = error as { status?: number; error?: string };
-      return status >= 400 && status < 500
-        ? { kind: "rejected", xrpcError, status }
-        : { kind: "transient", code: "pds_unavailable" };
-    }
-  }) as PdsCall;
+  const pdsCall = callsThrough(did, fetchHandler);
   const stores = { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) };
   /** The process that died writes nothing to Postgres either. */
   const narrowings: Narrowings = {
