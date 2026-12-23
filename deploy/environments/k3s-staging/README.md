@@ -67,6 +67,9 @@ included. No pod of the app can open a connection to the internet. The rules lea
 
 - **DNS.** The pods that look up names ask the cluster's DNS, which passes unknown names on to the network's resolver. A
   pod could send data out inside such questions. The plugin runner and the image worker cannot ask.
+- **Ping.** K3s lets ICMP echo requests through before it looks at any rule. A pod that may open a ping socket can
+  therefore reach any address that way. The plugin runner and the image worker may not, because each has a user namespace
+  of its own.
 - **Nodes.** Kubernetes does not promise that rules hold between a pod and [its own node](https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation), and a node may always reach its pods. K3s does hold
   a pod's connections to its node; the test shows it for the three pods below.
 - **The two databases** may open port 6443 at any address, because CloudNativePG asks the Kubernetes API at the nodes'.
@@ -79,7 +82,8 @@ have the gap.
 
 The plugin runner and the image worker also run as users that are nobody on the node. Like every container of the app and
 the edge, theirs have a user above 10000, a read-only root, no capabilities, the runtime's seccomp profile and no
-Kubernetes token. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
+Kubernetes token. Only the pods of the two databases have a token, because CloudNativePG needs one: it reads the
+database's own Secrets, its certificate authority's key and its owner's password included, and no others. Each manifest says so itself; `scripts/k3s-staging.test.ts` and the repository scan check it. [The runner's isolation page](../../../apps/plugin-runner/docs/isolation.md)
 asks for gVisor on separate nodes before it runs plugins that Unset did not write. No node here has gVisor, so only
 Unset's own Hello plugin runs.
 
@@ -98,7 +102,7 @@ scan findings accepted for it, and for the edge's port 443, with their reasons a
 | `app/`, `edge/`                           | The two namespaces: settings, network rules and routes over `../../services/*/kubernetes.yaml` |
 | `cluster-dns.yaml`                        | The environment's names, for the cluster's own pods                                            |
 | `builder/`, `images.sh`                   | Builds the images of a commit inside the cluster and serves them there                         |
-| `secrets.sh`                              | Makes the missing secrets, straight into Kubernetes                                            |
+| `secrets.sh`                              | Makes the missing secrets, by way of a private temporary folder on your machine                |
 | `deploy.sh`                               | Applies everything in dependency order; the migration finishes before the API starts           |
 | `compare-openfga.sh`                      | Whether OpenFGA and Postgres hold the same, asked just before OpenFGA leaves                   |
 | `cluster.sh`, `release.sh`                | Shared: the one cluster the scripts may touch, and what a complete release is                  |
@@ -119,7 +123,10 @@ Check these once for a cluster, and again after a change to its machines. Withou
 3. **K3s with its network policies on, the CloudNativePG operator, and a default storage class that keeps a copy of each
    volume on every node.** Here that is Longhorn with three copies. K3s's own `local-path` would tie each volume to one node,
    and [When a node stops](#when-a-node-stops) would no longer be true.
-4. **The scripts know this cluster.** `./cluster.sh pin <context>` records the kubeconfig's context and the cluster's
+4. **K3s encrypts Secrets in its store** ([`secrets-encryption: true`](https://docs.k3s.io/security/secrets-encryption)).
+   On a server node, `k3s secrets-encrypt status` says `Enabled`. Without it, a copy of the store or a snapshot shows every
+   secret. The key lies on the same disk, so a copy of the whole disk still does.
+5. **The scripts know this cluster.** `./cluster.sh pin <context>` records the kubeconfig's context and the cluster's
    identity in `local/cluster`. Every script, `smoke.ts` included, stops before its first change when it meets another.
    For anything by hand, use `./cluster.sh kubectl` with the usual arguments: it makes the same check first.
 
@@ -251,7 +258,8 @@ The PDS wants an invite code, which `smoke.ts` shows how to make. Its mail stops
   egress guard refuses the private address an HTTPS check would reach. The guard itself is unchanged.
 - **`PICTURE_CHECK=skip`**: no Ozone runs, and every account is a test account.
 - **The visitor's address** is the connection's, as Traefik sees it; nothing sits in front. The limit on password tries
-  at the PDS counts by it, as on staging.
+  at the PDS counts by it: 6 at once and 2 a minute at each node, because each node's edge counts alone. The three
+  together allow no more than staging's one. With another number of nodes, change it in `edge/routes.yaml`.
 - **Two copies of web and of the API.** Each edge pod keeps to one copy of web, whose session answers live ten seconds in
   its own memory. Each copy of the API can open 27 connections, and the `backend` role may hold 112: enough for two
   new copies and two that are still stopping. With everything else that connects, CloudNativePG included, that adds up
