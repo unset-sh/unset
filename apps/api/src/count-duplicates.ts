@@ -24,7 +24,7 @@ if (rest.length > 0 || (asked !== "--all" && one === null)) {
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 const pool = (service: string) =>
-  createPool({ connection: connectionOf(config), service, max: 2, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
+  createPool({ connection: connectionOf(config), service, max: 2, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S, log });
 const [data, locks] = [pool("count-duplicates"), pool("count-duplicates-lock")];
 try {
   const { pdsCall } = await createAtprotoRuntime(config, data, locks, log).catch(exitOnConfigError);

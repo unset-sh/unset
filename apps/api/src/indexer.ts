@@ -25,6 +25,7 @@ const pool = createPool({
   service: "indexer",
   max: config.PG_POOL_MAX,
   connectTimeoutS: config.PG_CONNECT_TIMEOUT_S,
+  log,
 });
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.

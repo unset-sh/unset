@@ -33,7 +33,10 @@ spec:
       max_connections: "150"
       shared_buffers: 512MB
       # No statement's text and no bound value, not even of a slow or refused one: setting a role's password sends its
-      # verifier in one. Errors are still logged, and so is what a crashed process ran (https://www.postgresql.org/docs/18/runtime-config-logging.html).
+      # verifier in one. Nor a refusal itself, which quotes the key or row, such as a member's DID: the API logs its code
+      # and constraint (`database.refused`). `log` also leaves out warnings; what ends a session or the server stays, with
+      # what a crashed process ran (https://www.postgresql.org/docs/18/runtime-config-logging.html).
+      log_min_messages: log
       log_min_duration_statement: "-1"
       log_min_error_statement: panic
       log_parameter_max_length: "0"

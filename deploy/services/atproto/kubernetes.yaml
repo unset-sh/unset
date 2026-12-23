@@ -104,7 +104,8 @@ spec:
     initdb: { database: plc, owner: plc, secret: { name: pg-plc }, localeCollate: en_US.utf8, localeCType: en_US.utf8 }
   postgresql:
     parameters:
-      # As ../postgres/kubernetes.yaml: no statement's text and no bound value in the log.
+      # As ../postgres/kubernetes.yaml: no statement's text, no bound value and no refusal in the log.
+      log_min_messages: log
       log_min_duration_statement: "-1"
       log_min_error_statement: panic
       log_parameter_max_length: "0"

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Shows that slow and refused statements leave no text or values in the database logs, where a role's password verifier
-# could appear. It does not cover a crash, whose log entry holds the statement (README, Check it).
-# Sends each server a slow statement, one with a bound value and a refused ALTER ROLE for a role that does not exist,
-# all with a made-up verifier, and looks for it in the pods' and the operator's logs. It changes no role and no data.
+# or a member's DID could appear. It does not cover a crash, whose log entry holds the statement (README, Check it).
+# Sends each server a slow statement, one with a bound value, a refused ALTER ROLE for a role that does not exist, all
+# with a made-up verifier, and an insert refused for a key that is taken, with a made-up DID. It looks for them in the
+# pods' and the operator's logs. It changes no role and no data: the insert's table is a temporary one.
 set -euo pipefail
 . "$(dirname "$0")/cluster.sh"
 failed=0
@@ -14,17 +15,21 @@ for cluster in postgres plc-db; do
 SELECT pg_sleep(1.2), 'SCRAM-SHA-256\$slow-$mark';
 SELECT pg_sleep(1.2), \$1 \\bind 'SCRAM-SHA-256\$bound-$mark' \\g
 ALTER ROLE no_such_role_$RANDOM PASSWORD 'SCRAM-SHA-256\$refused-$mark';
+CREATE TEMPORARY TABLE taken (did text PRIMARY KEY);
+INSERT INTO taken VALUES ('did:plc:key-$mark');
+INSERT INTO taken VALUES ('did:plc:key-$mark');
+DO \$\$ BEGIN RAISE LOG 'control-$mark'; END \$\$;
 SQL
   sleep 3
-  # The refused statement's error must be there, or an empty search would prove nothing.
-  if ! kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -q 'no_such_role_.*does not exist'; then
-    echo "UNCLEAR $cluster: the refused statement is not in the log"
+  # The line asked for at a level that is logged must be there, or an empty search would prove nothing.
+  if ! kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -q -- "control-$mark"; then
+    echo "UNCLEAR $cluster: the line it should hold is not in the log"
     failed=1
-  elif found=$(kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -oE "(slow|bound|refused)-$mark" | sort -u) && [[ -n $found ]]; then
+  elif found=$(kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -oE "(slow|bound|refused|key)-$mark" | sort -u) && [[ -n $found ]]; then
     echo "WRONG   $cluster: the log holds the value of these statements:" ${found//-$mark/}
     failed=1
   else
-    echo "ok      $cluster: the error is in the log, without the statement or its values"
+    echo "ok      $cluster: no statement, value or refused key is in the log"
   fi
 done
 if kubectl -n cnpg-system logs deployment/cnpg-controller-manager --since-time="$start" | grep -q -- "$mark"; then

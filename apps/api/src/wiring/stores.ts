@@ -23,10 +23,10 @@ import type { Logger } from "../shared/log/index.ts";
 export type Base = { readonly config: BackendConfig; readonly log: Logger };
 
 export async function wireStores({ config, log }: Base) {
-  const database = createDatabase(config);
+  const database = createDatabase(config, log);
   const { ready: _databaseReady, ...pools } = database;
   const { pool, lockPool, groupLockPool } = pools;
-  const authDatabase = createAuthConnection(config);
+  const authDatabase = createAuthConnection(config, log);
   const runtime = await createAtprotoRuntime(config, pool, lockPool, log, groupLockPool).catch(exitOnConfigError);
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,

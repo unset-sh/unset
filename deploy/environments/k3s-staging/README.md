@@ -154,18 +154,22 @@ PDS, because sign-in reads the permissions there.
 
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
-again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier, and
+again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
 fails if one reaches a log. Statements are not logged, so no log names a slow query either.
 
-The database logs can still hold a value in two cases, which no setting used here closes:
+A refused statement is not in the database's log, because its error quotes the key or row, such as a member's DID. Look
+in the log of the API, its worker or the indexer: each writes `database.refused` with the SQLSTATE
+(https://www.postgresql.org/docs/18/errcodes-appendix.html) and the constraint, and a failed migration writes
+`migrate.failed` with the SQLSTATE. `log_error_verbosity: terse`, which removes the detail on Compose, does not help here:
+CloudNativePG fixes the log to `csvlog`, and Postgres writes the detail there at every setting.
 
-- When a Postgres process crashes, the server logs the statement that process was running, up to its first
-  1,024 bytes.
-- An error's own message or detail can quote a value, such as the key that was already taken or a word it could not read.
+`log_min_messages: log`, which does this, also leaves out Postgres's warnings and the errors of its own background work,
+such as a failed vacuum. What ends a session or the server is still logged. To look for the rest, set it to `warning` in
+`../../services/postgres/kubernetes.yaml` for as long as you need it, and treat the log as holding members' identifiers.
 
-Treat these logs as private, and replace a role's password if a crash was logged while it was being set.
-`log_error_verbosity: terse`, which removes the detail on Compose, does not help here: CloudNativePG fixes the log to
-`csvlog`, and Postgres writes the detail there at every setting.
+The log can still hold a value when a Postgres process crashes: the server logs the statement that process was running,
+up to its first 1,024 bytes. Treat these logs as private, and replace a role's password if a crash was logged while it was
+being set.
 
 No log here has an age limit. The kubelet keeps a container's last files by size
 (https://kubernetes.io/docs/concepts/cluster-administration/logging/), so a quiet container's lines stay for months.

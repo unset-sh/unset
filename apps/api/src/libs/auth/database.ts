@@ -2,6 +2,7 @@
 // Drizzle adapter writes through, for Better Auth's own tables only. Backend's own tables use the other pools. It logs
 // in as `backend_auth`, whose search_path is empty (migration 0002), so it sets `auth` for its own sessions; the schema
 // (@unset-sh/db/auth-schema) qualifies the tables with `auth` as well.
+import type { Logger } from "../../shared/log/index.ts";
 import type { Connection } from "../postgres/config.ts";
 import { createDb, createPool, type Db, ping } from "../postgres/pool.ts";
 
@@ -16,6 +17,7 @@ export type AuthDatabaseOptions = {
   readonly connection: Connection;
   readonly max: number;
   readonly connectTimeoutS: number;
+  readonly log?: Pick<Logger, "warn">;
 };
 
 export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
@@ -24,6 +26,7 @@ export function createAuthDatabase(options: AuthDatabaseOptions): AuthDatabase {
     service: "backend-auth",
     max: options.max,
     connectTimeoutS: options.connectTimeoutS,
+    ...(options.log === undefined ? {} : { log: options.log }),
     // UTC as well as the role's own setting (migration 20261130032811); a session left in another zone shifts decoded times.
     settings: { search_path: "auth", TimeZone: "UTC" },
   });

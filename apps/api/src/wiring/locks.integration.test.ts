@@ -46,17 +46,20 @@ afterAll(() => postgres.stop());
 
 /** One API process's pools. */
 function database(LOCK_POOL_MAX: number): Database {
-  const made = createDatabase({
-    PG_HOST: connection.hostname,
-    PG_PORT: connection.port,
-    PG_DATABASE: connection.database,
-    PG_USER: connection.username,
-    PG_PASSWORD: { reveal: () => connection.password },
-    PG_SSLMODE: "disable",
-    PG_POOL_MAX: 2,
-    LOCK_POOL_MAX,
-    PG_CONNECT_TIMEOUT_S: 5,
-  } as unknown as Parameters<typeof createDatabase>[0]);
+  const made = createDatabase(
+    {
+      PG_HOST: connection.hostname,
+      PG_PORT: connection.port,
+      PG_DATABASE: connection.database,
+      PG_USER: connection.username,
+      PG_PASSWORD: { reveal: () => connection.password },
+      PG_SSLMODE: "disable",
+      PG_POOL_MAX: 2,
+      LOCK_POOL_MAX,
+      PG_CONNECT_TIMEOUT_S: 5,
+    } as unknown as Parameters<typeof createDatabase>[0],
+    { warn: () => undefined },
+  );
   open.push(made);
   return made;
 }
