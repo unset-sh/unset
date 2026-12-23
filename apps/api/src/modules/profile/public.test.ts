@@ -2,12 +2,13 @@
 import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
-import type { PublicCard } from "../../shared/documents/public-page.ts";
+import { CARD_COLLECTION, forEveryone, type PublicCard, publicPage } from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { DISCOVERABILITY_OFF, type Discoverability } from "./discoverability/discoverability.ts";
 import { DEFAULT_STYLE } from "../../shared/documents/style.ts";
-import type { PublicProfilesPort } from "./contracts.ts";
+import type { PrivatePagesPort, PublicProfilesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 
@@ -76,6 +77,46 @@ describe("GET /users/:actor/profile", () => {
       style: DEFAULT_STYLE,
     }));
     expect(((await empty.json()) as { newMember?: true }).newMember).toBe(true);
+  });
+
+  test("a visitor's answer is the same with cards kept from them, with none, and when those cannot be read", async () => {
+    const card = (rkey: string) => ({ uri: `at://${DID}/sh.unset.card/${rkey}` });
+    const answer = async (
+      entries: readonly Record<string, unknown>[],
+      kept: Awaited<ReturnType<PrivatePagesPort["read"]>>,
+    ) => {
+      const page = await publicPage(
+        DID,
+        async (collection) => ({
+          ok: true,
+          value:
+            collection === PAGE_COLLECTION
+              ? { $type: PAGE_COLLECTION, visibility: "public", cards: entries }
+              : { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "Open" } },
+        }),
+        forEveryone,
+      );
+      if (!page.ok) throw new Error("the page is there");
+      const app = internalApi(
+        testDeps({
+          publicProfiles: {
+            read: async () => ({ ...page, ok: true, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
+          },
+          privatePages: { read: async () => kept },
+          discoverability: noChoices,
+          sessions: { current: async () => null },
+          authorizer: openPage,
+        }),
+      );
+      const response = await app.handle(new Request(`http://backend/users/${DID}/profile`));
+      return [response.status, await response.text()];
+    };
+    const open = card("3jzfcijpj2z2a");
+    const closed = { ...card("3jzfcijpj2z2b"), visibility: "followers" };
+    const none = await answer([open], { ok: true, cards: [] });
+    expect(none).toEqual([200, expect.stringContaining("Open")]);
+    expect(await answer([open, closed], { ok: true, cards: [{ kind: "text", text: "Closed" }] })).toEqual(none);
+    expect(await answer([open, closed], { ok: false })).toEqual(none);
   });
 
   test("a public card carries its record key, never its source address", async () => {
