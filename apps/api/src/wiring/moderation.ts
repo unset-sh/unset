@@ -73,7 +73,7 @@ export async function wireModeration(
   const onceReports =
     reports === undefined || queueValkey === undefined
       ? reports
-      : reportOnce(queueValkey, reports, REPORT_WINDOW_MS, authSecret);
+      : reportOnce(queueValkey, reports, REPORT_WINDOW_MS, authSecret, log);
   // A report sent holds a new member's limits until a moderator decides; it never fails the report.
   const accountReports: typeof onceReports =
     onceReports === undefined

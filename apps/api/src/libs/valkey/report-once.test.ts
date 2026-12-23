@@ -27,6 +27,7 @@ test("a second report of the same account by the same member is not forwarded, a
     },
     60_000,
     SECRET,
+    { warn: () => {} },
   );
   const [alice, bob, carol, dave] = [did(), did(), did(), did()];
   expect(await report(alice, account(carol), "spam", undefined)).toEqual({ ok: false, failure: "pds_unreachable" });
@@ -41,6 +42,8 @@ test("a second report of the same account by the same member is not forwarded, a
 test("a failed report that never learnt whether it holds the claim leaves another's in place", async () => {
   const relay = new Relay(url);
   await relay.up();
+  const warned: unknown[] = [];
+  const log = { warn: (event: string, fields?: object) => void warned.push([event, fields]) };
   try {
     let sent = 0;
     const [alice, carol] = [did(), did()];
@@ -49,6 +52,7 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
       async () => (sent++, { ok: true }),
       60_000,
       SECRET,
+      log,
     );
     expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
     const failing = clientOf({ url: relay.url, password, timeoutMs: 300 });
@@ -58,6 +62,7 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
       async () => (await then(), { ok: false, failure: "pds_unreachable" }),
       60_000,
       SECRET,
+      log,
     );
     const failed = { ok: false, failure: "pds_unreachable" } as const;
     // The answer to its claim is lost, and Valkey is back by the time its report fails.
@@ -65,9 +70,11 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
     relay.mode = "deaf";
     then = async () => void (relay.mode = "open");
     expect(await unsure(alice, account(carol), "spam", undefined)).toEqual(failed);
-    // Valkey gone altogether changes nothing about what the member is told.
+    expect(warned).toEqual([]);
+    // Valkey gone altogether changes nothing about what the member is told, and leaves a line.
     then = () => relay.down();
     expect(await unsure(alice, account(did()), "spam", undefined)).toEqual(failed);
+    expect(warned).toEqual([["report.claim_kept", { kind: expect.any(String) }]]);
     expect(await direct(alice, account(carol), "spam", undefined)).toEqual({ ok: true });
     expect(sent).toBe(1);
   } finally {
@@ -78,7 +85,7 @@ test("a failed report that never learnt whether it holds the claim leaves anothe
 test("what is kept of a report names neither who sent it nor whom it is about", async () => {
   const valkey = clientOf({ url, password, timeoutMs: 2_000 });
   let sent = 0;
-  const report = reportOnce(valkey, async () => (sent++, { ok: true }), 60_000, SECRET);
+  const report = reportOnce(valkey, async () => (sent++, { ok: true }), 60_000, SECRET, { warn: () => {} });
   const [alice, carol] = [did(), did()];
   const card = { kind: "record" as const, uri: `at://${carol}/sh.unset.card/1`, cid: "bafyreicid" };
   for (const subject of [account(carol), card, account(carol), card]) await report(alice, subject, "spam", undefined);

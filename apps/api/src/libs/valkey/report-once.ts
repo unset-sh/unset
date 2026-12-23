@@ -4,6 +4,7 @@
 // nowhere but at the moderators, and a bare hash of two public DIDs is found by trying them.
 import { createHmac, hkdfSync } from "node:crypto";
 import type { ReportPort } from "../../modules/reports/contracts.ts";
+import { type Logger, warnOf } from "../../shared/log/index.ts";
 import type { ValkeyClient } from "./client.ts";
 
 export function reportOnce(
@@ -12,6 +13,7 @@ export function reportOnce(
   windowMs: number,
   /** The auth secret this key is derived from; after a rotation the open reports are forgotten. */
   secret: string,
+  log: Pick<Logger, "warn">,
 ): NonNullable<ReportPort> {
   const hmacKey = Buffer.from(hkdfSync("sha256", secret, "", "unset:report-once:v1", 32));
   return async (did, subject, reason, comment) => {
@@ -20,8 +22,8 @@ export function reportOnce(
     // This attempt's own value, so what it releases is never another attempt's claim: its answer may have been lost, or
     // its claim may have expired while the report was under way.
     const mine = crypto.randomUUID();
-    // Best effort: a claim left behind expires with its window.
-    const release = () => client.send("DELIFEQ", [key, mine]).catch(() => undefined);
+    // A claim left behind answers the member's next try as sent until its window ends, so that leaves a line.
+    const release = () => client.send("DELIFEQ", [key, mine]).catch(warnOf(log, "report.claim_kept"));
     // A cache outage must not stop a report: without the claim it is forwarded, possibly twice.
     const claimed: unknown = await client
       .send("SET", [key, mine, "NX", "PX", String(windowMs)])
