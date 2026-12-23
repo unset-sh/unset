@@ -97,18 +97,26 @@ closed
 echo "restore: $target to $snapshot: ${#databases[@]} databases, ${#volumes[@]} volumes"
 [[ $step == run ]] || { echo "restore: dry run, nothing changed"; exit 0; }
 
-# 3. Who was deleted by now, or asked for it: the backup brings them back. Written once, before anything changes, and
-# kept until --finish: after a stop half way the database no longer knows them.
-if [[ ! -e $going_back/deleted ]]; then
-  # The whole answer first: a question that failed half way must leave no list.
-  gone=$(in_unset -At -c "SELECT did FROM app.erased_member
-    UNION SELECT did FROM app.erasure_pending WHERE kind = 'deletion'") || fail "cannot read who was deleted since the backup"
-  printf '%s' "${gone:+$gone$'\n'}" | keep_file "$going_back/deleted"
-fi
+# 3. Every writer out first, then who was deleted by now or asked for it: the backup brings them back. The list is kept until
+# --finish. A repeat adds who came since to it, and never trusts either alone: a half restored database no longer knows
+# those from before. The first time both tables must be there; after a stop they may not be there again yet.
 rm -f "$going_back/restored"
 none_restarts
-# After a stop between dropping and making it, there is no `unset` to hold.
-[[ -z $(in_server -c "SELECT 1 FROM pg_database WHERE datname = 'unset'") ]] || hold
+known="" gone="" first=yes
+[[ ! -e $going_back/deleted ]] || { known=$(cat "$going_back/deleted"); first=no; }
+if [[ -n $(in_server -c "SELECT 1 FROM pg_database WHERE datname = 'unset'") ]]; then
+  hold
+  gone=$(in_unset -At -v "first=$first" << 'SQL'
+SELECT query FROM (VALUES
+    ('app.erased_member', 'SELECT did FROM app.erased_member'),
+    ('app.erasure_pending', $$SELECT did FROM app.erasure_pending WHERE kind = 'deletion'$$)) AS asked (name, query)
+  WHERE :'first' = 'yes' OR to_regclass(name) IS NOT NULL \gexec
+SQL
+  ) || fail "cannot read who was deleted since the backup"
+elif [[ $first == yes ]]; then
+  fail "there is no database unset, and no list of who was deleted since the backup"
+fi
+printf '%s\n%s\n' "$known" "$gone" | sed '/^$/d' | sort -u | keep_file "$going_back/deleted"
 
 # 4. Each server's roles as they were, then each database made anew from its dump. The roles' file holds password
 # hashes, so it goes from the backup to the server and onto no disk.

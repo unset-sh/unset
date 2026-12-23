@@ -80,9 +80,11 @@ none_restarts() {
 # hold: from here until `release` no login but the superuser's gets into `unset`, and whoever is in is put out. It stays so
 # when the script stops half way.
 hold() {
+  local inside="FROM pg_stat_activity WHERE datname = 'unset' AND backend_type = 'client backend'"
   shut
-  in_server -c "SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-    WHERE datname = 'unset' AND backend_type = 'client backend' AND pid <> pg_backend_pid()" > /dev/null
+  # Waits up to ten seconds for each: until it is gone, what it was doing can still be saved.
+  in_server -c "SELECT pg_terminate_backend(pid, 10000) $inside" > /dev/null
+  [[ $(in_server -c "SELECT count(*) $inside") == 0 ]] || fail "somebody is still in the database; run this again"
 }
 # Superusers are not held to it (https://www.postgresql.org/docs/18/sql-createdatabase.html).
 shut() { in_server -c "ALTER DATABASE unset CONNECTION LIMIT 0"; }

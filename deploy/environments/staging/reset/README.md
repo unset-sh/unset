@@ -73,9 +73,9 @@ the reset has ended. From then on members write to the new release, so `restore.
 
 1. Stop everything in the project except the containers of the databases.
 2. `restore.sh --target unset-staging --backup <snapshot id>` says what it would do; `--run` does it. It uses the `targets`
-   the backup was made with, so keep the old file (it names `openfga`). It first saves who has been deleted since, because
-   the backup brings them back, and queues their deletions in the restored database. If it stops half way, run it again: it
-   starts anew, with the list from the first time.
+   the backup was made with, so keep the old file (it names `openfga`). It first shuts the logins, then saves who has been
+   deleted since, because the backup brings them back, and queues their deletions in the restored database. If it stops half
+   way, run it again: it starts anew, and adds whoever was deleted meanwhile to the list from the first time.
 3. Start the old release: its own commit and its own digests, never the old release on the new data. Its API does the queued
    deletions at its start, in every store, 20 at a time. It needs the chat server and the PDS for that, so start everything.
 4. `restore.sh --target unset-staging --backup <snapshot id> --finish` says how many of them are left. Restart the API and ask

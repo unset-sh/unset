@@ -2,7 +2,7 @@
 // the order in which they change things, and that a stop at any of these leaves something to run again. Docker is a stub
 // on PATH that writes down what it was asked; the parts themselves are tested where their database and PDS are
 // (packages/db/src/staging-reset.integration.test.ts, apps/api/src/libs/atproto/staging-reset-spaces.check.ts).
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, setDefaultTimeout, test } from "bun:test";
 import {
   chmodSync,
   cpSync,
@@ -23,6 +23,7 @@ const staging = join(import.meta.dir, "..", "deploy", "environments", "staging")
 const SNAPSHOT = "0123abcd";
 const FULL = SNAPSHOT.repeat(8);
 const GONE = "did:plc:cccccccccccccccccccccccc";
+const LATE = "did:plc:dddddddddddddddddddddddd";
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
 type Stack = {
@@ -43,6 +44,12 @@ type Stack = {
   readonly startsAfter?: string;
   /** A step in which a service started and stopped again. */
   readonly passesBy?: string;
+  /** Somebody whose deletion a writer records just before the logins are shut. */
+  readonly late?: string;
+  /** Sessions in `unset` that do not end when they are put out. */
+  readonly staying?: number;
+  /** Dropped, and not made anew yet. */
+  readonly noDatabase?: boolean;
 };
 const DATABASES = ["postgres", "synapse-db", "plc-db", "ozone-db"];
 const VOLUMES = [
@@ -130,18 +137,24 @@ else if (line.includes("end=ROLLBACK")) {
 else if (line.includes("ALTER DATABASE unset CONNECTION LIMIT 0")) did("shut");
 else if (line.includes("ALTER DATABASE unset CONNECTION LIMIT -1")) did("open");
 else if (line.includes("pg_terminate_backend")) did("put out");
-else if (line.includes("FROM pg_database")) console.log(1);
-else if (line.includes("FROM app.erased_member")) {
-  did("ask who is deleted");
-  console.log(stack.deleted);
-} else if (line.includes("psql")) {
-  const text = readFileSync(0, "utf8");
+else if (line.includes("FROM pg_stat_activity")) console.log(stack.staying ?? 0);
+else if (line.includes("FROM pg_database")) console.log(stack.noDatabase ? "" : 1);
+else if (line.includes("psql")) {
+  const asked = line.includes("FROM app.erased_member");
+  const text = asked ? "" : readFileSync(0, "utf8");
+  if (asked || text.includes("to_regclass")) {
+    did("ask who is deleted");
+    const shut = readFileSync(process.env.STUB_DONE, "utf8").split("\\n").includes("shut");
+    console.log([stack.deleted, ...(stack.late && shut ? [stack.late] : [])].filter(Boolean).join("\\n"));
+  }
   const gone = /COPY gone FROM STDIN;\\n([^]*?)\\n\\\\\\./.exec(text)?.[1];
   if (gone !== undefined && text.includes("INSERT INTO app.erasure_pending")) did("delete again " + gone);
   else if (gone !== undefined) console.log(stack.left);
 }
 `;
 
+// A case runs the whole command up to four times, each with dozens of processes.
+setDefaultTimeout(30_000);
 let work: string;
 let state: string;
 beforeAll(() => {
@@ -415,9 +428,9 @@ describe("going back", () => {
   });
 
   const STEPS = [
-    "ask who is deleted",
     "shut",
     "put out",
+    "ask who is deleted",
     "load postgres",
     `delete again ${GONE}`,
     "load synapse-db",
@@ -435,20 +448,50 @@ describe("going back", () => {
     expect(did).toEqual(STEPS.flatMap((one) => (one === "load postgres" ? [one, "shut"] : [one])));
   });
 
-  test.each([STEPS[0] ?? "", "load postgres", `delete again ${GONE}`, "load synapse-db", "volume pds", "empty tap"])(
-    "stopped at %s it stays closed, and the same again knows who was deleted",
-    async (stopAt) => {
-      const stopped = await restore(RUN, { ...databasesOnly(), stopAt });
-      expect(stopped.code).not.toBe(0);
-      expect(stopped.did).not.toContain("open");
-      expect(await restore([...NAMED, "--finish"], databasesOnly())).toMatchObject({ code: 1 });
-      // The half restored database would name nobody.
-      const again = await restore(RUN, { ...databasesOnly(), deleted: stopAt === STEPS[0] ? GONE : "" });
-      expect(again.code).toBe(0);
-      expect(again.did).toContain(`delete again ${GONE}`);
-      expect(again.did.at(-1)).toBe("open");
-    },
-  );
+  test("knows also who was deleted right before the logins were shut", async () => {
+    expect((await restore(RUN, { ...databasesOnly(), late: LATE })).did).toContain(LATE);
+    expect(readFileSync(list(), "utf8")).toBe(`${GONE}\n${LATE}\n`);
+  });
+
+  test("adds who was deleted since a stop to those it knew", async () => {
+    const stopped = await restore(RUN, { ...databasesOnly(), startsAfter: "ask who is deleted" });
+    expect({ code: stopped.code, last: stopped.did.at(-1) }).toEqual({ code: 1, last: "ask who is deleted" });
+    expect(await restore(RUN, { ...databasesOnly(), deleted: LATE })).toMatchObject({ code: 0 });
+    expect(readFileSync(list(), "utf8")).toBe(`${GONE}\n${LATE}\n`);
+  });
+
+  test("goes on with those it knew when the database is gone, and not without them", async () => {
+    const between = { ...databasesOnly(), noDatabase: true };
+    expect(await restore(RUN, between)).toMatchObject({ code: 1, did: [] });
+    await restore(RUN, { ...databasesOnly(), stopAt: "load postgres" });
+    const { code, did } = await restore(RUN, between);
+    expect({ code, asked: did.includes("ask who is deleted") }).toEqual({ code: 0, asked: false });
+    expect(did).toContain(`delete again ${GONE}`);
+  });
+
+  test("goes no further while somebody is still in the database", async () => {
+    const { code, did } = await restore(RUN, { ...databasesOnly(), staying: 1 });
+    expect({ code, did }).toEqual({ code: 1, did: ["shut", "put out"] });
+  });
+
+  test.each([
+    "ask who is deleted",
+    "load postgres",
+    `delete again ${GONE}`,
+    "load synapse-db",
+    "volume pds",
+    "empty tap",
+  ])("stopped at %s it stays closed, and the same again knows who was deleted", async (stopAt) => {
+    const stopped = await restore(RUN, { ...databasesOnly(), stopAt });
+    expect(stopped.code).not.toBe(0);
+    expect(stopped.did).not.toContain("open");
+    expect(await restore([...NAMED, "--finish"], databasesOnly())).toMatchObject({ code: 1 });
+    // The half restored database would name nobody.
+    const again = await restore(RUN, { ...databasesOnly(), deleted: stopAt === "ask who is deleted" ? GONE : "" });
+    expect(again.code).toBe(0);
+    expect(again.did).toContain(`delete again ${GONE}`);
+    expect(again.did.at(-1)).toBe("open");
+  });
 
   test("keeps no password on disk, and who was deleted for root's eyes only, until all are deleted again", async () => {
     await restore(RUN, { ...databasesOnly(), stopAt: "load synapse-db" });
@@ -491,7 +534,7 @@ describe("going back", () => {
   test("leaves no list when who was deleted cannot be read", async () => {
     expect(await restore(RUN, { ...databasesOnly(), stopAt: "ask who is deleted" })).toMatchObject({
       code: 1,
-      did: [],
+      did: ["shut", "put out"],
     });
     expect(existsSync(list())).toBe(false);
   });
