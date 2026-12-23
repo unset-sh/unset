@@ -11,6 +11,8 @@ export type GraphPort = Pick<
   Graph,
   | "side"
   | "access"
+  | "relationship"
+  | "blocked"
   | "sync"
   | "ask"
   | "end"

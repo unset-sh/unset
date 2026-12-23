@@ -14,7 +14,10 @@ import { sqlstateOf } from "./db.ts";
 import { migrationsDir } from "./migrations-dir.ts";
 import { type LintProblem, lintMigration, type Phase, type QueryFiles } from "./sql-lint.ts";
 
-/** The advisory lock key every run takes: "unse" in ASCII. */
+/**
+ * The advisory lock key every run takes: "unse" in ASCII. Postgres keeps it for each database, so runs on one database
+ * wait for each other. The migrations also alter roles, which the whole server shares: one server holds one deployment.
+ */
 export const MIGRATE_LOCK_ID = 0x756e7365;
 
 /**

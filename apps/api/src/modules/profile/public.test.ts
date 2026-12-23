@@ -458,6 +458,7 @@ describe("who sees the page and its private cards", () => {
     const app = internalApi(
       testDeps({
         graph: {
+          ...testDeps().graph,
           access: async () => ({
             ok: true,
             value: { closed: new Set(), sides: { ok: true, value: { follow: "none", friend: "none" } } },
@@ -578,6 +579,7 @@ describe("a signed-in reader while a data server does not answer", () => {
     internalApi(
       testDeps({
         graph: {
+          ...testDeps().graph,
           access: async () => ({
             ok: true,
             value: { closed: new Set(), sides: await (servers.side ?? after(0, follows))() },

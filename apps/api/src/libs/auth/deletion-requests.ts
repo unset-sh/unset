@@ -43,7 +43,7 @@ const valueOf = (at: Date) => `${at.toISOString()} ${crypto.randomUUID()}`;
 /** Ends the value of a request whose deletion has begun. */
 const BEGUN = "begun";
 /** A begun request does not lapse: what is gone stays gone, so it waits for the try that finishes it. */
-const NEVER = new Date("9999-12-31T00:00:00Z");
+export const NEVER = new Date("9999-12-31T00:00:00Z");
 
 const requestOf = (row: Row): DeletionRequest => {
   const [at = "", id = at, state] = row.value.split(" ");

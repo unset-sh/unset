@@ -69,7 +69,7 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
     },
     foreign: {
       create: (did, space, type, key, value) =>
-        ok(records.has(at(space, did, type, key)) ? undefined : records.set(at(space, did, type, key), value)),
+        ok(!records.has(at(space, did, type, key)) && records.set(at(space, did, type, key), value) !== undefined),
       put: (did, space, type, key, value) => ok(records.set(at(space, did, type, key), value)),
       remove: (did, space, type, key) => ok(records.delete(at(space, did, type, key))),
     },

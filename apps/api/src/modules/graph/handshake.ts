@@ -2,6 +2,7 @@
 // writer's own repo in the other person's inbox. This file turns them into what the rest of the graph works with, the
 // fields of the records before them, and writes them. A request's key is the `requestId` of the friendship.
 import { recordCid } from "@unset-sh/lexicons";
+import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { GraphPorts, Read, SpaceReading } from "./types.ts";
 import {
@@ -112,6 +113,9 @@ const asNotices = (me: Did, from: Did, responses: readonly Listed[]): { readonly
     ];
   });
 
+/** How long a look at someone's response waits, as it is made under a member's lock. */
+const LOOK_PATIENCE_MS = 5_000;
+
 /** A list that was not asked for. */
 const NOTHING = { ok: false as const, reason: "not_found" as const };
 
@@ -189,11 +193,50 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     createdAt,
   });
 
-  /** Accepts `request` of `other`'s. A response that is there stays: the same one, or a no that came later. */
-  async function accept(me: Did, other: Did, request: Ref, createdAt: string): Promise<Outcome> {
+  /**
+   * Accepts `request` of `other`'s. A response that is there stays, and then this is false: it may be the same one, or a
+   * no that came later (`isAccepted`).
+   */
+  async function accept(me: Did, other: Did, request: Ref, createdAt: string): Promise<Outcome<boolean>> {
     const record = responseTo(request, "accepted", createdAt);
     const said = await foreign.create(me, spaceOf(other, INBOX), RESPONSE, keyOf(request), record);
-    return said.ok ? OK : fail(said.failure);
+    return said.ok ? { ok: true, value: said.value } : fail(said.failure);
+  }
+
+  /**
+   * Whether the response of `me`'s that lies there accepts exactly `request`. `me`'s own sign-in may not read in another
+   * person's inbox, so this takes `other`'s grant, and is unknown without it.
+   */
+  async function isAccepted(reader: SpaceReading, me: Did, other: Did, request: Ref): Promise<Outcome<boolean>> {
+    const there = await reader.read(other, spaceOf(other, INBOX), me, RESPONSE, keyOf(request));
+    if (!there.ok) return fail("pds_unreachable");
+    const [status, about] = [field(there.value, "status"), field(there.value, "request")];
+    const same = field(about, "uri") === request.uri && field(about, "cid") === request.cid;
+    return { ok: true, value: status === "accepted" && same };
+  }
+
+  /**
+   * Whether `writer` said no to one of `requests` in `owner`'s inbox, with any app; undefined when that cannot be read,
+   * which takes `owner`'s grant. A response that is not there is no refusal, and one counts by the address alone.
+   */
+  async function isRefused(
+    reader: SpaceReading,
+    owner: Did,
+    writer: Did,
+    requests: readonly Ref[],
+  ): Promise<boolean | undefined> {
+    if (!portable) return false;
+    const look = async (request: Ref): Promise<boolean | undefined> => {
+      const there = await reader.read(owner, spaceOf(owner, INBOX), writer, RESPONSE, keyOf(request));
+      if (!there.ok) return there.reason === "not_found" ? false : undefined;
+      return field(there.value, "status") === "declined" && field(field(there.value, "request"), "uri") === request.uri;
+    };
+    const looks = await Promise.all(
+      // One that throws could not be read either.
+      // ast-grep-ignore: no-silent-catch
+      requests.map((request) => within(look(request), LOOK_PATIENCE_MS, undefined).catch(() => undefined)),
+    );
+    return looks.includes(true) ? true : looks.includes(undefined) ? undefined : false;
   }
 
   /** Says no, or no longer, to each of `requests`, and takes those of `me`'s own back once that is said. */
@@ -218,7 +261,7 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return OK;
   }
 
-  return { portable, readRequest, readNotices, restsOn, ask, accept, decline, takeBack };
+  return { portable, readRequest, readNotices, restsOn, ask, accept, isAccepted, isRefused, decline, takeBack };
 }
 
 /** That of `refs` which is the request `id`. */

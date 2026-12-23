@@ -108,13 +108,15 @@ describe("deleting the caller's account", () => {
   });
 
   test("each outcome is its answer, and the session's headers reach Better Auth", async () => {
-    for (const [outcome, status, code] of [
-      ["ok", 204, undefined],
-      ["unfinished", 202, undefined],
-      ["no_session", 401, "no_session"],
-      ["records_failed", 503, "records_failed"],
-      ["records_refused", 403, "records_refused"],
-      ["failed", 503, "failed"],
+    for (const [outcome, status, code, body] of [
+      ["ok", 204, undefined, undefined],
+      ["ok_records_left", 200, undefined, { finished: true, recordsLeft: true }],
+      ["unfinished", 202, undefined, { finished: false, recordsLeft: false }],
+      ["unfinished_records_left", 202, undefined, { finished: false, recordsLeft: true }],
+      ["no_session", 401, "no_session", undefined],
+      ["records_failed", 503, "records_failed", undefined],
+      ["records_refused", 403, "records_refused", undefined],
+      ["failed", 503, "failed", undefined],
     ] as const) {
       const seen: (string | null)[] = [];
       const app = internalApi(
@@ -133,7 +135,7 @@ describe("deleting the caller's account", () => {
       const response = await remove(app, { authorization: "Bearer t.s" });
       expect(seen).toEqual(["Bearer t.s"]);
       expect(response.status).toBe(status);
-      if (outcome === "unfinished") expect(await response.json()).toEqual({ finished: false });
+      if (body !== undefined) expect(await response.json()).toEqual(body);
       else if (code === undefined) expect(await response.text()).toBe("");
       else {
         expect(response.headers.get("content-type")).toBe("application/problem+json");
@@ -217,6 +219,35 @@ describe("deleting the caller's account", () => {
       expect([response.status, deleted]).toEqual([status, deletes]);
       if (code !== undefined) expect(((await problemOf(response)) as { code: string }).code).toBe(code);
       expect(told).toEqual(taken.ok && taken.email !== null ? [taken.email] : []);
+    }
+  });
+
+  test("a deletion that began is told, whether or not records had to stay", async () => {
+    for (const outcome of ["ok", "ok_records_left", "unfinished", "unfinished_records_left"] as const) {
+      const told: string[] = [];
+      const app = internalApi(
+        testDeps({
+          sessions: signedIn,
+          authorizer: { may: async () => "allow" },
+          passkeys: { gate: async () => "passkey_required", takeStepUp: async () => "passkey_required" },
+          accounts: { delete: async () => outcome },
+          deletionRequests: {
+            ...testDeps().deletionRequests,
+            deleteWith: async (_headers, work) => ({
+              ok: true,
+              email: "me@example.com",
+              result: await work({
+                request: "asked",
+                lost: new AbortController().signal,
+                commit: async () => "asked",
+              }),
+            }),
+            tellDeleted: async (email) => void told.push(email),
+          },
+        }),
+      );
+      expect((await remove(app, {}, "?records=delete")).ok).toBe(true);
+      expect(told).toEqual(["me@example.com"]);
     }
   });
 
