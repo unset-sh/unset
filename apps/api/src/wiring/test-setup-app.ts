@@ -234,7 +234,7 @@ export async function startSetupApp(
     },
     /** A message from Tap, indexed, and the pages it queued looked at. */
     arrives: async (event: TapEvent) => {
-      await (await createIndexWriter(indexer).takeTurn(async () => true)).apply(event);
+      await (await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true))).apply(event);
       await run?.("due", signal);
     },
     close: async () => {
