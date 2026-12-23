@@ -45,7 +45,7 @@ async function docker(args: readonly string[], stdin = ""): Promise<string> {
 }
 
 async function answering(url: string) {
-  const end = performance.now() + 60_000;
+  const end = performance.now() + 300_000;
   while (performance.now() < end) {
     const up = await loopbackFetch(`${url}/xrpc/_health`).then(
       ({ ok }) => ok,
@@ -113,6 +113,7 @@ type Hold = { readonly picks: (method: string, body: string) => boolean; reached
 function startGate(pds: string) {
   const calls: string[] = [];
   let hold: Hold | undefined;
+  let cut = false;
   const server = Bun.serve({
     port: 0,
     hostname: "127.0.0.1",
@@ -129,6 +130,7 @@ function startGate(pds: string) {
         here.reached();
         await here.go;
       }
+      if (cut) return Response.json({ error: "UpstreamFailure" }, { status: 502 });
       const headers = new Headers(request.headers);
       for (const name of ["host", "connection", "content-length", "accept-encoding"]) headers.delete(name);
       return loopbackFetch(`${pds}${url.pathname}${url.search}`, {
@@ -146,6 +148,10 @@ function startGate(pds: string) {
       const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       hold = { picks, reached: reached.resolve, go: go.promise };
       return { reached: reached.promise, release: go.resolve };
+    },
+    /** Cuts the PDS off, or joins it again: what callers get while it is stopped, without waiting for Docker. */
+    cut: (off: boolean) => {
+      cut = off;
     },
     stop: () => server.stop(true),
   };

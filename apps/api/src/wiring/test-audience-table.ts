@@ -30,9 +30,9 @@ export const EXPECTED = {
   // page: "Blocking hides your pages for followers and friends from them". docs/protocol/profile.md: no grant, close
   // friends included, bypasses a block. Nothing says it of a page for everyone signed in.
   blocked: row("shown", "open", "hidden", "hidden", "hidden", "hidden"),
-  // Was all three, and blocked the owner. Decision 0025: a block also ends the member's own follow and friendship.
-  // Whether it hides the other's page from the one who blocked is with Alex, and nothing says who takes them off chosen.
-  "blocked the owner": row("open", "open", "hidden", "hidden", "open", "hidden"),
+  // Was a follower and a friend, and blocked the owner. Decision 0025: a block also ends the member's own follow and
+  // friendship. Whether it hides the other's page from the one who blocked is with Alex.
+  "blocked the owner": row("open", "open", "hidden", "hidden", "hidden", "hidden"),
   // docs/protocol/spaces.md, behaviour 2: someone removed is refused on their next request.
   "removed follower": row("shown", "shown", "hidden", "hidden", "hidden", "hidden"),
   // apps/api/docs/domains.md, "Visibility levels": decided for each caller. packages/authz: signed in is any member.

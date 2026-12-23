@@ -132,6 +132,11 @@ calls, so a fake that drifts from the real answer fails somewhere. `bun run chec
 the chatbrowser stack (`deploy/environments/chatbrowser`), and the nightly full-stack run runs them too.
 `bun run check:removals` starts two PDS of its own and shows that ended access holds while one is stopped or a process is killed
 ([spaces](protocol/spaces.md#running-the-check)).
+`bun run check:audiences` starts two PDS too, and asks the profile route what each kind of reader is shown of a card at
+each level on a page at each level, also while something the answer rests on cannot be read. The expected answers are in
+`apps/api/src/wiring/test-audience-table.ts`, each with the document it comes from. Change one only together with that document.
+A cell marked `open` is one the documents do not settle; it is not checked.
+On a Mac, run it with no other test beside it: it opens nearly as many connections as macOS has ports for.
 `pds-contract.check.ts` holds each JSON answer to its output lexicon with `lexicons.assertValidXrpcOutput` from
 `@atproto/api`, and reads it with the API's own adapters.
 `new-card-race.check.ts` sends two creates at one record key to the PDS together, in the repo and in the personal space,
