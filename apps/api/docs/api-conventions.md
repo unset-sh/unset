@@ -152,8 +152,8 @@ mapper in `src/shared/http/`:
   revoked, so a revocation is seen at most about a day after the PDS answers again.
   The callback returns `{sessionToken, expiresAt}` using the created session's expiry. `/me/session` returns
   `{did, expiresAt, email}` after reading the current session. Both expiry values are UTC ISO date-times with four-digit
-  years in `Date.toISOString()` form. Web uses this expiry for its initial cookie and subsequent renewal, without
-  its own lifetime default or cap.
+  years in `Date.toISOString()` form. Web keeps no kept answer past it. Its cookie is set
+  once, at the sign-in, for the 400 days browsers allow, and says nothing about the session's end.
 - A request that carries a cookie must come from web's origin, or it is refused with `403` and code `untrusted_origin`,
   before any route runs.
 - Better Auth's own routes are not mounted. Backend's routes call Better Auth from inside (see below).

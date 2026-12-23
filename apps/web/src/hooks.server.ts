@@ -105,8 +105,6 @@ async function gate(
       (await addressProblem(event, policy, limit)) ?? (await sessionProblem(event, policy, limit, deadline));
     if (stopped) return stopped;
     deadline.throwIfAborted();
-    // From here the route may end or replace the session, so a refusal after it no longer sends the gate's cookie.
-    delete event.locals.sessionCookie;
     return timed("resolve", () => resolve(event, { transformPageChunk: themed(policy, event) })).finally(() =>
       forgetSession(event.request),
     );
@@ -306,8 +304,6 @@ function refusalResponse(
 ): Response {
   const { status, code } = refusal;
   const headers = new Headers({ "content-type": "text/plain; charset=utf-8", ...refusal.headers });
-  // SvelteKit adds cookies only to what a route answers, so the gate's own session cookie is added here.
-  if (locals.sessionCookie !== undefined) headers.append("set-cookie", locals.sessionCookie);
   if (wantsPage(request, isDataRequest))
     return refusalPage(code, status, headers, locals.reqId, styled ? stylesheet() : undefined);
   if (request.headers.has("x-sveltekit-action")) return refusalAction(code, status, headers);

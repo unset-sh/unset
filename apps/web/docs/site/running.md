@@ -156,8 +156,6 @@ Look again when adapter-bun exports a handler or a hook that runs for every resp
   The API stops waiting for a signed-in reader's extra cards on a public page 15 seconds after the request began, also
   when the page changed and is read again, and answers with what a visitor sees. The 15 seconds do not limit the reads a
   visitor waits for too. With every optional read silent the page takes about 23 seconds, so those have about 7.
-- The renewed session cookie, once, on whatever the answer is: a page, a redirect, an error or a refusal. Only a
-  refusal after the route began, as at the deadline, leaves it out: the route may have ended or replaced the session.
 - One log line per response the hook handles, one per response `server.ts` answers itself (a host refusal as
   `/unrouted`, an agent's call by its path), and one for a refusal SvelteKit sends before the hook (its Origin check's
   403, as `/unrouted`). It names the route template, the method, the status, the time until the response's headers
@@ -377,19 +375,19 @@ only, and the account's other browsers stay signed in.
 The gate asks backend whose a session is, then reuses that answer for page reads by the same token for up to
 `SESSION_FRESH_MS` (10 seconds), so a sign-out in another browser reaches an open tab within that time. A form post
 always asks backend, and the next page read asks again, so signing out, agreeing to the terms or confirming an email
-takes effect at once. `__Host-sid` is sent again when backend moves the session's end, which it does at most once
-a day, with each form post, and with the first page after web has started or let go of what it kept of that session.
+takes effect at once.
+
+`__Host-sid` is set once, by the callback, for 400 days: the longest browsers are to keep a cookie
+([draft-ietf-httpbis-rfc6265bis-20 §5.5](https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-20#section-5.5)).
+Backend alone ends the session, after seven days without use, and moves that end itself when a request uses it. No
+page sets the cookie again: its answer could arrive after another tab has signed in, and put the earlier session over that
+one's. So somebody who never stops using unset signs in anew after 400 days.
 
 A session that is over leaves its cookie, which signs nobody in, until the next sign-in replaces it or it expires. An
 answer to say so may arrive after another tab has signed in, and would remove that tab's cookie. Signing out and deleting
 the account remove it, with the nonce and all that waited for a sign-in to finish (the target, the page to come back to,
 an agent's request, the chat hop). So does a refusal by a call the page makes when the session ends between the gate and
 that call.
-
-A limit: an answer that sends it again and arrives late, after another tab has signed in anew, puts the earlier session
-back. The browser is then signed out when that session has ended, as it does at a new sign-in (`completeSignIn`), and
-signs in again. Only when ending it failed does the browser go on with it, as the member it was for. Leaving the cookie
-out while the end stays would make this rarer, not close it: the browser needs the new end once a day.
 
 One browser has one session, so signing in as another account in one tab changes who every open tab sends its forms as.
 Every post therefore names the member its page was drawn for (`src/lib/shell/opened-for.ts` `asOpened`). The gate

@@ -1159,14 +1159,14 @@ describe("signing in", () => {
     expect((await browser.call("/setup/continue")).headers.location).toBe("/@alice.example.com");
   });
 
-  test("the_initial_callback_cookie_ends_at_the_api_expiry", async () => {
+  test("the_callback_sets_the_session_cookie_for_400_days_whatever_the_session_has_left", async () => {
     const browser = await atTheForm();
     await browser.call("/login", { form: { handle: "alice.example.com" } });
     const answer = await browser.call("/auth/callback?code=c&state=s");
     expect(answer.status).toBe(303);
     const line = cookieLine(answer, "__Host-sid") ?? "";
-    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
-    expect(line).not.toContain("max-age=");
+    expect(line).toContain("max-age=34560000");
+    expect(line).not.toContain("expires=");
     for (const attribute of ["path=/", "httponly", "secure", "samesite=lax"]) expect(line).toContain(attribute);
     expect(line).not.toContain("domain=");
   });
@@ -1424,17 +1424,16 @@ describe("the profile", () => {
     expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
   });
 
-  test("the_session_cookie_ends_when_backend_says_the_session_does", async () => {
+  test("a_session_whose_end_backend_moved_goes_on_with_the_cookie_of_its_sign_in", async () => {
     const browser = await signedIn();
     const token = browser.jar.get("__Host-sid");
     state.expiresAt = new Date(Date.now() + 90 * 86_400_000).toISOString();
     const answer = await browser.call("/settings/profile");
     expect(answer.status).toBe(200);
-    // Renewal follows API expiry even beyond the old seven-day web cap.
-    const line = cookieLine(answer, "__Host-sid") ?? "";
-    expect(line).toContain(`__host-sid=${(token ?? "").toLowerCase()};`);
-    expect(line).toContain(`expires=${new Date(state.expiresAt).toUTCString().toLowerCase()}`);
-    expect(line).not.toContain("max-age=");
+    expect(cookieLine(answer, "__Host-sid")).toBeUndefined();
+    expect(state.calls.findLast(({ path }) => path === "/me/session")?.authorization).toBe(
+      `Bearer ${decodeURIComponent(token ?? "")}`,
+    );
   });
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {

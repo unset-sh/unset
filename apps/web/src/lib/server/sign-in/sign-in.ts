@@ -174,7 +174,7 @@ export async function completeSignIn(
   if (held !== null && held !== completed.token) {
     await accounts.signOut(held, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
   }
-  putSessionCookie(cookies, completed.token, new Date(completed.expiresAt));
+  putSessionCookie(cookies, completed.token);
   log.info("auth.login_succeeded", {});
   // Sent to sign in from the chat hop: back to it, with the door's value (routes/chat/sign-in).
   const chat = cookieValue(request.headers.get("cookie"), "chat");
