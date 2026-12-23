@@ -44,7 +44,7 @@ const FOLLOWERS = "sh.unset.space.followers";
 /** Noted with an unfollow whose follow was only found while finishing it: it is gone, and `other` still to be told. */
 const UNTOLD = "untold";
 /** How long a removal goes on telling someone whose server does not answer. Who is let in never rests on it. */
-const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
+export const NOTICE_MS = 7 * 24 * 60 * 60 * 1_000;
 
 export function createFollows({
   ports,
@@ -146,10 +146,13 @@ export function createFollows({
     if (left !== undefined && !blocked.value) await endings.clear(left);
     if (made === undefined) return current;
     const event = followEvent(me, other, made);
-    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here is sent
-    // by the visit that `told` takes back.
+    // The follow is made; the notification must not delay the answer, nor end with the request. One cut off here, or that
+    // cannot be sent now, is sent by the visit that `told` takes back.
     // ast-grep-ignore: no-silent-catch
-    void inOwnTime(() => tell(other, "new_follower", me, event).then(told)).catch(() => undefined);
+    void inOwnTime(async () => {
+      const said = await tell(other, "new_follower", me, event, { kept: told !== undefined });
+      if (said !== "not_now") await told?.();
+    }).catch(() => undefined);
     return { ok: true, value: "accepted" };
   }
 

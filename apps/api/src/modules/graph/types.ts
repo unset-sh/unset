@@ -199,8 +199,8 @@ export type GraphPorts = {
   readonly active: (did: Did) => Promise<boolean>;
   /**
    * Tells `to` in unset's own notification list that `about` did something they should see (a request, an answer, an
-   * ending). Only a pointer: the inbox stays the record. Never fails the step that sent it. `event` names what happened,
-   * so `to` is told of it once.
+   * ending). Only a pointer: the inbox stays the record. Rejects when it could not be told now. `event` names what
+   * happened, so `to` is told of it once, however often this is called.
    */
   readonly tell: (to: Did, reason: TellReason, about: Did, event?: string) => Promise<void>;
   /** Takes back what `tell` left `to` about `about`: a request withdrawn or answered, or `all` once one blocked the other. */

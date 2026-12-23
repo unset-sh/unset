@@ -196,19 +196,15 @@ export function graphNotices({ log, memberUser, identity, settings, store }: Gra
   return {
     // A pointer in the other member's notification list to the actor's DID; the list names them (modules/notifications).
     // The event, when it is named, is told of once and taken back alone.
-    tell: async (to, reason, about, sourceKey) => {
-      try {
-        // A did:web longer than a topic may be is in `about` alone.
-        await tellMember(to, {
-          reason,
-          about,
-          ...(about.length <= 64 ? { topic: about } : {}),
-          ...(sourceKey === undefined ? {} : { sourceKey }),
-        });
-      } catch {
-        log.warn("graph.tell_failed", { reason });
-      }
-    },
+    tell: warnOnFailure(log, "graph.tell_failed", (to, reason, about, sourceKey) =>
+      // A did:web longer than a topic may be is in `about` alone.
+      tellMember(to, {
+        reason,
+        about,
+        ...(about.length <= 64 ? { topic: about } : {}),
+        ...(sourceKey === undefined ? {} : { sourceKey }),
+      }),
+    ),
     untell: warnOnFailure(log, "graph.untell_failed", async (to, reason, about, what) => {
       const userId = await memberUser(to);
       if (userId === null) return;

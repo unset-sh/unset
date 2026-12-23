@@ -83,7 +83,8 @@ function visitPorts(
       ? {}
       : { chat: async (did, other, on) => (await may(did)) && (await may(other)) && (await chat(did, other, on)) }),
     tell: async (to, ...what) => {
-      if (await may(to)) await tell(to, ...what);
+      if (!(await may(to))) throw new Error("not this visit's to tell");
+      await tell(to, ...what);
     },
     ...(untell === undefined
       ? {}
