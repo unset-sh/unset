@@ -100,9 +100,9 @@ describe("migrate", () => {
   test("applies_the_repository_migrations", async () => {
     const t = await setup();
     const options = { ...t.options, ...MIGRATIONS };
-    const first = await migrate(options);
+    const first = await postgres.migrate(options);
     expect(first.ok && first.applied[0]).toBe("20261125225305_0000_init");
-    expect(await migrate(options)).toEqual({ ok: true, applied: [], ahead: 0 });
+    expect(await postgres.migrate(options)).toEqual({ ok: true, applied: [], ahead: 0 });
   });
 
   test("idempotent_rerun", async () => {
@@ -362,10 +362,11 @@ describe("migrate", () => {
   });
 
   test("must_be_migrator", async () => {
+    const [other = ""] = await postgres.rolesOfItsOwn(["other"]);
     const password = randomPassword();
-    await postgres.sql("postgres", `DROP ROLE IF EXISTS other; CREATE ROLE other LOGIN PASSWORD '${password}'`);
-    const t = await setup("other", password);
-    await postgres.sql("postgres", `GRANT CONNECT ON DATABASE ${t.database} TO other`);
+    await postgres.sql("postgres", `ALTER ROLE ${other} PASSWORD '${password}'`);
+    const t = await setup(other, password);
+    await postgres.sql("postgres", `GRANT CONNECT ON DATABASE ${t.database} TO ${other}`);
     t.write("0000_a", TABLE_A);
     expect(await migrate(t.options)).toMatchObject({ ok: false, exit: 1, reason: "not_migrator" });
     expect(await t.query("SELECT to_regclass('a') IS NULL")).toBe("t");

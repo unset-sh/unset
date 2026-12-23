@@ -13,6 +13,8 @@ import { type Connection, defineConfig, loadConfig, type Secret, secretFile } fr
 
 /** PostgreSQL 18's default scram_iterations. */
 const ITERATIONS = 4096;
+/** How long to wait for another run at the roles, as long as the migrations wait for their lock. */
+const LOCK_WAIT = "60s";
 const ROLE_NAME = /^[a-z][a-z0-9_]{0,62}$/;
 const PASSWORD_FILE = /^pg_[a-z0-9_]+_password$/;
 /** Printable ASCII, which SASLprep (RFC 4013 section 2) leaves unchanged, so the server derives the same keys. */
@@ -69,6 +71,18 @@ export function alterRolePasswordSql(role: string, verifier: string): string {
   return `ALTER ROLE "${role}" PASSWORD '${verifier}'`;
 }
 
+/**
+ * Takes the server's one turn to change `role`, until the transaction ends. Two ALTER ROLE at once do not wait for each
+ * other: the second fails with XX000, "tuple concurrently updated". The migrations' lock is not enough, as Postgres keeps
+ * advisory locks for each database and roles for the whole server, and it goes with its connection while this one may
+ * still be at work. COMMENT needs no more rights than ALTER ROLE and holds the role until commit (PostgreSQL 18,
+ * src/backend/commands/comment.c CommentObject); it takes away a comment on the role, which nothing here writes.
+ */
+function lockRoleSql(role: string): string {
+  if (!ROLE_NAME.test(role)) throw new Error("refused: not a role name");
+  return `COMMENT ON ROLE "${role}" IS NULL`;
+}
+
 /** Reads every password file first, through the reader the services use (`secretFile`), so both see the same bytes. */
 function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, Secret> | PasswordSyncResult {
   const passwords = new Map<string, Secret>();
@@ -91,7 +105,7 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
 
 /**
  * Sets every roster password, all or none: the roster is checked, every file read and every role found before the
- * first ALTER ROLE, and the statements run in one transaction.
+ * first ALTER ROLE, and the statements run in one transaction. A second run at the same moment waits for this one.
  */
 export async function syncRolePasswords(options: PasswordSyncOptions): Promise<PasswordSyncResult> {
   const roster = options.roster ?? ROSTER;
@@ -107,7 +121,7 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
     ...options.connection,
     max: 1,
     connectionTimeout: 5,
-    connection: { application_name: "migrate" },
+    connection: { application_name: "migrate", lock_timeout: LOCK_WAIT },
   });
   try {
     return await client.begin(async (tx): Promise<PasswordSyncResult> => {
@@ -117,6 +131,8 @@ export async function syncRolePasswords(options: PasswordSyncOptions): Promise<P
       const present = new Set(found.map((row) => row.rolname));
       const absent = names.find((name) => !present.has(name));
       if (absent) return { ok: false, reason: "role_absent", role: absent };
+      // In one order everywhere, so two runs with other rosters never wait for each other in a circle.
+      for (const name of names.toSorted()) await tx.unsafe(lockRoleSql(name));
       for (const name of names) {
         await tx.unsafe(alterRolePasswordSql(name, scramVerifier((passwords.get(name) as Secret).reveal())));
       }

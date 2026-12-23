@@ -7,13 +7,15 @@ import { MIGRATIONS, migrate } from "./migrate.ts";
 import { runCommand } from "./migrate-cli.ts";
 import { createMigrateLogger } from "./migrate-log.ts";
 import { ROSTER } from "./roles.ts";
-import { adminConnection, randomPassword, startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { adminConnection, type RuntimeRole, startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
 const passwordsDir = mkdtempSync(join(tmpdir(), "unset-command-"));
 beforeAll(async () => {
   postgres = await startTestPostgres();
-  for (const role of ROSTER) writeFileSync(join(passwordsDir, role.passwordFrom), randomPassword());
+  // Those every test run gives the roles, so the files beside this one can go on signing in.
+  for (const { name, passwordFrom } of ROSTER)
+    writeFileSync(join(passwordsDir, passwordFrom), postgres.passwordOf(name as RuntimeRole));
 });
 afterAll(async () => {
   await postgres.stop();
@@ -33,30 +35,32 @@ test("another run cannot start while this one is still setting the role password
   };
   const options = { connection, ...MIGRATIONS, log, retryDelaysMs: [] };
   const admin = adminConnection(database);
-  let first: Promise<number> | undefined;
   try {
-    await admin.begin(async (tx) => {
-      // ALTER ROLE waits for this lock, which holds the first run inside its password step.
-      await tx`LOCK TABLE pg_catalog.pg_authid IN SHARE MODE`;
-      first = runCommand({ ...options, passwordsDir });
-      let exit: number | undefined;
-      void first.then((code) => {
-        exit = code;
+    await postgres.changingRoles(async () => {
+      let first: Promise<number> | undefined;
+      await admin.begin(async (tx) => {
+        // The first run waits for this lock on the first role inside its password step.
+        await tx.unsafe(`COMMENT ON ROLE ${ROSTER[0]?.name} IS NULL`);
+        first = runCommand({ ...options, passwordsDir });
+        let exit: number | undefined;
+        void first.then((code) => {
+          exit = code;
+        });
+        const waiting = () =>
+          tx<{ waiting: boolean }[]>`SELECT true AS waiting FROM pg_stat_activity
+             WHERE datname = ${database} AND wait_event_type = 'Lock' AND query LIKE 'COMMENT ON ROLE%'`;
+        const deadline = Date.now() + 10_000;
+        while ((await waiting()).length === 0) {
+          if (exit !== undefined) throw new Error(`the first run ended early with exit ${exit}`);
+          if (Date.now() > deadline) throw new Error("the first run did not reach its password step within 10 s");
+          await tx`SELECT pg_stat_clear_snapshot()`;
+          await Bun.sleep(10);
+        }
+        expect(await migrate({ ...options, lockWaitMs: 300 })).toMatchObject({ ok: false, reason: "lock_timeout" });
       });
-      const waiting = () =>
-        tx<{ waiting: boolean }[]>`SELECT true AS waiting FROM pg_stat_activity
-           WHERE datname = ${database} AND wait_event_type = 'Lock' AND query LIKE 'ALTER ROLE%'`;
-      const deadline = Date.now() + 10_000;
-      while ((await waiting()).length === 0) {
-        if (exit !== undefined) throw new Error(`the first run ended early with exit ${exit}`);
-        if (Date.now() > deadline) throw new Error("the first run did not reach its password step within 10 s");
-        await tx`SELECT pg_stat_clear_snapshot()`;
-        await Bun.sleep(10);
-      }
-      expect(await migrate({ ...options, lockWaitMs: 300 })).toMatchObject({ ok: false, reason: "lock_timeout" });
+      expect(await first).toBe(0);
     });
   } finally {
     await admin.close();
   }
-  expect(await first).toBe(0);
 }, 20_000);
