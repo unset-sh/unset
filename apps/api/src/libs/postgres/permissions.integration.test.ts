@@ -2,7 +2,7 @@
 // rules require: what happened to a member goes through the code that records it in the running system. Fails, never
 // skips, without Postgres (PGHOST, PGUSER).
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
+import { GRANTS, grantOf, OPERATION_NAMES } from "@unset-sh/plugin-contract";
 import { type Authorizer, type Principal, principalOf, type Resource } from "../../domains/authz/index.ts";
 import { createPublicPages } from "../../domains/authz/public-page.ts";
 import {
@@ -119,6 +119,57 @@ describe("permissions decided by Postgres", () => {
       );
     },
   );
+
+  test("an action nobody named is denied to everyone, the owner included", async () => {
+    const owner = newMember();
+    await on.record(owner, "signed in");
+    await on.record(owner, { page: "public" });
+    await on.record(owner, { plugin: "one", may: { enabled: true, operations: GRANTS } });
+    const allowed: object[] = [];
+    for (const { kind, plugin } of EVERY_ACTION)
+      for (const action of ["", "own", "READ", "transfer", "toString", "__proto__"])
+        for (const asker of ["owner", "member", "visitor"] as const) {
+          const asked = principal(asker, owner);
+          const decision = await on.authorizer.may(asked, action as never, resource(owner, { kind, plugin } as never));
+          if (decision !== "deny") allowed.push({ asker, kind, action, decision });
+        }
+    expect(allowed).toEqual([]);
+  });
+
+  test("another action's name is no action of this resource", async () => {
+    const owner = newMember();
+    await on.record(owner, "signed in");
+    const may = (kind: "account" | "profile", action: string) =>
+      on.authorizer.may(principal("owner", owner), action as never, { kind, id: owner });
+    expect(await may("account", "update")).toBe("deny");
+    expect(await may("profile", "export")).toBe("deny");
+  });
+
+  test("another way to write a member's DID is not that member", async () => {
+    const owner = parseDid("did:web:alice.example.com") as Did;
+    await on.record(owner, "signed in");
+    await on.record(owner, { plugin: "one", may: { enabled: true, operations: GRANTS } });
+    const may = (asker: Did, of: Did) =>
+      Promise.all(
+        EVERY_ACTION.map((asked) => on.authorizer.may(principalOf({ did: asker }), asked.action, resource(of, asked))),
+      );
+    expect(new Set(await may(owner, owner))).toEqual(new Set(["allow"]));
+    for (const other of [
+      "did:web:alice%2Eexample.com",
+      "did:web:alice.example.com%3A",
+      "did:web:alice.example.com:",
+      "did:web:alice.example.com.",
+      "did:web:Alice.example.com",
+      "DID:web:alice.example.com",
+      " did:web:alice.example.com",
+    ]) {
+      // No request gets this far with one. The decision does not lean on that.
+      expect(parseDid(other)).toBeNull();
+      expect(new Set(await may(other as Did, owner)), other).toEqual(new Set(["deny"]));
+      expect(new Set(await may(owner, other as Did)), other).toEqual(new Set(["deny"]));
+      expect(new Set(await may(other as Did, other as Did)), other).toEqual(new Set(["deny"]));
+    }
+  });
 
   test("with nothing to decide from, no action is allowed or denied to anyone", async () => {
     const owner = newMember();
@@ -238,6 +289,20 @@ describe("reading a page whose own record says public", () => {
     for (const owner of [find(nothing), find({ ...nothing, account: true, level: "public" })])
       expect(await decided.mayRead(visitor, owner, "public")).toBe("unavailable");
     expect(await decided.openToVisitors(owners.map(([owner]) => owner))).toEqual(new Set());
+  });
+
+  test("a standing this version does not know opens nothing", async () => {
+    const [owner, member] = [find(nothing), find({ ...nothing, account: true, level: "public" })];
+    const decided = createPublicPages({
+      authorizer: { may: () => Promise.resolve("allow") },
+      standings: async (asked) => new Map(asked.map((did) => [did, "suspended" as never])),
+    });
+    for (const did of [owner, member]) {
+      expect(await decided.mayOpen(did)).toBe("unavailable");
+      expect(await decided.mayRead(visitor, did, "public")).toBe("unavailable");
+      expect(await decided.mayRead(visitor, did, "signed-in")).toBe("unavailable");
+    }
+    expect(await decided.openToVisitors([owner, member])).toEqual(new Set());
   });
 
   test("when no decision can be had a member's page is not shown, nor listed", async () => {

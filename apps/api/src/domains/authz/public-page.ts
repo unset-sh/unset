@@ -35,8 +35,16 @@ export function createPublicPages({
   readonly standings: (owners: readonly Did[]) => Promise<ReadonlyMap<Did, Standing>>;
 }): PublicPages {
   const notClosed = (standing: Standing | undefined): Decision => {
-    if (standing === undefined) return "unavailable";
-    return standing === "closed" ? "deny" : "allow";
+    switch (standing) {
+      case "member":
+      case "outsider":
+        return "allow";
+      case "closed":
+        return "deny";
+      // Not read, or a word this version does not know.
+      default:
+        return "unavailable";
+    }
   };
   const decide = async (
     principal: Principal,

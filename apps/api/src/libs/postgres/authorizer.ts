@@ -11,6 +11,7 @@ import type {
   ProfileVisibility,
   ReadAt,
   Resource,
+  Resources,
 } from "../../domains/authz/index.ts";
 import type { Standing } from "../../domains/authz/public-page.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
@@ -89,6 +90,20 @@ function partsOf({ kind, id }: Resource): { owner: string | null; plugin: string
   return { owner: parseDid(id.slice(0, Math.max(slash, 0))), plugin: id.slice(slash + 1) };
 }
 
+/** The actions an owner has on their account and their profile. An action that is not named here is nobody's. */
+const OWNER_ACTIONS: {
+  readonly [K in "account" | "profile"]: Readonly<Record<Resources[K]["actions"], true>>;
+} = {
+  account: {
+    manage_security: true,
+    read_notifications: true,
+    manage_notifications: true,
+    delete: true,
+    export: true,
+  },
+  profile: { read: true, read_signed_in: true, update: true },
+};
+
 /**
  * The rules, in order: a page or account nobody owns is closed to all, one being erased to everyone but its owner, their
  * plugins included, then the owner's own, then the page's level.
@@ -105,11 +120,11 @@ function allowed(
   if (facts.erasing && (!isOwner || kind === "installation")) return false;
   switch (kind) {
     case "account":
-      return isOwner;
+      return isOwner && Object.hasOwn(OWNER_ACTIONS.account, action);
     case "installation":
       return isOwner && facts.granted;
     case "profile": {
-      if (isOwner) return true;
+      if (isOwner) return Object.hasOwn(OWNER_ACTIONS.profile, action);
       const toMembers = principal.kind === "member" && (facts.level === "public" || facts.level === "signed-in");
       if (action === "read") return facts.level === "public" || toMembers;
       return action === "read_signed_in" && toMembers;

@@ -2032,6 +2032,27 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
+  test("a member owns their profile and account before their session exists", async () => {
+    // Postgres itself refuses a session for anyone app.member, which every decision asks, does not have yet.
+    await admin(`
+      CREATE FUNCTION public.owner_first() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+        IF NOT EXISTS (SELECT 1 FROM app.member WHERE did = NEW.did) THEN RAISE EXCEPTION 'no owner yet'; END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER owner_first BEFORE INSERT ON auth.session FOR EACH ROW EXECUTE FUNCTION public.owner_first()`);
+    try {
+      const token = await signIn("did:plc:dddddddddddddddddddddddd" as Did);
+      expect(await whoami(token)).toBe("did:plc:dddddddddddddddddddddddd");
+      // The check itself holds: a session for somebody with no account is refused.
+      const early = admin(`
+        INSERT INTO auth.session ("expiresAt", token, "updatedAt", "userId", did)
+          SELECT now() + interval '1 day', 'early', now(), id, 'did:plc:hhhhhhhhhhhhhhhhhhhhhhhh' FROM auth."user"`);
+      await expect(early).rejects.toThrow("no owner yet");
+    } finally {
+      await admin("DROP TRIGGER owner_first ON auth.session; DROP FUNCTION public.owner_first()");
+    }
+  });
+
   test("a sign-in whose return cannot be recorded makes no session, and its grant ends", async () => {
     const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
     const before = await admin("SELECT count(*) FROM auth.session");
