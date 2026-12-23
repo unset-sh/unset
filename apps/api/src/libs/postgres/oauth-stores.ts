@@ -8,7 +8,7 @@ import type { Did } from "../../shared/identity/index.ts";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
 import { SealError, type Sealer } from "@unset-sh/seal";
-import { compile, createDb, type Db, oauthSession, oauthState } from "@unset-sh/db";
+import { compile, createDb, type Db, oauthSession, oauthState, replacedGrant } from "@unset-sh/db";
 import type { Pool } from "./pool.ts";
 import { StoreError } from "../../shared/store-error.ts";
 import { untilAbort } from "./until-abort.ts";
@@ -155,10 +155,11 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   /** The version in the row, unopened. */
   current(did: string): Promise<string | undefined>;
   /**
-   * Stores a sign-in's `value`: in place of the version in `known`, or in a new row when `known` is empty. When the
-   * row holds something else, or what was known is gone (a sign-out, a deleted account), `store.superseded`.
+   * Stores a sign-in's `value`: in place of `old`, as it was read, or in a new row without one. `old` goes to
+   * `app.replaced_grant` in the same statement, where it waits to be ended. When the row holds something else, or
+   * `old` is gone (a sign-out, a deleted account), `store.superseded`.
    */
-  setOver(did: string, known: readonly string[], value: V): Promise<void>;
+  setOver(did: string, old: V | undefined, value: V): Promise<void>;
   /**
    * Stores `value` in the row while it holds a version in `known`, trying again when Postgres fails, until `until` on
    * `performance.now()`'s clock or for one try's time.
@@ -189,6 +190,33 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
     const sealed = options.sealer.sealJson(value, context(did));
     sealedAs.set(value, sealed);
     return { did, sealed, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` };
+  };
+  const replaceRow = (row: { did: string; sealed: string; clientKid: string }, old: V) => {
+    const id = crypto.randomUUID();
+    const kept = options.sealer.sealJson(old, sealedContext("app.replaced_grant.sealed", id));
+    const replaced = db.$with("replaced").as(
+      db
+        .update(oauthSession)
+        .set({ sealed: row.sealed, clientKid: row.clientKid, updatedAt: sql`now()` })
+        .where(and(eq(oauthSession.did, row.did), eq(oauthSession.sealed, sealedAs.get(old) ?? "")))
+        .returning({ did: oauthSession.did }),
+    );
+    return compile<{ count: number }>(
+      pool,
+      db
+        .with(replaced)
+        .insert(replacedGrant)
+        .select(
+          db
+            .select({
+              id: sql<string>`${id}::uuid`.as("id"),
+              did: replaced.did,
+              sealed: sql<string>`${kept}::types.sealed`.as("sealed"),
+              replacedAt: sql<Date>`now()`.as("replaced_at"),
+            })
+            .from(replaced),
+        ),
+    );
   };
   const written = {
     sealed: sql`excluded.sealed`,
@@ -228,17 +256,15 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       );
       return rows[0]?.sealed;
     },
-    async setOver(did, known, value) {
+    async setOver(did, old, value) {
       const { sealed, clientKid, updatedAt } = rowOf(did, value);
-      const stored = await compile<{ count: number }>(
-        pool,
-        known.length === 0
-          ? db.insert(oauthSession).values({ did, sealed, clientKid, updatedAt }).onConflictDoNothing()
-          : db
-              .update(oauthSession)
-              .set({ sealed, clientKid, updatedAt })
-              .where(and(eq(oauthSession.did, did), inArray(oauthSession.sealed, [...known]))),
-      );
+      const stored =
+        old === undefined
+          ? await compile<{ count: number }>(
+              pool,
+              db.insert(oauthSession).values({ did, sealed, clientKid, updatedAt }).onConflictDoNothing(),
+            )
+          : await replaceRow({ did, sealed, clientKid }, old);
       if (stored.count === 0) throw new StoreError("store.superseded");
     },
     async renew(did, known, value, until = performance.now() + TRY_MS) {

@@ -1,6 +1,6 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
 // with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
-// the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, old leases and what plugins left
+// the terms, grants a newer sign-in replaced, and agents' expired tokens, each on a timer here; and expired OAuth state, old leases and what plugins left
 // of erased members, each a BullMQ job. Reads enforce each expiry without them.
 import {
   createAgentTokenSweep,
@@ -79,6 +79,12 @@ export function wireHousekeeping(
       log,
       events: { done: "account.signup_abandoned", failed: "account.signup_sweep_failed" },
       timeoutMs: 60_000,
+    }),
+    startCleanup({
+      sweep: (options) => grant.endReplaced(options?.signal ?? AbortSignal.timeout(30_000)),
+      log,
+      events: { done: "oauth.replaced_sweep_done", failed: "oauth.replaced_sweep_failed" },
+      timeoutMs: 30_000,
     }),
     startCleanup({
       sweep: createAgentTokenSweep(authDatabase),

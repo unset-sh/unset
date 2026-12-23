@@ -335,15 +335,33 @@ the stored set is touched:
 4. The account is the one the handle named, else `account_mismatch`.
 5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
    `scope_missing`. A server that answers 501: `spaces_unsupported`. Any other answer is no answer: `pds_unreachable`.
-6. Store the new set over the old one in one write (`replace`), then end the old one at its server.
+6. Take the account's turn and read the stored set. If that fails, whatever the reason, the sign-in fails: a set that
+   cannot be read now, or not with the keys at hand, may be what other browsers use. So with a key missing or wrong, a
+   member who has a grant cannot sign in until the key is back.
+7. Make the browser's session (`admit`).
+8. Store the new set over the old one in one statement, which also puts the old one in `app.replaced_grant`.
+9. Let go of the turn, end the old set at its server and delete its row there.
 
-A refusal, or a write that is known not to have landed, ends the new set alone. When it cannot be known whether the write
-landed, neither is ended. A process that dies in between leaves the old set stored and working.
+A refusal or failure before step 8 removes the session and ends the new set alone. After it, only the old set is left to
+end. What a process that dies leaves behind:
+
+| It dies                    | The member's other browsers | What is left over                                                                       |
+| -------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
+| before step 7              | work on the old set         | the new set at the server, whose tokens nobody has                                      |
+| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got; it lists as a sign-in for a week    |
+| between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
+
+A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
+`app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,
+and after seven days deletes the row anyway. The last sign-out and an erasure take waiting rows with them.
+
+An account without a stored set has the last steps the other way round, because a session needs one (migration 0006): the
+set is stored first, and dropped again when the session fails.
 
 Without a lock, a last browser signing out at that moment could count no sessions and then revoke the set the new sign-in
 had just stored.
 
-So a sign-in (`during`, from `replace` on) and a last-browser sign-out (`exclusive`) each hold the account's turn until the
+So a sign-in (`during`, from step 6 on) and a last-browser sign-out (`exclusive`) each hold the account's turn until the
 scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
 whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
 keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope

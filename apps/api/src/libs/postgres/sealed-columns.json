@@ -8,6 +8,9 @@
   "app.oauth_state.sealed": {
     "rowKey": "key"
   },
+  "app.replaced_grant.sealed": {
+    "rowKey": "id"
+  },
   "door.browser.lock_key": {
     "rowKey": "id"
   },

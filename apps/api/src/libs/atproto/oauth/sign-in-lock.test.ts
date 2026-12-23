@@ -28,10 +28,9 @@ function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
     versionOf: (value: string) => value,
     keyOf: (value: string) => value,
     current: async (did: string) => rows.get(did),
-    setOver: async (did: string, known: readonly string[], value: string) => {
+    setOver: async (did: string, old: string | undefined, value: string) => {
       if (options.failSet) throw new Error("write timed out");
-      const stored = rows.get(did);
-      if (stored !== undefined && !known.includes(stored)) throw new Error("superseded");
+      if (rows.get(did) !== old) throw new Error("superseded");
       log.push(`set ${value}`);
       rows.set(did, value);
     },
@@ -60,10 +59,17 @@ function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
     );
     return run;
   };
+  const signInLock = createSignInLock({
+    store,
+    lock,
+    ...(options.turn === undefined ? {} : { turn: options.turn }),
+  });
   return {
     rows,
     log,
-    ...createSignInLock({ store, lock, ...(options.turn === undefined ? {} : { turn: options.turn }) }),
+    ...signInLock,
+    /** What a sign-in does with its new set. */
+    put: async (did: string, value: string) => signInLock.replace(did, await signInLock.stored(did), value),
   };
 }
 
@@ -76,18 +82,18 @@ describe("signInLock", () => {
     expect(rows.has(DID)).toBe(false);
   });
 
-  test("a_sign_in_replaces_the_old_set_in_one_write_and_hands_it_back", async () => {
-    const { log, rows, during, replace } = world();
-    expect(await during(() => replace(DID, "new"))).toEqual({ stored: true, old: "old" });
+  test("a_sign_in_replaces_the_old_set_in_one_write", async () => {
+    const { log, rows, during, put } = world();
+    expect(await during(() => put(DID, "new"))).toBe(true);
     expect(rows.get(DID)).toBe("new");
     expect(log).toEqual(["lock", "get", "set new", "unlock"]);
   });
 
   test("lock_calls_inside_a_scope_reuse_the_held_lock", async () => {
     // A second lock from the same bounded pool inside the scope could wait on itself.
-    const { log, tokenSets, requestLock, during, replace } = world();
+    const { log, tokenSets, requestLock, during, put } = world();
     await during(async () => {
-      await replace(DID, "new");
+      await put(DID, "new");
       await requestLock(NAME, () => tokenSets.get(DID));
     });
     expect(log).toEqual(["lock", "get", "set new", "get", "unlock"]);
@@ -95,9 +101,9 @@ describe("signInLock", () => {
 
   test("a_sign_in_that_fails_after_storing_leaves_what_it_stored", async () => {
     // Other browsers may be signed in on it; whether it is the last one's is the caller's to find out.
-    const { rows, during, replace } = world();
+    const { rows, during, put } = world();
     const failing = during(async () => {
-      await replace(DID, "new");
+      await put(DID, "new");
       throw new Error("failed after storing");
     });
     await expect(failing).rejects.toThrow("failed after storing");
@@ -105,23 +111,35 @@ describe("signInLock", () => {
   });
 
   test("a_failed_write_leaves_the_old_set", async () => {
-    const { log, rows, during, replace } = world({ failSet: true });
-    expect(await during(() => replace(DID, "new"))).toEqual({ stored: false });
+    const { log, rows, during, put } = world({ failSet: true });
+    expect(await during(() => put(DID, "new"))).toBe(false);
     expect(rows.get(DID)).toBe("old");
     expect(log).toEqual(["lock", "get", "unlock"]);
   });
 
+  test("what_a_sign_in_stored_is_dropped_again_and_a_newer_set_is_not", async () => {
+    const { rows, during, put, drop } = world();
+    await during(async () => {
+      await put(DID, "new");
+      await drop(DID);
+      expect(rows.has(DID)).toBe(false);
+      rows.set(DID, "newer");
+      await drop(DID);
+    });
+    expect(rows.get(DID)).toBe("newer");
+  });
+
   test("a_set_is_replaced_only_inside_a_sign_in", async () => {
-    const { rows, replace } = world();
-    await expect(replace(DID, "new")).rejects.toThrow(/outside a sign-in/);
+    const { rows, put } = world();
+    await expect(put(DID, "new")).rejects.toThrow(/outside a sign-in/);
     expect(rows.get(DID)).toBe("old");
   });
 
   test("a_sign_out_waits_for_the_sign_in_to_finish", async () => {
-    const { log, during, replace, exclusive } = world();
+    const { log, during, put, exclusive } = world();
     let finish = (): void => undefined;
     const signIn = during(async () => {
-      await replace(DID, "new");
+      await put(DID, "new");
       await new Promise<void>((resolve) => {
         finish = resolve;
       });
@@ -163,10 +181,10 @@ describe("signInLock", () => {
       used.push(name);
       return await fn(async () => true);
     };
-    const { log, tokenSets, requestLock, during, replace, exclusive } = world({ turn });
+    const { log, tokenSets, requestLock, during, put, exclusive } = world({ turn });
     await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
     expect(used).toEqual([NAME]);
-    await during(() => replace(DID, "new"));
+    await during(() => put(DID, "new"));
     expect(used).toEqual([NAME, NAME]);
     expect(log).not.toContain("lock");
     await requestLock(NAME, () => tokenSets.get(DID));
@@ -234,11 +252,11 @@ describe("signInLock", () => {
   });
 
   test("one_scope_holds_one_account", async () => {
-    const { during, replace } = world();
+    const { during, put } = world();
     await expect(
       during(async () => {
-        await replace(DID, "new");
-        await replace(`did:plc:${"b".repeat(24)}`, "other");
+        await put(DID, "new");
+        await put(`did:plc:${"b".repeat(24)}`, "other");
       }),
     ).rejects.toThrow(/one account/);
   });

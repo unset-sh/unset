@@ -9,7 +9,7 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
-import { memberGrants, silent } from "./test-member-grants.ts";
+import { memberGrants, sealer, sealerWith, silent } from "./test-member-grants.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const OTHER_NONCE = `${"B".repeat(42)}Q`;
@@ -48,7 +48,7 @@ const sessions = async (of: Did = did) =>
 type Write = (send: () => Promise<unknown>) => Promise<unknown>;
 
 /** One API process. */
-async function replica(write: Write = (send) => send()) {
+async function replica(write: Write = (send) => send(), read: Write = (send) => send(), seal = sealer) {
   const [pool, lockPool, signInLockPool] = [
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
@@ -57,12 +57,14 @@ async function replica(write: Write = (send) => send()) {
   open.push(pool, lockPool, signInLockPool);
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
     unsafe: (text: string, params: unknown[]) =>
-      /^\s*(insert|update).*oauth_session/is.test(text)
+      /^\s*(insert|update|with).*oauth_session/is.test(text)
         ? write(async () => pool.unsafe(text, params))
-        : pool.unsafe(text, params),
+        : /^\s*select.*oauth_session/is.test(text)
+          ? read(async () => pool.unsafe(text, params))
+          : pool.unsafe(text, params),
     options: pool.options,
   }) as unknown as Pool;
-  const grants = await memberGrants({ pool: watched, lockPool, signInLockPool }, server);
+  const grants = await memberGrants({ pool: watched, lockPool, signInLockPool }, server, undefined, seal);
   const grant = createGrant({ ...grants.signInParts, resolveHandle: identity.resolve, log: silent });
   /** The browser holding `nonce` asks for `account`: the answer its server will send it back with. */
   async function start(nonce = NONCE, account: Did = did): Promise<URLSearchParams> {
@@ -73,14 +75,23 @@ async function replica(write: Write = (send) => send()) {
   return {
     start,
     /** The callback, up to the browser's session row, as the sign-in route runs one. */
-    finish: (answer: URLSearchParams, browser: string, nonce = NONCE) =>
-      grant.signingIn(async () => {
-        const finished = await grant.finish(answer, nonce);
-        if (!finished.ok) return finished.reason;
-        await sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-          SELECT now() + interval '7 days', '${browser}', now(), id, '${finished.did}' FROM auth."user"`);
-        return "signed in" as const;
-      }),
+    finish: (answer: URLSearchParams, browser: string, nonce = NONCE, addSession: Write = (send) => send()) =>
+      grant
+        .finish(answer, nonce, async (of) => {
+          await addSession(() =>
+            sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+              SELECT now() + interval '7 days', '${browser}', now(), id, '${of}' FROM auth."user"`),
+          );
+          const undo = () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`);
+          return { result: "signed in" as const, undo: async () => void (await undo()) };
+        })
+        .then((finished) => (finished.ok ? finished.result : finished.reason)),
+    end: () => grant.end(did, AbortSignal.timeout(5_000)),
+    /** The hourly cleanup, as if `minutes` had passed. */
+    async cleanUp(minutes = 2) {
+      await sql(`UPDATE app.replaced_grant SET replaced_at = replaced_at - interval '${minutes} minutes'`);
+      return grant.endReplaced(AbortSignal.timeout(5_000));
+    },
     /** Whether the member can still use their PDS through unset. */
     works: async (of: Did = did) =>
       (await grants.pdsCall(null, of, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true })).kind,
@@ -219,10 +230,177 @@ describe("a sign-in that is not stored leaves the old one working", () => {
     await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()`);
     await sql(END_LEASES);
     expect(await api.works()).toBe("ok");
-    expect(await sessions()).toEqual(["first"]);
+    // The one it had just made, whose token reached nobody.
+    expect(await sessions()).toEqual(["first", "second"]);
     expect(await api.finish(await api.start(), "third")).toBe("signed in");
     expect(await api.works()).toBe("ok");
-    expect(await sessions()).toEqual(["first", "third"]);
+    expect(await sessions()).toEqual(["first", "second", "third"]);
+  });
+});
+
+/** Stops a process at a write: `reached` once it is about to send it (`before`) or has it done (`after`), for good. */
+function dies(at: "before" | "after") {
+  const reached = Promise.withResolvers<void>();
+  const write: Write = async (send) => {
+    if (at === "after") await send();
+    reached.resolve();
+    return new Promise(() => {});
+  };
+  return { write, reached: reached.promise };
+}
+/** The process that stopped is gone: its connections go, and its leases run out. */
+const gone = async () => {
+  await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()`);
+  await sql(END_LEASES);
+};
+
+describe("a sign-in that gives no session leaves the old one working", () => {
+  test("the session is not stored", async () => {
+    const api = await signedIn();
+    const refused = api.finish(await api.start(), "second", NONCE, () => Promise.reject(new Error("no session")));
+    expect(await refused.catch(() => "failed")).toBe("failed");
+    expect(await api.works()).toBe("ok");
+    expect(await sessions()).toEqual(["first"]);
+    expect(live(2)).toEqual(["1"]);
+  });
+
+  test.each(["before", "after"] as const)("the process is gone %s its session is stored", async (at) => {
+    const api = await signedIn();
+    const [dead, death] = [await replica(), dies(at)];
+    void dead.finish(await dead.start(), "second", NONCE, death.write).catch(() => undefined);
+    await death.reached;
+    await gone();
+    expect(await api.works()).toBe("ok");
+    expect(live(1)).toEqual(["1"]);
+    expect(await api.finish(await api.start(), "third")).toBe("signed in");
+    expect(await api.works()).toBe("ok");
+  });
+
+  test("the old one cannot be read for a moment: it is not overwritten", async () => {
+    const api = await signedIn();
+    let down = true;
+    const failing = await replica(undefined, (send) =>
+      down ? Promise.reject(new Error("connection closed")) : send(),
+    );
+    expect(await failing.finish(await failing.start(), "second")).toBe("failed");
+    down = false;
+    expect(await api.works()).toBe("ok");
+    expect(await sessions()).toEqual(["first"]);
+    expect(live(2)).toEqual(["1"]);
+  });
+
+  test.each([
+    ["a missing key", "k2", 8],
+    ["a wrong key", "k1", 8],
+  ])("the old one does not open, with %s: it is not overwritten", async (_name, kid, fill) => {
+    const api = await signedIn();
+    const other = await replica(undefined, undefined, sealerWith(kid, fill));
+    expect(await other.finish(await other.start(), "second")).toBe("failed");
+    expect(await api.works()).toBe("ok");
+    expect(await sessions()).toEqual(["first"]);
+    expect(live(2)).toEqual(["1"]);
+  });
+});
+
+describe("the old grant is ended last", () => {
+  const waiting = async () => Number(await sql("SELECT count(*) FROM app.replaced_grant"));
+
+  test.each(["before", "after"] as const)("the process is gone %s it replaces the old one", async (at) => {
+    const api = await signedIn();
+    const death = dies(at);
+    const dead = await replica(death.write);
+    void dead.finish(await dead.start(), "second").catch(() => undefined);
+    await death.reached;
+    await gone();
+    expect(await api.works()).toBe("ok");
+    expect(live(1)).toEqual(["1"]);
+    expect(await waiting()).toBe(at === "after" ? 1 : 0);
+    // Not before a sign-in still at work has had the time to do it itself.
+    expect(await api.cleanUp(0)).toBe(0);
+    expect(await api.cleanUp()).toBe(at === "after" ? 1 : 0);
+    expect(live(1)).toEqual(at === "after" ? [] : ["1"]);
+    expect(await waiting()).toBe(0);
+    expect(await api.works()).toBe("ok");
+  });
+
+  test("the answer to the write is lost and nothing says whether it landed: neither is ended, and no session is given", async () => {
+    const api = await signedIn();
+    let down = false;
+    const blind = await replica(
+      async (send) => {
+        await send();
+        down = true;
+        throw new Error("connection closed");
+      },
+      (send) => (down ? Promise.reject(new Error("connection closed")) : send()),
+    );
+    expect(await blind.finish(await blind.start(), "second")).toBe("failed");
+    expect(live(2)).toEqual(["1", "2"]);
+    expect(await sessions()).toEqual(["first"]);
+    expect(await api.works()).toBe("ok");
+    expect(await api.cleanUp()).toBe(1);
+    expect(live(2)).toEqual(["2"]);
+    expect(await api.works()).toBe("ok");
+  });
+
+  test("the lock is lost before the write, and another sign-in came first: that one stays", async () => {
+    const [slow, quick] = [await signedIn(), await replica()];
+    const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const late = slow.finish(await slow.start(), "slow", NONCE, async (send) => {
+      await send();
+      reached.resolve();
+      await go.promise;
+    });
+    await reached.promise;
+    await gone();
+    expect(await quick.finish(await quick.start(OTHER_NONCE), "quick", OTHER_NONCE)).toBe("signed in");
+    go.resolve();
+    expect(await late).toBe("failed");
+    expect(await sessions()).toEqual(["first", "quick"]);
+    expect(live(3)).toEqual(["3"]);
+    expect(await quick.works()).toBe("ok");
+  });
+
+  test("a server that does not end it is asked again, for a week", async () => {
+    const api = await signedIn();
+    server.refuseRevoke = true;
+    expect(await api.finish(await api.start(), "second")).toBe("signed in");
+    expect(await waiting()).toBe(1);
+    expect(await api.cleanUp()).toBe(0);
+    expect(await waiting()).toBe(1);
+    server.refuseRevoke = false;
+    server.revoked.length = 0;
+    expect(await api.cleanUp()).toBe(1);
+    expect(live(2)).toEqual(["2"]);
+
+    server.refuseRevoke = true;
+    expect(await api.finish(await api.start(), "third")).toBe("signed in");
+    expect(await api.cleanUp(8 * 24 * 60)).toBe(1);
+    expect(await waiting()).toBe(0);
+    expect(await api.works()).toBe("ok");
+  });
+
+  test("the last sign-out and an erasure take what is waiting with them, also when the server is away", async () => {
+    const api = await signedIn();
+    server.refuseRevoke = true;
+    expect(await api.finish(await api.start(), "second")).toBe("signed in");
+    expect(await waiting()).toBe(1);
+    await api.end();
+    expect(await waiting()).toBe(0);
+    expect(await sessions()).toEqual([]);
+  });
+});
+
+describe("a first sign-in that fails leaves nothing", () => {
+  test("the session is not stored", async () => {
+    const api = await replica();
+    expect(await api.finish(await api.start(), "first", NONCE, () => Promise.reject(new Error("no session")))).toBe(
+      "failed",
+    );
+    expect(await api.works()).toBe("auth_dead");
+    expect(live(1)).toEqual([]);
+    expect(await api.finish(await api.start(), "second")).toBe("signed in");
+    expect(await api.works()).toBe("ok");
   });
 });
 

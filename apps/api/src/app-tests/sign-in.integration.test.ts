@@ -28,6 +28,7 @@ import { LockNamespace } from "../libs/postgres/lock.ts";
 import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createSealer, parseKeyring } from "@unset-sh/seal";
@@ -56,6 +57,7 @@ const DID_D = "did:plc:dddddddddddddddddddddddd" as Did;
 const HANDLE_A = "alice.example.com";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
+const sealer = createSealer(keyring);
 
 let postgres: TestPostgres;
 let database: string;
@@ -159,6 +161,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
       return newGrantOf(did);
     },
     endSaved: async () => {},
+    replaced: createReplacedGrantStore({ pool: backend, sealer, log }),
     askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
@@ -188,7 +191,7 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;
-  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
+  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer, log });
   const lockPool = await postgres.connectAs(database, "backend");
   const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
@@ -2111,7 +2114,7 @@ describe("sign-in and session", () => {
   test("a sign-in whose return cannot be recorded makes no session, and its grant ends", async () => {
     const fresh = "did:plc:cccccccccccccccccccccccc" as Did;
     const before = await admin("SELECT count(*) FROM auth.session");
-    ended.length = 0;
+    refusedGrants.length = 0;
     returnDown = true;
     try {
       const response = await call("POST", "/auth/sign-in/atproto/callback", {
@@ -2121,7 +2124,7 @@ describe("sign-in and session", () => {
       expect(((await response.json()) as { code: string }).code).toBe("failed");
       expect(await admin("SELECT count(*) FROM auth.session")).toBe(before);
       expect(await oauthSessionExists(backend, fresh)).toBe(false);
-      expect(ended).toEqual([fresh]);
+      expect(refusedGrants).toEqual([fresh]);
     } finally {
       returnDown = false;
     }

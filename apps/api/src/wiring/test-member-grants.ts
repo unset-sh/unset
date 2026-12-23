@@ -12,19 +12,26 @@ import { type Did, IdentityError } from "../shared/identity/index.ts";
 import { createMemberGrants, type GrantPools } from "./atproto-runtime.ts";
 
 export const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
-const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
-if (keyring === undefined) throw new Error("test keyring did not parse");
-export const sealer = createSealer(keyring);
+/** A sealer with one key, `kid`, whose bytes are all `fill`. */
+export function sealerWith(kid: string, fill: number) {
+  const keyring = parseKeyring(
+    JSON.stringify({ active: kid, keys: { [kid]: Buffer.alloc(32, fill).toString("base64") } }),
+  );
+  if (keyring === undefined) throw new Error("test keyring did not parse");
+  return createSealer(keyring);
+}
+export const sealer = sealerWith("k1", 7);
 
 /** One API process's grants, with the wiring that ships, on these pools and this server. */
 export const memberGrants = (
   pools: GrantPools,
   server: Pick<ReturnType<typeof standInServer>, "answer">,
   identity: Pick<Identity, "oauth" | "knownPds"> = homeIdentity,
+  seal = sealer,
 ) =>
   createMemberGrants({
     ...pools,
-    sealer,
+    sealer: seal,
     log: silent,
     redirectUri: "https://unset.example/auth/callback",
     signingKeyset,
@@ -50,14 +57,15 @@ export async function signInOver(
   did: Did,
   agree: (url: URL) => Promise<URLSearchParams>,
   addBrowser: () => Promise<unknown>,
+  removeBrowser: () => Promise<unknown> = async () => {},
 ): Promise<void> {
   const grant = grantOver(grants);
   const started = await grant.start(did, NONCE, AbortSignal.timeout(10_000));
   if (!started.ok) throw new Error(started.reason);
   const answer = await agree(new URL(started.url));
-  await grant.signingIn(async () => {
-    const finished = await grant.finish(answer, NONCE);
-    if (!finished.ok) throw new Error(finished.reason);
+  const finished = await grant.finish(answer, NONCE, async () => {
     await addBrowser();
+    return { result: true, undo: async () => void (await removeBrowser()) };
   });
+  if (!finished.ok) throw new Error(finished.reason);
 }

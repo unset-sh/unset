@@ -20,10 +20,12 @@ const held: string[] = [];
 const stored: string[] = [];
 const scopes: SignInScopes = {
   during: (fn) => fn(),
+  stored: async () => undefined,
   replace: async (did) => {
     stored.push(did);
-    return { stored: true, old: undefined };
+    return true;
   },
+  drop: async () => undefined,
   exclusive: (did, fn) => {
     held.push(did);
     return fn(new AbortController().signal);
@@ -36,7 +38,12 @@ const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, 
 /** The handle resolves to DID. */
 const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
 const nothing = () => Promise.reject(new Error("not asked in this test"));
+/** No grant is waiting to be ended: sign-in-replacement.integration.test.ts has those that are. */
+const replaced = { of: async () => [], due: async () => [], ended: nothing, giveUp: async () => 0 };
+/** The session of a browser let in, named by its account. */
+const admit = async (did: Did) => ({ result: did, undo: async () => undefined });
 const deps = {
+  replaced,
   dropTokenSet: async () => undefined,
   pending: nothing,
   exchange: nothing,
@@ -87,7 +94,7 @@ describe("grant", () => {
 
   test("finish_stores_an_accepted_grant_and_returns_its_did", async () => {
     const { grant, seen } = callback(sealed(NONCE));
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({ ok: true, result: DID });
     expect(stored).toEqual([DID]);
     expect(seen.ended).toBe(0);
   });
@@ -99,7 +106,7 @@ describe("grant", () => {
       ["unavailable", "pds_unreachable"],
     ] as const) {
       const { grant, seen } = callback(sealed(NONCE), answer);
-      expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason });
+      expect(await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({ ok: false, reason });
       expect(stored).toEqual([]);
       expect(seen.ended).toBe(1);
     }
@@ -118,7 +125,7 @@ describe("grant", () => {
       [sealed(NONCE), `${NONCE}A`],
     ] as const) {
       const { grant, seen } = callback(appState);
-      expect(await grant.finish(new URLSearchParams("code=c"), nonce)).toEqual({
+      expect(await grant.finish(new URLSearchParams("code=c"), nonce, admit)).toEqual({
         ok: false,
         reason: "state_mismatch",
       });
@@ -128,14 +135,17 @@ describe("grant", () => {
 
   test("finish_without_a_sign_in_under_way_is_expired", async () => {
     const { grant, seen } = callback(undefined);
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason: "expired" });
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({ ok: false, reason: "expired" });
     expect(seen.exchanged).toBe(0);
   });
 
   test("finish_refuses_another_account_than_the_handle_named", async () => {
     // The member typed a handle for OTHER_DID, then picked DID at the server's chooser.
     const { grant, seen } = callback(sealed(NONCE, OTHER_DID));
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: false, reason: "account_mismatch" });
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({
+      ok: false,
+      reason: "account_mismatch",
+    });
     expect(stored).toEqual([]);
     expect(seen.ended).toBe(1);
   });
@@ -205,8 +215,8 @@ describe("grant", () => {
 
   test("finish_takes_the_new_account_for_a_sign_up_but_only_from_its_browser", async () => {
     const { grant } = callback(JSON.stringify({ v: 1, nonce: NONCE, did: null }));
-    expect(await grant.finish(new URLSearchParams("code=c"), NONCE)).toEqual({ ok: true, did: DID });
-    expect(await grant.finish(new URLSearchParams("code=c"), OTHER_NONCE)).toEqual({
+    expect(await grant.finish(new URLSearchParams("code=c"), NONCE, admit)).toEqual({ ok: true, result: DID });
+    expect(await grant.finish(new URLSearchParams("code=c"), OTHER_NONCE, admit)).toEqual({
       ok: false,
       reason: "state_mismatch",
     });

@@ -66,6 +66,8 @@ const EVENTS = [
   "oauth.unseal_key_missing",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
+  "oauth.replaced_sweep_done",
+  "oauth.replaced_sweep_failed",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
   // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
   // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.

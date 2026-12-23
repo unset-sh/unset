@@ -10,7 +10,13 @@ import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
-import { BROWSER_NONCE, type FinishFailure, type Grant, type StartResult } from "../atproto/oauth/grant.ts";
+import {
+  type Admitted,
+  BROWSER_NONCE,
+  type FinishFailure,
+  type Grant,
+  type StartResult,
+} from "../atproto/oauth/grant.ts";
 
 export const PROVIDER_ID = "atproto";
 /** The longest callback query web relays. */
@@ -134,70 +140,47 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          const outcome = await grant.signingIn(
-            async (): Promise<CompleteResult | { ok: false; reason: "failed"; stray: Did }> => {
-              const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
-              if (!finished.ok) return finished;
-              const { did } = finished;
-              const key = { providerId: PROVIDER_ID, accountId: did };
-              let account = await adapter.findAccountByKey(key);
-              const signedUp = account === null;
-              if (account === null) {
-                try {
-                  const created = await adapter.createOAuthUser(
-                    { name: "", email: placeholderEmail(did), emailVerified: false },
-                    { providerId: PROVIDER_ID, accountId: did },
-                  );
-                  account = created.account;
-                } catch (cause) {
-                  // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
-                  account = await adapter.findAccountByKey(key);
-                  if (account === null) throw cause;
-                }
-              }
-              const { id: accountId, userId } = account;
-              // The account row makes the member the owner of their profile and account (libs/postgres/authorizer.ts).
-              // Before any session exists an erasure on record is forgotten, so people search lists them again and the
-              // retry leaves them, and the account's updatedAt marks the sign-in for the abandoned sign-up sweep,
-              // outliving the session. A failure gives no session, and the erasure stays.
+          /** The account and a session of `did`, and how to take the session back if its grant is not stored after all. */
+          const admit = async (did: Did): Promise<Admitted<CompleteResult & { ok: true }>> => {
+            const key = { providerId: PROVIDER_ID, accountId: did };
+            let account = await adapter.findAccountByKey(key);
+            const signedUp = account === null;
+            if (account === null) {
               try {
-                await adapter.updateAccount(accountId, { updatedAt: new Date() });
-                await returned(did, signedUp);
-              } catch {
-                // The grant is already stored. End it after this scope when no other session rides on it.
-                return { ok: false, reason: "failed", stray: did };
+                const created = await adapter.createOAuthUser(
+                  { name: "", email: placeholderEmail(did), emailVerified: false },
+                  { providerId: PROVIDER_ID, accountId: did },
+                );
+                account = created.account;
+              } catch (cause) {
+                // A second callback for the same new DID created it first; the unique key (migration 0006) refused ours.
+                account = await adapter.findAccountByKey(key);
+                if (account === null) throw cause;
               }
-              const session = await adapter.createSession(userId, false, {
-                did,
-                userAgent: ctx.body.device ?? "",
-                ipAddress: ctx.body.address ?? "",
-              });
-              return {
+            }
+            const { id: accountId, userId } = account;
+            // The account row makes the member the owner of their profile and account (libs/postgres/authorizer.ts).
+            // Before any session exists an erasure on record is forgotten, so people search lists them again and the
+            // retry leaves them, and the account's updatedAt marks the sign-in for the abandoned sign-up sweep,
+            // outliving the session. A failure gives no session, and the erasure stays.
+            await adapter.updateAccount(accountId, { updatedAt: new Date() });
+            await returned(did, signedUp);
+            const session = await adapter.createSession(userId, false, {
+              did,
+              userAgent: ctx.body.device ?? "",
+              ipAddress: ctx.body.address ?? "",
+            });
+            return {
+              result: {
                 ok: true,
                 sessionToken: await signedToken(session.token, ctx.context.secret),
                 expiresAt: session.expiresAt,
-              };
-            },
-          );
-          if (outcome.ok) return outcome;
-          // A grant that was stored for a sign-in that then failed ends only if no session of that account rides on it.
-          // Run after the sign-in's scope, which still held that account's lock.
-          if ("stray" in outcome) {
-            const stray = outcome.stray;
-            const remaining = async () => {
-              const owner = (await adapter.findAccountByKey({ providerId: PROVIDER_ID, accountId: stray }))?.userId;
-              if (owner === undefined) return 0;
-              return (await adapter.listSessions(owner, { onlyActiveSessions: true })).filter(
-                (s) => (s as { did?: unknown }).did === stray,
-              ).length;
+              },
+              undo: () => adapter.deleteSession(session.token),
             };
-            // A failure here leaves a grant with no session; the next sign-in for that account replaces it.
-            // ast-grep-ignore: no-silent-catch
-            await grant
-              .endIfLast(stray, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))
-              .catch(() => undefined);
-          }
-          return { ok: false, reason: outcome.reason };
+          };
+          const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce, admit);
+          return finished.ok ? finished.result : finished;
         },
       ),
 

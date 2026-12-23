@@ -47,6 +47,17 @@ export const oauthSession = app.table("oauth_session", {
 });
 
 /**
+ * A grant that a new sign-in took the place of, until it is ended at the member's server (apps/api replaced-grants.ts).
+ * It is written in the statement that replaces it, so a process that stops leaves a record of what is still to end.
+ */
+export const replacedGrant = app.table("replaced_grant", {
+  id: uuid().primaryKey(),
+  did: did().notNull(),
+  sealed: sealed().notNull(),
+  replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).notNull().defaultNow(),
+});
+
+/**
  * unset's OAuth grant on a community (an Atmosphere Group) through one member, the token set
  * @atproto/oauth-client keeps for it: the group host checks that member's roles at every use, so each member who
  * approved unset holds their own. `key` is `<group DID> <member DID>`, the row the seal is bound to.

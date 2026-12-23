@@ -23,6 +23,7 @@ import {
   grantsOlderThan,
   oauthSessionExists,
 } from "../libs/postgres/oauth-stores.ts";
+import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import { createSealer, type Sealer } from "@unset-sh/seal";
@@ -143,6 +144,7 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       pending: async (state: string) => (await stateStore.get(state))?.appState,
       exchange,
       endSaved,
+      replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log }),
       askForSpaces: askForPrivateSpace,
       dropTokenSet: (did: string) => signInLock.tokenSets.del(did),
       scopes: signInLock,

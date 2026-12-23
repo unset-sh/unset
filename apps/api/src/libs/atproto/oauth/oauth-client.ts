@@ -301,6 +301,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
     sessionStore: SavedStore<SavedSession>,
     requestLock: RuntimeLock,
     hooks: { readonly onSessionDeleted?: typeof onSessionDeleted } = { onSessionDeleted },
+    fetch: Fetch = options.fetch,
   ) =>
     new OAuthClient({
       responseMode: "query",
@@ -314,7 +315,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       runtimeImplementation: runtimeImplementation(requestLock),
       // The library's Fetch type is Bun's `typeof fetch`, which adds `preconnect`; it does nothing here, since it would
       // open a socket outside the guard. boundAtprotoFetch counts the response before the library parses it.
-      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(options.fetch)), {
+      fetch: Object.assign(writeCheckedFetch(boundAtprotoFetch(fetch)), {
         preconnect: () => undefined,
       }),
       identityResolver: options.identityResolver,
@@ -329,7 +330,7 @@ export async function createOAuthClient(options: OAuthClientOptions) {
   const clientFor = (sessionStore: SavedStore<SavedSession>) =>
     build(sessionStore, options.groupLock ?? options.requestLock);
   /** A client whose grant lives in `held`, in this process, and ends with it. */
-  const inMemory = (held: { now?: SavedSession | undefined; last?: SavedSession }) =>
+  const inMemory = (held: { now?: SavedSession | undefined; last?: SavedSession }, fetch?: Fetch) =>
     build(
       {
         get: () => Promise.resolve(held.now),
@@ -344,9 +345,23 @@ export async function createOAuthClient(options: OAuthClientOptions) {
       },
       async (_name, fn) => fn(),
       {},
+      fetch,
     );
-  /** Ends `saved` at its server. What is stored for the account stays. */
-  const endSaved = (did: string, saved: SavedSession): Promise<void> => inMemory({ now: saved }).revoke(did);
+  /**
+   * Ends `saved` at its server, or throws when the server did not say that it did: the library's `revoke` hides that
+   * (oauth-server-agent.js). What is stored for the account stays.
+   */
+  async function endSaved(did: string, saved: SavedSession): Promise<void> {
+    let ended = false;
+    const watched: Fetch = async (input, init) => {
+      const response = await options.fetch(input, init);
+      // The revocation is the one POST, sent again when the server wants another DPoP nonce.
+      if ((init?.method ?? (input instanceof Request ? input.method : "GET")) === "POST") ended = response.ok;
+      return response;
+    };
+    await inMemory({ now: saved }, watched).revoke(did);
+    if (!ended) throw new Error("the server did not end the grant");
+  }
   /**
    * Completes an authorization without storing what it brings. The library's own `callback` ends the account's previous
    * grant first and stores the new one before anyone could refuse it (@atproto/oauth-client 0.11.1 oauth-client.js), so

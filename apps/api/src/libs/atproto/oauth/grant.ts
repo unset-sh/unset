@@ -5,8 +5,8 @@ import { timingSafeEqual } from "node:crypto";
 import { type Did, identityErrorIn, parseDid, parseHandle } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import type { createOAuthClient, NewGrant, SavedSession } from "./oauth-client.ts";
+import type { ReplacedGrant, ReplacedGrantStore } from "../../postgres/replaced-grants.ts";
 import { withRevokeTimeout } from "./revoke-timeout.ts";
-import type { Replaced } from "./sign-in-lock.ts";
 import {
   type AuthorizeFailure,
   authorize,
@@ -64,8 +64,10 @@ export type StartResult =
 export type SpacesAnswer = "allowed" | "not_allowed" | "unsupported" | "unavailable";
 export type FinishFailure =
   CallbackFailure | "scope_missing" | "spaces_unsupported" | "state_mismatch" | "account_mismatch";
-export type FinishResult =
-  { readonly ok: true; readonly did: Did } | { readonly ok: false; readonly reason: FinishFailure };
+/** What a sign-in gave its browser, and how to take that back when the sign-in fails after all. */
+export type Admitted<T> = { readonly result: T; readonly undo: () => Promise<void> };
+export type FinishResult<T> =
+  { readonly ok: true; readonly result: T } | { readonly ok: false; readonly reason: FinishFailure };
 
 export type Grant = {
   /** The authorization server's URL for `handle`, where web sends the browser, bound to `nonce` (BROWSER_NONCE). */
@@ -73,18 +75,14 @@ export type Grant = {
   /** The sign-up server's account creation page (prompt=create), bound to `nonce`; `sign_up_closed` without one. */
   create(nonce: string, deadline: AbortSignal): Promise<StartResult>;
   /**
-   * The DID the server vouched for, with its token set stored, inside `signingIn`. Everything that can refuse comes
-   * before the account's stored grant is replaced, so a refusal ends the new grant alone: another browser than the one
-   * holding `nonce` (the sign-in stays open for that one), another account than the handle named, and a grant without
-   * private spaces.
+   * Completes a sign-in: checks the answer, lets `admit` make the browser's session for the DID the server vouched for,
+   * and stores the new grant. Everything that can refuse or fail comes before the account's stored grant is replaced, and
+   * that one is ended last, so a sign-in that fails leaves the member's other browsers as they were and ends the new
+   * grant alone. It is refused for another browser than the one holding `nonce` (the sign-in stays open for that one),
+   * another account than the handle named, and a grant without private spaces. It holds the account's lock from before
+   * `admit` until both are stored (sign-in-lock.ts `during`), so no sign-out can end the grant in between.
    */
-  finish(query: URLSearchParams, nonce: string): Promise<FinishResult>;
-  /**
-   * Runs a whole sign-in, from `finish` to its session row. From the moment the new token set is stored it holds the
-   * account's lock (sign-in-lock.ts `during`), so a last browser's sign-out cannot revoke that set before its session
-   * exists.
-   */
-  signingIn<T>(fn: () => Promise<T>): Promise<T>;
+  finish<T>(query: URLSearchParams, nonce: string, admit: (did: Did) => Promise<Admitted<T>>): Promise<FinishResult<T>>;
   /**
    * Under the account's lock, ends the grant only when `remaining` counts no other live session of `did`, then runs
    * `afterwards` (a sign-out's delete of its own session row) while still holding the lock, so two browsers signing
@@ -101,15 +99,19 @@ export type Grant = {
   /**
    * Revokes the grant and deletes its token set, which ends every session on it (migration 0006). When the revoke
    * fails or runs out of time, the token set is deleted here; when that also fails, or a newer one is stored by then,
-   * this throws.
+   * this throws. The grants it once replaced and that are still to end go with it.
    */
   end(did: Did, deadline: AbortSignal): Promise<void>;
+  /** The hourly cleanup of replaced grants whose sign-in could not end them; answers for how many it ended or gave up. */
+  endReplaced(deadline: AbortSignal): Promise<number>;
 };
 
 /** The sign-in lock's scopes (sign-in-lock.ts), whose `tokenSets` and `requestLock` the client was built with. */
 export type SignInScopes = {
   readonly during: <T>(fn: () => Promise<T>) => Promise<T>;
-  readonly replace: (did: string, value: SavedSession) => Promise<Replaced<SavedSession>>;
+  readonly stored: (did: string) => Promise<SavedSession | undefined>;
+  readonly replace: (did: string, old: SavedSession | undefined, value: SavedSession) => Promise<boolean>;
+  readonly drop: (did: string) => Promise<void>;
   readonly exclusive: <T>(did: string, fn: (lost: AbortSignal) => Promise<T>) => Promise<T>;
   readonly ending: (did: string, fn: () => Promise<void>) => Promise<void>;
 };
@@ -120,8 +122,9 @@ export type GrantOptions = {
   readonly pending: (state: string) => Promise<string | undefined>;
   /** Completes an authorization, spending its state, and stores nothing (oauth-client.ts). */
   readonly exchange: (query: URLSearchParams) => Promise<NewGrant>;
-  /** Ends a replaced token set at its server. */
+  /** Ends a replaced token set at its server; throws when the server did not say that it did. */
   readonly endSaved: (did: Did, saved: SavedSession) => Promise<void>;
+  readonly replaced: ReplacedGrantStore<SavedSession>;
   readonly askForSpaces: (grant: NewGrant, did: Did) => Promise<SpacesAnswer>;
   /** Deletes the token set stored for a DID when its ending began (the sign-in lock's `tokenSets.del`). */
   readonly dropTokenSet: (did: Did) => Promise<void>;
@@ -136,23 +139,51 @@ export type GrantOptions = {
   readonly log: Logger;
 };
 
-/** How long a sign-in waits for the server to end the grant it replaced. */
+/** How long one server gets to end a replaced grant. */
 const END_OLD_MS = 5_000;
+/** Replaced grants one cleanup asks for, and the days after which it stops asking: their tokens go from here then. */
+const REPLACED_PER_RUN = 50;
+const REPLACED_DAYS = 7;
 
 const className = (cause: unknown): string => (cause instanceof Error && cause.name !== "" ? cause.name : "Error");
 
 export function createGrant(options: GrantOptions): Grant {
   const { client, log } = options;
-  const end = (did: Did, deadline: AbortSignal): Promise<void> =>
-    options.scopes.ending(did, async () => {
+  const warn = (event: "oauth.revoke_failed" | "oauth.callback_failed") => (cause: unknown) =>
+    log.warn(event, { kind: className(cause) });
+
+  /** Ends one replaced grant at its server, then forgets it. False when it stays on record. */
+  async function endOne(old: ReplacedGrant<SavedSession>, deadline: AbortSignal): Promise<boolean> {
+    try {
+      const limit = AbortSignal.any([deadline, AbortSignal.timeout(END_OLD_MS)]);
+      await withRevokeTimeout(options.endSaved(old.did, old.open()), limit);
+      await options.replaced.ended(old.id);
+      return true;
+    } catch (cause) {
+      warn("oauth.revoke_failed")(cause);
+      return false;
+    }
+  }
+
+  async function end(did: Did, deadline: AbortSignal): Promise<void> {
+    await options.scopes.ending(did, async () => {
       try {
         // The library's `revoke` calls the revocation endpoint, then deletes the set.
         await withRevokeTimeout(client.revoke(did), deadline);
       } catch (cause) {
-        log.warn("oauth.revoke_failed", { kind: className(cause) });
+        warn("oauth.revoke_failed")(cause);
         await options.dropTokenSet(did);
       }
     });
+    // Like the stored set, they go from here also when their server is away.
+    const olds = await options.replaced.of(did);
+    await Promise.all(
+      olds.map(async (old) => {
+        if (!(await endOne(old, deadline))) await options.replaced.ended(old.id);
+      }),
+    );
+  }
+
   /** Why the new grant may not take the place of the stored one. */
   async function refusalOf(state: SignInState, did: Did, grant: NewGrant): Promise<FinishFailure | undefined> {
     // The server's own chooser lets a member switch to another account than the one they typed.
@@ -163,28 +194,66 @@ export function createGrant(options: GrantOptions): Grant {
     return spaces === "unsupported" ? "spaces_unsupported" : "pds_unreachable";
   }
 
-  /** Stores the new grant over the old one, then ends the old one at its server. False when the old one stays. */
-  async function keep(did: Did, grant: NewGrant): Promise<boolean> {
-    let replaced: Replaced<SavedSession>;
+  /**
+   * Stores the new grant and what `admit` makes, the grant last when there is an old one: until then the member's other
+   * browsers use that, and a failure leaves it. A session needs a stored grant (migration 0006), so an account's first
+   * grant is stored before it, and dropped when it fails. Undefined when the sign-in failed.
+   */
+  async function keep<T>(did: Did, grant: NewGrant, admit: (did: Did) => Promise<Admitted<T>>) {
+    let known = true;
+    const undoing: (() => Promise<void>)[] = [() => endNewGrant(grant, log)];
+    const store = async (old: SavedSession | undefined) => {
+      const saved = grant.saved();
+      known = false;
+      const stored = await options.scopes.replace(did, old, saved);
+      known = true;
+      if (!stored) throw new Error("not stored");
+    };
     try {
-      replaced = await options.scopes.replace(did, grant.saved());
+      const old = await options.scopes.stored(did);
+      if (old === undefined) {
+        await store(undefined);
+        undoing.push(() => options.scopes.drop(did));
+        return await admit(did);
+      }
+      const admitted = await admit(did);
+      undoing.push(admitted.undo);
+      await store(old);
+      return admitted;
     } catch (cause) {
-      // Either grant may be the stored one now, so neither is ended.
-      log.warn("oauth.callback_failed", { kind: className(cause) });
-      return false;
+      warn("oauth.callback_failed")(cause);
+      // Either grant may be the stored one when the write's end is not known, so neither is ended then.
+      for (const undo of undoing.slice(known ? 0 : 1).reverse()) await undo().catch(warn("oauth.callback_failed"));
+      return undefined;
     }
-    if (!replaced.stored) {
-      log.warn("oauth.callback_failed", { kind: "not_stored" });
+  }
+
+  /** A callback, in the order of docs/libs.md, "Sign-in lock". */
+  async function complete<T>(query: URLSearchParams, nonce: string, admit: (did: Did) => Promise<Admitted<T>>) {
+    const refuse = (reason: FinishFailure, kind: string = reason) => {
+      log.warn("oauth.callback_failed", { kind });
+      return { ok: false, reason } as const;
+    };
+    const appState = await options.pending(query.get("state") ?? "");
+    if (appState === undefined) return { ok: false, reason: "expired" } as const;
+    const state = openState(appState);
+    if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce))
+      return refuse("state_mismatch", "app_state");
+
+    const result = await completeAuthorization(options.exchange, query, log);
+    if (!result.ok) {
+      // A refusal the server explains (consent denied, a page needed) is a failed sign-in.
+      return { ok: false, reason: result.reason === "interaction_required" ? "failed" : result.reason } as const;
+    }
+    const { did, grant } = result;
+    const refusal = await refusalOf(state, did, grant);
+    if (refusal !== undefined) {
       await endNewGrant(grant, log);
-      return false;
+      return refuse(refusal);
     }
-    if (replaced.old !== undefined) {
-      const ended = options.endSaved(did, replaced.old);
-      await withRevokeTimeout(ended, AbortSignal.timeout(END_OLD_MS)).catch((cause: unknown) =>
-        log.warn("oauth.revoke_failed", { kind: className(cause) }),
-      );
-    }
-    return true;
+    const admitted = await keep(did, grant, admit);
+    if (admitted === undefined) return { ok: false, reason: "failed" } as const;
+    return { ok: true, result: admitted.result, did } as const;
   }
 
   return {
@@ -217,31 +286,18 @@ export function createGrant(options: GrantOptions): Grant {
       const result = await authorize(client, options.signUpServer, { appState, prompt: "create", deadline, log });
       return result.ok ? { ok: true, url: result.url.href } : result;
     },
-    async finish(query, nonce) {
-      const refuse = (reason: FinishFailure, kind: string = reason): FinishResult => {
-        log.warn("oauth.callback_failed", { kind });
-        return { ok: false, reason };
-      };
-      const appState = await options.pending(query.get("state") ?? "");
-      if (appState === undefined) return { ok: false, reason: "expired" };
-      const state = openState(appState);
-      if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce))
-        return refuse("state_mismatch", "app_state");
-
-      const result = await completeAuthorization(options.exchange, query, log);
-      if (!result.ok) {
-        // A refusal the server explains (consent denied, a page needed) is a failed sign-in.
-        return { ok: false, reason: result.reason === "interaction_required" ? "failed" : result.reason };
+    async finish(query, nonce, admit) {
+      const finished = await options.scopes.during(() => complete(query, nonce, admit));
+      if (!finished.ok) return finished;
+      try {
+        const olds = await options.replaced.of(finished.did);
+        await Promise.all(olds.map((old) => endOne(old, AbortSignal.timeout(END_OLD_MS))));
+      } catch (cause) {
+        // The hourly cleanup ends them.
+        warn("oauth.revoke_failed")(cause);
       }
-      const { did, grant } = result;
-      const refusal = await refusalOf(state, did, grant);
-      if (refusal !== undefined) {
-        await endNewGrant(grant, log);
-        return refuse(refusal);
-      }
-      return (await keep(did, grant)) ? { ok: true, did } : { ok: false, reason: "failed" };
+      return { ok: true, result: finished.result };
     },
-    signingIn: (fn) => options.scopes.during(fn),
     async endIfLast(did, remaining, deadline, afterwards) {
       try {
         await options.scopes.exclusive(did, async () => {
@@ -249,10 +305,15 @@ export function createGrant(options: GrantOptions): Grant {
           await afterwards?.();
         });
       } catch (cause) {
-        log.warn("oauth.revoke_failed", { kind: className(cause) });
+        warn("oauth.revoke_failed")(cause);
         throw cause;
       }
     },
     end,
+    async endReplaced(deadline) {
+      const due = await options.replaced.due(REPLACED_PER_RUN);
+      const ended = await Promise.all(due.map((old) => endOne(old, deadline)));
+      return ended.filter(Boolean).length + (await options.replaced.giveUp(REPLACED_DAYS));
+    },
   };
 }

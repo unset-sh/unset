@@ -112,6 +112,13 @@ An account it has not reached yet keeps its rows, so the next run finds it. A ru
 each grant it ends is a revoke call to the member's server. Look for `session.sweep_done` and
 `session.sweep_failed`, which carry `phase` and `ms`, with the `count` or a fixed `reason`.
 
+## Replaced grants
+
+A new sign-in takes the place of the member's stored grant and then ends the old one at their server. If the server is
+away or the API stops first, the old one waits in `app.replaced_grant`. A timer in the API asks again at startup and
+hourly, for up to 50 of them, and gives up after seven days. Look for `oauth.replaced_sweep_done` with the `count` that
+went, and `oauth.replaced_sweep_failed`. A server that did not end one logs `oauth.revoke_failed`.
+
 ## Contracts and consumers
 
 `apps/web` calls the internal operations and does not import this folder. The contract is the route schemas.

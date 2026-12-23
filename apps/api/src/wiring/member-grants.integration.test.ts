@@ -43,6 +43,9 @@ const sql = (text: string) => postgres.sql(database, text);
 const browsers = async () =>
   (await sql(`SELECT token FROM auth."session" WHERE did = '${did}' ORDER BY "createdAt"`)).split("\n").filter(Boolean);
 
+/** The statement a sign-in stores its credentials with: over the old ones, or where none are. */
+const STORES_A_SIGN_IN = /^\s*(insert into|with "replaced" as \(update) "app"\."oauth_session"/i;
+
 /** Stops a replica right before the `nth` DELETE, or other `statement`, it sends: `reached`, then `resume`, then `sent`. */
 function pauseAt(nth: number, statement = /^\s*delete/i) {
   const [reached, resumed, sent] = [
@@ -120,6 +123,7 @@ async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) 
         () =>
           sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
             SELECT now() + interval '7 days', '${browser}', now(), id, '${did}' FROM auth."user"`),
+        () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`),
       );
     },
     callPds: () => grants.pdsCall(null, did, (xrpc) => xrpc.com.atproto.server.getSession(), { idempotent: true }),
@@ -609,7 +613,7 @@ for (const failing of ["first", "second"] as const) {
     });
 
     test("right before a sign-in stores its credentials, it does not write over a newer sign-in", async () => {
-      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const pause = pauseAt(1, STORES_A_SIGN_IN);
       const { a, b } = await pair({}, pause);
       await b.signIn("old");
       const stale = a.signIn("stale").then(
@@ -638,7 +642,7 @@ for (const failing of ["first", "second"] as const) {
     });
 
     test("right before a sign-in stores its credentials, it brings nothing back after a sign-out", async () => {
-      const pause = pauseAt(1, /^\s*(insert into|update) "app"\."oauth_session"/i);
+      const pause = pauseAt(1, STORES_A_SIGN_IN);
       const { a, b } = await pair({}, pause);
       await b.signIn("old");
       const late = a.signIn("late").then(
@@ -718,7 +722,7 @@ test("a deleted account's revoke that reads only after it gave up does not end t
   expect((await b.callPds()).kind).toBe("ok");
 });
 
-test("a sign-in under way while the account's credentials are ended fails, and leaves none", async () => {
+test("the account's credentials are ended while a sign-in still ends the old ones: none are left", async () => {
   const [a, b] = [await replica(), await replica()];
   await b.signIn("old");
   const revoked = Promise.withResolvers<void>();
@@ -731,9 +735,11 @@ test("a sign-in under way while the account's credentials are ended fails, and l
   await grantOf(a).end(did, AbortSignal.timeout(300));
   server.revoking = Promise.resolve();
   revoked.resolve();
-  expect(await signingIn).toBe("failed");
+  // It had come first, with its session, and both are gone.
+  expect(await signingIn).toBe("done");
   expect(await a.sessionStore.get(did)).toBeUndefined();
   expect(await browsers()).toEqual([]);
+  expect(await sql("SELECT count(*) FROM app.replaced_grant")).toBe("0");
 });
 
 test("a deleted account's revoke does not take a sign-in that finished before it could read", async () => {

@@ -49,6 +49,8 @@ export function standInServer() {
     /** Sign-ins whose access tokens the PDS answers with `invalid_token`. */
     refused: new Set<string>(),
     revoking: Promise.resolve(),
+    /** The authorization server fails when asked to revoke. */
+    refuseRevoke: false,
     /** Refresh and access tokens the authorization server was asked to revoke. */
     revoked: [] as string[],
     /** Runs once the server has spent a refresh token, before it answers with the new one. */
@@ -120,6 +122,7 @@ export function standInServer() {
       return answered;
     }
     if (pathname === "/oauth/revoke") {
+      if (state.refuseRevoke) return json({ error: "server_error" }, 503);
       const token = body.get("token") ?? "";
       state.revoked.push(token);
       end(token.split("-")[1] ?? "");

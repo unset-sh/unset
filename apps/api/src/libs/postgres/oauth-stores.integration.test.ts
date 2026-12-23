@@ -195,16 +195,16 @@ describe("oauth stores", () => {
 
     // Nothing was stored when this sign-in looked, and another one came first.
     await other.set(did, grant("first"));
-    await expect(mine.setOver(did, [], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await expect(mine.setOver(did, undefined, grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
     expect(await stored()).toBe("first");
 
-    const read = await mine.current(did);
-    if (read === undefined) throw new Error("no grant stored");
-    await mine.setOver(did, [read], grant("second"));
+    const [first, read] = [await mine.get(did), await mine.current(did)];
+    if (first === undefined || read === undefined) throw new Error("no grant stored");
+    await mine.setOver(did, first, grant("second"));
     expect(await stored()).toBe("second");
 
     // What it read is gone by now: neither a sign-in, a renewal nor a delete may touch the grant that replaced it.
-    await expect(mine.setOver(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await expect(mine.setOver(did, first, grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
     await expect(mine.renew(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
     await mine.delKnown(did, [read]);
     expect(await stored()).toBe("second");
