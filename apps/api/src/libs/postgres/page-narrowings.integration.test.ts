@@ -130,7 +130,7 @@ describe("the last look", () => {
     while ((await sql(locked)) !== "1") await Bun.sleep(10);
     const began = performance.now();
     await expect(createPageNarrowings(pool).lastLook(DID, OTHER)).rejects.toThrow("store.deadline");
-    expect(performance.now() - began).toBeLessThan(2_800);
+    expect(performance.now() - began).toBeLessThan(1_800);
     await held;
   }, 10_000);
 });

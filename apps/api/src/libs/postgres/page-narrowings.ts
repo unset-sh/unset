@@ -42,8 +42,8 @@ class NarrowingReplaced extends Error {
   }
 }
 
-/** How long an answer that is ready waits for what decides whether it is given. */
-const LAST_LOOK_MS = 2_000;
+/** How long an answer that is ready waits for what decides whether it is given; the pool ends a statement at 2 s. */
+const LAST_LOOK_MS = 1_000;
 
 /** The first wait before the job looks at a row, and each later one: doubled up to about an hour. */
 const FIRST_WAIT = "30 seconds";
