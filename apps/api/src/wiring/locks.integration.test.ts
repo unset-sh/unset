@@ -119,7 +119,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     hostname: "127.0.0.1",
     fetch: (request) => {
       if (request.method === "DELETE") deleted.push(new URL(request.url).pathname.split("/")[2] ?? "");
-      return new Response(null, { status: request.method === "DELETE" ? 204 : 404 });
+      return new Response("{}", { headers: { etag: '"one"' } });
     },
   });
   try {
@@ -154,7 +154,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
     await erased.begin(member);
 
     const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {
-      await storedValues.forget(member);
+      await storedValues.forget(member, async () => true);
       return "done";
     });
     expect(await ends(retried)).toBe("done");

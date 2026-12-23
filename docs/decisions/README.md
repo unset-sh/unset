@@ -35,6 +35,7 @@ line names it. New records for this repository go only in this folder.
 | [0027](0027-the-chat-door-gets-its-own-api-listener.md)           | The chat door gets its own API listener                           |
 | [0030](0030-a-card-keeps-the-store-it-came-from.md)               | A card keeps the store it came from                               |
 | [0031](0031-the-inbox-reads-what-a-member-hides-from-postgres.md) | The inbox reads what a member hides from Postgres                 |
+| [0032](0032-a-look-is-part-of-its-page.md)                        | A look is part of its page                                        |
 
 ## Rules at a glance
 
@@ -92,6 +93,7 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   no protected card's picture is looked for in public.
 - 0031: the inbox lists and counts by the member's notification choices as last read, kept in Postgres; hiding a sender
   holds there first, and choices never read hold notices back.
+- 0032: a member's look is part of their page's record; the earlier record of its own is read only while the page has none.
 
 ## Organisation records
 

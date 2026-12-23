@@ -206,7 +206,8 @@ export function plugin({ sessions, graph, publicProfiles, authorizer, trust }: G
           description:
             "A follow is made at once: anyone may follow anyone. A friendship is asked for: the request waits in the " +
             "account's inbox and the caller's side is pending until it answers. When the account blocked the caller " +
-            "both look made on the caller's side and take effect if it unblocks them, so the block is not revealed. " +
+            "both look made on the caller's side, so the block is not revealed, and let the caller in nowhere, also once it " +
+            "is lifted. Someone the caller blocked is refused with `blocked`. " +
             "An account that never used unset has no inbox: `inbox_missing`. A new member who used today's follows " +
             "or friend requests is refused with `new_member_limit` (GET /me/trust).",
           tags: ["graph"],

@@ -1,0 +1,37 @@
+// Which repos Tap follows, over its admin routes (indigo 4f47add4 cmd/tap/server.go). Tap has no list of repos to leave
+// out: with TAP_FULL_NETWORK it takes one it was told to remove again at that account's next commit (firehose.go).
+import { guardedFetch, internalPolicy, type NetGuard } from "../egress/index.ts";
+
+type TapReposOptions = { readonly guard: NetGuard; readonly url: URL; readonly authorization: string };
+
+export function createTapRepos({ guard, url, authorization }: TapReposOptions) {
+  // Tap's own origin and nothing else.
+  const send = guardedFetch(guard, internalPolicy("tap", [url.origin]), { timeoutMs: 10_000, maxBytes: 64 * 1024 });
+  const post = async (path: string, dids: readonly string[], signal: AbortSignal): Promise<void> => {
+    const answer = await send(new URL(path, url), {
+      method: "POST",
+      headers: { authorization, "content-type": "application/json" },
+      body: JSON.stringify({ dids }),
+      signal,
+    });
+    if (!answer.ok) throw new Error(`Tap answered ${answer.status}`);
+  };
+  /** Whether Tap follows `did`, has read the whole repo and passed on what it holds, and how many records that was. */
+  const state = async (did: string, signal: AbortSignal) => {
+    const answer = await send(new URL(`/info/${did}`, url), { headers: { authorization }, signal });
+    if (answer.status === 404) return { follows: false, whole: false, records: 0 };
+    if (!answer.ok) throw new Error(`Tap answered ${answer.status}`);
+    const { state, records } = (await answer.json()) as { readonly state?: unknown; readonly records?: unknown };
+    return { follows: true, whole: state === "active", records: typeof records === "number" ? records : 0 };
+  };
+  return {
+    /**
+     * Deletes what Tap keeps of these repos: the account's handle and the address and hash of each record. What it has
+     * yet to send of them it still sends. One given up here may still happen in Tap later.
+     */
+    remove: (dids: readonly string[], signal: AbortSignal) => post("/repos/remove", dids, signal),
+    /** Follows these repos and sends every record they hold. One that Tap follows already is left as it is. */
+    add: (dids: readonly string[], signal: AbortSignal) => post("/repos/add", dids, signal),
+    state,
+  };
+}

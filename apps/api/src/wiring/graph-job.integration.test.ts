@@ -248,16 +248,6 @@ test.each([
     kept: ["chosen"],
   },
   {
-    letIn: "an unblock",
-    before: async () => {
-      await graph.block(B, A);
-      await graph.ask(A, B, "follow");
-    },
-    ask: { step: "unblock", me: B, other: A } as const,
-    end: () => graph.end(A, B, "follow"),
-    kept: ["followers"],
-  },
-  {
     letIn: "an accepted friend request",
     before: () => graph.ask(A, B, "friend"),
     ask: { step: "answer", me: B, other: A } as const,
@@ -680,7 +670,15 @@ test.each([...cases, ["looks for the member's list when she signs up again", fal
         notified: true,
         ports: (lease) => ({
           ...hosts.world.ports,
-          members: { ...hosts.world.ports.members, add: memberSpaces(underLease(pdsCall, lease), log).members.add },
+          members: {
+            ...hosts.world.ports.members,
+            add: async (...asked) => {
+              const added = await memberSpaces(underLease(pdsCall, lease), log).members.add(...asked);
+              // The list is read back from the world, which has to have what this PDS took.
+              if (added.ok) await hosts.world.ports.members.add(...asked);
+              return added;
+            },
+          },
         }),
         hold: (_did, work) => work(async () => held),
         memberUser: async () => account,

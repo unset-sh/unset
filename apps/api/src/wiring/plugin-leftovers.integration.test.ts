@@ -93,7 +93,7 @@ test("a member is due until a cleaning succeeded a day after they were erased, a
   expect([await pass(), await pass()]).toEqual([[GONE], [GONE]]);
   down = false;
   expect([await pass(), await pass()]).toEqual([[GONE], []]);
-  await recordErased(createDb(pool), GONE);
+  await createDb(pool).transaction((tx) => recordErased(tx, GONE));
   expect(await pass()).toEqual([GONE]);
 });
 

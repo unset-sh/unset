@@ -124,9 +124,10 @@ const DeletionTimes = {
   requestedAt: date,
   deletableFrom: date,
   expiresAt: date,
+  begun: t.Boolean(),
 };
 
-/** A pending deletion request: its id, which a cancel names, and its times. */
+/** A pending deletion request: its id, which a cancel names, its times, and whether its deletion has begun. */
 export const DeletionRequestBody = closed(DeletionTimes);
 
 /** The caller's pending request, if any, how long a new one would wait and stay usable, and what deletion removes. */

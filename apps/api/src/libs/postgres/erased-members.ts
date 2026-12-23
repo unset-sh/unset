@@ -3,12 +3,13 @@
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them. Both locks stay held while the process is paused.
 // Raw SQL: each write depends on the row it finds, and the locks and the clock are Postgres's own.
-import { createDb, type Db, type Tx } from "@unset-sh/db";
+import { createDb, type Tx } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
-import { type ErasedMembers, type ErasureKind, type RetryOutcome } from "../../modules/account/erasure.ts";
+import type { ErasedMembers, ErasureKind, RetryOutcome } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { holdingAccounts } from "./access-ended.ts";
+import { repoLeft } from "./left-repos.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
@@ -22,14 +23,19 @@ const BATCH = 500;
 const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
 
 /**
- * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: its time moves, and
- * what their plugins left is due again.
+ * Keeps `did` as erased, from now, and has the index reader see to Tap's copy of their repo. Erased before and never
+ * agreed since, the row is there already: its time moves, and what their plugins left is due again. It goes in before
+ * their installations are deleted, as it keeps which plugins those name.
  * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
-export const recordErased = (tx: Db | Tx, did: Did) =>
-  tx.execute(sql`
-  INSERT INTO app.erased_member (did) VALUES (${did})
-  ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false`);
+export async function recordErased(tx: Tx, did: Did): Promise<void> {
+  await tx.execute(sql`
+    INSERT INTO app.erased_member AS kept (did, plugins)
+    VALUES (${did}, ARRAY(SELECT plugin FROM app.plugin_installation WHERE did = ${did}))
+    ON CONFLICT (did) DO UPDATE SET erased_at = now(), settled = false,
+      plugins = ARRAY(SELECT DISTINCT unnest(kept.plugins || excluded.plugins))`);
+  await tx.execute(repoLeft(did));
+}
 
 type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
 
@@ -108,6 +114,11 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`);
       return rows.length > 0;
     },
+    async onRecord(did, erasure) {
+      const rows = await db.execute(sql`
+        SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure}::timestamptz`);
+      return rows.length > 0;
+    },
     async leaving(did) {
       return (await db.execute(sql`SELECT 1 FROM app.account_leaving WHERE did = ${did}`)).length > 0;
     },
@@ -144,11 +155,26 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const once = (did: Did) =>
         exclusive(did, async () => {
           // A member who came back since keeps what they stored: `returned` waits for this lock.
-          const [still] = await db.execute<{ late: boolean }>(sql`
-            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late FROM app.erased_member WHERE did = ${did}`);
-          if (still === undefined) return;
-          await work(did);
-          if (still.late) await db.execute(sql`UPDATE app.erased_member SET settled = true WHERE did = ${did}`);
+          const [gone] = await db.execute<{ late: boolean; at: string; plugins: string[] }>(sql`
+            SELECT erased_at <= now() - ${SETTLED_AFTER}::interval AS late, erased_at::text AS at, plugins
+              FROM app.erased_member WHERE did = ${did}`);
+          if (gone === undefined) return;
+          let back = false;
+          // The row goes in the transaction in which they agree to the terms, before anything of theirs is stored.
+          const still = async () => {
+            const rows = await db.execute(sql`SELECT 1 FROM app.erased_member WHERE did = ${did}`);
+            back = rows.length === 0;
+            return !back;
+          };
+          try {
+            await work(did, still, gone.plugins);
+          } catch (cause) {
+            if (back) return;
+            throw cause;
+          }
+          if (gone.late)
+            await db.execute(sql`
+              UPDATE app.erased_member SET settled = true, plugins = '{}' WHERE did = ${did} AND erased_at = ${gone.at}::timestamptz`);
           count += 1;
         });
       // The time stays Postgres's own text: a Date would drop its microseconds and pass over members.
