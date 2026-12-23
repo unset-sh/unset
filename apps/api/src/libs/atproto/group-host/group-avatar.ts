@@ -11,6 +11,7 @@ import type { LibraryImagesPort } from "../../../modules/image/contracts.ts";
 import type { Fetch } from "../../egress/index.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
+import type { HostedGroups } from "./hosted.ts";
 import { metaSpace } from "./membership.ts";
 import { GET_SPACE_BLOB } from "./tabs.ts";
 
@@ -28,6 +29,8 @@ export type GroupAvatarOptions = {
   /** Its service DID. */
   readonly did: string;
   readonly identity: ServiceIdentity;
+  /** Whether a DID is a group of this host, by its own document. */
+  readonly hosted: HostedGroups;
   /** The egress guard's libraryFetch, for getGroup. */
   readonly fetch: Fetch;
   /** The guarded fetch for the file, capped at MAX_GROUP_AVATAR_BYTES. */
@@ -50,12 +53,16 @@ export function createGroupAvatars(options: GroupAvatarOptions): GroupAvatars {
 
   return async (group, expected) => {
     try {
+      const own = await options.hosted(group);
+      if (!own.ok) return own;
       const shown = await call(hostFetch, GET_GROUP, { group });
       if (shown.status >= 500) return { ok: false, reason: "unavailable" };
       if (!shown.ok) return { ok: false, reason: "not_found" };
-      const { group: view } = (await shown.json().catch(() => ({}))) as { group?: { avatar?: unknown } };
+      const { group: view } = (await shown.json().catch(() => ({}))) as {
+        group?: { did?: unknown; avatar?: unknown };
+      };
       const cid = view?.avatar;
-      if (typeof cid !== "string" || (expected !== undefined && cid !== expected))
+      if (view?.did !== group || typeof cid !== "string" || (expected !== undefined && cid !== expected))
         return { ok: false, reason: "not_found" };
       const file = await call(options.fileFetch, GET_SPACE_BLOB, { group, space: metaSpace(group), repo: group, cid });
       if (file.status >= 500) return { ok: false, reason: "unavailable" };

@@ -6,6 +6,7 @@ import { GROUP_SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
 import { createGroupDirectory } from "../libs/atproto/group-host/directory.ts";
 import { createGroupAvatars, MAX_GROUP_AVATAR_BYTES } from "../libs/atproto/group-host/group-avatar.ts";
+import { createHostedGroups } from "../libs/atproto/group-host/hosted.ts";
 import { createJoinForms } from "../libs/atproto/group-host/join-form.ts";
 import { createGroupMembership } from "../libs/atproto/group-host/membership.ts";
 import { createGroupFounding } from "../libs/atproto/group-host/provision.ts";
@@ -40,6 +41,10 @@ export function wireCommunities(
   const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants } = stores;
   const { memberUser, notificationStore, identity } = stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
+  const hosted =
+    config.GROUP_HOST_URL === undefined
+      ? undefined
+      : createHostedGroups({ url: new URL(config.GROUP_HOST_URL), identity });
   const foundCommunity =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
       ? undefined
@@ -55,11 +60,15 @@ export function wireCommunities(
           log,
         });
   const communityDirectory =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    config.GROUP_HOST_URL === undefined ||
+    groupHostDid === undefined ||
+    hosted === undefined ||
+    serviceIdentity === undefined
       ? undefined
       : createGroupDirectory({
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
+          hosted,
           identity: serviceIdentity,
           fetch: libraryFetch(guard),
         });
@@ -75,11 +84,15 @@ export function wireCommunities(
         });
   const tabLease = wireTabLease(stores);
   const communityMembership =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
+    config.GROUP_HOST_URL === undefined ||
+    groupHostDid === undefined ||
+    hosted === undefined ||
+    actAsGroup === undefined
       ? undefined
       : createGroupMembership({
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
+          hosted,
           pdsCall,
           asGroup: actAsGroup,
           fetch: libraryFetch(guard),
@@ -122,12 +135,14 @@ export function wireCommunities(
   const communityImages =
     config.GROUP_HOST_URL === undefined ||
     groupHostDid === undefined ||
+    hosted === undefined ||
     serviceIdentity === undefined ||
     actAsGroup === undefined
       ? undefined
       : createTabImages({
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
+          hosted,
           identity: serviceIdentity,
           pdsCall,
           asGroup: actAsGroup,
@@ -135,11 +150,15 @@ export function wireCommunities(
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });
   const communityAvatars =
-    config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
+    config.GROUP_HOST_URL === undefined ||
+    groupHostDid === undefined ||
+    hosted === undefined ||
+    serviceIdentity === undefined
       ? undefined
       : createGroupAvatars({
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
+          hosted,
           identity: serviceIdentity,
           fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),

@@ -3,6 +3,7 @@ import { Secret } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { loadServiceIdentity } from "../service-identity.ts";
 import { createGroupDirectory } from "./directory.ts";
+import type { HostedGroups } from "./hosted.ts";
 
 const HOST = "did:web:groups.unset.test";
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
@@ -11,12 +12,15 @@ if (loaded === undefined) throw new Error("no identity");
 const identity = loaded;
 const decode = (jwt: string) => JSON.parse(Buffer.from(jwt.split(".")[1] ?? "", "base64url").toString()) as unknown;
 
-function directory(host: (path: string, query: URLSearchParams) => Response) {
+const ours: HostedGroups = async () => ({ ok: true, handle: "riders.c.unset.test" });
+
+function directory(host: (path: string, query: URLSearchParams) => Response, hosted: HostedGroups = ours) {
   const asked: { path: string; auth: string | null }[] = [];
   const community = createGroupDirectory({
     url: new URL("https://groups.unset.test"),
     did: HOST,
     identity,
+    hosted,
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : input);
       asked.push({ path: url.pathname, auth: new Headers(init?.headers).get("authorization") });
@@ -99,10 +103,34 @@ describe("a community as anyone sees it", () => {
       url: new URL("https://groups.unset.test"),
       did: HOST,
       identity,
+      hosted: ours,
       fetch: async () => {
         throw new TypeError("fetch failed");
       },
     });
     expect(await unreachable("riders.c.unset.test")).toEqual({ ok: false, reason: "unavailable" });
+  });
+
+  test("a DID or handle that is not this host's, whatever the host answers for it, is no community", async () => {
+    const other = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    const host = (path: string) =>
+      path.endsWith("resolveHandle")
+        ? Response.json({ did: other })
+        : Response.json({ group: { did: other, handle: "someone.example.com", displayName: "Someone" } });
+    const elsewhere = directory(host, async () => ({ ok: false, reason: "not_found" }));
+    for (const actor of ["someone.example.com", other])
+      expect(await elsewhere.community(actor)).toEqual({ ok: false, reason: "not_found" });
+    // The group is the host's, under another handle than the one asked for.
+    expect(await directory(host).community("someone.example.com")).toEqual({ ok: false, reason: "not_found" });
+  });
+
+  test("the handle shown is the verified one, and while it cannot be checked the community is unavailable", async () => {
+    const host = () => Response.json({ group: { did: GROUP, handle: "someone.example.com" } });
+    expect(await directory(host).community(GROUP)).toEqual({
+      ok: true,
+      community: { did: GROUP, handle: "riders.c.unset.test" },
+    });
+    const unheard = directory(host, async () => ({ ok: false, reason: "unavailable" }));
+    expect(await unheard.community(GROUP)).toEqual({ ok: false, reason: "unavailable" });
   });
 });

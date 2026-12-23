@@ -271,7 +271,8 @@ export function plugin({
           description:
             "The group on unset's group host that `actor`, its handle or DID, names, as a caller who is not a member " +
             "sees it: its name and description while its meta space is public, else only its DID and handle. " +
-            "`not_found` for a handle or DID that is no group of this host, or one switched off; " +
+            "`not_found` for a handle or DID that is no group of this host by its own DID document, or one switched off; " +
+            "`host_unreachable` also when that could not be looked up; " +
             "`communities_unavailable` when no group host is configured.",
           tags: ["communities"],
         },
@@ -575,7 +576,8 @@ export function plugin({
           description:
             "The groups on unset's group host the caller is a member of, as the host lists them for the caller " +
             "themselves (org.atgrp.internal.getActorGroups, signed by their PDS). Up to a thousand, " +
-            "with `more` when they are in others too. unset keeps no copy.",
+            "with `more` when they are in others too, or when one could not be checked just now. Each is shown by its " +
+            "verified handle, and only when its DID document names the host. unset keeps no copy.",
           tags: ["communities"],
         },
       },

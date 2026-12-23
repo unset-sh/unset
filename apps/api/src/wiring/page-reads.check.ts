@@ -258,7 +258,15 @@ async function world() {
   const host = startHost();
   host.holds(imageRecord);
   const identity = { signServiceJwt: () => Promise.resolve("unset") } as unknown as ServiceIdentity;
-  const community = { url: host.url, did: HOST, identity, pdsCall, fetch: loopbackFetch };
+  const community = {
+    url: host.url,
+    did: HOST,
+    identity,
+    pdsCall,
+    // The group's own document is no PDS or group host call, and is cached: not counted here.
+    hosted: () => Promise.resolve({ ok: true, handle: "riders.c.unset.test" } as const),
+    fetch: loopbackFetch,
+  };
   const pdsOf = (did: string) => Promise.resolve(new URL(everyone.find((each) => each.did === did)?.gate ?? ""));
   const publicProfiles = createPublicProfiles({
     fetch: loopbackFetch,
