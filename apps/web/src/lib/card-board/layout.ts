@@ -3,7 +3,7 @@
 // pack the cards in the desktop's display order instead (packing.ts, placement.ts).
 
 import { type CardRules, type CardSize, clampedSize, COLUMNS, MAX_SPAN } from "@unset-sh/card-grid";
-import { byPlace, type CardLayout, Cells, compacted, orderOf, type Placed } from "@unset-sh/card-grid/arrange";
+import { byPlace, type CardLayout, Cells, compacted, orderOf } from "@unset-sh/card-grid/arrange";
 
 export { COLUMNS } from "@unset-sh/card-grid";
 export { arrange, type CardLayout, Cells, inDisplayOrder, type Placed } from "@unset-sh/card-grid/arrange";

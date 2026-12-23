@@ -25,15 +25,14 @@ test.each([
 ])("a WebP found on a server is shown without its colour profile, %s", async (_when, list, kept) => {
   const screen = createFoundPictures({
     list: parseHeldList(list),
-    convert: async () =>
-      ({
-        ok: true,
-        image: { webp: new Uint8Array(1), width: 1, height: 1 },
-        pdqs: [{ hash: "0".repeat(64), quality: 100 }],
-      }) as never,
+    convert: async () => ({
+      ok: true,
+      image: { webp: new Uint8Array(1), width: 1, height: 1 },
+      pdqs: [{ hash: "0".repeat(64), quality: 100 }],
+    }),
     flag: undefined,
     verdicts: undefined,
-    hashes: { get: async () => kept, keep: async () => undefined } as never,
+    hashes: { get: async () => kept, keep: async () => undefined },
   });
   const shown = await screen(webp, DID);
   if (!shown.ok) throw new Error(shown.reason);

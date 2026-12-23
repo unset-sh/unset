@@ -382,7 +382,8 @@ export const erasurePending = app.table(
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
  * started from; a `finished` row hides what the index has up to the repo revision `rev`. Two rows hold
  * nobody to anything and only carry a version: `/`, and `/ended` for the last time the member ended something with
- * someone. No card content is kept.
+ * someone. A third, `/sent`, keeps the head the last commit to the public repo was built on in `source_cid`. No card
+ * content is kept.
  */
 export const pageNarrowing = app.table(
   "page_narrowing",
