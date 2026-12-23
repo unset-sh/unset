@@ -21,9 +21,10 @@ As root on the VM, from a checkout of the reviewed commit, with the backup insta
    deploy/environments/staging/reset/reset.sh --target unset-staging
    ```
 
-2. Stop `web`, `indexer`, `graph-worker`, `plugin-worker` and `api`, and leave the stopped containers: they say when the
-   site was closed. Then run `backup.sh` and note the snapshot's id.
-3. Stop `pds` and `tap`. The backup needs the PDS running, the reset needs it stopped.
+2. Stop `web`, `indexer`, `graph-worker`, `plugin-worker`, `api`, `tap` and `pds`, and leave the stopped containers: they
+   say when the site was closed.
+3. Run `backup.sh` and note the snapshot's id. It works with these stopped, and nothing is written after it that the
+   reset would take away.
 4. Count again and read the numbers. Then:
 
    ```sh

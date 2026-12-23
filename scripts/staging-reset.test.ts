@@ -142,7 +142,7 @@ test.each<[string, Partial<Stack>, string]>([
     "before the site was closed",
   ],
   ["the backup is without the old permissions", { files: ["/data/dumps/unset.dump", "/data/pds"] }, "openfga.dump"],
-  ["nothing says when the site closed", { stopped: ["pds", "tap"] }, "cannot tell when the site was closed"],
+  ["nothing says when the site closed", { stopped: ["pds"], closed: "" }, "cannot be told when"],
 ])("it deletes nothing when %s", async (_, change, says) => {
   const { code, error, did } = await run(DO_IT, { ...closedSite(), ...change });
   expect({ code, did }).toEqual({ code: 1, did: [] });

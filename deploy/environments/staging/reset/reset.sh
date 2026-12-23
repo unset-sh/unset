@@ -54,8 +54,7 @@ for service in web api indexer graph-worker plugin-worker pds tap; do
     [[ $run == off ]] || fail "$service is running; stop it first"
     continue
   fi
-  # When the site closed. The PDS and Tap stop only after the backup, which needs the PDS.
-  case $service in pds | tap) continue ;; esac
+  # When it stopped: a backup from before that misses what was written until then.
   for id in $(of "$service" -a); do stops+=("$(docker inspect -f '{{.State.FinishedAt}}' "$id")"); done
 done
 pds=$(one pds -a)
