@@ -152,7 +152,10 @@ export type Plugin = Answer<Api["me"]["plugins"]["get"]>["data"][number];
 
 /** Whether the member can open the plugin: installed, enabled, and by the author they consented to. */
 export const isOpenable = (plugin: Plugin): boolean =>
-  !plugin.switchedOff && plugin.installation?.enabled === true && !plugin.installation.authorChanged;
+  !plugin.switchedOff &&
+  plugin.installation?.enabled === true &&
+  !plugin.installation.authorChanged &&
+  !plugin.installation.askAgain;
 
 /** Who wrote the plugin, as shown beside its name: the verified handle, or the DID. */
 export const authorLabel = (plugin: Plugin): string =>

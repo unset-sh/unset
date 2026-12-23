@@ -5,7 +5,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Manifest, parseManifest } from "@unset-sh/plugin-contract";
-import { type CatalogEntry, HASH, type PackageStore, type PluginCatalog } from "../../modules/plugins/broker.ts";
+import {
+  type Approvals,
+  type CatalogEntry,
+  HASH,
+  type PackageStore,
+  type PluginCatalog,
+} from "../../modules/plugins/broker.ts";
 import type { Logger } from "../../shared/log/index.ts";
 
 /** packages/plugins, in the repository and in the image alike. */
@@ -107,7 +113,7 @@ function readPackage(root: string, approved: Approval): Bundled | Refused {
 export function readPluginBundle(
   root: string,
   log: Pick<Logger, "error">,
-): { readonly catalog: PluginCatalog; readonly packages: PackageStore } {
+): { readonly catalog: PluginCatalog & { readonly approved: Approvals }; readonly packages: PackageStore } {
   let approvals: readonly Approval[] | null;
   try {
     approvals = parseApprovals(readFileSync(join(root, "approved.json"), "utf8"));
@@ -130,7 +136,17 @@ export function readPluginBundle(
   }
   const entries = [...offered.values()];
   return {
-    catalog: { list: () => Promise.resolve(entries) },
+    catalog: {
+      list: () => Promise.resolve(entries),
+      // One that is approved but not offered, its files being wrong, is a fault of this build and was not taken out.
+      approved: () =>
+        Promise.resolve(
+          approvals?.map(({ author, name }) => {
+            const manifest = offered.get(name)?.manifest;
+            return { author, name, operations: manifest?.author === author ? manifest.operations : null };
+          }) ?? null,
+        ),
+    },
     packages: { file: (hash) => Promise.resolve(files.get(hash) ?? null) },
   };
 }

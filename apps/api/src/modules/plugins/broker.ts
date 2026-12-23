@@ -26,6 +26,8 @@ export type InstallationState = {
   readonly enabled: boolean;
   readonly operations: readonly OperationName[];
   readonly author?: string;
+  /** The consent lapsed (consents.ts, or a restored database): off, whatever `enabled` says, until the member accepts it again. */
+  readonly askAgain?: true;
 };
 
 /**
@@ -34,8 +36,13 @@ export type InstallationState = {
  */
 export type HeldInstallation = InstallationState & { readonly version: string };
 
-/** Whether the member consented to this manifest's author: a plugin whose author changed is off until they do again. */
-const consented = (state: InstallationState, manifest: Manifest): boolean => state.author === manifest.author;
+/**
+ * Whether the member's consent is to this plugin: one whose author changed, or whose consent lapsed, is off until they
+ * accept it again. New package bytes by the same author, asking for the same, need no new consent: Core approved them by
+ * their hash. This and `widens` are the only places that decide when consent is asked for.
+ */
+const consented = (state: InstallationState, manifest: Manifest): boolean =>
+  state.author === manifest.author && state.askAgain !== true;
 
 /** A plugin as the member's data export shows it: its installation, if any, and the values it stored for them. */
 export type HeldPlugin = {
@@ -72,6 +79,15 @@ export type CatalogEntry = {
   readonly ui: string;
 };
 export type PluginCatalog = { list(): Promise<readonly CatalogEntry[]> };
+
+/** A plugin Core approved; `operations` is what it asks for, null when its package cannot be read. */
+export type ApprovedPlugin = {
+  readonly author: string;
+  readonly name: string;
+  readonly operations: readonly OperationName[] | null;
+};
+/** Every approved plugin, offered or not; null while it cannot be told whether one is missing. */
+export type Approvals = () => Promise<readonly ApprovedPlugin[] | null>;
 
 /**
  * How a plugin stands for everyone: whether it is switched off, and which change made it so (0: never switched). A run,
@@ -347,7 +363,10 @@ const refusal = (d: Exclude<Decision, "allow">): OperationResult => ({
 
 /** Whether installing with these grants gives the plugin more than `held`: turned on, a new grant or a new author. */
 const widens = (held: InstallationState | null, operations: readonly OperationName[], author: string): boolean =>
-  !held?.enabled || held.author !== author || operations.some((operation) => !held.operations.includes(operation));
+  !held?.enabled ||
+  held.askAgain === true ||
+  held.author !== author ||
+  operations.some((operation) => !held.operations.includes(operation));
 
 /** Whether `owner` blocked `viewer`; true when the block cannot be read. */
 export type BlockedBy = (owner: Did, viewer: Did) => Promise<boolean>;
@@ -705,7 +724,7 @@ export function createPlugins(ports: PluginPorts) {
         return {
           ...e,
           installation,
-          authorChanged: installation !== null && !consented(installation, e.manifest),
+          authorChanged: installation !== null && installation.author !== e.manifest.author,
           switchedOff: off[i] === true,
           authorHandle: handles.get(e.manifest.author) ?? null,
         };

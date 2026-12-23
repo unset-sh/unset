@@ -3,7 +3,6 @@
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Did } from "../../shared/identity/index.ts";
 import type { Plugins, PluginsWhenOff } from "./broker.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
@@ -58,7 +57,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
           summary: "The plugins Core offers and the caller's installations",
           description:
             "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
-            "An installation whose author changed since the caller consented runs nothing until they install it again. " +
+            "An installation whose author changed since the caller consented, or whose consent lapsed (`askAgain`), runs nothing until they install it again. " +
             "`withdrawn` names the caller's installations of plugins Core does not offer now: all of them while plugins are switched off.",
           tags: ["plugins"],
         },
@@ -85,6 +84,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff
                     enabled: installation.enabled,
                     operations: [...installation.operations],
                     authorChanged,
+                    askAgain: installation.askAgain === true,
                   },
                 }),
           }),

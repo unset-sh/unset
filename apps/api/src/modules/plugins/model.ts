@@ -25,10 +25,15 @@ export const PluginList = closed({
       switchedOff: t.Boolean(),
       /**
        * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
-       * it again.
+       * it again. `askAgain`: their consent lapsed, as when the plugin was gone for a while; off until then too.
        */
       installation: t.Optional(
-        closed({ enabled: t.Boolean(), operations: t.Array(Operation), authorChanged: t.Boolean() }),
+        closed({
+          enabled: t.Boolean(),
+          operations: t.Array(Operation),
+          authorChanged: t.Boolean(),
+          askAgain: t.Boolean(),
+        }),
       ),
     }),
     { maxItems: 100 },

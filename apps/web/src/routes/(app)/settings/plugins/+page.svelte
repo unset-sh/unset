@@ -32,6 +32,9 @@
         }
       : null,
   );
+  /** Installed, and the consent still holds: only its permissions are left to change. */
+  const isAccepted = (plugin: PageProps["data"]["plugins"][number]) =>
+    plugin.installation !== undefined && !plugin.installation.authorChanged && !plugin.installation.askAgain;
   // A second `stepUp` in a row is shown as the refusal it is, never another prompt.
   let stepping = false;
   const saving: SubmitFunction = ({ formElement, submitter }) => {
@@ -96,6 +99,12 @@
               {`${plugin.title} comes from ${plugin.by}, which is not an author you agreed to. It is off until you check what it may do and add it again. Adding it deletes what was kept for you under its name.`}
             </Alert.Description>
           </Alert.Root>
+        {:else if plugin.installation?.askAgain}
+          <Alert.Root>
+            <Alert.Description>
+              {`${plugin.title} is off until you check what it may do and add it again. That happens when a plugin was not offered for a while, or after unset.sh was restored from a backup. What it stored for you is kept.`}
+            </Alert.Description>
+          </Alert.Root>
         {:else if plugin.notAllowed.length > 0}
           <Alert.Root>
             <Alert.Description>
@@ -135,10 +144,8 @@
               type="submit"
               name="adding"
               disabled={plugin.switchedOff && !plugin.installation}
-              value={plugin.installation && !plugin.installation.authorChanged ? "no" : "yes"}
-              >{plugin.installation && !plugin.installation.authorChanged
-                ? "Save permissions"
-                : `Add ${plugin.title}`}</Button
+              value={isAccepted(plugin) ? "no" : "yes"}
+              >{isAccepted(plugin) ? "Save permissions" : `Add ${plugin.title}`}</Button
             >
             {#if plugin.installation}
               <Button type="submit" variant="destructive" formaction={asOpened("?/remove")}

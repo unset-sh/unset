@@ -21,6 +21,7 @@ import {
   NOTICES_PER_HOUR,
   PLUGIN_RUN_TIMEOUT_MS,
 } from "../modules/plugins/broker.ts";
+import { createConsentUpkeep } from "../modules/plugins/consents.ts";
 import { createStoredValues } from "../modules/plugins/stored.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
 import { pluginNotices } from "./plugin-notices.ts";
@@ -177,6 +178,8 @@ export function wirePlugins(
   const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
   return {
     plugins,
+    /** Settles members' consents with the plugins Core offers; undefined where none are named. */
+    settleConsents: offered && createConsentUpkeep(() => offered.catalog.approved(), pluginInstallations),
     /** What plugins stored, whether or not they can run. */
     storedValues: createStoredValues({
       store: pluginInstallations,

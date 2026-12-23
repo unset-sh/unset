@@ -206,8 +206,14 @@ it, nothing is requested from that site.
 - **Package id.** `bun deploy/services/unset/plugin-store/publish.ts <folder> --print` prints the id without uploading.
 - **Install.** The operator adds the id to `PLUGIN_PACKAGES` in the environment's compose file and uploads the files
   with `publish.ts`. There is no submission or review flow. A new version is a new id; the first package listed for a
-  name wins. A member keeps their grants across versions, operations the new version drops are removed at run time, and
-  new operations are not granted until the member ticks them in Settings > Plugins.
+  name wins. A member keeps their grants across versions, by the same author and with no new consent, and new operations
+  are not granted until the member ticks them in Settings > Plugins.
+- **Consent that lapses.** At startup and once an hour the API settles every consent with the plugins Core approved
+  (`apps/api/src/modules/plugins/consents.ts`). An operation the plugin stopped asking for leaves the consent, so a later
+  version that asks again is given it only by the member. A plugin that is no longer approved is marked: when it comes
+  back it is off until the member adds it again, and what it stored is kept for it. While a package cannot be read
+  nothing is marked. After a restored backup every installation is marked the same way
+  (`packages/db/src/plugin-restore-cli.ts`), because the backup may hold a permission taken back since.
 - **Author.** Settings > Plugins shows each plugin's author beside its name: the handle when it resolves back to the
   `author` DID, the DID otherwise. An installation keeps the author the member consented to; a version by another
   author runs nothing, and its page does not open, until the member adds it again with a fresh confirmation. What the

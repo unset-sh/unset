@@ -13,7 +13,7 @@ const plugin = {
     { id: "sh.unset.plugin.profile.read", consent: "Read your profile" },
     { id: "sh.unset.plugin.notify", consent: "Send you notices" },
   ],
-  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"], authorChanged: false },
+  installation: { enabled: true, operations: ["sh.unset.plugin.profile.read"], authorChanged: false, askAgain: false },
   notAllowed: ["Send you notices"],
   by: "@unset.sh",
   openable: true,
@@ -95,5 +95,15 @@ test("a plugin whose author changed says so, cannot be opened, and is added agai
   expect(screen.getByText(/Adding it deletes what was kept for you under its name/)).toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Open" })).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Add Hello" })).toBeInTheDocument();
+  expect(screen.queryByText(/asks for 1 permission/)).not.toBeInTheDocument();
+});
+
+test("a plugin whose consent lapsed says so and that its data is kept, and is added again rather than saved", () => {
+  const lapsed = { ...plugin, openable: false, installation: { ...plugin.installation, askAgain: true } };
+  render(Page, { props: { data: { plugins: [lapsed] } as never, params: {}, form: null } });
+  expect(screen.getByText(/Hello is off until you check what it may do and add it again/)).toHaveTextContent(
+    "What it stored for you is kept.",
+  );
+  expect(screen.getByRole("button", { name: "Add Hello" })).toHaveValue("yes");
   expect(screen.queryByText(/asks for 1 permission/)).not.toBeInTheDocument();
 });

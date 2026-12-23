@@ -153,6 +153,8 @@ const EVENTS = [
   "plugin.event_unreadable",
   // The stored values of lately erased members deleted again (wiring/plugin-leftovers.ts); `count` is how many members.
   "plugin.leftovers_done",
+  "plugin.consents_settled",
+  "plugin.consents_not_settled",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
   // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or

@@ -427,6 +427,7 @@ export const pluginInstallation = app.table(
     enabled: boolean().notNull(),
     operations: jsonb().notNull(),
     author: text(),
+    askAgain: boolean("ask_again").notNull().default(false),
     updatedAt: timestamp("updated_at", {
       withTimezone: true,
       mode: "date",

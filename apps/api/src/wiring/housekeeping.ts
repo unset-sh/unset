@@ -1,7 +1,7 @@
 // The narrow housekeeping the API runs at startup and hourly (apps/api/AGENTS.md): old notifications, expired sessions
 // with their grants and chat devices, evidence past retention, erasures that stopped part-way, sign-ups abandoned before
 // the terms, and agents' expired tokens, each on a timer here; and expired OAuth state, old leases and what plugins left
-// of erased members, each a BullMQ job. Reads enforce each expiry without them.
+// of erased members, each a BullMQ job. Members' plugin consents are settled with what is offered on a timer too. Reads enforce each expiry without them.
 import {
   createAgentTokenSweep,
   createErasureRetry,
@@ -26,7 +26,7 @@ export function wireHousekeeping(
   { evidenceStore }: Uploads,
   { sessionEnds, sessionEndStore, chatAccountMaker }: ChatAccounts,
   { grant, eraseUser, erasedMembers }: AuthWiring,
-  { storedValues }: PluginWiring,
+  { storedValues, settleConsents }: PluginWiring,
   jobs: JobsWiring,
 ) {
   if (jobs !== undefined) wirePluginLeftovers({ log, erased: erasedMembers, storedValues }, jobs);
@@ -86,6 +86,15 @@ export function wireHousekeeping(
       events: { done: "agents.token_sweep_done", failed: "agents.token_sweep_failed" },
     }),
   ];
+  // At startup too: the plugins Core offers change with a deployment.
+  if (settleConsents !== undefined)
+    cleanups.push(
+      startCleanup({
+        sweep: settleConsents,
+        log,
+        events: { done: "plugin.consents_settled", failed: "plugin.consents_not_settled" },
+      }),
+    );
   // Each grant it ends is a revoke call to the member's PDS, so a run may take longer than a single statement.
   const sessionSweep = createSessionSweep(authDatabase, grant, liveGrants, log);
   cleanups.push(
