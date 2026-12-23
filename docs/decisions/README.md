@@ -32,6 +32,7 @@ line names it. New records for this repository go only in this folder.
 | [0024](0024-a-fence-orders-writes-to-a-members-spaces.md)       | A fence orders the writes to a member's spaces                    |
 | [0025](0025-ended-access-holds-before-the-records-say-so.md)    | Access a member ended is gone before the records say so           |
 | [0026](0026-long-work-holds-a-lease.md)                         | A lease where late writes are refused, a held lock elsewhere      |
+| [0027](0027-the-chat-door-gets-its-own-api-listener.md)         | The chat door gets its own API listener                           |
 
 ## Rules at a glance
 
@@ -83,6 +84,8 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   stricter level until it is done; a failure or a retry never opens anything.
 - 0025: what a member ends is recorded in Postgres before any other write and takes the access away until the records say
   the same; it never gives any.
+- 0027: the chat door calls the API on a listener of its own with its own CA, so the TLS handshake proves which caller
+  it is.
 
 ## Organisation records
 

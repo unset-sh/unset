@@ -170,11 +170,18 @@
 {#if variant === "dialog"}
   {#each actions as command (command.id)}
     {#if "theme" in command}
-      <form method="POST" action={asOpened(command.action)} hidden id="palette-{command.id}" use:enhance={submitted}>
+      <form
+        method="POST"
+        autocomplete="off"
+        action={asOpened(command.action)}
+        hidden
+        id="palette-{command.id}"
+        use:enhance={submitted}
+      >
         <input type="hidden" name="theme" value={command.theme} />
       </form>
     {:else}
-      <form method="POST" action={command.action} hidden id="palette-{command.id}"></form>
+      <form method="POST" autocomplete="off" action={asOpened(command.action)} hidden id="palette-{command.id}"></form>
     {/if}
   {/each}
 {/if}
@@ -240,7 +247,7 @@
                   onSelect={close}
                 >
                   <span class="relative flex size-6 shrink-0 overflow-hidden rounded-full">
-                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} />
+                    <MemberAvatar did={person.did} size={24} avatar={person.avatar ?? null} class="size-6" />
                   </span>
                   <span class="flex min-w-0 flex-col">
                     <span class="flex min-w-0 items-center gap-1"

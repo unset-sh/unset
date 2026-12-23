@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import type { Accounts } from "../accounts/index.ts";
+import type { Accounts } from "./accounts.ts";
 import { deadline, over, problem, respondWith, TOKEN } from "./accounts-test-fixtures.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
@@ -155,6 +155,16 @@ describe("backend pictures", () => {
     expect(await kept.accounts.keepPicture(TOKEN, CID, deadline())).toEqual({ ok: true });
     expect(kept.seen[0]?.method).toBe("POST");
     expect(kept.seen[0]?.url).toMatch(/\/me\/pictures\/[^/]+\/keep$/);
+  });
+
+  test.each([
+    ["202 with no body", 202, undefined],
+    ["202 that does not say what is left", 202, {}],
+    ["200", 200, {}],
+  ])("a_picture_deletion_answered_%s_is_not_called_deleted", async (_what, status, body) => {
+    await expect(over(status, body).accounts.deletePicture(TOKEN, CID, [RKEY], deadline())).rejects.toThrow(
+      "service.unavailable",
+    );
   });
 
   test("a_picture_provider_refusal_is_returned", async () => {

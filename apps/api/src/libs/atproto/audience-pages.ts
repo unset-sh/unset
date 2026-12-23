@@ -12,13 +12,13 @@ import {
   publicPage,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import type { createSpaceReader } from "./space-reader.ts";
+import type { SpaceReads } from "./space-reader.ts";
 
 /**
  * `newReader` for each page read: a reader keeps the credential a space host gave it (space-reader.ts), and the host
  * checks its member list only when it gives one. So a page is read with one, and the next page asks the host again.
  */
-export function createAudiencePages(newReader: () => Pick<ReturnType<typeof createSpaceReader>, "read">) {
+export function createAudiencePages(newReader: () => Pick<SpaceReads, "read">) {
   return {
     async read(
       viewer: Did,

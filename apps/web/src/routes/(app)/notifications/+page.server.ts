@@ -1,10 +1,11 @@
 // GET and POST /notifications: the inbox, dismissing entries, and marking the bell's list seen.
-// A visit marks the listed entries seen and hands the shell's bell the marked list. These posts dismiss, or mark seen
+// A visit marks the listed entries seen and hands the shell's bell the marked list, unless another site sent the browser. These posts dismiss, or mark seen
 // when the bell opens.
 import { fail, redirect } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { bellOf, notificationsOf } from "#lib/server/bell.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { memberOf, refusalCode, shown } from "#lib/server/route.ts";
@@ -12,7 +13,7 @@ import { returnTo, sinceOf } from "./query.ts";
 
 const PAGE_LIMIT = 50;
 
-export const load: PageServerLoad = async ({ url, locals, cookies }) => {
+export const load: PageServerLoad = async ({ url, request, locals, cookies }) => {
   const member = memberOf(locals);
   const chosen = url.searchParams.get("n");
   // Friend requests left in the member's inbox space, read now (flows 5 and 13); null when unreadable.
@@ -26,7 +27,10 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   // The page keeps what was unseen before this visit marked it, for its Unread filter; the bell shows the marks.
   let bell = list === null ? undefined : bellOf(list);
   const newest = list?.entries[0];
-  if (list !== null && newest !== undefined) {
+  // Another site can start this navigation and drop it before the page shows, so one it began marks nothing. Fetch
+  // Metadata: https://www.w3.org/TR/fetch-metadata/#sec-fetch-site-header. A browser that sends none is believed.
+  const site = request.headers.get("sec-fetch-site") ?? "none";
+  if (list !== null && newest !== undefined && (site === "none" || site === "same-origin")) {
     const marked = await services().accounts.markNotificationsSeen(member.token, locals.deadline, newest.id);
     if (!marked.ok) refusalCode(marked, cookies);
     else bell = bellOf({ ...list, entries: list.entries.map((entry) => ({ ...entry, seen: true })), count: 0 });
@@ -34,7 +38,11 @@ export const load: PageServerLoad = async ({ url, locals, cookies }) => {
   return {
     inbox: list === null ? null : { entries: list.entries, more: list.more, error: null },
     ...(bell === undefined ? {} : { bell }),
-    requests: requests?.ok ? requests.inbox.requests : null,
+    requests: requests?.ok
+      ? requests.inbox.requests.map((each) =>
+          only(each, "did", "handle", "lastHandle", "displayName", "kind", "createdAt", "newMember"),
+        )
+      : null,
     part,
     nextPart: requests?.ok ? (requests.inbox.cursor ?? null) : null,
     chosen: chosen !== null && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null,

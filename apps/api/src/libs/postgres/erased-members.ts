@@ -2,6 +2,9 @@
 // by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them. Both locks stay held while the process is paused.
+// Raw SQL: each write depends on the row it finds, and the locks and the clock are Postgres's own.
+import { createDb, type Db, type Tx } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import type { ErasureId } from "../../modules/account/contracts.ts";
 import {
   ABANDONED_AFTER,
@@ -10,7 +13,7 @@ import {
   type RetryOutcome,
 } from "../../modules/account/erasure.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
-import { holdAccounts } from "./access-ended.ts";
+import { holdingAccounts } from "./access-ended.ts";
 import { type LockPool, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
 
@@ -25,9 +28,10 @@ const backoff = (attempts: number) => Math.min(2 ** attempts, 24);
  * Keeps `did` as erased, from now. Erased before and never agreed since, the row is there already: only its time moves.
  * It goes when its member agrees to the terms (migration agreed_comes_back).
  */
-export const recordErased = (tx: Pool, did: Did) => tx`
+export const recordErased = (tx: Db | Tx, did: Did) =>
+  tx.execute(sql`
   INSERT INTO app.erased_member (did) VALUES (${did})
-  ON CONFLICT (did) DO UPDATE SET erased_at = now()`;
+  ON CONFLICT (did) DO UPDATE SET erased_at = now()`);
 
 type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
 
@@ -35,6 +39,7 @@ type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
+  const db = createDb(pool);
   // An erasure takes up to a minute with the calls it makes; a sign-in meanwhile waits for half of one.
   const exclusive = lockOn(lock, LockNamespace.erasure, { waitMs: 30_000, holdMs: 60_000 });
   /**
@@ -42,65 +47,65 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
    * since. Answers whether it was.
    */
   const settle = (did: Did, erasure: Pending, outcome: RetryOutcome, at: Date): Promise<boolean> =>
-    pool.begin<boolean>(async (tx) => {
+    db.transaction(async (tx) => {
       if (outcome === "failed") {
-        const waits = await tx<unknown[]>`
+        const waits = await tx.execute(sql`
           UPDATE app.erasure_pending
              SET attempts = attempts + 1,
                next_at = ${at}::timestamptz + ${`${backoff(erasure.attempts)} hours`}::interval
-           WHERE did = ${did} AND since = ${erasure.id}::timestamptz AND attempts = ${erasure.attempts} RETURNING 1`;
+           WHERE did = ${did} AND since = ${erasure.id}::timestamptz AND attempts = ${erasure.attempts} RETURNING 1`);
         return waits.length > 0;
       }
-      const ended = await tx<unknown[]>`
-        DELETE FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure.id}::timestamptz RETURNING 1`;
+      const ended = await tx.execute(sql`
+        DELETE FROM app.erasure_pending WHERE did = ${did} AND since = ${erasure.id}::timestamptz RETURNING 1`);
       if (ended.length === 0) return false;
       if (outcome === "done") {
         await recordErased(tx, did);
-        await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
+        await tx.execute(sql`DELETE FROM app.profile_level WHERE did = ${did}`);
       }
       return true;
     });
   return {
     async begin(did) {
-      const [row] = await pool.begin(async (tx) => {
+      const [row] = await db.transaction(async (tx) => {
         // A write allowed before this one lands first, and the erasure finds what it left; none lands after.
-        await holdAccounts(tx, [did]);
-        return await tx<{ id: ErasureId }[]>`
+        await tx.execute(holdingAccounts([did]));
+        return await tx.execute<{ id: ErasureId }>(sql`
           INSERT INTO app.erasure_pending AS held (did, next_at, kind)
           VALUES (${did}, now() + ${FIRST_RETRY}::interval, 'deletion')
           ON CONFLICT (did) DO UPDATE
             SET since = CASE WHEN held.kind = 'deletion' THEN held.since ELSE now() END,
               next_at = LEAST(held.next_at, EXCLUDED.next_at), kind = 'deletion'
-          RETURNING since::text AS id`;
+          RETURNING since::text AS id`);
       });
       if (row === undefined) throw new Error("erasure not recorded");
       return row.id;
     },
     queueAbandoned(did) {
-      return pool.begin(async (tx) => {
-        await holdAccounts(tx, [did]);
+      return db.transaction(async (tx) => {
+        await tx.execute(holdingAccounts([did]));
         // One already queued stays as it is, so a failing erasure keeps its spacing between tries.
-        const [row] = await tx<{ queued: boolean }[]>`
+        const [row] = await tx.execute<{ queued: boolean }>(sql`
           WITH still AS MATERIALIZED (SELECT app.sign_up_abandoned(${did}, ${ABANDONED_AFTER}::interval) AS abandoned),
           added AS (
             INSERT INTO app.erasure_pending (did, next_at, kind)
             SELECT ${did}, now() + ${FIRST_RETRY}::interval, 'abandoned' FROM still WHERE abandoned
             ON CONFLICT (did) DO NOTHING)
-          SELECT abandoned AS queued FROM still`;
+          SELECT abandoned AS queued FROM still`);
         return row?.queued === true;
       });
     },
     async deleting(did) {
-      const rows: unknown[] = await pool`
-        SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`;
+      const rows = await db.execute(sql`
+        SELECT 1 FROM app.erasure_pending WHERE did = ${did} AND kind = 'deletion'`);
       return rows.length > 0;
     },
     async due(at, limit) {
-      const rows = (await pool`
+      const rows = await db.execute<{ did: string }>(sql`
         SELECT did FROM app.erasure_pending
          WHERE next_at <= ${at}
          ORDER BY next_at, did
-         LIMIT ${limit}`) as { did: string }[];
+         LIMIT ${limit}`);
       return rows.flatMap((row) => parseDid(row.did) ?? []);
     },
     retry(did, at, work) {
@@ -109,9 +114,9 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
         return exclusive(
           did,
           async () => {
-            const [row] = (await pool`
+            const [row] = await db.execute<Pending>(sql`
               SELECT since::text AS id, since, attempts, kind FROM app.erasure_pending
-               WHERE did = ${did} AND next_at <= ${at}`) as Pending[];
+               WHERE did = ${did} AND next_at <= ${at}`);
             if (row === undefined) return "skipped";
             const held = AbortSignal.any([signInLost, erasureLost.signal]);
             const outcome = await work({ ...row, attempt: row.attempts + 1, held }).catch(() => "failed" as const);
@@ -128,7 +133,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       const once = (did: Did) =>
         exclusive(did, async () => {
           // A member who came back since keeps what they stored: `returned` waits for this lock.
-          const [still] = (await pool`SELECT 1 AS erased FROM app.erased_member WHERE did = ${did}`) as unknown[];
+          const [still] = await db.execute(sql`SELECT 1 AS erased FROM app.erased_member WHERE did = ${did}`);
           if (still === undefined) return;
           await work(did);
           count += 1;
@@ -136,11 +141,11 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
       // The time stays Postgres's own text: a Date would drop its microseconds and pass over members.
       let after = { at: since.toISOString(), did: "\u{10FFFF}" };
       for (;;) {
-        const rows = (await pool`
+        const rows = await db.execute<{ did: string; at: string }>(sql`
           SELECT did, erased_at::text AS at FROM app.erased_member
            WHERE (erased_at, did) > (${after.at}::timestamptz, ${after.did})
            ORDER BY erased_at, did
-           LIMIT ${BATCH}`) as { did: string; at: string }[];
+           LIMIT ${BATCH}`);
         const last = rows.at(-1);
         if (last === undefined) break;
         after = last;
@@ -155,9 +160,9 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
     serialize: exclusive,
     returned(did, signedUp) {
       return exclusive(did, async () => {
-        await pool`
+        await db.execute(sql`
           DELETE FROM app.erasure_pending
-           WHERE did = ${did} AND (${signedUp} OR kind = 'abandoned')`;
+           WHERE did = ${did} AND (${signedUp} OR kind = 'abandoned')`);
       });
     },
   };

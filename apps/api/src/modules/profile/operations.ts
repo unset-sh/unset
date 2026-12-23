@@ -4,18 +4,14 @@ import type { AuthzFacts, ReadAt } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { DraftPictures } from "../../shared/documents/own-documents.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
-import { type StoredBlob } from "../../shared/records/profile.ts";
-import { type AvatarPorts, uploadGeneratedAvatar } from "./generated-avatar.ts";
-import { type ProfileField, chosenAvatar, MAX_AVATAR_BYTES, readField } from "../../shared/records/profile.ts";
 import {
-  type FieldRefusal,
-  holdsGeneratedAvatar,
-  type ProfileRecord,
-  parseEdit,
-  withEdit,
-  withAvatar,
-  withGeneratedAvatar,
-} from "./profile.ts";
+  type ProfileField,
+  type StoredBlob,
+  chosenAvatar,
+  MAX_AVATAR_BYTES,
+  readField,
+} from "../../shared/records/profile.ts";
+import { type FieldRefusal, type ProfileRecord, parseEdit, withEdit, withAvatar } from "./profile.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 import { createVersionedRecord, type RecordStore } from "../../shared/documents/record-store.ts";
 import {
@@ -98,8 +94,6 @@ export type ProfilesOptions = {
   readonly now: () => string;
   /** Whether the account is one of Unset's own, which may take a reserved display name. */
   readonly official: (did: Did) => boolean;
-  /** Draws and uploads the member's generated avatar, for a record that has none yet. */
-  readonly avatar: AvatarPorts;
   /** The member's picture drafts, and the upload of one draft's WebP to their PDS, for a chosen avatar. */
   readonly pictures: DraftPictures & {
     readonly upload: (
@@ -138,9 +132,8 @@ export function createProfiles(options: ProfilesOptions) {
     },
 
     /**
-     * Changes the fields the edit names, removing any left empty after trimming; other fields are kept. A record without
-     * a generated avatar gains one, uploaded before the compare-and-swap save; if that fails the edit saves without it.
-     * `avatar` names a picture draft to show instead, or null for the generated one; left out, the avatar is kept.
+     * Changes the fields the edit names, removing any left empty after trimming; other fields are kept.
+     * `avatar` names a picture draft to show, or null for no chosen picture; left out, the avatar is kept.
      * `cid` is the version the edit was chosen over: a record changed since, in any field, is a conflict.
      */
     async edit(
@@ -161,15 +154,10 @@ export function createProfiles(options: ProfilesOptions) {
         if (!uploaded.ok) return { ok: false, reason: uploaded.failure };
         picture = uploaded.file;
       }
-      // A read that fails here is left to the save, which reads again and reports it.
-      const loaded = await store.load(did);
-      const avatar =
-        loaded.ok && !holdsGeneratedAvatar(loaded.value) ? await uploadGeneratedAvatar(options.avatar, did) : undefined;
       const fields = [...Object.keys(parsed.edit), ...(picture === undefined ? [] : ["avatar"])];
       const saved = await store.save(did, { cid, fields }, (existing) => {
         const { record } = withEdit(parsed.edit, existing, options.now());
-        const generated = avatar === undefined ? record : withGeneratedAvatar(record, avatar);
-        return picture === undefined ? generated : withAvatar(generated, picture);
+        return picture === undefined ? record : withAvatar(record, picture);
       });
       if (!saved.ok) return { ok: false, reason: saved.failure };
       return { ok: true, profile: await profileOf(did, saved) };

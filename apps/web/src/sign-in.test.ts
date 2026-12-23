@@ -8,9 +8,11 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
 import { messageOf } from "#lib/errors/index.ts";
-import { openedForOf } from "#lib/server/http/policy.ts";
-import { ROUTES } from "#lib/server/http/routes.ts";
-import { naming } from "#lib/shell/opened-for.ts";
+import { manifest } from "#kit/manifest";
+import { policies } from "#lib/server/http/limits/policies.ts";
+import { limitFor, needsItsMember, openedForOf } from "#lib/server/http/policy.ts";
+import { policyOf, ROUTES } from "#lib/server/http/routes.ts";
+import { naming, OPENED_FOR_HEADER, VISITOR } from "#lib/shell/opened-for.ts";
 import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
@@ -497,13 +499,15 @@ class Browser {
       headers["content-type"] = options.raw?.type ?? "application/x-www-form-urlencoded";
       headers["content-length"] = String(Buffer.byteLength(body));
     }
+    const method = options.method ?? (body === undefined ? "GET" : "POST");
+    if (this.jar.has("__Host-sid")) spend(method, path);
     const answer = await new Promise<Answer>((done, fail) => {
       const req = httpRequest(
         {
           host: "127.0.0.1",
           port,
           path,
-          method: options.method ?? (body === undefined ? "GET" : "POST"),
+          method,
           headers,
           setHost: false,
         },
@@ -624,6 +628,28 @@ afterAll(() => {
 
 beforeEach(() => {
   Object.assign(state, freshState(), { issued: state.issued, tokens: state.tokens });
+});
+
+/** How many requests each member made under each rate limit, as `<limit> <did>`. */
+const spent = new Map<string, number>();
+function spend(method: string, path: string): void {
+  const url = new URL(path, ORIGIN);
+  const pathname = url.pathname.replace(/\/__data\.json$/, "") || "/";
+  const policy = policyOf(manifest?.routes?.find(({ pattern }) => pattern.test(pathname))?.id ?? null);
+  if (policy?.session === undefined) return;
+  const key = `${limitFor(method, url, policy)} ${state.sessionDid}`;
+  spent.set(key, (spent.get(key) ?? 0) + 1);
+}
+
+// A limit refills with time, so a member who asks for more than it holds at once is refused only when the tests run
+// fast. A block that asks for much signs in as a member of its own (`state.sessionDid`).
+afterAll(() => {
+  const over = [...spent].filter(([key, count]) => {
+    const [name = ""] = key.split(" ");
+    const limit = policies[name as keyof typeof policies].find(({ scope }) => scope === "did");
+    return limit !== undefined && count > limit.capacity;
+  });
+  expect(over, "members who asked for more than their limit holds at once").toEqual([]);
 });
 
 /** A browser that has signed in through the form and the callback. */
@@ -1121,6 +1147,10 @@ describe("signing in", () => {
 });
 
 describe("the profile", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:iiiiiiiiiiiiiiiiiiiiiiii";
+  });
+
   test("a_visitor_goes_to_sign_in_and_a_stale_cookie_is_cleared", async () => {
     expect((await new Browser().call("/settings/profile")).headers.location).toBe("/login");
     const stale = new Browser();
@@ -1309,7 +1339,7 @@ describe("first-run setup", () => {
     // A new member agrees to the terms first, then the roadmap leads on to the profile.
     expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
     expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
-    expect((await browser.call("/setup/terms", { form: {} })).headers.location).toBe("/setup/profile");
+    expect((await browser.call(naming("/setup/terms", DID), { form: {} })).headers.location).toBe("/setup/profile");
     const roadmap = await browser.call("/setup");
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
@@ -1333,7 +1363,7 @@ describe("first-run setup", () => {
     const page = await browser.call("/setup/terms");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Our terms have changed");
-    const agreed = await browser.call("/setup/terms", { form: {} });
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: {} });
     expect(agreed.status).toBe(303);
     expect(state.legal).toEqual(CURRENT_LEGAL);
     expect((await browser.call("/settings/profile")).status).toBe(200);
@@ -1447,7 +1477,7 @@ describe("the app shell", () => {
     for (const path of ["/home", "/settings/profile", "/settings/privacy", "/settings/account"]) {
       const page = await browser.call(path);
       expect(page.status, path).toBe(200);
-      for (const control of ["Account menu", "Messages", "Notifications", 'action="/logout"'])
+      for (const control of ["Account menu", "Messages", "Notifications", `action="${naming("/logout", DID)}"`])
         expect(page.body, `${path} ${control}`).toContain(control);
       expect(page.body, path).not.toMatch(/<a [^>]*href="[./]*login"/);
     }
@@ -1478,7 +1508,7 @@ describe("the app shell", () => {
     expect(page.status).toBe(200);
     expect(page.body).toContain("@alice.example.com");
     expect(page.body).toContain(DID);
-    expect(page.body).toMatch(/<form method="POST" action="\/logout"/);
+    expect(page.body).toContain(`<form method="POST" autocomplete="off" action="${naming("/logout", DID)}"`);
     expect(page.body).toContain("Delete your unset account");
     expect(page.body).not.toContain("everywhere");
   });
@@ -1501,7 +1531,7 @@ describe("the app shell", () => {
       expect(browser.jar.get("__Host-theme")).toBe(theme);
       expect((await browser.call("/home")).body).toContain(`data-theme="${theme}"`);
     }
-    const logout = forms.find((form) => form[1] === "/logout");
+    const logout = forms.find((form) => form[1] === naming("/logout", DID));
     expect(logout).toBeDefined();
     expect((await browser.call(logout?.[1] ?? "", { form: {} })).headers.location).toBe("/signed-out");
     expect(browser.jar.has("__Host-sid")).toBe(false);
@@ -1859,7 +1889,7 @@ describe("the confirmed-email gate", () => {
     const page = await browser.call("/setup/email");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Confirm your email");
-    expect(page.body).toContain('action="/logout"');
+    expect(page.body).toContain(`action="${naming("/logout", state.sessionDid)}"`);
     expect((await browser.call("/logout", { form: {} })).headers.location).toBe("/signed-out");
   });
 
@@ -1873,15 +1903,15 @@ describe("the confirmed-email gate", () => {
   test("check_again_carries_on_once_confirmed_and_says_why_it_stays_otherwise", async () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
-    const still = await browser.call("/setup/email", { form: {} });
+    const still = await browser.send("/setup/email", { form: {} });
     expect(still.status).toBe(200);
     expect(still.body).toContain("still says your email isn't confirmed");
     state.emailCheck = { status: 503, body: { type: "about:blank", title: "x", status: 503, code: "pds_unreachable" } };
-    const down = await browser.call("/setup/email", { form: {} });
+    const down = await browser.send("/setup/email", { form: {} });
     expect(down.status).toBe(503);
     expect(down.body).toContain("didn't answer");
     state.emailCheck = { status: 200, body: { email: "confirmed" } };
-    const done = await browser.call("/setup/email", { form: {} });
+    const done = await browser.send("/setup/email", { form: {} });
     expect(done.status).toBe(303);
     expect(done.headers.location).toBe("/setup/continue");
     expect((await browser.call("/settings/profile")).status).toBe(200);
@@ -1894,7 +1924,7 @@ describe("the confirmed-email gate", () => {
     const browser = await signedIn();
     state.email = "unconfirmed";
     state.emailCheck = { status: 401, body: { type: "about:blank", title: "x", status: 401, code: "no_session" } };
-    const answer = await browser.call("/setup/email", { form: {} });
+    const answer = await browser.send("/setup/email", { form: {} });
     expect(answer.status).toBe(303);
     expect(answer.headers.location).toBe("/login?error=login.session_ended");
     expect(browser.jar.has("__Host-sid")).toBe(false);
@@ -2187,58 +2217,36 @@ describe("rejected profile drafts", () => {
 
 describe("a window opened for one member, after another signed in", () => {
   const SECOND = "did:plc:cccccccccccccccccccccccc";
-  const COMMUNITY = `/communities/${OTHER}`;
-  /** Where each route that takes only its own member's window is posted to. */
-  const POSTS: Record<string, string> = {
-    "/(app)/@[actor=actor]": `/@${OTHER}?/follow`,
-    "/(app)/communities/[actor=actor]": `${COMMUNITY}?tab=public&/save`,
-    "/(app)/communities/[actor=actor]/avatar": `${COMMUNITY}/avatar`,
-    "/(app)/communities/[actor=actor]/join": `${COMMUNITY}/join`,
-    "/(app)/communities/[actor=actor]/settings": `${COMMUNITY}/settings?/save`,
-    "/(app)/communities/new": "/communities/new",
-    "/(app)/me/@[actor=actor]": `/me/@${DID}?/save`,
-    "/(app)/me/avatar": "/me/avatar",
-    "/(app)/me/bookmarks": "/me/bookmarks?/remove",
-    "/(app)/me/cards/[rkey]/visibility": "/me/cards/3jzfcijpj2z2a/visibility",
-    "/(app)/me/images": "/me/images",
-    "/(app)/me/pictures": "/me/pictures?/add",
-    "/(app)/me/pictures/library": "/me/pictures/library",
-    "/(app)/notifications": "/notifications?/answer",
-    "/(app)/plugins/[name]": "/plugins/weather?/invoke",
-    "/(app)/settings/account": "/settings/account?/requestDeletion",
-    "/(app)/settings/appearance": "/settings/appearance",
-    "/(app)/settings/blocked": "/settings/blocked?/unblock",
-    "/(app)/settings/notifications": "/settings/notifications?/save",
-    "/(app)/settings/plugins": "/settings/plugins?/save",
-    "/(app)/settings/privacy": "/settings/privacy?/visibility",
-    "/(app)/settings/profile": "/settings/profile",
-    "/(app)/settings/search": "/settings/search?/save",
-    "/(app)/settings/security": "/settings/security?/remove",
-    "/(app)/settings/security/message-history": "/settings/security/message-history?/save",
-    "/connect": "/connect?client_id=x",
-    "/setup/authenticator": "/setup/authenticator?/start",
-    "/setup/passkey": "/setup/passkey?/register",
-    "/setup/privacy": "/setup/privacy?/visibility",
-    "/setup/profile": "/setup/profile",
-    "/setup/security-email": "/setup/security-email?/send",
-  };
   const writes = () => state.calls.filter((call) => call.method !== "GET");
 
-  test("every such route is posted to here", () => {
-    const own = Object.entries(ROUTES).filter(([, policy]) => "openedFor" in policy);
-    expect(Object.keys(POSTS).sort()).toEqual(own.map(([route]) => route).sort());
-  });
-
-  test.each(Object.values(POSTS))("%s changes nothing for the member signed in now", async (path) => {
-    const browser = await signedIn();
-    state.sessionDid = SECOND;
-    state.calls = [];
-    // The first member's window, and one that does not say whose it is.
-    for (const address of [naming(path, DID), path]) {
-      const refused = await browser.call(address, { form: { visibility: "only-me" }, headers: { accept: "*/*" } });
-      expect([refused.status, refused.body.trim()]).toEqual([409, "account.changed"]);
+  test("a page read by script is refused before any of it is read for the member signed in now", async () => {
+    // Members of their own, for the per-member limits; signing in again gives the browser a new session, as a tab does.
+    const [ADA, BEN] = ["did:plc:gggggggggggggggggggggggg", "did:plc:hhhhhhhhhhhhhhhhhhhhhhhh"];
+    const PAGES = ["/settings/profile/__data.json", "/home/__data.json", "/setup/__data.json", "/search/people?q=ali"];
+    const read = async (openedFor: string) => {
+      const browser = await signedIn();
+      return async (path: string) => {
+        state.calls = [];
+        const answer = await browser.call(path, { headers: { accept: "*/*", [OPENED_FOR_HEADER]: openedFor } });
+        const asked = state.calls.filter((call) => call.path !== "/me/session").length;
+        return [path, answer.status, answer.status === 409 ? answer.body.trim() : "", asked > 0];
+      };
+    };
+    // Ada's window: hers, then Ben's session, then hers again. Then a visitor's window, with Ben signed in.
+    for (const [did, openedFor] of [
+      [ADA, ADA],
+      [BEN, ADA],
+      [ADA, ADA],
+      [BEN, VISITOR],
+    ] as const) {
+      state.sessionDid = did;
+      const answer = await read(openedFor);
+      for (const path of PAGES) {
+        expect(await answer(path)).toEqual(
+          did === openedFor ? [path, 200, "", true] : [path, 409, "account.changed", false],
+        );
+      }
     }
-    expect(writes()).toEqual([]);
   });
 
   test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
@@ -2257,7 +2265,49 @@ describe("a window opened for one member, after another signed in", () => {
     expect(state.documentWrites).toHaveLength(1);
   });
 
-  test("each form on a page that posts to such a route names the member it was drawn for", async () => {
+  test("the terms are agreed to only by the member they were shown to", async () => {
+    const browser = await signedIn();
+    state.legal = null;
+    const action = parsed(await browser.call("/setup/terms"))
+      .querySelector('form[method="POST" i]:not([action^="/logout"])')
+      ?.getAttribute("action");
+    const agree = new URL(action ?? "", `${ORIGIN}/setup/terms`);
+    state.sessionDid = SECOND;
+    expect((await browser.call(agree.pathname + agree.search, { form: {} })).status).toBe(409);
+    expect(state.legal).toBeNull();
+    state.sessionDid = DID;
+    expect((await browser.call(agree.pathname + agree.search, { form: {} })).headers.location).toBe("/setup/profile");
+    expect(state.legal).not.toBeNull();
+  });
+
+  test("a report is sent only as whoever its form was opened by: a member, or nobody", async () => {
+    const page = `/report?subject=${OTHER}`;
+    const report = { form: { subject: OTHER, reason: "spam", details: "Words", contact: "" } };
+    const actionOf = async (from: Browser) => {
+      const action = parsed(await from.call(page))
+        .querySelector('form[method="POST" i]')
+        ?.getAttribute("action");
+      const to = new URL(action ?? "", ORIGIN + page);
+      return to.pathname + to.search;
+    };
+    const reports = () => writes().filter((call) => call.path.endsWith("reports"));
+    const visitor = new Browser();
+    const byNobody = await actionOf(visitor);
+    const member = await signedIn();
+    const byMember = await actionOf(member);
+    state.calls = [];
+    // A visitor's form, sent once somebody signed in.
+    expect((await member.call(byNobody, report)).status).toBe(409);
+    // A member's form, sent once they signed out.
+    const signedOut = await visitor.call(byMember, report);
+    expect([signedOut.status, signedOut.headers.location]).toEqual([303, "/login"]);
+    expect(reports()).toEqual([]);
+    expect((await visitor.call(byNobody, report)).status).toBe(200);
+    expect((await member.call(byMember, report)).status).toBe(200);
+    expect(reports().map((call) => call.path)).toEqual(["/visitor-reports", "/reports"]);
+  });
+
+  test("each form that needs its own member names the one its page was drawn for", async () => {
     const browser = await signedIn();
     state.passkeys = [{ id: "one", synced: true, createdAt: "2026-11-01T00:00:00.000Z" }];
     const pages = [
@@ -2287,8 +2337,10 @@ describe("a window opened for one member, after another signed in", () => {
       ];
       for (const action of senders) {
         const to = new URL(action ?? "", new URL(path, ORIGIN));
-        const route = Object.entries(POSTS).find(([, post]) => new URL(post, ORIGIN).pathname === to.pathname);
-        if (route === undefined) continue;
+        const route = manifest?.routes?.find(({ pattern }) => pattern.test(to.pathname));
+        const policy = policyOf(route?.id ?? null);
+        // Sign out names it too, though its route takes any member's.
+        if (policy === undefined || (!needsItsMember("POST", to, policy) && to.pathname !== "/logout")) continue;
         expect(openedForOf(to), `${path}: ${action}`).toBe(DID);
         named += 1;
       }
@@ -2848,7 +2900,9 @@ describe("chat", () => {
     const form = (await browser.call(at)).body;
     expect(form).toContain("Report this picture");
     expect(form).not.toContain('name="contact"');
-    const sent = await browser.call(at, { form: { subject: picture, reason: "sexual", details: "" } });
+    const sent = await browser.call(naming(at, DID), {
+      form: { subject: picture, reason: "sexual", details: "" },
+    });
     expect(sent.body).toContain("Your report was sent");
     expect(sent.body).toContain(`href="/@${OTHER}"`);
     const filed = state.calls.filter((call) => call.path === "/reports" || call.path === "/visitor-reports");

@@ -226,7 +226,8 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
 - That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
-  version, which stays ([what a member ended](libs.md#what-a-member-ended)).
+  version, which stays ([what a member ended](libs.md#what-a-member-ended)). The owner's PDS asks its member list only
+  when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
 - Taking the public copy away never writes over a private one. If another app changed that copy and took it off the page
   meanwhile, it goes back on the page with its new content, and the member is asked who sees it.
 - What the member writes for fewer people is not sent to the public repo. A new card goes where the page's level puts
@@ -355,10 +356,16 @@ The device strips a picture's metadata before sending it (`@unset-sh/picture-met
 memory, so neither the check nor the worker sees a file that still carries it, and only the converted WebP is kept. A
 file that cannot be stripped is refused with the code the device would have given.
 
-One API process takes two uploads at a time, since a picture of up to 30 MB is held whole while it is stripped, checked
-and converted (`shared/http/upload-places.ts`). A place is taken before any of the body is read; an upload that finds
-none waits up to 5 seconds and then gets `busy`. The body then has 40 seconds to arrive, as long as web waits for the
-answer: past them the read is cancelled. The place is given back once the request is over, however it ended.
+A picture is up to 30 MB and stays in memory until it is converted, so one API process limits them twice
+(`shared/http/upload-places.ts`). It holds six at most, still arriving or whole, and checks and converts two at a time.
+Each is received into one piece of memory of the length it declares, and that memory is freed as soon as the picture is
+answered, not at the next garbage collection.
+A member has one picture under way at a time. That, their session and a new member's allowance for the day are asked
+before any of the picture is read; an upload that never became a picture gives its allowance back. A slow picture
+therefore holds memory and keeps nobody from being converted. A picture taken from the member's own library is small, so
+it needs no place in memory, but it takes the member's one place and a place to be converted like any other. An upload waits up to 4 seconds for each of its two
+places and then gets `busy`. A picture has 20 seconds to arrive; past them the read ends with `invalid_request`. Both
+places are given back once the request is over, however it ended, and a caller who leaves is out of both lines at once.
 
 Every picture passes a check (`PictureCheck`: our Ozone's labels, `libs/ozone`) before the worker sees it. The
 check fails closed: no check mounted means no uploads, and a check that throws or cannot answer refuses. Without Ozone

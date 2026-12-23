@@ -6,6 +6,7 @@ import { error, fail, redirect } from "@sveltejs/kit";
 import { resolve } from "$app/paths";
 import { AppError, ERROR_CODES, messageOf, withErrorParam } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { refusalCode } from "#lib/server/route.ts";
 import { config } from "#lib/server/runtime.ts";
 import { publicPageSeo } from "#lib/server/seo.ts";
@@ -62,7 +63,7 @@ export const load: PageServerLoad = async ({ params, url, setHeaders, locals, de
   ]);
   locals.searchVisible = indexable;
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
     name,
     cards: read.cards,
     /** The member's look, drawn even when the page keeps its cards from this viewer. */

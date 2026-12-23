@@ -1,11 +1,9 @@
 import type { SelfLabel } from "#lib/image-library/sensitive.ts";
 import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, DocumentDraft } from "../accounts/index.ts";
+import type { CardLevel, DocumentDraft } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type CardMethods = "ownCards" | "setCardVisibility" | "saveDocuments";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type DocumentCodes = CodesOf<
   | Api["me"]["page"]["documents"]["get"]
@@ -70,11 +68,14 @@ const DOCUMENT = {
   record_invalid: "profile.invalid",
 } as const satisfies Record<DocumentCodes, ErrorCode>;
 
-export function createCards(client: BackendClient): Pick<Accounts, CardMethods> {
+export function createCards(client: BackendClient) {
   const { api, as } = client;
-
   return {
-    ownCards: (token, deadline) =>
+    /**
+     * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
+     * of a kind web does not know as `unknown`. `versions`: the public copy of each card whose private one in `cards` differs from it.
+     */
+    ownCards: (token: string, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.me.page.documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, DOCUMENT);
@@ -87,26 +88,39 @@ export function createCards(client: BackendClient): Pick<Accounts, CardMethods> 
         ) {
           throw new AppError("service.unavailable");
         }
-        return { ok: true, cards, ...(versions === undefined ? {} : { versions }) };
+        return { ok: true as const, cards, ...(versions === undefined ? {} : { versions }) };
       }),
 
-    setCardVisibility: (token, rkey, cid, visibility, deadline, keep) =>
-      call(async () => {
-        const result = await api.me.page
-          .cards({ rkey })
-          .visibility.put({ cid, visibility, ...(keep === true ? { keep } : {}) }, as(token, deadline));
-        if (result.error) return mapped(result.error, DOCUMENT);
-        return { ok: true, card: result.data };
-      }),
+    /**
+     * Who sees one card: its own level, or null to follow the page; the card may move between repo and space. `keep`: of
+     * two versions of the card, `cid` is the one to keep.
+     */
+    setCardVisibility: (
+      token: string,
+      rkey: string,
+      cid: string,
+      visibility: CardLevel | null,
+      deadline: AbortSignal,
+      keep?: boolean,
+    ) =>
+      answer(
+        () =>
+          api.me.page
+            .cards({ rkey })
+            .visibility.put({ cid, visibility, ...(keep === true ? { keep } : {}) }, as(token, deadline)),
+        DOCUMENT,
+        (data) => ({ card: data }),
+      ),
 
-    saveDocuments: (token, documents, deadline) =>
-      call(async () => {
-        const result = await api.me.page.documents.patch(
-          { documents: documents.map(documentBody) },
-          as(token, deadline),
-        );
-        if (result.error) return mapped(result.error, DOCUMENT);
-        return { ok: true, save: result.data };
-      }),
+    /**
+     * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
+     * answer's rkey and CID replace the draft's.
+     */
+    saveDocuments: (token: string, documents: readonly DocumentDraft[], deadline: AbortSignal) =>
+      answer(
+        () => api.me.page.documents.patch({ documents: documents.map(documentBody) }, as(token, deadline)),
+        DOCUMENT,
+        (data) => ({ save: data }),
+      ),
   };
 }

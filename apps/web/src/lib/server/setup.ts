@@ -5,7 +5,7 @@ import { withErrorParam, type ErrorCode } from "#lib/errors/index.ts";
 import { AGREED_VERSIONS } from "#lib/legal/documents.ts";
 import type { Saved } from "#lib/setup/steps.ts";
 import type { ChatSetup } from "#lib/shell/nav.ts";
-import type { Accounts } from "./accounts/index.ts";
+import type { Accounts } from "./backend/accounts.ts";
 import { services } from "./compose.ts";
 import { config } from "./runtime.ts";
 import { dropCookie } from "./sign-in/cookies.ts";

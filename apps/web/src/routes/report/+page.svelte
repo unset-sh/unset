@@ -1,6 +1,7 @@
 <!--
   The report form for an account, a card or a picture, with no script: one plain form, and a thank-you in its place
-  once sent. A signed-in member reports as themselves, so it asks no address.
+  once sent. A signed-in member reports as themselves, so it asks no address, and
+  the form is taken only from whoever it was drawn for: that member, or nobody signed in.
 -->
 <script lang="ts">
   import { pending } from "#lib/components/pending.ts";
@@ -8,6 +9,7 @@
   import * as Card from "@unset-sh/ui/components/ui/card/index.js";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import ReportFields from "#lib/report/report-fields.svelte";
   import Wordmark from "#lib/components/wordmark.svelte";
   import { CYBERTIP } from "#lib/profile/report.ts";
@@ -23,7 +25,7 @@
           ? "this item"
           : "this account",
   );
-  const action = $derived(`?${new URLSearchParams({ subject: data.subject, from: data.back }).toString()}`);
+  const action = $derived(asOpened(`?${new URLSearchParams({ subject: data.subject, from: data.back }).toString()}`));
 </script>
 
 <svelte:head><title>Report · unset</title><meta name="robots" content="noindex" /></svelte:head>
@@ -51,7 +53,7 @@
         {/if}
       </Card.Content>
     {:else}
-      <form {@attach pending} method="POST" {action}>
+      <form {@attach pending} method="POST" autocomplete="off" {action}>
         <input type="hidden" name="subject" value={data.subject} />
         <Card.Content class="flex flex-col gap-4">
           <p class="text-muted-foreground m-0 text-xs break-all">{data.subject}</p>

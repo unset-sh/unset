@@ -1,19 +1,7 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import { type Accounts, type EmailStatus, isSessionToken } from "../accounts/index.ts";
+import { isSessionToken, type EmailStatus, type LegalVersions } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped, refusal } from "./responses.ts";
-
-type SessionMethods =
-  | "oauthClientMetadata"
-  | "serviceDidDocument"
-  | "startSignIn"
-  | "startSignUp"
-  | "completeSignIn"
-  | "signOut"
-  | "memberOf"
-  | "signInServer"
-  | "acceptLegal"
-  | "checkEmail";
+import { answer, call, codeOf, type CodesOf, mapped, refusal } from "./responses.ts";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
@@ -61,11 +49,11 @@ const EMAIL_STATUSES: ReadonlySet<unknown> = new Set<EmailStatus>(["confirmed", 
 /** Eden does not check an answer against the route's schema, so a status outside it is out of contract. */
 const isEmailStatus = (value: unknown): value is EmailStatus => EMAIL_STATUSES.has(value);
 
-export function createSession(client: BackendClient): Pick<Accounts, SessionMethods> {
+export function createSession(client: BackendClient) {
   const { api, as } = client;
-
   return {
-    oauthClientMetadata: (deadline) =>
+    /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
+    oauthClientMetadata: (deadline: AbortSignal) =>
       call(async () => {
         const result = await api.auth["oauth-client-metadata"].get({
           fetch: { signal: deadline },
@@ -74,7 +62,8 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         return JSON.stringify(result.data);
       }),
 
-    serviceDidDocument: (deadline) =>
+    /** unset's did:web document, already JSON, or null where unset has no service identity. */
+    serviceDidDocument: (deadline: AbortSignal) =>
       call(async () => {
         const result = await api.auth["service-did-document"].get({ fetch: { signal: deadline } });
         if (result.error?.status === 404) return null;
@@ -82,21 +71,54 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         return JSON.stringify(result.data);
       }),
 
-    startSignIn: (handle, nonce, deadline) =>
+    /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
+     * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer. */
+    memberOf: (token: string, deadline: AbortSignal) =>
       call(async () => {
-        const result = await api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, START);
-        return { ok: true, url: result.data.url };
+        const result = await api.me.session.get(as(token, deadline));
+        if (!result.error) {
+          const { did, expiresAt, email, legal } = result.data;
+          if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
+          return { did, expiresAt, email, legal };
+        }
+        if (result.error.status === 401) return null;
+        throw new AppError("service.unavailable");
       }),
 
-    startSignUp: (nonce, deadline) =>
+    /** The origin of the server that holds the member's account (their OAuth issuer), or null when unknown. */
+    signInServer: (token: string, deadline: AbortSignal) =>
       call(async () => {
-        const result = await api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } });
-        if (result.error) return mapped(result.error, SIGN_UP);
-        return { ok: true, url: result.data.url };
+        const result = await api.me["sign-in-server"].get(as(token, deadline));
+        return result.error ? null : result.data.server;
       }),
 
-    completeSignIn: (query, nonce, { userAgent, address }, deadline) =>
+    /** The authorization server's URL for `handle`, bound to this browser's `nonce`. */
+    startSignIn: (handle: string, nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } }),
+        START,
+        (data) => ({ url: data.url }),
+      ),
+
+    /** A new account at the deployment's sign-up server; the same callback signs it in. */
+    startSignUp: (nonce: string, deadline: AbortSignal) =>
+      answer(
+        () => api.auth["sign-up"].atproto.post({ nonce }, { fetch: { signal: deadline } }),
+        SIGN_UP,
+        (data) => ({ url: data.url }),
+      ),
+
+    /**
+     * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
+     * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
+     * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
+     */
+    completeSignIn: (
+      query: string,
+      nonce: string,
+      { userAgent, address }: { readonly userAgent: string | null; readonly address: string | null },
+      deadline: AbortSignal,
+    ) =>
       call(async () => {
         // The member's browser's User-Agent goes as this call's own; backend keeps its name with the session.
         const result = await api.auth["sign-in"].atproto.callback.post(
@@ -109,51 +131,36 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         if (result.error) return mapped(result.error, COMPLETE);
         const { sessionToken, expiresAt } = result.data;
         if (!isSessionToken(sessionToken) || !futureExpiry(expiresAt)) throw new AppError("service.unavailable");
-        return { ok: true, token: sessionToken, expiresAt };
+        return { ok: true as const, token: sessionToken, expiresAt };
       }),
 
-    signOut: (token, deadline) =>
+    /** Ends this session only; `ended` when there was none to end. */
+    signOut: (token: string, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.auth["sign-out"].post(undefined, as(token, deadline));
         if (!result.error) return "ok";
         if (result.error.status === 401) return "ended";
-        // Backend's own 503 (the grant could not be ended) and a backend that did not answer: both may be tried again.
-        if (result.error.status === 503) return refusal("logout.failed");
+        // Only the API's own 503 says the session is still there; Eden's 503 for a lost answer has no code, and nobody knows.
+        if (result.error.status === 503 && codeOf(result.error) === "failed") return refusal("logout.failed");
         throw new AppError("service.unavailable");
       }),
 
-    memberOf: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.session.get(as(token, deadline));
-        if (!result.error) {
-          const { did, expiresAt, email, legal } = result.data;
-          if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
-          return { did, expiresAt, email, legal };
-        }
-        if (result.error.status === 401) return null;
-        throw new AppError("service.unavailable");
-      }),
-
-    signInServer: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["sign-in-server"].get(as(token, deadline));
-        return result.error ? null : result.data.server;
-      }),
-
-    acceptLegal: (token, versions, deadline) =>
+    /** Records that the member agreed to these versions now. */
+    acceptLegal: (token: string, versions: LegalVersions, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.me.legal.put(versions, as(token, deadline));
-        if (!result.error) return { ok: true };
+        if (!result.error) return { ok: true as const };
         if (result.error.status === 401) return refusal("login.session_ended", true);
         throw new AppError("service.unavailable");
       }),
 
-    checkEmail: (token, deadline) =>
+    /** Asks the member's sign-in server again, now, whether their email is confirmed. */
+    checkEmail: (token: string, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.me.email.check.post(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, EMAIL);
         if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
-        return { ok: true, email: result.data.email };
+        return { ok: true as const, email: result.data.email };
       }),
   };
 }

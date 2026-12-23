@@ -7,6 +7,7 @@ import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
 import type { CardLevel } from "#lib/server/accounts/index.ts";
 import type { RequestHandler } from "./$types";
+import { only } from "#lib/server/only.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
 
 const LEVELS: readonly string[] = ["public", "followers", "friends", "chosen", "only-me"] satisfies CardLevel[];
@@ -37,5 +38,5 @@ export const POST: RequestHandler = async ({ params, request, locals }) => {
       if (cause instanceof AppError) return { ok: false as const, code: cause.code };
       throw cause;
     });
-  return result.ok ? Response.json(result.card) : refused(result.code);
+  return result.ok ? Response.json(only(result.card, "cid", "visibility", "unfinished", "late")) : refused(result.code);
 };

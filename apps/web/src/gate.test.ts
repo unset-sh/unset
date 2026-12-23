@@ -335,7 +335,7 @@ describe("the app shell", () => {
     // SvelteKit's resolve() writes links relative to the page (kit 3.2.0 $app/paths).
     expect(answer.body).toMatch(/<a [^>]*href="\.\/login"[^>]*>[\s\S]*?Sign in/);
     expect(answer.body).toMatch(/<a href="\.\/home" aria-current="page"/);
-    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout"'])
+    for (const member of ["Messages", "Notifications", "Account menu", "Sign out", 'action="/logout'])
       expect(answer.body, member).not.toContain(member);
   });
 
@@ -634,10 +634,107 @@ describe("agents' protocol calls", () => {
     expect({ sent, broken }).toEqual({ sent: 3_000_000, broken: false });
   });
 
+  /** Sends `head` and a first chunk with no declared length, then a byte every 100 ms until something answers. */
+  function trickles(head: string, first: string) {
+    return new Promise<string>((done) => {
+      const socket = connect(port, "127.0.0.1");
+      const byte = setInterval(() => socket.write("1\r\nx\r\n"), 100);
+      const end = (answer: string) => {
+        clearInterval(byte);
+        socket.destroy();
+        done(answer);
+      };
+      socket.once("data", (chunk: Buffer) => end(chunk.toString("utf8")));
+      socket.once("error", () => end(""));
+      socket.once("close", () => end(""));
+      socket.write(
+        `${head}\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\ntransfer-encoding: chunked\r\n\r\n` +
+          `${first.length.toString(16)}\r\n${first}\r\n`,
+      );
+    });
+  }
+
+  test("an agent body with no declared length is refused at the cap while it still arrives", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "x".repeat(70 * 1024))).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("a form with no declared length is refused before it is read", async () => {
+    const head = `POST /logout HTTP/1.1\r\norigin: ${ORIGIN}\r\ncontent-type: application/x-www-form-urlencoded`;
+    expect(await trickles(head, "a=")).toMatch(/^HTTP\/1\.1 413 /);
+  });
+
+  test("an agent body that trickles in is refused once its time is up", async () => {
+    expect(await trickles("POST /mcp HTTP/1.1", "{")).toMatch(/^HTTP\/1\.1 408 /);
+  }, 15_000);
+
   test("a caller that sends far past the cap is not read to the end", async () => {
     const { sent, answer } = await sendsInTwo(60_000_000, 70 * 1024);
     expect(answer).toMatch(/^HTTP\/1\.1 413 /);
     expect(sent).toBeLessThan(60_000_000);
+  });
+
+  test("an agent body passes up to 32 KiB, declared or not, and not a byte past it", async () => {
+    for (const path of [
+      "/mcp",
+      "/xrpc/com.atproto.space.confirmRegistration",
+      "/xrpc/com.atproto.space.notifySpaceUpdate",
+    ]) {
+      for (const [size, status] of [
+        [32_767, 503],
+        [32_768, 503],
+        [32_769, 413],
+      ] as const) {
+        const body = "x".repeat(size);
+        const declared = await call(path, { method: "POST", body, headers: { "content-length": String(size) } });
+        const chunked = await call(path, { method: "POST", body, headers: { "transfer-encoding": "chunked" } });
+        // Nothing listens at BACKEND_URL, so a call that was passed on is unavailable.
+        expect([path, size, declared.status, chunked.status]).toEqual([path, size, status, status]);
+      }
+    }
+  });
+
+  test("the mcp endpoint refuses a page of another origin before its body, and serves unset's own and clients without one", async () => {
+    // A body is announced and none is sent: only a refusal that does not wait for it answers here.
+    const announced = (origin: string) =>
+      new Promise<string>((done) => {
+        const socket = connect(port, "127.0.0.1");
+        socket.once("data", (chunk: Buffer) => (socket.destroy(), done(chunk.toString("utf8"))));
+        socket.write(
+          `POST /mcp HTTP/1.1\r\nhost: ${HOST}\r\nx-forwarded-for: ${clientAddress()}\r\n${origin}content-length: 1000\r\n\r\n`,
+        );
+      });
+    for (const origin of ["https://evil.example", `${ORIGIN}.evil.example`, `http://${HOST}`, "null", ""])
+      expect([origin, await announced(`origin: ${origin}\r\n`)]).toEqual([
+        origin,
+        expect.stringMatching(/^HTTP\/1\.1 403 [^]*http\.forbidden_origin\n/),
+      ]);
+    expect(await announced(`origin: ${ORIGIN}\r\norigin: https://evil.example\r\n`)).toMatch(/^HTTP\/1\.1 40[03] /);
+    const answered = (headers: Record<string, string>) => call("/mcp", { method: "POST", headers, body: "{}" });
+    // Passed on: nothing listens at BACKEND_URL.
+    expect((await answered({ origin: ORIGIN })).status).toBe(503);
+    expect((await answered({})).status).toBe(503);
+  });
+
+  test("web passes none of the API's private routes on, its description included", async () => {
+    for (const path of [
+      "/openapi",
+      "/openapi/json",
+      "/me/trust",
+      "/me/preferences",
+      "/chat-door/space-copies",
+      "/chat-door/passkeys/verify",
+      "/auth/sign-in/atproto/callback",
+      "/visitor-reports",
+      "/api/openapi/json",
+      "/mcp/../openapi/json",
+      "/mcp%2f..%2fopenapi%2fjson",
+    ]) {
+      for (const method of ["GET", "POST"]) {
+        const answer = await call(path, { method, headers: { origin: ORIGIN } });
+        // 503 would mean web asked backend, where nothing listens.
+        expect([method, path, [404, 405].includes(answer.status)]).toEqual([method, path, true]);
+      }
+    }
   });
 
   test("a form post elsewhere with no origin is still refused", async () => {
@@ -666,6 +763,21 @@ describe("limits", () => {
     }
     expect(refused?.status).toBe(429);
     expect(Number(refused?.headers["retry-after"])).toBeGreaterThan(0);
+  });
+
+  test("addresses_a_client_writes_itself_do_not_get_it_past_its_limit", async () => {
+    // The edge appends the address it saw, so whatever the client wrote stands to its left.
+    let refused = false;
+    for (let i = 0; i < 100 && !refused; i += 1) {
+      const headers = {
+        "x-forwarded-for": `198.51.100.${i}, 203.0.113.12`,
+        "x-real-ip": `198.51.100.${i}`,
+        "client-address": `198.51.100.${i}`,
+      };
+      refused = (await call("/", { headers })).status === 429;
+    }
+    expect(refused).toBe(true);
+    expect((await call("/", { headers: { "x-forwarded-for": "203.0.113.13" } })).status).toBe(200);
   });
 
   test("a_form_action_posted_by_script_over_its_limit_gets_sveltekits_failure", async () => {

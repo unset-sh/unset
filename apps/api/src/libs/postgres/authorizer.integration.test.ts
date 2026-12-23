@@ -341,7 +341,7 @@ describe("no answer from the database", () => {
   });
 
   test("an id that names no member is denied without asking", async () => {
-    const closed = createPostgresAuthorizer({ pool: {} as Pool, log });
+    const closed = createPostgresAuthorizer({ pool: { options: {} } as Pool, log });
     for (const [kind, id] of [
       ["profile", "ada.test"],
       ["account", ""],

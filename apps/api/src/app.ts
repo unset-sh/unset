@@ -31,6 +31,7 @@ import * as trust from "./modules/account/trust/index.ts";
 import type { Logger } from "./shared/log/index.ts";
 import { BUSY_RETRY_S, isBusy } from "./shared/busy.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./shared/http/problem.ts";
+import { createUploadPlaces, type UploadPlaces } from "./shared/http/upload-places.ts";
 
 /** What the internal API needs from the rest of the process: what each module needs, and web's origin. */
 export type InternalApiDeps = health.HealthDeps &
@@ -43,7 +44,7 @@ export type InternalApiDeps = health.HealthDeps &
   graph.GraphDeps &
   bookmarks.BookmarkDeps &
   discoverability.DiscoverabilityDeps &
-  Omit<image.ImageDeps, "visibleCards"> &
+  Omit<image.ImageDeps, "visibleCards" | "uploadPlaces"> &
   passkey.PasskeyDeps &
   confirmation.ConfirmationDeps &
   notifications.NotificationDeps &
@@ -82,7 +83,7 @@ function withDecision(authorizer: Authorizer): Authorizer {
   };
 }
 
-export function internalApi(deps: InternalApiDeps, log?: Logger) {
+export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: UploadPlaces = createUploadPlaces()) {
   const given = { ...deps, authorizer: withDecision(deps.authorizer) };
   // Filled after the routes mount. A response-schema log may name one of these templates, never the request path.
   const templates = new Set<string>();
@@ -150,7 +151,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger) {
     .use(trust.plugin(given))
     .use(bookmarks.plugin(given))
     .use(discoverability.plugin(given))
-    .use(image.plugin({ ...given, visibleCards: createVisibleCards(given) }))
+    .use(image.plugin({ ...given, uploadPlaces, visibleCards: createVisibleCards(given) }))
     .use(passkey.plugin(given))
     .use(confirmation.plugin(given))
     .use(notifications.plugin(given))

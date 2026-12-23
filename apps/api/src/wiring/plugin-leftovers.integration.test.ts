@@ -81,14 +81,17 @@ test("the pass reaches every member erased lately, however many went at one mome
     `INSERT INTO app.erased_member (did, erased_at)
        SELECT did, now() - interval '1 day' FROM unnest(ARRAY['${many.join("','")}']) AS did`,
   );
-  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write: () => undefined });
+  // The pass itself says when it is over: how long it takes for this many depends on the machine.
+  const over = Promise.withResolvers<void>();
+  const write = (line: string) => line.includes("plugin.leftovers_done") && over.resolve();
+  const log = createLogger({ service: "backend", commit: "a".repeat(40), env: "test", write });
   const erased = createErasedMembers(pool, { pool, log }, (_did, work) => work(new AbortController().signal));
   const cleared: Did[] = [];
   const prefix = `plugin-leftovers-test-${crypto.randomUUID()}`;
   const jobs = createJobs({ valkey: VALKEY, log, prefix });
   try {
     wirePluginLeftovers({ log, erased, plugins: { forget: async (did) => void cleared.push(did) } }, jobs);
-    await until(() => cleared.length >= many.length, 30_000);
+    await over.promise;
     expect(cleared.toSorted()).toEqual(many.toSorted());
   } finally {
     await jobs.stop();

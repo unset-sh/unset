@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { WEBAUTHN_JSON_BYTES } from "./model.ts";
 import { internalApi } from "../../../app.ts";
-import { MAX_REQUEST_BODY_BYTES } from "../../../serve.ts";
+import { MAX_REQUEST_BODY_BYTES } from "@unset-sh/server-kit";
 import { testDeps } from "../../../app-tests/test-deps/index.ts";
 import { problemOf, post } from "../../../app-tests/test-deps/requests.ts";
 

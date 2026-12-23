@@ -1,17 +1,8 @@
+import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, UploadOrigin } from "../accounts/index.ts";
+import type { UploadOrigin } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type PictureMethods =
-  | "libraryImage"
-  | "avatarImage"
-  | "pictures"
-  | "addPicture"
-  | "deletePicture"
-  | "keepPicture"
-  | "libraryDraft"
-  | "uploadImage";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type LibraryImageCodes = CodesOf<
   Api["users"][":actor"]["images"][":rkey"][":cid"]["get"] | Api["users"][":actor"]["avatar"]["get"]
@@ -101,11 +92,15 @@ function isDraft(value: unknown): value is ImageAnswer {
   );
 }
 
-export function createPictures(client: BackendClient): Pick<Accounts, PictureMethods> {
+export function createPictures(client: BackendClient) {
   const { api, fetcher, url, as } = client;
-
   return {
-    libraryImage: ({ did, rkey, cid }, deadline, token) =>
+    /**
+     * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+     * Backend checked it is that file and WebP; the bytes never change for that address. `token`: the viewer's session,
+     * for a private card's picture they may see.
+     */
+    libraryImage: ({ did, rkey, cid }: LibraryImageAddress, deadline: AbortSignal, token?: string) =>
       call(async () => {
         const result = await api
           .users({ actor: did })
@@ -114,10 +109,11 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
         // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
         if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
+        return { ok: true as const, bytes: result.data };
       }),
 
-    avatarImage: (did, cid, deadline) =>
+    /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
+    avatarImage: (did: string, cid: string | undefined, deadline: AbortSignal) =>
       call(async () => {
         const result = await api.users({ actor: did }).avatar.get({
           query: cid === undefined ? {} : { cid },
@@ -126,53 +122,67 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         if (result.error) return mapped(result.error, LIBRARY_IMAGE);
         // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
         if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
+        return { ok: true as const, bytes: result.data };
       }),
 
-    pictures: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true, pictures: result.data.data };
-      }),
+    /** The member's pictures, newest first, read from their PDS. */
+    pictures: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.pictures.get(as(token, deadline)),
+        PICTURES,
+        (data) => ({ pictures: data.data }),
+      ),
 
-    addPicture: (token, draft, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.post({ draft }, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
+    /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
+    addPicture: (token: string, draft: string, deadline: AbortSignal) =>
+      answer(() => api.me.pictures.post({ draft }, as(token, deadline)), PICTURES),
 
-    deletePicture: (token, file, records, deadline) =>
+    /**
+     * Takes picture `file` out of every card that shows it, then deletes it. `records`: its records' keys. `held`: nobody
+     * else sees it from now on, and it is not deleted yet (the API's PictureHeldBody).
+     */
+    deletePicture: (token: string, file: string, records: readonly string[], deadline: AbortSignal) =>
       call(async () => {
         const query = records.length === 0 ? {} : { records: records.join(",") };
         const result = await api.me.pictures({ file }).delete(undefined, { ...as(token, deadline), query });
         if (result.error) return mapped(result.error, PICTURES);
-        return result.status === 202 && result.data ? { ok: true, held: result.data } : { ok: true };
+        if (result.status === 204) return { ok: true as const };
+        // Any other success must say what is left; one that does not leaves the outcome unknown.
+        if (result.status !== 202 || typeof result.data?.again !== "boolean") throw new AppError("service.unavailable");
+        return { ok: true as const, held: result.data };
       }),
 
-    keepPicture: (token, file, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures({ file }).keep.post(undefined, as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true };
-      }),
+    /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
+    keepPicture: (token: string, file: string, deadline: AbortSignal) =>
+      answer(() => api.me.pictures({ file }).keep.post(undefined, as(token, deadline)), PICTURES),
 
-    libraryDraft: (token, { rkey, cid }, origin, deadline) =>
-      call(async () => {
-        const request = as(token, deadline);
-        const result = await api.me.images["from-library"].post(
-          { rkey, cid },
-          { ...request, headers: { ...request.headers, ...originHeaders(origin) } },
-        );
-        if (result.error) return mapped(result.error, LIBRARY_DRAFT);
-        return { ok: true, draft: result.data };
-      }),
+    /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
+    libraryDraft: (
+      token: string,
+      { rkey, cid }: { readonly rkey: string; readonly cid: string },
+      origin: UploadOrigin,
+      deadline: AbortSignal,
+    ) =>
+      answer(
+        () => {
+          const request = as(token, deadline);
+          return api.me.images["from-library"].post(
+            { rkey, cid },
+            { ...request, headers: { ...request.headers, ...originHeaders(origin) } },
+          );
+        },
+        LIBRARY_DRAFT,
+        (data) => ({ draft: data }),
+      ),
 
-    // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
-    // made with the same fetch, mutual TLS included, and read against the route's own type.
-    uploadImage: (token, picture, origin, deadline) =>
+    /**
+     * Sends a picture's bytes (the received file itself, not a copy), which the API checks, converts and keeps as a
+     * draft for a day; a save then publishes it by its id. Nothing reaches the member's PDS here.
+     */
+    uploadImage: (token: string, picture: Blob, origin: UploadOrigin, deadline: AbortSignal) =>
       call(async () => {
+        // Eden Treaty sends any object body as JSON, so a picture's bytes would reach the API as "{"0":…}". This one call is
+        // made with the same fetch, mutual TLS included, and read against the route's own type.
         const response = await fetcher(`${url.replace(/\/$/, "")}/me/images`, {
           method: "POST",
           headers: {
@@ -186,7 +196,7 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         const value: unknown = await response.json().catch(() => null);
         if (response.status === 201 && isDraft(value)) {
           return {
-            ok: true,
+            ok: true as const,
             draft: { id: value.id, width: value.width, height: value.height },
           };
         }

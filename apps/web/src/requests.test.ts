@@ -211,7 +211,7 @@ describe("deadlines and callers who leave", () => {
     const unanswered = special;
     special = (call) =>
       call.path === "/auth/sign-in/atproto" ? json({ url: "https://pds.example/authorize" }) : unanswered(call);
-    const answer = await web.call("/login/again", form(tokenOf("anna"), "next=%2Fhome"));
+    const answer = await web.call(`/login/again?member=${didOf("anna")}`, form(tokenOf("anna"), "next=%2Fhome"));
     await until(() => seen.hungUp === 1, "the sign-out was asked and given up on");
     expect(answer.status).toBe(503);
     expect(sessionCookies(answer)).toEqual([]);
@@ -482,6 +482,26 @@ describe("what a browser never receives", () => {
       for (const word of [...PRIVATE, new URL(api.url).host, token]) expect(body).not.toContain(word);
     },
   );
+
+  test.each(["/home", "/me/@anna.example.com", "/settings/profile", "/settings/blocked"])(
+    "%s leaves out a field of the API's answer that no page names",
+    async (path) => {
+      const person = { did: didOf("ben"), handle: "ben.example.com", displayName: "Ben", unnamed: "for-the-server" };
+      special = (call) => {
+        if (call.path === "/me/hidden") return json({ blocked: [person], muted: [person] });
+        return call.path === "/me/profile"
+          ? json({ ...person, did: didOf("anna"), handle: "anna.example.com" })
+          : undefined;
+      };
+      const headers = cookieOf(tokenOf("anna"));
+      const answers = [await web.call(path, { headers }), await web.call(`${path}/__data.json`, { headers })];
+      for (const { status, body } of answers) {
+        expect(status).toBe(200);
+        expect(body).toContain("Ben");
+        expect(body).not.toContain("for-the-server");
+      }
+    },
+  );
 });
 
 describe("security headers", () => {
@@ -516,5 +536,49 @@ describe("security headers", () => {
       expect(inline).toBe(csp.startsWith("sandbox allow-scripts; "));
       expect(headers["x-sveltekit-page"]).toBeUndefined();
     }
+  });
+});
+
+describe("an avatar the viewer may not see", () => {
+  const CID = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+  /** The API's answers for ben, who has a photo it refuses; nobody else is known to it. */
+  const ben = ({ path }: ApiCall) =>
+    decodeURIComponent(path) === "/users/ben.example.com/profile"
+      ? json({
+          did: didOf("ben"),
+          handle: "ben.example.com",
+          avatar: CID,
+          cards: [],
+          search: { indexable: false },
+          style: { accent: "default", typography: "default" },
+        })
+      : /^\/(?:users|communities)\//.test(path)
+        ? problem(404, "not_found")
+        : undefined;
+  /** An answer without what differs between any two requests. */
+  const told = ({ status, headers, bytes }: Answer) => {
+    const { date: _date, "x-request-id": _id, "server-timing": _timing, ...rest } = headers;
+    return { status, headers: rest, bytes: bytes.toString("hex") };
+  };
+
+  test("is answered as one of a member without a photo and of nobody", async () => {
+    special = ben;
+    const refused = told(await web.call(`/avatars/${didOf("ben")}?v=${CID}`));
+    expect(refused).toMatchObject({
+      status: 200,
+      headers: { "content-type": "image/png", "cache-control": "no-store" },
+    });
+    expect(told(await web.call(`/avatars/${didOf("carl")}`))).toEqual(refused);
+    expect(told(await web.call(`/avatars/${didOf("nobody")}?v=${CID}`))).toEqual(refused);
+  });
+
+  test("leaves the generated avatar on the page of a member who is shown, and nothing on one who is not", async () => {
+    special = ben;
+    const shown = await web.call("/@ben.example.com");
+    expect(shown.status).toBe(200);
+    expect(shown.body).toContain("data-generated-avatar");
+    const hidden = await web.call("/@gone.example.com");
+    expect(hidden.status).toBe(404);
+    expect(hidden.body).not.toMatch(/data-generated-avatar|\/avatars\//);
   });
 });

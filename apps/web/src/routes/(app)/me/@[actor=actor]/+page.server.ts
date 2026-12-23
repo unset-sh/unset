@@ -5,6 +5,7 @@ import { services } from "#lib/server/compose.ts";
 import { profileName, profilePath } from "#lib/profile/path.ts";
 import type { Actions, PageServerLoad } from "./$types";
 import { ownsPage } from "./actor.ts";
+import { only } from "#lib/server/only.ts";
 import { savePage, type SaveCodes } from "#lib/server/page-save.ts";
 import { memberOf } from "#lib/server/route.ts";
 import { viewerChoicesOf } from "#lib/server/outside-content.ts";
@@ -75,7 +76,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
       };
     }
     return {
-      profile: shown.profile,
+      profile: only(shown.profile, "did", "handle", "lastHandle", "displayName", "description", "avatar", "newMember"),
       name: profileName(shown.profile),
       cards: [],
       publicCards: shown.cards,
@@ -88,7 +89,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     };
   }
   return {
-    profile: read.profile,
+    profile: only(read.profile, "did", "cid", "handle", "displayName", "description", "avatar"),
     name: profileName(read.profile),
     cards: own.ok ? own.cards : null,
     versions: own.ok ? (own.versions ?? []) : [],

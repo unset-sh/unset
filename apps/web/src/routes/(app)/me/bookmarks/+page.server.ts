@@ -3,6 +3,7 @@
 import { error, fail } from "@sveltejs/kit";
 import { ERROR_CODES, messageOf } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { memberOf, refusalCode } from "#lib/server/route.ts";
 import type { Actions, PageServerLoad } from "./$types";
 
@@ -14,7 +15,15 @@ export const load: PageServerLoad = async ({ locals, cookies, url }) => {
     cursor === null ? {} : { cursor },
     locals.deadline,
   );
-  if (read.ok) return { bookmarks: read.bookmarks, cursor, next: read.cursor ?? null, paged: given !== null };
+  if (read.ok)
+    return {
+      bookmarks: read.bookmarks.map((each) =>
+        only(each, "key", "kind", "subject", "did", "rkey", "createdAt", "owner", "place", "via"),
+      ),
+      cursor,
+      next: read.cursor ?? null,
+      paged: given !== null,
+    };
   const code = refusalCode(read, cookies);
   error(ERROR_CODES[code].status, code);
 };

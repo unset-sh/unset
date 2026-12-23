@@ -240,6 +240,7 @@
       {/if}
       <form
         method="POST"
+        autocomplete="off"
         action={asOpened(`?/dismissSelected&${returnQuery}`)}
         class="flex flex-col gap-2"
         onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
@@ -266,9 +267,6 @@
                     >{#if request.handle && hasName(request)}@{request.handle} ·
                     {/if}Friend request · {agoText(request.createdAt, now)}</span
                   >
-                  {#if request.description}
-                    <span class="mt-0.5 block truncate text-sm text-muted-foreground">{request.description}</span>
-                  {/if}
                 </span>
               </a>
             </li>
@@ -418,7 +416,7 @@
         <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
       {/if}
     {/if}
-    <form method="POST" action={asOpened(`?/dismiss&${returnQuery}`)}>
+    <form method="POST" autocomplete="off" action={asOpened(`?/dismiss&${returnQuery}`)}>
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
     </form>
@@ -431,7 +429,7 @@
   {@render back()}
   <p class="font-mono text-xs tracking-wider text-muted-foreground uppercase">Friend request</p>
   <div class="mt-3 flex items-center gap-3">
-    <MemberAvatar did={request.did} size={40} avatar={request.avatar ?? null} />
+    <MemberAvatar did={request.did} size={40} avatar={null} />
     <h2 id="notification-detail-title" class="text-xl font-medium [overflow-wrap:anywhere]">
       <span dir="auto">{name}</span><OfficialBadge did={request.did} size={20} /><NewMemberTag
         show={request.newMember === true}
@@ -443,7 +441,6 @@
     {#if request.handle && hasName(request)}@{request.handle} ·{/if}
     <time datetime={request.createdAt} title={timeText(request.createdAt)}>{agoText(request.createdAt, now)}</time>
   </p>
-  {#if request.description}<p dir="auto" class="mt-3">{request.description}</p>{/if}
   <a
     data-role="text-link"
     class="mt-3 inline-block text-sm"
@@ -473,6 +470,7 @@
     <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->
     <form
       method="POST"
+      autocomplete="off"
       action={asOpened("?/answer")}
       class="mt-4 flex flex-wrap gap-2"
       use:enhance={({ formElement }) => {

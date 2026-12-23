@@ -3,6 +3,7 @@ import { type Did, parseDid } from "../../../shared/identity/index.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
+import { sessionOver } from "../pds/test-session.ts";
 import type { ActAsGroup } from "./as-group.ts";
 import { createTabStore, tabPolicy } from "./tab-store.ts";
 import { GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
@@ -41,13 +42,13 @@ function host(answer: (token: number, nsid: string, body: unknown) => Response =
   const asGroup: ActAsGroup = async (member, group, space) => {
     expect([member, group, space]).toEqual([ME, GROUP, SPACE]);
     const token = ++tokens;
-    const fetchHandler = async (path: string, init: RequestInit) => {
-      const nsid = path.replace("/xrpc/", "");
+    const session = sessionOver(async ({ pathname }, init) => {
+      const nsid = pathname.replace("/xrpc/", "");
       const body = init.body instanceof Uint8Array ? init.body : (JSON.parse(init.body as string) as unknown);
       calls.push([token, nsid, body]);
       return answer(token, nsid, body);
-    };
-    return { ok: true, value: { fetchHandler } };
+    });
+    return { ok: true, value: session };
   };
   return { asGroup, calls };
 }
@@ -272,5 +273,29 @@ describe("a community tab as its admins edit it", () => {
     const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "unconfirmed" });
     expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "failed" });
+  });
+
+  test.each([
+    ["nothing", null, 0, []],
+    ["the space", null, 1, ["createSpace"]],
+    ["a refused write", {}, 1, ["applyWrites"]],
+    ["the policy", {}, 2, ["applyWrites", "updateSpace"]],
+  ] as const)("a turn lost once %s was sent stops the save there", async (_when, cards, held, sent) => {
+    const { asGroup, calls } = host((_token, nsid) =>
+      nsid === "com.atproto.space.applyWrites" ? Response.json({}, { status: 403 }) : Response.json({ space: SPACE }),
+    );
+    let asked = 0;
+    const repo = await createTabStore({
+      url: new URL("https://groups.unset.test"),
+      did: "did:web:groups.unset.test",
+      stillHeld: async () => (asked += 1) <= held,
+      pdsCall,
+      fetch: index(cards),
+      asGroup,
+    })(ME, GROUP, "public");
+    if (!repo.ok) throw new Error("expected a store");
+    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(calls.map(([, nsid]) => nsid.replace("com.atproto.space.", ""))).toEqual([...sent]);
   });
 });

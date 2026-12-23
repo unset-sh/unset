@@ -3,6 +3,7 @@
 // other site, and adds the picture as an ordinary upload.
 import { AppError } from "#lib/errors/index.ts";
 import { services } from "#lib/server/compose.ts";
+import { only } from "#lib/server/only.ts";
 import { plainRefusal as refused } from "#lib/server/route.ts";
 import { single } from "#lib/server/sign-in/sign-in.ts";
 import type { RequestHandler } from "./$types";
@@ -22,6 +23,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const read = await services().accounts.linkPreview(member.token, address, locals.deadline).catch(unavailable);
   return read.ok
-    ? Response.json(read.preview, { headers: { "cache-control": "private, no-store" } })
+    ? Response.json(only(read.preview, "title", "description", "publishedAt", "picture"), {
+        headers: { "cache-control": "private, no-store" },
+      })
     : refused(read.code);
 };

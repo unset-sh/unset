@@ -114,6 +114,12 @@ export function isRefusal(error: unknown, { names, statuses }: Refusal): boolean
   if (!(error instanceof XrpcResponseError) || !statuses.includes(error.status)) return false;
   return isXrpcErrorPayload(error.payload) && names.includes(error.error);
 }
+/** The status the official client's call was refused with, and the name when the answer was an XRPC error. */
+export const refusalOf = (error: unknown): { readonly status?: number; readonly name?: string } =>
+  error instanceof XrpcResponseError
+    ? { status: error.status, ...(isXrpcErrorPayload(error.payload) ? { name: error.error } : {}) }
+    : {};
+
 /** The lexicons give no status. @atproto/pds 0.6.0 answers 400; the other is what HTTP has for the same thing. */
 export const notFound = (name: "RecordNotFound" | "BlobNotFound" | "RepoNotFound"): Refusal => ({
   names: [name],

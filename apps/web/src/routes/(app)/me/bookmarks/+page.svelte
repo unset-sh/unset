@@ -123,6 +123,7 @@
             <Item.Actions>
               <form
                 method="POST"
+                autocomplete="off"
                 action={asOpened(data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`)}
                 use:enhance={keepFocus}
               >

@@ -13,7 +13,7 @@ Members' private data lives in [atproto spaces](https://atproto.com/guides/space
 
 Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fallback. Private data a member owns is never kept in Unset's Postgres, not even as a copy for when spaces fail. If a member's PDS cannot serve spaces, the features that need them answer "unavailable" or "unsupported" and fail closed. They never fall back to a public record or to a store Unset controls.
 
-Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph job and the space reader cache nothing private between requests. The reader keeps a credential for a member's own space for 10 seconds, and one for a page someone else shares only while it reads that page.
+Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph job and the space reader cache nothing private between requests. A space credential is kept for one request, one viewer and one space.
 
 Reads go straight to the member's PDS, and that stays the baseline. One pilot, after the refactor's bookmark work, may keep a private projection of the owner's bookmarks in Postgres, each row readable only by its owner. No other private data joins it without a recorded decision, and nothing waits for it.
 
@@ -25,7 +25,7 @@ At launch, being a member needs a PDS that supports the space operations Unset u
 
 The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
 
-- **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration, and the member is queued again in 10 minutes to retry it.
+- **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration, with a new delegation token because a host takes each one once, and the member is queued again in 10 minutes to retry it.
 - **Notifications.** The space host checks the endpoint with `com.atproto.space.confirmRegistration`, then sends `com.atproto.space.notifySpaceUpdate` for every write to the inbox. Web passes both calls to the API. When the token matches the space, the API queues the owner in `app.graph_due`.
 - **Expiry.** A registration lasts as long as its credential. After it lapses, the next update arrives as `registrationExpired`. That queues the member too, and the visit it triggers registers again.
 - **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A notification that arrives during a failing visit doesn't reset that backoff. A request that changes a relationship asks for a visit before it starts and takes that back once it is done, so a step that was cut off or could not be delivered is finished too. A sweep queues every member with a grant at each start and once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
@@ -45,14 +45,16 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 ## The behaviour Unset depends on
 
 1. Only the owner can read the private space. Another account's read is refused.
-2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, so the reader asks for a new one for each page someone else shares. What the member ended holds even before their server has the change ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)).
+2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, so the reader asks for a new one for each request, and someone removed is refused on their next one. A run of the graph job over a member's own inbox counts as one request. What the member ended holds even before their server has the change ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)).
 3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
 4. A record deleted from a space is gone for every reader.
 5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.
 6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
 7. A space address is made once. A second `createSpace` for it answers `SpaceAlreadyExists`, so first writes at the same moment end up in one space. Without a key in the request, the PDS picks a new one each time.
 
-Behaviours 1 to 4 and 7, and the refusal the fence needs, are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
+Members' records are read and written with the official client, `@atproto/lex-space` ([the API's libraries](../../apps/api/docs/libs.md)). It checks that a record read from someone's space is the one its writer's host vouches for (a MAC on the answer), and one that fails is unavailable. The protocol gives a listing no such proof, so what a listing says rests on the writer's host.
+
+Behaviours 1 to 4 and 7, and the refusal the fence needs, are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. [`space-reader.check.ts`](../../apps/api/src/libs/atproto/space-reader.check.ts) checks the reader itself: whom each request asks the host for, the proof on a record, incomplete listings, and that every request the client makes passes the API's own fetch. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
 
 ## Running the check
 
@@ -60,7 +62,7 @@ The check runs against any PDS with spaces and its PLC directory. In the [chat b
 
 ```sh
 SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_DOMAIN=.test \
-  SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts
+  SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts ./apps/api/src/libs/atproto/space-reader.check.ts
 ```
 
 [`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.

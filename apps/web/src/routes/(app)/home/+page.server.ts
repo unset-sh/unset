@@ -5,6 +5,7 @@
 // POST ?/hideStarters: "Hide this" on the "Get started" card, kept in the `__Host-started` cookie the same way.
 // POST ?/takeBreak and ?/endBreak: "Take a break" (#lib/focus/break.ts), its end kept in `__Host-break`.
 import { fail } from "@sveltejs/kit";
+import { only } from "#lib/server/only.ts";
 import { cookieValue, dropCookie, putCookie } from "#lib/server/sign-in/cookies.ts";
 import { savedSetup } from "#lib/server/setup.ts";
 import { services } from "#lib/server/compose.ts";
@@ -29,7 +30,7 @@ export const load: PageServerLoad = async ({ locals, cookies, request }) => {
   const profile = own?.ok === true ? own.profile : null;
   return {
     reminder: read?.ok === true ? reminder(steps(read.saved), hidden) : null,
-    profile,
+    profile: profile === null ? null : only(profile, "handle", "displayName", "avatar"),
     starters: startersHidden ? null : starters({ profile, cards: cards?.ok === true ? cards.cards.length : null }),
   };
 };

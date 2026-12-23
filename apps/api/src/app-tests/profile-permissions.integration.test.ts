@@ -23,7 +23,10 @@ import { personOf } from "../modules/search/people.ts";
 import { type Audience } from "../shared/records/audience.ts";
 import { publishAudience } from "../modules/page/audience-copies.ts";
 import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
-import { online } from "../libs/atproto/identity.fake.ts";
+import { didDocument, online } from "../libs/atproto/identity.fake.ts";
+import { memberClient } from "../libs/atproto/pds/repo-client.ts";
+import { spaceHost } from "../libs/atproto/space-host.fake.ts";
+import { createSpaceReader, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { startTestOpenFga } from "../libs/openfga/test-store.ts";
@@ -714,6 +717,68 @@ describe("a page with something missing", () => {
     } finally {
       spaces?.followers.records.set(path, text);
     }
+  });
+
+  test("a picture on a card for followers is refused to someone taken off the list on their next request", async () => {
+    const owner = OWNERS.followers;
+    const viewer = VIEWERS.follower;
+    const [rkey, cid] = ["3n3pfgfshrz2d", "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy"];
+    const records = new Map(audiences.get(owner)?.followers.records);
+    const uri = `at://${owner}/sh.unset.embed.image/${rkey}`;
+    records.set(`${CARD_COLLECTION}/followers`, {
+      $type: CARD_COLLECTION,
+      content: { $type: "sh.unset.card.pictures", images: [{ image: { uri, cid }, alt: "" }] },
+    });
+    // The owner's host as a PDS is: it looks at its list when it gives a credential, and not when it answers with one.
+    const list = new Set<string>([viewer]);
+    const host = await spaceHost();
+    const session = (by: Did) => ({ fetchHandler: async () => Response.json({ token: `${by} ${host.delegation()}` }) });
+    const reading = online<SpaceReaderOptions>({
+      pdsCall: async (_context, by, op) => ({
+        kind: "ok",
+        value: await op(session(by) as never, memberClient(session(by), by)),
+      }),
+      fetch: async (input, init) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        if (url.host === "plc.test") {
+          const asked = decodeURIComponent(url.pathname.slice(1));
+          return Response.json({
+            ...didDocument(asked, "https://pds.test"),
+            verificationMethod: [host.verificationMethod(asked)],
+          });
+        }
+        if (url.pathname.endsWith("authorizeSpaceSync")) {
+          const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+          const { delegationToken } = (await request.clone().json()) as { delegationToken: string };
+          return list.has(delegationToken.split(" ")[0] ?? "")
+            ? host.credential({ input: request })
+            : Response.json({ error: "NotAuthorized", message: "not on the list" }, { status: 403 });
+        }
+        const value = records.get(`${url.searchParams.get("collection")}/${url.searchParams.get("rkey")}`);
+        return value === undefined
+          ? Response.json({ error: "RecordNotFound", message: "none" }, { status: 400 })
+          : host.record({ input, init }, value as object);
+      },
+    });
+    const served = api(
+      {},
+      {
+        audiencePages: createAudiencePages(() => createSpaceReader(reading)),
+        libraryImages: { read: async () => ({ ok: false, reason: "not_found" }) },
+        privateImages: { read: async () => ({ ok: true, bytes: new Uint8Array([1]) }) },
+      },
+    );
+    const picture = async () => {
+      const response = await served.handle(
+        new Request(`http://backend/users/${owner}/images/${rkey}/${cid}`, {
+          headers: { authorization: `Bearer ${tokens.get(viewer)}` },
+        }),
+      );
+      return response.status;
+    };
+    expect(await picture()).toBe(200);
+    list.delete(viewer);
+    expect(await picture()).toBe(404);
   });
 
   test("a caller whose session ended with their account, or ran out, sees what a visitor sees", async () => {

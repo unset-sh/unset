@@ -2,28 +2,32 @@
 // grant is stored) or it holds a chat account; and whether unset.sh knows it at all, as a member or by its records in
 // the AppView index, unless it deleted its unset.sh account or began to; one its host does not serve is hidden. As `backend`,
 // which reads these tables.
+// Raw SQL: one answer from several tables, which the builder has no FROM for.
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import type { MembersPort } from "../../modules/profile/contracts.ts";
 import type { Pool } from "./pool.ts";
 
 export function createMembers(pool: Pool): MembersPort {
+  const db = createDb(pool);
   return {
     async has(did) {
-      const [row] = (await pool`
+      const [row] = await db.execute<{ member: boolean }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS member`) as { member: boolean }[];
+            OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did}) AS member`);
       return row?.member === true;
     },
     async standing(did) {
-      const [row] = (await pool`
+      const [row] = await db.execute<{
+        erased: boolean;
+        inactive: boolean;
+        known: boolean;
+      }>(sql`
         SELECT EXISTS (SELECT 1 FROM app.account_leaving WHERE did = ${did}) AS erased,
           EXISTS (SELECT 1 FROM appview.account WHERE did = ${did} AND NOT active) AS inactive,
           EXISTS (SELECT 1 FROM app.oauth_session WHERE did = ${did})
             OR EXISTS (SELECT 1 FROM app.chat_account WHERE did = ${did})
-            OR EXISTS (SELECT 1 FROM appview.record WHERE did = ${did}) AS known`) as {
-        erased: boolean;
-        inactive: boolean;
-        known: boolean;
-      }[];
+            OR EXISTS (SELECT 1 FROM appview.record WHERE did = ${did}) AS known`);
       if (row === undefined || row.erased) return "unknown";
       if (row.inactive) return "hidden";
       return row.known ? "known" : "unknown";

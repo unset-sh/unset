@@ -1,10 +1,9 @@
 // Members' pages: the profile and its avatar, the page's level and the audiences' copies of it, its cards and styles,
 // and whether search and AI may list it. Every write to a page holds that page's lease (shared/documents/page-lease.ts).
 import { createProfileStore } from "../libs/atproto/pds/profile-store.ts";
-import { createPictureUpload, createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
+import { createWebpUpload } from "../libs/atproto/pds/blob-upload.ts";
 import { createRecordStore } from "../libs/atproto/pds/record-store.ts";
 import { createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
-import { drawAvatar } from "../libs/avatar/draw.ts";
 import { createDiscoverabilityStore } from "../libs/postgres/discoverability-store.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { createDiscoverability } from "../modules/profile/discoverability/discoverability.ts";
@@ -33,12 +32,6 @@ export function wirePages(
     },
     now: () => new Date().toISOString(),
     official: (did) => config.OFFICIAL_ACCOUNTS.includes(did),
-    // The generated avatar a first save adds. A failure saves the edit without it; the line names the reason, no member.
-    avatar: {
-      draw: drawAvatar,
-      upload: createPictureUpload(leasedCall),
-      skipped: (reason) => log.warn("profile.avatar_skipped", { reason }),
-    },
     // A chosen avatar is a picture draft, sent to the member's PDS as a card's picture is.
     pictures: {
       draft: (did, id) => images.draft(did, id),
