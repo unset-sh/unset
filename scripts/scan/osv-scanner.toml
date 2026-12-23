@@ -476,6 +476,12 @@ id = "GHSA-rgjp-p5j7-w36x"
 effectiveUntil = 2027-03-14T00:00:00Z
 reason = "tar 7.5.24 in .agents/tools/node/package-lock.json. Agent tool lockfile, run only on developer machines and agent sessions, never in a product image. Fixed only in tar 8; vercel, repomix and node-pre-gyp pin tar 7, and the tools do not extract untrusted archives. tar is on the latest 7.x (7.5.24). Owner: Alex."
 
+# Triaged 2026-12-22. Recheck on the next Pillow release.
+[[IgnoredVulns]]
+id = "GHSA-rr9w-vmjp-9cg9"
+effectiveUntil = 2027-01-12T05:00:00Z
+reason = "Pillow 13.0.0 in apps/chat-server-policy/requirements.txt and .agents/tools/serena/requirements.lock. No patched release yet. The crash requires ImageMath division or modulo on integer pixels. Synapse has static and dynamic thumbnails and URL previews disabled. Serena uses pystray for local tray icons only. Neither path calls these ImageMath operations. Owner: Alex."
+
 [[IgnoredVulns]]
 id = "GHSA-rwrf-2pqf-9j8j"
 effectiveUntil = 2027-03-14T00:00:00Z
