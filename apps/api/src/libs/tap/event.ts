@@ -33,6 +33,8 @@ export type TapEvent =
       readonly type: "identity";
       readonly did: string;
       readonly handle: string | null;
+      /** Tap has not looked up the handle yet, so what is known of it stays. Null alone says that there is none. */
+      readonly handleUnknown?: true;
       readonly active: boolean;
       readonly status: string;
     };
@@ -190,9 +192,18 @@ export function parseEvent(
     // Tap verifies a handle in both directions and says `handle.invalid`, or nothing yet, for one that does not hold.
     const verified = typeof i.handle === "string" && i.handle !== "" && i.handle !== "handle.invalid";
     const handle = verified && (i.handle as string).length <= 253 && isStorable(i.handle) ? (i.handle as string) : null;
+    const unknown = i.handle === "" ? { handleUnknown: true as const } : {};
     return {
       ok: true,
-      event: { id, type: "identity", did: i.did as string, handle, active: i.is_active, status: i.status.slice(0, 64) },
+      event: {
+        id,
+        type: "identity",
+        did: i.did as string,
+        handle,
+        ...unknown,
+        active: i.is_active,
+        status: i.status.slice(0, 64),
+      },
     };
   }
   return refuse("unknown_type");

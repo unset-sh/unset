@@ -1097,11 +1097,12 @@ Two more parts are off by default.
 - **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. It does what
   `index-confirm` does as well, and takes its place. Without it nothing makes good what Tap never reported, and such a
   record or deletion waits for the account's next write or for ever.
-- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
-  with `TAP_URL` now**, until that move is decided (`libs/tap/api-reads.ts`). Both take the same lock, so one of them waits if both run.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. Only the
+  [K3s staging](../../../deploy/environments/k3s-staging/README.md#who-reads-the-public-records) sets them, and real members
+  need a decision first. Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
-  Each copy of the API uses two of that role's ten connections, and a third to read.
+  Each copy of the API uses two of that role's sixteen connections, and a third to read.
 - Where it reads, the health answer gains what the indexer process has in its own: `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
   answered it, `indexFailing`, how many events could not be stored, and `indexWaiting`, how many Tap still holds. None makes the API unready: it serves what the
   index has.

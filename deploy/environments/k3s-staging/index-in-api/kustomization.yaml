@@ -1,0 +1,43 @@
+# The API reads members' public records from Tap and compares them with their PDSes, in place of the separate indexer,
+# which is not started (README, Who reads the public records). ../app includes this; the line there is the one setting.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+patches:
+  - target: { kind: Deployment, name: indexer }
+    patch: |-
+      - { op: replace, path: /spec/replicas, value: 0 }
+  - target: { kind: Deployment, name: api }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: TAP_URL, value: "http://tap:2480" }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: TAP_ADMIN_PASSWORD_FILE, value: /run/indexer/tap_admin_password }
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: PG_INDEXER_PASSWORD_FILE, value: /run/indexer/pg_indexer_password }
+      - op: add
+        path: /spec/template/spec/containers/0/volumeMounts/-
+        value: { name: indexer, mountPath: /run/indexer, readOnly: true }
+      # The indexer's own Secret, so that the API holds these two only while it does the indexer's work.
+      - op: add
+        path: /spec/template/spec/volumes/-
+        value:
+          name: indexer
+          secret:
+            secretName: indexer
+            defaultMode: 0440
+            items:
+              - { key: tap_admin_password, path: tap_admin_password }
+              - { key: pg_indexer_password, path: pg_indexer_password }
+  - target: { kind: NetworkPolicy, name: api }
+    patch: |-
+      - op: add
+        path: /spec/egress/-
+        value: { ports: [{ port: 2480 }], to: [{ podSelector: { matchLabels: { app: tap } } }] }
+  - target: { kind: NetworkPolicy, name: tap }
+    patch: |-
+      - op: replace
+        path: /spec/ingress
+        value: [{ ports: [{ port: 2480 }], from: [{ podSelector: { matchLabels: { app: api } } }] }]

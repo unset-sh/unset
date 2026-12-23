@@ -190,7 +190,7 @@ PDS answers anyone directly until the public copy is deleted.
 
 **PDS to indexer.** Tap delivers public record events; the indexer writes only the AppView projection, and the PDS
 stays authoritative. Tap answers only requests that carry its admin password, and shares a network with the PDS,
-the indexer and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
+what reads it (the indexer or the API) and its proxy alone. It has no route out: it reaches plc.directory and members' servers through
 Smokescreen, which refuses private addresses.
 
 **Services to data stores.** Postgres gives each process its own role: `migrator`, `backend`, `door` and `indexer`. The
@@ -198,6 +198,10 @@ API has a second one, `backend_auth`, for Better Auth's tables, and `backend` ha
 the queue Valkey gives each its own ACL user. `backend` cannot write the index of public records, with
 one exception: it may say what a member's PDS has at a record that waits to be confirmed, which shows or deletes that
 record. The database takes its word for it, so whoever holds that login could show a waiting record that was deleted.
+Where the API reads the public records itself, today only on the
+[K3s staging](../deploy/environments/k3s-staging/README.md#who-reads-the-public-records), its process holds the `indexer`
+login and Tap's admin password as well. Whoever took over that process could then write the whole index. Requests still
+use `backend`, so a mistake in one of their statements cannot.
 
 ## Known gaps
 
