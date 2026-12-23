@@ -426,6 +426,10 @@ nobody in after a sign-out, which clears the nonce, and none replaces the accoun
 nothing about its browser signs nobody in and ends nothing; `auth.browser_unnamed` in the log then tells that a route of
 web's forgot. Every read of a session for a caller goes through this (`readSession`, `asCaller`).
 
+**The first use comes within the hour that the sign-in is known here** (`KEPT_S`, the browser's row in
+`auth.verification`). Later nobody can say what else the browser did under the same nonce, so the session is refused as
+one for another browser is, and the hourly session pass deletes those that nobody brought.
+
 Two first visits at once are given two nonces, and the browser keeps the one that lands last. Web takes a form only with
 that one, but a sign-in started with the first may be on its way. Its session ends at its first use. So do those of the
 nonce the browser has by then, also when one of them signs in again or reconnects: their cookie has just been replaced.
@@ -447,13 +451,12 @@ end. What a process that dies leaves behind:
 | It dies                    | The member's other browsers | What is left over                                                                       |
 | -------------------------- | --------------------------- | --------------------------------------------------------------------------------------- |
 | before step 7              | work on the old set         | the new set at the server, whose tokens nobody has                                      |
-| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: seven days, see below               |
+| between steps 7 and 8      | work on the old set         | the same, and a session whose token no browser got: up to two hours, see below          |
 | between step 8 and the end | work on the new set         | the old set, alive at the server until the hourly cleanup ends it (`grant.endReplaced`) |
 
-A session left over so lists as a sign-in and counts as a browser still signed in, until it ends seven days later. Its
-`arrived` stays false, so a shorter time for sessions no browser has used could tell it from the others; no pass does that
-yet. A last sign-out meanwhile therefore leaves the member's grant in place; the first hourly pass after the session's end deletes the
-session and ends the grant.
+A session left over so lists as a sign-in and counts as a browser still signed in, until the first hourly pass after its
+hour deletes it (`arrived` is still false) and ends the grant if no other browser is signed in. A last sign-out
+meanwhile therefore leaves the member's grant in place until then.
 
 A failure whose outcome nobody knows, such as a lost answer to the write of step 8, ends neither set: the row in
 `app.replaced_grant` exists exactly when the new one is stored. The cleanup asks a server that is away again every hour,

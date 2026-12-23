@@ -1,15 +1,17 @@
 // Expired sessions, and grants nobody is signed in on. Better Auth deletes an expired row only when its token comes
-// back, so each run deletes them all, and clears a live session's sign-in address 30 days after the sign-in. Both are
-// local and come first, so a PDS that is away cannot hold them up.
+// back, so each run deletes them all, with those no browser used in the hour it had for that (sign-in-attempts.ts
+// `KEPT_S`), and clears a live session's sign-in address 30 days after the sign-in. All are local and come first, so a
+// PDS that is away cannot hold them up.
 // Then it ends grants no live session names: the browsers of that account expired, a sign-out could not end the grant,
 // or a sign-in stopped between storing it and making the session. Such a grant can write to the member's repo for as
 // long as their PDS honours it. `endIfLast` counts again under the account's lock, so a sign-in meanwhile keeps it.
-import { and, eq, gt, lte, ne, sql } from "drizzle-orm";
+import { and, eq, gt, lte, ne, or, sql } from "drizzle-orm";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import type { AuthDatabase } from "./database.ts";
 import { createGrantChecks, type LiveGrants } from "./grant-checks.ts";
+import { KEPT_S } from "./sign-in-attempts.ts";
 import { session } from "@unset-sh/db/auth-schema";
 
 /** How long a session keeps the address it signed in from. */
@@ -40,7 +42,14 @@ export function createSessionSweep(
   };
   return async (options: { readonly signal?: AbortSignal } = {}): Promise<number> => {
     const signal = options.signal ?? AbortSignal.timeout(60_000);
-    const deleted = await db.delete(session).where(lte(session.expiresAt, live)).returning({ id: session.id });
+    const neverUsed = and(
+      eq(session.arrived, false),
+      lte(session.createdAt, sql`now() - make_interval(secs => ${KEPT_S}::int)`),
+    );
+    const deleted = await db
+      .delete(session)
+      .where(or(lte(session.expiresAt, live), neverUsed))
+      .returning({ id: session.id });
     const cleared = await db
       .update(session)
       .set({ ipAddress: "" })

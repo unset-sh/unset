@@ -244,8 +244,8 @@ test("a live session's sign-in address is cleared once it is 30 days old, and a 
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${E}', 's1.k1.x', 'k1', now())`,
   );
   const row = (token: string, created: string) =>
-    admin(`INSERT INTO auth."session" ("expiresAt", token, "createdAt", "updatedAt", "userId", did, "ipAddress")
-      SELECT now() + interval '1 day', '${token}', ${created}, now(), id, '${E}', '192.0.2.7' FROM auth."user"`);
+    admin(`INSERT INTO auth."session" ("expiresAt", token, "createdAt", "updatedAt", "userId", did, "ipAddress", arrived)
+      SELECT now() + interval '1 day', '${token}', ${created}, now(), id, '${E}', '192.0.2.7', true FROM auth."user"`);
   await row("e-old", "now() - interval '31 days'");
   await row("e-young", "now() - interval '29 days'");
   await sweep();

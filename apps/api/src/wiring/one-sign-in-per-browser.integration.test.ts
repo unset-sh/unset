@@ -94,7 +94,9 @@ async function replica(deleting: () => Promise<void> = () => Promise.resolve()) 
     /** As web signs a browser out: its open sign-ins end, then its session. */
     async signsOut(token: string, browser: string) {
       await sessions.endSignIns(browser, token);
-      await sessions.signOut(bearer(token));
+      const headers = bearer(token);
+      headers.set("browser-nonce", browser);
+      await sessions.signOut(headers);
     },
     /** How a call for `account` to its server ends. */
     works: async (account: Did) =>
@@ -398,6 +400,59 @@ describe("two first visits, the second page's answer late, so the browser has ha
       await sql(`DELETE FROM auth."session"; DELETE FROM auth.verification`);
     }
   }, 60_000);
+
+  /** An hour and a minute go by for all that is stored about sign-ins and sessions. */
+  const anHourLater = () =>
+    sql(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '61 minutes';
+      UPDATE auth."session" SET "expiresAt" = "expiresAt" - interval '61 minutes',
+        "createdAt" = "createdAt" - interval '61 minutes', "updatedAt" = "updatedAt" - interval '61 minutes'`);
+
+  // Nothing is known any more then of what else the browser did since.
+  test("an answer that lands after 61 minutes signs nobody in", async () => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = await signInAs(one, ann, FIRST);
+    await anHourLater();
+    expect(await two.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual([]);
+    expect(await two.whoIs(await signInAs(two, ann, FIRST), FIRST)).toBe(ann);
+  });
+
+  test.each([
+    // The browser has the late answer's cookie in place of Bob's, so his session ends while it is known here.
+    ["just now", false, []],
+    ["over an hour ago", true, [bob]],
+  ])("nor does it replace somebody who signed in since, with the same nonce, %s", async (_when, forgotten, left) => {
+    const [one, two] = [await replica(), await replica()];
+    const anns = await signInAs(one, ann, FIRST);
+    await anHourLater();
+    const bobs = await signInAs(two, bob, FIRST);
+    expect(await two.whoIs(bobs, FIRST)).toBe(bob);
+    if (forgotten) await anHourLater();
+    expect(await one.whoIs(anns, FIRST)).toBeNull();
+    expect(await signedIn()).toEqual(left);
+  });
+
+  test("a browser that signs out before its first page ends the session and its grant", async () => {
+    const api = await replica();
+    const anns = await signInAs(api, ann, FIRST);
+    await api.signsOut(anns, FIRST);
+    expect(await signedIn()).toEqual([]);
+    expect(await api.works(ann)).toBe("auth_dead");
+  });
+
+  test("the hourly pass ends a session no browser used within its hour, and the grant with it", async () => {
+    const api = await replica();
+    await signInAs(api, ann, FIRST);
+    const bobs = await signInAs(api, bob, LAST);
+    expect(await api.whoIs(bobs, LAST)).toBe(bob);
+    await api.sweep();
+    expect(await signedIn()).toEqual([ann, bob].toSorted());
+    await anHourLater();
+    await sql(`UPDATE app.oauth_session SET updated_at = updated_at - interval '61 minutes'`);
+    await api.sweep();
+    expect(await signedIn()).toEqual([bob]);
+    expect([await api.works(ann), await api.works(bob)]).toEqual(["auth_dead", "ok"]);
+  });
 
   test("a session no browser has used yet is not kept longer by requests that are refused", async () => {
     const one = await replica();
