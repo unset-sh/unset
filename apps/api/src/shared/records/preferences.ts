@@ -127,18 +127,23 @@ export function readPreferences(stored: unknown): Preferences {
     externalContent: oneOf(
       at("externalContent"),
       EXTERNAL_CONTENT,
-      isTextOrAbsent(at("externalContent")) ? "click" : "never",
+      isWordOrAbsent(at("externalContent")) ? "click" : "never",
     ),
     sensitivePictures: readSensitivePictures(at("sensitivePictures")),
   };
 }
 
-const isTextOrAbsent = (value: unknown): boolean => value === undefined || typeof value === "string";
+/** The lexicon's maxLength, in bytes, for a choice named by a word. */
+const MAX_WORD_BYTES = 32;
+
+/** Whether a choice is absent, or a word that a later version may know: the lexicon says what those mean. */
+const isWordOrAbsent = (value: unknown): boolean =>
+  value === undefined || (typeof value === "string" && Buffer.byteLength(value) <= MAX_WORD_BYTES);
 
 function readSensitivePictures(stored: unknown): SensitivePictures {
   const choice = (label: (typeof PICTURE_LABELS)[number]) => {
     const value = field(stored, label);
-    return oneOf(value, PICTURE_CHOICES, isTextOrAbsent(value) ? "blur" : "hide");
+    return oneOf(value, PICTURE_CHOICES, isWordOrAbsent(value) ? "blur" : "hide");
   };
   return {
     nudity: choice("nudity"),

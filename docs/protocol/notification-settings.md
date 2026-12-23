@@ -91,8 +91,9 @@ Listing, counting, dismissing and marking seen read it in the same statement as 
   aren't listed, counted or marked seen, and the inbox says that some are waiting (`waiting`). Nothing is lost: what the
   choices show is listed once they are read. Security is always listed, and a sender hidden here stays hidden.
 
-When the section is broken, the member's next save there keeps the entries that can be read and takes the others from
-what was last read. With nothing read before, only hiding a sender works, and it is held here; everything else is
+The section is read whole or not at all: one entry that is broken or longer than the lexicon allows, or more than 500 of
+them, and none is taken. The member's next save there then puts back what was last read, and keeps the entries for others
+that can be read while there is room. With nothing read before, only hiding a sender works, and it is held here; everything else is
 answered as if their server were away.
 
 The record is read again when the last read is an hour old, when a sender hidden here is not saved yet, or when the
