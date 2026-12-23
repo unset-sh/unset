@@ -131,7 +131,8 @@ says so ("Links, 1 wide, 2 tall added. Not saved yet."). Focus then goes where y
 - **Article**: the article form opens, because an article needs an address and a title before it can be saved. Pasting
   an https address, or leaving the field after typing one, fills the title, description, published date and cover from
   the page: web's `POST /me/link-previews` asks backend, which reads the page and its `og:image` through the egress guard,
-  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change.
+  and the picture is then added as an ordinary upload. Only empty fields, or ones the last fill wrote, change. While the
+  API reads as many pages as it can, or another one for the same member, the form says so (`link.busy`).
   Closing the form without them (Cancel, Escape or a click outside) takes the card away again, and focus goes back
   to the add tile.
 

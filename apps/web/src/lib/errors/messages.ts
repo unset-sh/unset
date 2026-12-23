@@ -86,6 +86,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "bookmarks.unavailable": "Your bookmarks could not be reached right now. Try again.",
   "link.unreadable": "unset couldn't read that page. Fill in the title yourself.",
   "link.unavailable": "That page couldn't be reached right now. Fill in the title yourself, or try again.",
+  "link.busy": "Too many pages are being read right now. Fill in the title yourself, or try again in a moment.",
   "report.sign_in_again": "To report, unset needs a fresh sign-in. Sign in again, then report.",
   "report.unavailable": "Your report could not be sent right now. Try again.",
   "community.handle_taken": "That address is taken. Choose another.",
