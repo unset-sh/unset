@@ -487,8 +487,9 @@ and closing a card read the file without this screen, so a picture that waits, o
 The last step before a draft is kept is the screen (`modules/image/safety.ts`), so drafts, private pictures and public
 ones are all covered. The worker answers the PDQ hashes of the very WebP it wrote, and the API matches them in memory
 against the held list (`PICTURE_HASH_LIST`, one hash per line with its list's name): at most 31 bits apart is a match.
-A picture without transparency has one hash. One with transparency has three, of its stored colours, on white and on
-black, and any of them can match, so it is judged as people see it on a light or a dark page. A faint picture is judged
+A picture without transparency has one hash. One with transparency has four, of its stored colours, on white, on
+black and on middle grey, and any of them can match, so it is judged as people see it on a light page, on a dark one and
+on a colour between them. A faint picture is judged
 by the quality it has with its contrast stretched. A hash of quality under 50 after that matches nothing: the picture is
 close to one plain colour or a plain slope. No picture or hash leaves unset for this check. The API
 does not start without a hash in the list, except where every account is a test account: on this machine, on `.test`
@@ -500,8 +501,8 @@ The hashes of each WebP the screen cleared are kept in `app.picture_hash` (`libs
 no file is hashed twice, whoever has it. For a picture uploaded here that is when a save puts it in a record; until then
 they are in Valkey with the draft and go with it after a day, so a picture that was only a draft leaves no row. The save
 reads them together with the draft, so a cache that goes away meanwhile loses none; a process that ends right after the
-save may, and the picture is hashed when it is first read. A row is read as strictly as the worker's own answer, one to
-three hashes with a quality each; one that is anything else is deleted and the picture is hashed again. They are what
+save may, and the picture is hashed when it is first read. A row is read as strictly as the worker's own answer, one
+hash or four, with a quality each; one that is anything else is deleted and the picture is hashed again. They are what
 the worker answered, not a verdict: the verdict on an account's file is only a copy in Valkey, for 30 days and for one
 list. When that is gone, or the list is a new one, the API asks the list of the kept hashes, without the worker. So a
 new list is asked of every picture before it is next shown, and those it does not have show without a gap. A picture

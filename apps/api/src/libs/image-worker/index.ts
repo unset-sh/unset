@@ -25,7 +25,7 @@ const size = (header: string | null) => {
   return header !== null && /^[1-9][0-9]{0,4}$/.test(header) ? value : undefined;
 };
 
-/** The hashes the worker answered, or undefined for anything but one to three hashes with a quality each. */
+/** The hashes the worker answered, or undefined for anything but one or four hashes with a quality each. */
 function hashesOf(headers: Headers) {
   const hashes = headers.get("picture-pdq")?.split(" ") ?? [];
   const qualities = headers.get("picture-pdq-quality")?.split(" ") ?? [];

@@ -6,11 +6,12 @@ import type { Pdq } from "./safety.ts";
 const PDQ = /^[0-9a-f]{64}$/;
 
 /**
- * `value` when it is what the image worker answers for a picture, and undefined for anything else: one to three hashes,
- * each with a whole quality from 0 to 100. Fewer would match no list, and so clear a picture nobody hashed.
+ * `value` when it is what the image worker answers for a picture, and undefined for anything else: one hash, or four with
+ * transparency, each with a whole quality from 0 to 100. Fewer would clear a picture nobody hashed as it shows on some
+ * background.
  */
 export function pictureHashes(value: unknown): readonly Pdq[] | undefined {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 3) return undefined;
+  if (!Array.isArray(value) || ![1, 4].includes(value.length)) return undefined;
   const pdqs = value.flatMap((entry: unknown) => {
     const { hash, quality } = (entry ?? {}) as { readonly hash?: unknown; readonly quality?: unknown };
     const usable = typeof hash === "string" && PDQ.test(hash) && Number.isInteger(quality);
