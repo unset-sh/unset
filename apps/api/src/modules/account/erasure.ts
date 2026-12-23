@@ -36,7 +36,7 @@ export type ErasedMembers = {
   /** DIDs whose retry is due at `at`, the longest waiting first, at most `limit`. */
   due(at: Date, limit: number): Promise<readonly Did[]>;
   /**
-   * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
+   * Runs `work` on the erasure (when and why it began, whose account it is about, and which try this is), unless it is no longer due. "done"
    * forgets it and keeps the DID erased; "returned" forgets it too, the member being back, and leaves a DID already erased so until they agree to the terms; "failed" (or a throw) waits
    * longer before the next try. `held` aborts if either lock is lost, and `work` stops then. Answers
    * the outcome, or "skipped", also when another erasure, or none, is on record by then: nothing is changed.
@@ -49,6 +49,8 @@ export type ErasedMembers = {
       since: Date;
       kind: ErasureKind;
       attempt: number;
+      /** Null for an erasure recorded before this was kept. */
+      userId: string | null;
       held: AbortSignal;
     }) => Promise<RetryOutcome>,
   ): Promise<RetryOutcome | "skipped">;

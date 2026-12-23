@@ -30,6 +30,7 @@ import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgre
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createJweSealer, parseKeyring } from "@unset-sh/seal";
 import { eraseMember } from "../modules/account/erasure.ts";
@@ -1703,6 +1704,70 @@ describe("deleting the account", () => {
     await admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour' WHERE did = '${DID_C}'`);
     expect(await retryErasures()).toBe(1);
     await erasedMembers.returned(DID_C, false);
+  });
+
+  describe.each([
+    ["behind", "createdAt - interval '10 minutes'"],
+    ["ahead of", "createdAt + interval '10 minutes'"],
+  ])("with the database's clock %s the API's", (_name, startedAt) => {
+    /** As if the deletion had been recorded by that clock, and its retry is due. */
+    const recordedAt = () =>
+      admin(`UPDATE app.erasure_pending SET next_at = now() - interval '1 hour', since =
+        (SELECT u.${startedAt.replace("createdAt", '"createdAt"')} FROM auth."user" u JOIN auth.account a ON a."userId" = u.id
+          WHERE a."accountId" = '${DID_C}') WHERE did = '${DID_C}'`);
+
+    test("the retry finishes the deletion of whoever asked for it", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await erasedMembers.begin(DID_C);
+      await recordedAt();
+      expect(await retryErasures()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+      expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
+    });
+
+    test("the retry leaves whoever signed up after it", async () => {
+      await signIn(DID_C);
+      await erasedMembers.begin(DID_C);
+      await admin(`DELETE FROM auth."user" WHERE id = '${await userIdOf(DID_C)}'`);
+      const [userId] = await signUp(admin, DID_C);
+      await recordedAt();
+      expect(await retryErasures()).toBe(0);
+      expect(await userIdOf(DID_C)).toBe(String(userId));
+      expect(await pendingRow(DID_C)).toBe("0");
+    });
+
+    test("the retry deletes an abandoned sign-up, and leaves one who came back", async () => {
+      await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      const unseen = (days: number) =>
+        admin(`UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "userId" = '${userId}'`);
+      await unseen(31);
+      expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
+      await recordedAt();
+      await unseen(0);
+      expect(await retryErasures()).toBe(0);
+      expect([await userIdOf(DID_C), await pendingRow(DID_C)]).toEqual([userId, "0"]);
+      await unseen(31);
+      expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
+      await recordedAt();
+      expect(await retryErasures()).toBe(1);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
+  test("a deletion asked for twice stays about the account it began with, until that is gone", async () => {
+    const about = () => admin(`SELECT user_id FROM app.erasure_pending WHERE did = '${DID_C}'`);
+    await signIn(DID_C);
+    const first = await userIdOf(DID_C);
+    await erasedMembers.begin(DID_C);
+    await erasedMembers.begin(DID_C);
+    expect(await about()).toBe(first);
+    await admin(`DELETE FROM auth."user" WHERE id = '${first}'`);
+    const [second] = await signUp(admin, DID_C);
+    await erasedMembers.begin(DID_C);
+    expect(await about()).toBe(String(second));
+    await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
   });
 
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {

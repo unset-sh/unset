@@ -266,6 +266,8 @@ export const erasurePending = app.table(
     attempts: integer().notNull().default(0),
     /** "deletion" when the member asked, "abandoned" when the sign-up sweep queued it. */
     kind: text().notNull().default("deletion"),
+    /** Whose account it is about, written by the database itself; null for one recorded before this was kept. */
+    userId: uuid("user_id"),
   },
   (table) => [
     index("erasure_pending_next_at").on(table.nextAt),

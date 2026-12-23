@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "298981ba-8960-4ad1-8a7a-3900beb8d477",
+  "prevIds": [
+    "737408b1-1395-4de7-bce7-b98836597461"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "app",
+        "erasure_pending",
+        "user_id"
+      ],
+      "writes": [
+        "s|col|app.erasure_pending.user_id",
+        "n|col|app.erasure_pending.user_id",
+        "e|col|app.erasure_pending.user_id"
+      ],
+      "reads": [
+        "n|tbl|app.erasure_pending",
+        "n|sch|app"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "app",
+        "table": "erasure_pending",
+        "name": "user_id",
+        "type": "uuid",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

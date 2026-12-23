@@ -80,22 +80,29 @@ const stillAbandoned = () =>
   and(isNull(schema.user.legalAcceptedAt), lt(schema.account.updatedAt, sql`now() - ${ABANDONED_AFTER}::interval`));
 
 /**
- * Finishes erasures that stopped part-way: each due DID's Better Auth user older than its erasure is erased and deleted.
- * A member with a newer user signed up again, and an abandoned sign-up who signed in or agreed since the sweep queued
+ * Finishes erasures that stopped part-way: the Better Auth user each due erasure is about is erased and deleted.
+ * A member with another user signed up again, and an abandoned sign-up who signed in or agreed since the sweep queued
  * it came back: neither is touched, and the erasure is forgotten. An erasure whose user is gone is done. Answers how
  * many it finished; a failure is logged by step and try, and tried again later.
  */
 export function createErasureRetry({ database, eraseUser, erased, log, now = () => new Date() }: ErasureRetryOptions) {
   const { db } = database;
-  /** The DID's user, with whether it was made after the erasure began or (for an abandoned sign-up) came back since. */
-  const userOf = async (did: Did, since: Date, kind: ErasureKind) => {
+  /**
+   * The DID's user, with whether it is another than the erasure is about or (for an abandoned sign-up) came back since.
+   * An erasure that names no user is told by the time, which the API's clock wrote on one side and Postgres's on the
+   * other. shortcut: that goes once no such row is left (none is older than a day or two, unless its tries keep failing).
+   */
+  const userOf = async (
+    did: Did,
+    { since, kind, userId }: { since: Date; kind: ErasureKind; userId: string | null },
+  ) => {
     const [user] = await db
       .select({ id: schema.user.id, createdAt: schema.user.createdAt, abandoned: sql<boolean>`${stillAbandoned()}` })
       .from(schema.user)
       .innerJoin(schema.account, eq(schema.account.userId, schema.user.id))
       .where(and(eq(schema.account.providerId, PROVIDER_ID), eq(schema.account.accountId, did)));
     if (user === undefined) return null;
-    if (user.createdAt >= since) return { id: user.id, back: true };
+    if (userId === null ? user.createdAt >= since : user.id !== userId) return { id: user.id, back: true };
     if (kind === "deletion") return { id: user.id, back: false };
     return { id: user.id, back: !user.abandoned };
   };
@@ -106,8 +113,8 @@ export function createErasureRetry({ database, eraseUser, erased, log, now = () 
     for (const did of await erased.due(at, RETRIES_PER_RUN)) {
       if (signal.aborted) break;
       await erased
-        .retry(did, at, async ({ id, since, kind, attempt, held }) => {
-          const user = await userOf(did, since, kind);
+        .retry(did, at, async ({ id, attempt, held, ...erasure }) => {
+          const user = await userOf(did, erasure);
           if (user === null) return "done";
           if (user.back) return "returned";
           try {

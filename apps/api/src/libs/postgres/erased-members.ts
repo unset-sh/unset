@@ -28,7 +28,13 @@ export const recordErased = (tx: Db | Tx, did: Did) =>
   INSERT INTO app.erased_member (did) VALUES (${did})
   ON CONFLICT (did) DO UPDATE SET erased_at = now()`);
 
-type Pending = { readonly id: ErasureId; readonly since: Date; readonly attempts: number; readonly kind: ErasureKind };
+type Pending = {
+  readonly id: ErasureId;
+  readonly since: Date;
+  readonly attempts: number;
+  readonly kind: ErasureKind;
+  readonly userId: string | null;
+};
 
 /** Runs `work` holding the account's sign-in lock (the OAuth sign-in lock's `exclusive`). */
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
@@ -110,7 +116,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
           did,
           async () => {
             const [row] = await db.execute<Pending>(sql`
-              SELECT since::text AS id, since, attempts, kind FROM app.erasure_pending
+              SELECT since::text AS id, since, attempts, kind, user_id AS "userId" FROM app.erasure_pending
                WHERE did = ${did} AND next_at <= ${at}`);
             if (row === undefined) return "skipped";
             const held = AbortSignal.any([signInLost, erasureLost.signal]);
