@@ -5,6 +5,7 @@
 import { bellOf, BELL_LIMIT, notificationsOf } from "#lib/server/bell.ts";
 import { shellFor } from "#lib/shell/nav.ts";
 import { services } from "#lib/server/compose.ts";
+import { extrasDeadline } from "#lib/server/extras.ts";
 import { chatSetupOf } from "#lib/server/setup.ts";
 import { config } from "#lib/server/runtime.ts";
 import { cookieValue } from "#lib/server/sign-in/cookies.ts";
@@ -37,7 +38,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, request, depends
     .then((read) => (read.ok ? read.state.request : ("unavailable" as const)))
     .catch(() => "unavailable" as const);
   const chosen = cookieValue(request.headers.get("cookie"), "avatar");
-  const list = await notificationsOf(member, locals.deadline, cookies, BELL_LIMIT);
+  const list = await notificationsOf(member, extrasDeadline(locals.deadline), cookies, BELL_LIMIT);
   return {
     shell,
     officialAccounts: await listingOfficial,
