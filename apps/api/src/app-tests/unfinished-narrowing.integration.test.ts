@@ -4117,6 +4117,21 @@ describe("a picture no public card shows any more", () => {
     await moved(w);
   });
 
+  test("is served to its owner alone once the words of the card that lists it do not show it", async () => {
+    const w = await world(CARDS);
+    await asText(w, SECRET);
+    const [address = ""] = pictureKeys(w.open);
+    const path = `/users/${w.owner}/images/${address.split("/")[1]}/${await w.open.cid(address)}`;
+    const asked = async () => [(await w.ask(path)).status, (await w.askAs("stranger", path)).status];
+    expect(await asked()).toEqual([200, 200]);
+    // As another app can write it: unset's own save takes the entry away.
+    const at = `${CARD_COLLECTION}/${SECRET}`;
+    const card = w.open.records.get(at) as { content: object };
+    w.open.put(at, { ...card, content: { ...card.content, text: "Only words" } });
+    await w.index();
+    expect(await asked()).toEqual([200, 404]);
+  });
+
   test("stays while the words still name it", async () => {
     const w = await world(CARDS);
     await asText(w, SECRET);
