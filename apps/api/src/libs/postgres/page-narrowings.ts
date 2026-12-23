@@ -1,5 +1,6 @@
 // Changes to fewer people that have not finished (shared/documents/narrowing.ts), in app.page_narrowing as `backend`. Every
-// change to a row names the version it read, so an answer that comes late never touches a newer ask. A row still to
+// change to a row names the version and the state it read, so an answer that comes late never touches a newer ask, nor
+// what a later turn made of the same one. A row still to
 // finish has its own due time: `wake` queues its page for the page job, waiting longer after each try and never
 // giving up.
 // Raw SQL where a write depends on the row it replaces or on the clock, or takes rows with SKIP LOCKED.
@@ -62,13 +63,14 @@ const narrowingOf = (row: Row): Narrowing => ({
 
 /**
  * The member's choice of who sees their page, recorded outside the page's turn, over version `over` only; null when
- * another took its place. Never for an account that is erased or being erased, whose rows go in one transaction.
+ * another took its place, or it is not `inTime` any more. Never for an account that is erased or being erased, whose rows go in one transaction.
  */
 export async function recordLevel(
   pool: Pool,
   did: Did,
   level: Visibility,
   over: string | null,
+  inTime: () => boolean = () => true,
 ): Promise<Narrowing | null> {
   const ask = { card: WHOLE_PAGE, level, ownLevel: null, withPage: false, sourceCid: null };
   try {
@@ -76,6 +78,7 @@ export async function recordLevel(
       const db = createDb(tx);
       await compile(tx, db.execute(holdingAccounts([did])));
       if (await isErased(db, [did])) throw new Error("page narrowing: account erased");
+      if (!inTime()) throw new NarrowingReplaced();
       return createPageNarrowings(tx).begin(did, ask, over);
     });
   } catch (error) {
@@ -119,7 +122,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
           version = CASE WHEN level = ${next.level} THEN version ELSE pg_catalog.gen_random_uuid() END,
           attempts = CASE WHEN state = ${next.state} THEN attempts ELSE 0 END,
           due_at = CASE WHEN state = ${next.state} THEN due_at ELSE now() + ${FIRST_WAIT}::interval END
-        WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+        WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid AND state = ${held.state}
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       return row === undefined ? null : narrowingOf(row);
     },
@@ -127,7 +130,7 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
       await db.execute(sql`
         WITH gone AS (
           DELETE FROM app.page_narrowing
-           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid
+           WHERE did = ${did} AND card = ${held.card} AND version = ${held.version}::uuid AND state = ${held.state}
           RETURNING did)
         INSERT INTO app.page_narrowing (did, card, level, state, due_at)
         SELECT did, ${REOPENED}, 'public', 'finished', now() FROM gone
