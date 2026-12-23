@@ -349,28 +349,42 @@ describe("who sees a card", () => {
   });
 });
 
-// Decision 0023: "A card as open as its page goes with the page." The hold a card got as its page was closed stays when
-// the page is opened to more people but not to everyone, so they are not shown it.
-test.failing(
-  "KNOWN DEFECT until bug 227: a page opened from friends to followers shows followers its cards",
-  async () => {
-    const [owner, reader] = [await servers.owner.newMember(), await servers.reader.newMember()];
-    const tokens = new Map([
-      [owner.did, await members.signIn(owner.did)],
-      [reader.did, await members.signIn(reader.did)],
-    ]);
-    const api = apiOf([owner, reader], tokens);
-    await put(owner, CARD_COLLECTION, keyOf("same"), content("same"));
-    const cards = [entry(owner.did, keyOf("same"))];
-    await put(owner, PAGE_COLLECTION, MAIN_PAGE, { createdAt: CREATED, visibility: "public", cards });
-    await api.settle(owner.did);
-    for (const { did } of [owner, reader]) await api.must(did, "GET", "/me/inbox");
-    await api.must(reader.did, "PUT", `/users/${owner.did}/follow`);
-    for (const visibility of ["friends", "followers"]) await api.must(owner.did, "PATCH", "/me/page", { visibility });
-    await api.settle(owner.did);
-    expect(await api.shown(reader.did, owner.did)).toEqual(["same"]);
-  },
-);
+// Decision 0023: "A card as open as its page goes with the page", and a change to fewer people holds at once.
+test("a card goes with its page from friends to followers, and back, and one for friends stays", async () => {
+  const owner = await servers.owner.newMember();
+  const [follower, friend] = [await servers.reader.newMember(), await servers.reader.newMember()];
+  const tokens = new Map<Did, string>();
+  for (const { did } of [owner, follower, friend]) tokens.set(did, await members.signIn(did));
+  const api = apiOf([owner, follower, friend], tokens);
+  const cids = new Map<Card, string>();
+  for (const card of ["same", "friends"] as const)
+    cids.set(card, await put(owner, CARD_COLLECTION, keyOf(card), content(card)));
+  const cards = [...cids.keys()].map((card) => entry(owner.did, keyOf(card)));
+  await put(owner, PAGE_COLLECTION, MAIN_PAGE, { createdAt: CREATED, visibility: "public", cards });
+  await api.settle(owner.did);
+  const path = `/me/page/cards/${keyOf("friends")}/visibility`;
+  await api.must(owner.did, "PUT", path, { cid: cids.get("friends"), visibility: "friends" });
+  for (const { did } of [owner, follower, friend]) await api.must(did, "GET", "/me/inbox");
+  await api.must(follower.did, "PUT", `/users/${owner.did}/follow`);
+  await api.must(friend.did, "PUT", `/users/${owner.did}/friend`);
+  await api.must(owner.did, "POST", "/me/inbox/answers", { did: friend.did, kind: "friend", answer: "approved" });
+  await api.visit(friend.did);
+  const both = ["friends", "same"];
+  const shown = async () => ({
+    follower: await api.shown(follower.did, owner.did),
+    friend: (await api.shown(friend.did, owner.did)).toSorted(),
+  });
+  const choose = (visibility: Level) => api.must(owner.did, "PATCH", "/me/page", { visibility });
+  await choose("friends");
+  await choose("followers");
+  expect(await shown()).toEqual({ follower: ["same"], friend: both });
+  await api.settle(owner.did);
+  expect(await shown()).toEqual({ follower: ["same"], friend: both });
+  await choose("friends");
+  expect(await shown()).toEqual({ follower: [], friend: both });
+  await api.settle(owner.did);
+  expect(await shown()).toEqual({ follower: [], friend: both });
+});
 
 describe("what another app wrote", () => {
   test.each([...SPELLINGS])("a page that says $written is for: $means", async ({ written, means }) => {

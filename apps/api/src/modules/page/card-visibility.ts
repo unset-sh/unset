@@ -871,9 +871,10 @@ const asOpenAsPage = (change: Narrowing): boolean =>
 const ownLevelOf = ({ ownLevel }: Narrowing) => (ownLevel === null ? {} : { visibility: ownLevel });
 
 /**
- * After the page's own level changed, moves every card whose place no longer matches its level. `unmoved` counts those
- * that could not be, which the page job tries again; `moved` holds the changes to fewer people that are done. A card
- * the member is still changing to a level of its own, or has two versions of, is left to that; so is one in `tried`.
+ * After the page's own level changed, moves every card whose place no longer matches its level, and holds a card that
+ * goes with its page to the page's level now, if that is for more people. `unmoved` counts those that could not be, which
+ * the page job tries again; `moved` holds the changes to fewer people that are done. A card the member is still changing
+ * to a level of its own, or has two versions of, is left to that; so is one in `tried`.
  * Only a page that names its level opens any card (visibility.ts `cardsLevel`).
  */
 export async function rehomeCards(
@@ -894,6 +895,7 @@ export async function rehomeCards(
   const inRepo = (open.ok ? open.cards : []).map((card) => ({ ...card, place: "public" }));
   const inSpace = (closed.ok ? closed.cards : []).map((card) => ({ ...card, place: "private" }));
   const misplaced = new Map<string, (typeof inRepo)[number]>();
+  const behind: { readonly change: Narrowing; readonly level: Visibility }[] = [];
   for (const found of [...inRepo, ...inSpace]) {
     const change = held.get(found.rkey);
     if (tried.has(found.rkey) || change?.state === "conflict") continue;
@@ -901,13 +903,32 @@ export async function rehomeCards(
     const { visibility: _written, ...place } = found;
     // What the member asked for last, though the page may still name the level before it.
     const card = change === undefined || change.withPage ? found : { ...place, ...ownLevelOf(change) };
-    const opens = cardVisibility(level, card.visibility) === "public";
+    const asked = cardVisibility(level, card.visibility);
     // A card its page closed, on a page that opened again before the card had moved, is let go of too.
     const waiting = card.place === "private" || change !== undefined;
-    if (opens ? waiting && namesLevel(page.value) : card.place === "public") misplaced.set(card.rkey, card);
+    if (asked === "public" ? waiting && namesLevel(page.value) : card.place === "public")
+      misplaced.set(card.rkey, card);
+    // In its place, but held to the level its page had before. Its own entry still keeps it to fewer people.
+    else if (
+      change !== undefined &&
+      !misplaced.has(card.rkey) &&
+      namesLevel(page.value) &&
+      narrows(asked, change.level)
+    )
+      behind.push({ change, level: asked });
   }
   let unmoved = (open.ok ? 0 : 1) + (closed.ok ? 0 : 1);
   const moved: Narrowing[] = [];
+  // Nothing of theirs is left to write: the caller publishes the audiences' copies by the changes as they are now.
+  for (const { change, level: now } of behind) {
+    const followed = !moves.held()
+      ? null
+      : await narrowings.update(did, change, { level: now }).catch((error: unknown) => {
+          if (moves.held()) throw error;
+          return null;
+        });
+    if (followed === null) unmoved += 1;
+  }
   // Those that close first, together; the others one at a time, as each move swaps on both stores' heads, which the one
   // before it changed. The audiences' copies are already withdrawn, or hold no more than the page let them.
   const withdrawn: CardMoves = { ...moves, withdraw: () => Promise.resolve(true) };
