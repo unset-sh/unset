@@ -163,6 +163,8 @@ test("a change runs each plugin that was granted it once, with the event and its
   const at = moment();
   await app.raise(ALICE, at);
   await app.raise(BOB, at);
+  // Runs start side by side, so a later event's may reach the runner first.
+  await until(() => runsAt(at).length > 0);
   await settled(app);
   expect(runsAt(at).map(({ plugin, input }) => ({ plugin, input }))).toEqual([
     { plugin: "notes", input: { $type: CHANGED, at } as never },
