@@ -56,7 +56,7 @@ const stored = async (rkey: string) =>
 
 describe("the index", () => {
   test("keeps the newest revision, whatever order the writes arrive in", async () => {
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     await store.apply(card("3n3pfgfshrz2d", "second"));
     await store.apply(card("3n3ntgxp46p2d", "first"));
     await store.apply(card("3n3pfgfshrz2d", "second"));
@@ -64,7 +64,7 @@ describe("the index", () => {
   });
 
   test("a delete at a newer revision removes the record; one at an older revision does not", async () => {
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const RKEY = "3n3nteahpxc2p";
     const del = (rev: string): TapEvent => ({ ...card(rev, "", RKEY), write: { action: "delete" } }) as TapEvent;
     await store.apply(card("3n3pfgfshrz2d", "kept", RKEY));
@@ -75,7 +75,7 @@ describe("the index", () => {
   });
 
   test("an identity is stored and replaced", async () => {
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const identity = { id: 2, type: "identity" as const, did: DID, handle: "t.example", status: "active" };
     await store.apply({ ...identity, active: true });
     await store.apply({ ...identity, active: false, status: "deactivated" });
@@ -86,7 +86,7 @@ describe("the index", () => {
 
   test("an inactive account stays hidden when it is reported active, until its PDS is asked", async () => {
     const BACK = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const say = (active: boolean, status: string, handle = "b.example") =>
       store.apply({ id: 6, type: "identity", did: BACK, handle, active, status });
     const row = async () =>
@@ -104,7 +104,7 @@ describe("the index", () => {
 
   test("a record of an erased member is not stored, and storing resumes once they sign in again", async () => {
     const ERASED = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const theirs = (rev: string): TapEvent => ({ ...card(rev, "back"), did: ERASED });
     const count = async () =>
       ((await db.backend`SELECT count(*)::int AS n FROM appview.record WHERE did = ${ERASED}`) as { n: number }[])[0]
@@ -124,7 +124,7 @@ describe("the index", () => {
 
   test("an account its host deleted loses its records; a deactivated one keeps them", async () => {
     const GONE = "did:plc:gggggggggggggggggggggggg";
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     await store.apply({ ...card("3n3ntgxp46p2d", "x"), did: GONE });
     const identity = { id: 4, type: "identity" as const, did: GONE, handle: "g.example", active: false };
     const count = async () =>
@@ -136,7 +136,7 @@ describe("the index", () => {
   });
 
   test("a main page joins the change queue only when its visibility changes", async () => {
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const page = (rev: string, value: object, action: "update" | "delete" = "update"): TapEvent => ({
       id: 3,
       type: "record",
@@ -182,16 +182,16 @@ describe("the index", () => {
         record: { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "x" } },
       },
     });
-    const first = await createIndexWriter(db.indexer).takeTurn();
+    const first = await createIndexWriter(db.indexer).takeTurn(async () => true);
     expect(await handle(raw, first, (event) => logs.push(event))).toBe('{"type":"ack","id":9}');
     // Another reader has begun since.
-    await createIndexWriter(db.indexer).takeTurn();
+    await createIndexWriter(db.indexer).takeTurn(async () => true);
     expect(await handle(raw, first, (event) => logs.push(event))).toBeNull();
     expect(logs).toEqual(["store_failed"]);
   });
 
   test("text Postgres cannot hold is told apart before it is stored: the old copy goes, a page's level applies", async () => {
-    const store = await createIndexWriter(db.indexer).takeTurn();
+    const store = await createIndexWriter(db.indexer).takeTurn(async () => true);
     const logs: unknown[] = [];
     const say = (id: number, collection: string, rkey: string, rev: string, record: object) =>
       handle(
@@ -264,7 +264,7 @@ describe("the index compared with a member's PDS", () => {
   const listed = (collection: string, rkey: string, value: object, cid = CID) => ({ collection, rkey, cid, value });
   const store = () => createIndexWriter(db.indexer);
   const inTime = (ms = 60_000, signal = new AbortController().signal) => ({ signal, until: performance.now() + ms });
-  const apply = async (event: TapEvent) => (await store().takeTurn()).apply(event);
+  const apply = async (event: TapEvent) => (await store().takeTurn(async () => true)).apply(event);
   type Compare = Parameters<ReturnType<typeof store>["compare"]>;
   const compare = (did: Compare[0], rev: Compare[1], collections: Compare[2], records: Compare[3]) =>
     store().compare(did, rev, collections, records, inTime());
@@ -279,7 +279,7 @@ describe("the index compared with a member's PDS", () => {
     for (const rkey of [KEYS.gone, KEYS.edited, KEYS.same]) await apply(at("sh.unset.card", rkey, OLD, text("old")));
     // Written after the PDS was read, so the list cannot hold it.
     await apply(at("sh.unset.card", KEYS.later, NEWER, text("later")));
-    expect(await store().collectionsOf(OWNER)).toEqual(["sh.unset.card"]);
+    expect(await store().collectionsOf(OWNER, inTime())).toEqual(["sh.unset.card"]);
     const done = await compare(
       OWNER,
       READ,
@@ -378,6 +378,58 @@ describe("the index compared with a member's PDS", () => {
     // The first hundred was done, and nothing that is still there went.
     expect(left).toHaveLength(200);
     expect(list.every(({ rkey }) => left.includes(rkey))).toBe(true);
+  });
+
+  test("a reader whose lock goes just before its turn is written leaves its successor's turn alone", async () => {
+    const asked: boolean[] = [];
+    let successor: Awaited<ReturnType<ReturnType<typeof store>["takeTurn"]>> | undefined;
+    const late = store().takeTurn(async () => {
+      asked.push(successor === undefined);
+      if (successor !== undefined) return false;
+      successor = await store().takeTurn(async () => true);
+      return true;
+    });
+    expect(await late.catch((error: Error) => error.name)).toBe("ReaderReplacedError");
+    expect(asked).toEqual([true, false]);
+    await successor?.apply(at("sh.unset.card", KEYS.gone, OLD, text("stored")));
+    expect(Object.keys(await held())).toEqual([KEYS.gone]);
+  });
+
+  test("a connection that is not free is waited for only until the time is up, and nothing has changed later", async () => {
+    await apply(at("sh.unset.card", KEYS.gone, OLD, text("held")));
+    const [busy, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const max = db.indexer.options.max ?? 1;
+    let begun = 0;
+    const holding = Array.from({ length: max }, () =>
+      db.indexer.begin(async (tx) => {
+        await tx`SELECT 1`;
+        if (++begun === max) busy.resolve();
+        await free.promise;
+      }),
+    );
+    await busy.promise;
+    const ended = async (work: Promise<unknown>) => {
+      const over = work.then(
+        () => "whole",
+        () => "ended",
+      );
+      return Promise.race([over, Bun.sleep(2_000).then(() => "still waiting")]);
+    };
+    const stop = new AbortController();
+    const tries = [
+      ended(store().compare(OWNER, READ, ["sh.unset.card"], [], inTime(200))),
+      ended(store().compare(OWNER, READ, ["sh.unset.card"], [], inTime(60_000, stop.signal))),
+      ended(store().collectionsOf(OWNER, inTime(200))),
+      ended(store().accounts("", 10, inTime(200))),
+    ];
+    stop.abort();
+    const outcomes = await Promise.all(tries);
+    free.resolve();
+    await Promise.all(holding);
+    expect(outcomes).toEqual(["ended", "ended", "ended", "ended"]);
+    // The connections are asked for in order, so what waited has had its turn before this.
+    expect(await store().collectionsOf(OWNER, inTime())).toEqual(["sh.unset.card"]);
+    expect(Object.keys(await held())).toEqual([KEYS.gone]);
   });
 
   test("a row someone holds is waited for only until the time is up, and nothing has changed then", async () => {

@@ -20,7 +20,51 @@ type RecordKey = Pick<RecordEvent, "collection" | "rkey">;
 /** A record as the member's PDS lists it. */
 export type ListedRecord = RecordKey & { readonly cid: string; readonly value: unknown };
 
-async function writeRecord(db: Db | Tx, event: RecordEvent): Promise<boolean> {
+/** The most the role waits for a lock and for a statement; what is left of a comparison's time may be less. */
+const [LOCK_MS, STATEMENT_MS] = [3_000, 5_000];
+
+/** When a comparison ends: once `signal` aborts, or at `until` on `performance.now()`'s clock. */
+type Limit = { readonly signal: AbortSignal; readonly until: number };
+
+const outOfTime = () => new Error("the comparison is out of time");
+
+/** Throws once `limit` is reached, else has the next statement of `tx` end by then, whatever it waits for. */
+async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
+  signal.throwIfAborted();
+  const left = Math.ceil(until - performance.now());
+  if (left <= 0) throw outOfTime();
+  if (left >= STATEMENT_MS) return;
+  await tx.execute(sql`
+    SELECT set_config('lock_timeout', ${`${Math.min(left, LOCK_MS)}ms`}, true),
+           set_config('statement_timeout', ${`${left}ms`}, true)`);
+}
+
+/**
+ * Runs `work` in a transaction, and throws once `limit` is reached, a wait for a connection included. Bun.sql has no
+ * limit on that wait and cannot take it back, so the transaction may still begin later; it then ends at once.
+ */
+async function transactionWithin<T>(db: Db, limit: Limit, work: (tx: Tx) => Promise<T>): Promise<T> {
+  const { signal, until } = limit;
+  signal.throwIfAborted();
+  const over = Promise.withResolvers<never>();
+  const abort = () => over.reject(signal.reason);
+  signal.addEventListener("abort", abort, { once: true });
+  const timer = setTimeout(() => over.reject(outOfTime()), Math.max(0, until - performance.now()));
+  try {
+    const transaction = db.transaction(async (tx) => {
+      await within(limit, tx);
+      return await work(tx);
+    });
+    return await Promise.race([transaction, over.promise]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", abort);
+  }
+}
+
+/** Stores `event` unless the index has a newer revision; returns whether it changed anything. */
+async function writeRecord(db: Tx, event: RecordEvent, limit?: Limit): Promise<boolean> {
+  if (limit) await within(limit, db);
   const { did, collection, rkey, rev, write } = event;
   const written =
     write.action === "delete"
@@ -39,15 +83,17 @@ async function writeRecord(db: Db | Tx, event: RecordEvent): Promise<boolean> {
 }
 
 /** `writeRecord` for a main page; a change of who may see it is queued for the page job in the same transaction. */
-async function writeMainPage(tx: Tx, event: RecordEvent): Promise<void> {
+async function writeMainPage(tx: Tx, event: RecordEvent, limit?: Limit): Promise<void> {
+  if (limit) await within(limit, tx);
   const { did, collection, rkey, write } = event;
   const [prior] = await tx.execute<{ visibility: unknown }>(sql`
     SELECT value->'visibility' AS visibility FROM appview.record
     WHERE did = ${did} AND collection = ${collection} AND rkey = ${rkey}
     FOR UPDATE`);
-  const changed = await writeRecord(tx, event);
+  const changed = await writeRecord(tx, event, limit);
   const next = write.action === "delete" ? undefined : (write.value as { visibility?: unknown }).visibility;
-  if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
+  if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next))) {
+    if (limit) await within(limit, tx);
     await tx
       .insert(appviewPageChange)
       .values({ did })
@@ -55,6 +101,7 @@ async function writeMainPage(tx: Tx, event: RecordEvent): Promise<void> {
         target: appviewPageChange.did,
         set: { dueAt: sql`now()`, attempts: 0, version: sql`pg_catalog.gen_random_uuid()` },
       });
+  }
 }
 
 /** The one channel there is, Tap's. */
@@ -62,24 +109,7 @@ const CHANNEL = "tap";
 /** Rows a comparison reads and changes in one transaction. */
 const COMPARED = 100;
 
-/** The most the role waits for a lock and for a statement; what is left of a comparison's time may be less. */
-const [LOCK_MS, STATEMENT_MS] = [3_000, 5_000];
-
-/** When a comparison ends: once `signal` aborts, or at `until` on `performance.now()`'s clock. */
-type Limit = { readonly signal: AbortSignal; readonly until: number };
-
-/** Throws once `limit` is reached, else has the next statements of `tx` end by then, whatever they wait for. */
-async function within({ signal, until }: Limit, tx: Tx): Promise<void> {
-  signal.throwIfAborted();
-  const left = Math.ceil(until - performance.now());
-  if (left <= 0) throw new Error("the comparison is out of time");
-  if (left >= STATEMENT_MS) return;
-  await tx.execute(sql`
-    SELECT set_config('lock_timeout', ${`${Math.min(left, LOCK_MS)}ms`}, true),
-           set_config('statement_timeout', ${`${left}ms`}, true)`);
-}
-
-/** Another process has begun to read the channel since, so nothing of this one is stored any more. */
+/** This process has lost the channel to another one, or its lock with nobody there yet: it stores nothing any more. */
 export class ReaderReplacedError extends Error {
   override readonly name = "ReaderReplacedError";
 }
@@ -116,32 +146,50 @@ export function createIndexWriter(pool: Pool) {
       if (event.status === "deleted") await tx.delete(appviewRecord).where(eq(appviewRecord.did, event.did));
     });
   return {
-    /** Begins a reader's turn, once the last write of the one before has landed. `apply` stores events until the next turn. */
-    async takeTurn(): Promise<{ readonly apply: (event: TapEvent) => Promise<void> }> {
-      const [taken] = await db
-        .insert(appviewReaderTurn)
-        .values({ channel: CHANNEL, turn: 1n })
-        .onConflictDoUpdate({ target: appviewReaderTurn.channel, set: { turn: sql`${appviewReaderTurn.turn} + 1` } })
-        .returning({ turn: appviewReaderTurn.turn });
-      if (taken === undefined) throw new Error("no turn was given");
-      return { apply: (event) => applyIn(taken.turn, event) };
+    /**
+     * Begins a reader's turn, once the last write of the one before has landed. `apply` stores events until the next
+     * turn. `held` says whether this process still holds the channel's lock. It is asked after the current turn was
+     * read, and only that turn is followed: whoever has taken the lock since has another one by the time a late caller
+     * writes, or takes theirs after it.
+     */
+    async takeTurn(held: () => Promise<boolean>): Promise<{ readonly apply: (event: TapEvent) => Promise<void> }> {
+      await db.insert(appviewReaderTurn).values({ channel: CHANNEL, turn: 0n }).onConflictDoNothing();
+      for (;;) {
+        const [current] = await db
+          .select({ turn: appviewReaderTurn.turn })
+          .from(appviewReaderTurn)
+          .where(eq(appviewReaderTurn.channel, CHANNEL));
+        if (current === undefined) throw new Error("the channel has no turn");
+        if (!(await held())) throw new ReaderReplacedError();
+        const turn = current.turn + 1n;
+        const taken = await db
+          .update(appviewReaderTurn)
+          .set({ turn })
+          .where(and(eq(appviewReaderTurn.channel, CHANNEL), eq(appviewReaderTurn.turn, current.turn)))
+          .returning({ turn: appviewReaderTurn.turn });
+        if (taken.length > 0) return { apply: (event) => applyIn(turn, event) };
+      }
     },
 
-    /** The next `limit` accounts after `after` with records here, but for those whose host does not serve them. */
-    async accounts(after: string, limit: number): Promise<readonly string[]> {
-      const rows = await db.execute<{ did: string }>(sql`
+    /** The next `count` accounts after `after` with records here, but for those whose host does not serve them. */
+    async accounts(after: string, count: number, limit: Limit): Promise<readonly string[]> {
+      const rows = await transactionWithin(db, limit, (tx) =>
+        tx.execute<{ did: string }>(sql`
         SELECT DISTINCT r.did FROM appview.record r
         WHERE r.did > ${after} AND NOT EXISTS (SELECT 1 FROM appview.account a WHERE a.did = r.did AND NOT a.active)
-        ORDER BY r.did LIMIT ${limit}`);
+        ORDER BY r.did LIMIT ${count}`),
+      );
       return rows.map(({ did }) => did);
     },
 
     /** The collections `did` has records of here: what a comparison has to list. */
-    async collectionsOf(did: string): Promise<readonly string[]> {
-      const rows = await db
-        .selectDistinct({ collection: appviewRecord.collection })
-        .from(appviewRecord)
-        .where(eq(appviewRecord.did, did));
+    async collectionsOf(did: string, limit: Limit): Promise<readonly string[]> {
+      const rows = await transactionWithin(db, limit, (tx) =>
+        tx
+          .selectDistinct({ collection: appviewRecord.collection })
+          .from(appviewRecord)
+          .where(eq(appviewRecord.did, did)),
+      );
       return rows.map(({ collection }) => collection);
     },
 
@@ -151,7 +199,7 @@ export function createIndexWriter(pool: Pool) {
      * left alone, and one of a type that is not public goes. A record missing here is not added: a
      * delete Tap reported since `rev` leaves nothing to tell it by.
      * Each transaction takes some of the rows, and each change is right by itself. Once `limit` is reached this throws,
-     * a wait for someone else's lock included, and the next comparison does the rest.
+     * a wait for a connection or for someone else's lock included, and the next comparison does the rest.
      */
     async compare(
       did: string,
@@ -165,8 +213,7 @@ export function createIndexWriter(pool: Pool) {
       /** Compares the next rows after `after` in one transaction; the last of them, or undefined at the end. */
       const some = async (after: RecordKey | undefined): Promise<RecordKey | undefined> => {
         const changed = { removed: 0, corrected: 0 };
-        const last = await db.transaction(async (tx) => {
-          await within(limit, tx);
+        const last = await transactionWithin(db, limit, async (tx) => {
           const rows = await tx
             .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey, cid: appviewRecord.cid })
             .from(appviewRecord)
@@ -185,13 +232,12 @@ export function createIndexWriter(pool: Pool) {
           for (const { collection, rkey, cid } of rows) {
             const now = there.get(`${collection}/${rkey}`);
             if (now?.cid === cid && PUBLIC_RECORDS.has(collection)) continue;
-            await within(limit, tx);
             const write =
               now === undefined
                 ? ({ action: "delete" } as const)
                 : asIndexed(collection, rkey, { action: "update", cid: now.cid, value: now.value as object });
             const event = { did, collection, rkey, rev, write };
-            await (isMainPage(collection, rkey) ? writeMainPage(tx, event) : writeRecord(tx, event));
+            await (isMainPage(collection, rkey) ? writeMainPage(tx, event, limit) : writeRecord(tx, event, limit));
             changed[write.action === "delete" ? "removed" : "corrected"] += 1;
           }
           return rows.length < COMPARED ? undefined : rows.at(-1);

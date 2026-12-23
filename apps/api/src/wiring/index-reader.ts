@@ -59,7 +59,7 @@ export function createIndexReader(options: IndexReaderOptions) {
   /** Reads until `signal` or the lock is lost. */
   async function read(held: () => Promise<boolean>, signal: AbortSignal): Promise<void> {
     let first = true;
-    const { apply } = await writer.takeTurn();
+    const { apply } = await writer.takeTurn(held);
     log.info("index.reader_on");
     const store: Store = {
       async apply(event) {

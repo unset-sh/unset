@@ -46,13 +46,13 @@ export function createIndexComparison({ log, writer, publicRepos }: ComparisonDe
   }
 
   return async function compare(did: Did, signal: AbortSignal): Promise<void> {
-    const until = performance.now() + RUN_MS;
-    const collections = await writer.collectionsOf(did);
+    const limit = { signal, until: performance.now() + RUN_MS };
+    const collections = await writer.collectionsOf(did, limit);
     if (collections.length === 0) return;
     const repo = await read(did, collections, signal);
     signal.throwIfAborted();
     if (!repo.ok) return log.info("index.compare_failed", { reason: repo.reason });
-    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, { signal, until });
+    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
   };
 }
@@ -71,8 +71,9 @@ export function wireIndexComparison(deps: ComparisonDeps, jobs: JobsWiring) {
         const did = parseDid(id);
         return did === null ? undefined : compare(did, signal);
       }
+      const limit = { signal, until: performance.now() + RUN_MS };
       for (let after = ""; ;) {
-        const dids = await deps.writer.accounts(after, PAGE);
+        const dids = await deps.writer.accounts(after, PAGE, limit);
         for (const did of dids) {
           signal.throwIfAborted();
           await started?.enqueue(did);
