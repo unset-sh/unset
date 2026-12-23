@@ -430,9 +430,8 @@ describe("deleting what a member wrote, with the grant a sign-in gives", () => {
       });
       expect(answer.status).toBe(200);
     }
-    expect(await held(did, space)).toEqual(
-      expect.arrayContaining(PORTABLE.map((collection) => `${collection}/${KEY}`)),
-    );
+    const there = await held(did, space);
+    expect(PORTABLE.filter((collection) => !there.includes(`${collection}/${KEY}`))).toEqual([]);
   };
 
   test(

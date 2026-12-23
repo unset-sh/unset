@@ -49,6 +49,8 @@ The rules:
 - **One person's permission is enough for their part.** Each side reads their own inbox and writes in their own
   repository. A lost acceptance is left again by whoever gave it.
 - **A refusal wins.** An acceptance is only created, never written over what is there, so a late retry cannot undo a no.
+- **An acceptance names the very request that was sent**, by address and version. One of another version lets nobody in.
+  A refusal counts by the address alone, because it only ever takes access away.
 - **Missing is not ended.** Only a declined response ends a friendship. A record that is not there says nothing, because
   a repository can lose records when it moves.
 - **The records before them stay readable.** A member who has not agreed to the new permissions goes on writing the old
@@ -76,11 +78,35 @@ ends a friendship leaves a declined response; taking someone off a member list a
 - **When a member deletes their account with what unset saved**, both kinds they wrote are deleted from the inbox of
   everyone their records or lists still name. Their own data server empties each inbox of what they wrote in one call, which
   needs only the permission to delete these records and reads nothing.
+  A record in the inbox of someone that no record or list of theirs names stays. unset itself leaves none like that, but
+  the member's own records may be lost, or changed by another app. Finding it takes the permission to see which spaces the
+  member wrote in (`read_self` on other people's inboxes), which a sign-in does not ask for today.
+- **The permission to delete them has to stay in the sign-in for as long as members have such records**, also if the switch
+  is turned off again. Without it their data server refuses the whole deletion.
 - **When a person's own inbox space is deleted**, what others wrote for it stays in those writers' repositories until
   the writers delete it.
 
 They are left out of a member's data export for now, as today's requests and notices are, for the same reason: they lie
 in the other person's space.
+
+## Open points
+
+To be decided with this record, before the lexicons are published. Each has our recommendation.
+
+1. **Two requests that crossed under the same key.** A response has its request's key, and one person's responses to both
+   requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but another app may choose
+   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in; a refusal is
+   written over the other. _Recommendation:_ keep the request's key, and make it a rule that readers compare the address
+   and not only the key, as unset does. A key made from the address would rule it out, but a person looking at the records
+   could no longer see which belong together.
+2. **How long a refusal is kept.** The other person may be away for months, and a refusal they never read is a friendship
+   that goes on for them. _Recommendation:_ no time limit: it stays until its writer deletes their account. It is one
+   small record for each attempt, and only the two of them can read it. unset reads up to 200 records of one person in one inbox, and where there are more it reads none of theirs, so before anyone gets near that number the older refusals have to be tidied
+   up, never the one for the latest request.
+3. **Whether a missing record keeps the consent.** For someone who is a friend already, a missing record ends nothing. An
+   app that sees the pair for the first time cannot tell a lost record from one that never was. _Recommendation:_ both
+   records have to be there to let someone in, and only a refusal takes them out again. In between, the member list says
+   who has access, and only its owner changes it.
 
 ## Exceptions
 
