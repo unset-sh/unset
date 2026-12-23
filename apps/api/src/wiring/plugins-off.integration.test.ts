@@ -102,20 +102,18 @@ beforeEach(async () => {
   objects.clear();
   name = await postgres.migratedDatabase();
   const connection = await postgres.connectionAs(name, "backend");
-  pools = createDatabase(
-    {
-      PG_HOST: connection.hostname,
-      PG_PORT: connection.port,
-      PG_DATABASE: connection.database,
-      PG_USER: connection.username,
-      PG_PASSWORD: { reveal: () => connection.password },
-      PG_SSLMODE: "disable",
-      PG_POOL_MAX: 2,
-      LOCK_POOL_MAX: 2,
-      PG_CONNECT_TIMEOUT_S: 5,
-    } as unknown as Parameters<typeof createDatabase>[0],
-    log,
-  );
+  const config = {
+    PG_HOST: connection.hostname,
+    PG_PORT: connection.port,
+    PG_DATABASE: connection.database,
+    PG_USER: connection.username,
+    PG_PASSWORD: { reveal: () => connection.password },
+    PG_SSLMODE: "disable",
+    PG_POOL_MAX: 2,
+    LOCK_POOL_MAX: 2,
+    PG_CONNECT_TIMEOUT_S: 5,
+  } as unknown as Parameters<typeof createDatabase>[0];
+  pools = createDatabase(config, log);
   authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(name, "backend_auth"),
     max: 2,
@@ -198,6 +196,7 @@ function api(settings: Readonly<Record<string, unknown>>) {
     stores,
     { chatAccounts: { find: async () => null } } as never,
     {
+      notificationSettings: { known: async () => true },
       spaceReader: {
         visit: () => ({
           list: async () => ({ ok: false, reason: "not_found" }),

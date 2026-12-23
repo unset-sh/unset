@@ -38,7 +38,11 @@ export function createMemberRows(pool: Pool): MemberRows {
         // and goes with the rest (notification-store.ts, access-ended.ts).
         await tx.execute(holdingAccounts([member.did]));
         await tx.execute(sql`DELETE FROM app.notification WHERE user_id = ${member.userId}::uuid`);
+        await tx.execute(
+          sql`DELETE FROM app.notification_event WHERE user_id = ${member.userId}::uuid OR about = ${member.did}`,
+        );
         await tx.execute(sql`DELETE FROM app.notification_account_seen WHERE user_id = ${member.userId}::uuid`);
+        await tx.execute(sql`DELETE FROM app.notification_choices WHERE user_id = ${member.userId}::uuid`);
         await tx.execute(
           sql`DELETE FROM app.notification_session_seen WHERE session_id = ANY(${sql.param(member.sessionIds)}::uuid[])`,
         );

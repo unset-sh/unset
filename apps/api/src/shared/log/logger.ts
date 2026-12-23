@@ -112,7 +112,6 @@ const EVENTS = [
   "trust.hold_failed",
   // A sign-in alert that could not be stored. The sign-in itself already succeeded. No identifier.
   "notification.sign_in_failed",
-  "notification.settings_forget_failed",
   // The confirmed-email cache (shared/identity/email.ts): its write failed, or the check at sign-in threw. The answer
   // is asked for again later; no identifier, and never the address.
   "email.save_failed",
@@ -230,7 +229,6 @@ const EVENTS = [
   "graph.requeue_failed",
   // A follower or friend list past half of what one read takes (libs/atproto/listing.ts), its size in whole thousands.
   "graph.list_long",
-  "notification.settings_cache_failed",
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",
   "evidence.handle_failed",

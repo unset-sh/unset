@@ -211,13 +211,13 @@ test.each([
           // The erasure's first step.
           find: async () => {
             if (loses) {
-              await postgres.sql(name, endHolders(LockNamespace.signIn));
+              await postgres.sql(name, endHolders(LockNamespace.signIn, `@atproto-oauth-client-${member}`));
             }
             return null;
           },
         },
       } as never,
-      {} as never,
+      { notificationSettings: {} } as never,
       {} as never,
       { storedValues: { forget: async () => undefined } } as never,
     );

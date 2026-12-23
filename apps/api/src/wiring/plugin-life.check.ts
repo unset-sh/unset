@@ -5,6 +5,7 @@
 // It starts its own PDS containers and the runner, and removes them. It fails, not skips, without Docker, the Postgres
 // PGHOST names and the Valkey VALKEY_URL names. Sign-in stands in: each member's session is made for the check, and
 // their PDS takes a session of theirs where the API holds an OAuth grant.
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -183,7 +184,7 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
     {
       graph: { safety: () => Promise.resolve({ ok: true, value: { blocked: false } }) },
       notificationSettings: {
-        choose: () => Promise.resolve({ show: true, badge: true }),
+        wants: () => Promise.resolve(true),
         forget: () => Promise.resolve({ ok: true }),
       },
     } as unknown as Arguments[1],
@@ -201,6 +202,7 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
         notificationStore,
         (headers) => sessions.sessions.viewer(headers),
         () => Promise.resolve({ status: "invalid" }),
+        nothingHidden(pool),
       ),
       ...plugins.routes,
     }),

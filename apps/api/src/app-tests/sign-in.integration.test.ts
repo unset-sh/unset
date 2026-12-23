@@ -27,7 +27,7 @@ import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
 import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { END_LEASES, endHolders, deletionStartsFirst } from "../libs/postgres/test-locks.ts";
+import { deletionStartsFirst, END_LEASES, endHolders, lockedOn } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -1148,6 +1148,11 @@ describe("devices", () => {
       INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
       SELECT 'https://agent.example/client.json', "userId", '{profile:read}', now(), now()
         FROM auth.account WHERE "accountId" = '${DID_A}';
+      INSERT INTO app.notification_choices (user_id, choices, muted, muted_by)
+      SELECT "userId", '{"communities": {"show": true, "badge": false}}', '{people}', ARRAY[gen_random_uuid()]
+        FROM auth.account WHERE "accountId" = '${DID_A}'
+      ON CONFLICT (user_id) DO UPDATE
+        SET choices = excluded.choices, muted = excluded.muted, muted_by = excluded.muted_by;
     `);
     const response = await call("GET", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);
@@ -1155,6 +1160,7 @@ describe("devices", () => {
     const held = JSON.parse(text) as {
       account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
       signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
+      notificationSettings: unknown[];
       searchAndAi: { searchEngines: boolean } | null;
       newMemberLimits: { state: string } | null;
       passkeys: unknown[];
@@ -1170,6 +1176,10 @@ describe("devices", () => {
       { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
     ]);
     expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
+    expect(held.notificationSettings).toEqual([
+      { sender: "communities", show: true, badge: false },
+      { sender: "people", show: false, badge: true },
+    ]);
     expect(held.passkeys).toEqual([]);
     expect(held.plugins).toEqual([
       {
@@ -1467,7 +1477,7 @@ describe("deleting the account", () => {
       own = requestLocks;
       recordsCleared.length = 0;
     });
-    const loseLock = () => admin(endHolders(LockNamespace.deletionRequest));
+    const loseLock = (userId: string) => admin(endHolders(LockNamespace.deletionRequest, userId));
     afterEach(async () => {
       requestLocks = own;
       clearing = async () => "ok";
@@ -1487,9 +1497,9 @@ describe("deleting the account", () => {
       await held.promise;
       const removing = remove(token, "?records=delete");
       const has = `SELECT count(*) FROM pg_locks
-        WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND granted`;
+        WHERE ${lockedOn(LockNamespace.deletionRequest, userId)} AND granted`;
       while ((await admin(has)) === "0") await Bun.sleep(5);
-      await loseLock();
+      await loseLock(userId);
       expect(await cancel()).toEqual([204]);
       released.resolve();
       await other;
@@ -1504,7 +1514,7 @@ describe("deleting the account", () => {
       const { token, userId, cancel } = await mayDelete();
       let cancelled: unknown;
       clearing = async () => {
-        await loseLock();
+        await loseLock(userId);
         cancelled = await cancel();
         return "failed";
       };
@@ -1527,7 +1537,7 @@ describe("deleting the account", () => {
       async (query) => {
         const { token, userId, cancel } = await mayDelete();
         clearing = async () => {
-          await loseLock();
+          await loseLock(userId);
           throw new Error("the process stopped");
         };
         expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
@@ -1554,18 +1564,18 @@ describe("deleting the account", () => {
     );
 
     test("once begun, tells the cancel so, and goes on", async () => {
-      const { token, cancel } = await mayDelete();
+      const { token, userId, cancel } = await mayDelete();
       let cancelling: Promise<unknown> | undefined;
       clearing = async () => {
         cancelling = cancel();
         const waits = `SELECT count(*) FROM pg_locks
-          WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND NOT granted`;
+          WHERE ${lockedOn(LockNamespace.deletionRequest, userId)} AND NOT granted`;
         while ((await admin(waits)) === "0") await Bun.sleep(5);
         return "ok";
       };
       let cancelled: unknown;
       endingGroups = async () => {
-        await loseLock();
+        await loseLock(userId);
         cancelled ??= await cancelling;
       };
       expect(await remove(token, "?records=delete")).toEqual([204]);
@@ -2019,7 +2029,8 @@ describe("deleting the account", () => {
   });
 
   /** Takes the locks held now from their process, as when its connections went. */
-  const cutLocks = () => admin(endHolders(LockNamespace.signIn)).then(() => admin(END_LEASES));
+  const cutLocks = () =>
+    admin(endHolders(LockNamespace.signIn, `@atproto-oauth-client-${DID_C}`)).then(() => admin(END_LEASES));
 
   test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
