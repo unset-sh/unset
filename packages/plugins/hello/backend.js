@@ -16,8 +16,9 @@ export default async (input, core) => {
   if (kind?.action === "bookmark") {
     const mine = await core.call("sh.unset.plugin.profile.read", {});
     if (!mine.ok) return { bookmark: null, refused: mine.error };
-    const subject = `at://${mine.value.did}/sh.unset.actor.page/self`;
-    const saved = await core.call("sh.unset.plugin.bookmark.add", { subject });
+    const saved = await core.call("sh.unset.plugin.bookmark.add", {
+      subject: `at://${mine.value.did}/sh.unset.actor.page/self`,
+    });
     return saved.ok ? { bookmark: "saved" } : { bookmark: null, refused: saved.error };
   }
   const profile = await core.call("sh.unset.plugin.profile.read", {});
