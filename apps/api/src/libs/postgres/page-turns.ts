@@ -3,6 +3,8 @@
 // spaces by their fence. A sign-in from before the fence may not write one, so its turn also holds the page's lock,
 // which a paused process keeps (docs/decisions/0026).
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import type { Logger } from "../../shared/log/index.ts";
 import { type HoldLock, LockNamespace, lockOn } from "./lock.ts";
 import type { Pool } from "./pool.ts";
@@ -25,6 +27,7 @@ export function createPageTurns(
   { log, pool, lockPool, pageLockPool, fenced }: PageTurnDeps,
   { waitMs = 5_000, ...times }: LeaseTimes = {},
 ) {
+  const db = createDb(pool);
   const turns = new AsyncLocalStorage<{ readonly lease: Lease; readonly locked: boolean }>();
   const lock = lockOn({ pool: pageLockPool, log }, LockNamespace.pageAudience, { waitMs });
 
@@ -35,8 +38,8 @@ export function createPageTurns(
   async function lockFree(did: string): Promise<void> {
     const until = performance.now() + waitMs;
     for (;;) {
-      const [row] = await pool<{ free: boolean }[]>`
-        SELECT pg_try_advisory_xact_lock(${LockNamespace.pageAudience}::int4, hashtext(${did})) AS free`;
+      const [row] = await db.execute<{ free: boolean }>(sql`
+        SELECT pg_try_advisory_xact_lock(${LockNamespace.pageAudience}::int4, hashtext(${did})) AS free`);
       if (row?.free === true) return;
       if (performance.now() >= until) throw new LeaseError("lease.busy");
       await Bun.sleep(LOOK_AGAIN_MS);
