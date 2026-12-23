@@ -252,8 +252,14 @@ describe("the API as the reader of Tap's channel", () => {
 
   test("is off unless told otherwise, and needs all of its settings", () => {
     expect(refusedKeys({})).toEqual([]);
-    const { TAP_URL: _url, ...rest } = settings;
-    expect(refusedKeys(rest)).toEqual([...KEYS]);
+    const { TAP_URL: _url, ...noAddress } = settings;
+    const { TAP_ADMIN_PASSWORD: _password, ...noPassword } = settings;
+    const { PG_INDEXER_PASSWORD: _login, ...noLogin } = settings;
+    for (const part of [noAddress, noPassword, noLogin]) expect(refusedKeys(part)).toEqual([...KEYS]);
+  });
+
+  test("the login of the index alone is enough to compare it with members' PDSes", () => {
+    expect(refusedKeys({ PG_INDEXER_PASSWORD: settings.PG_INDEXER_PASSWORD })).toEqual([]);
   });
 
   test("is refused while the index cannot tell that a record was deleted", () => {

@@ -250,15 +250,15 @@ const chatFields = {
 const tapPassword = (config: Readonly<Record<string, unknown>>): boolean =>
   /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal());
 
-/** Reading Tap's channel in the API: all three or none. */
-const tapHolds = (config: Readonly<Record<string, unknown>>): boolean => {
-  const given = [config.TAP_URL, config.TAP_ADMIN_PASSWORD, config.PG_INDEXER_PASSWORD];
-  return given.every((value) => value === undefined) || given.every((value) => value !== undefined);
-};
+/** Reading Tap's channel in the API: its address and password together or neither, and never without a login to write. */
+const tapHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.TAP_URL === undefined) === (config.TAP_ADMIN_PASSWORD === undefined) &&
+  (config.TAP_URL === undefined || config.PG_INDEXER_PASSWORD !== undefined);
 
 /**
- * The API as the reader of Tap's channel (wiring/public-index.ts), in place of the process src/indexer.ts. Refused as
- * long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
+ * The index of public records in the API (wiring/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
+ * with members' PDSes, whoever reads Tap's channel. With all three it reads the channel too, in place of the process
+ * src/indexer.ts. That is refused as long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
  */
 const publicIndexFields = {
   TAP_URL: withRule(

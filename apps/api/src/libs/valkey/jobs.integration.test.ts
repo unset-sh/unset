@@ -480,6 +480,8 @@ test("stopping ends a running job by its signal, and another copy does it", asyn
   const from = performance.now();
   await first.stop();
   expect(performance.now() - from).toBeLessThan(2_000);
+  // The log tells a stop from work that failed.
+  expect(first.logged("jobs.failed")).toMatchObject([{ attempt: 1, reason: "stopping" }]);
   here("second");
   await release("alice");
   await until(() => isDone("alice"));
