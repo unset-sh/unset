@@ -37,6 +37,18 @@ describe("schema state", () => {
     expect(await state(database)).toEqual({ ok: true, ahead: 0, openLocks });
   });
 
+  test("a login that may enter one of the server's own databases counts as open", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.changingRoles(async () => {
+      await postgres.sql(database, "GRANT CONNECT ON DATABASE template1 TO door");
+      try {
+        expect(await state(database)).toEqual({ ok: true, ahead: 0, openLocks: 1 });
+      } finally {
+        await postgres.sql(database, "REVOKE CONNECT ON DATABASE template1 FROM door");
+      }
+    });
+  });
+
   test("a database where a login may not take a lock it needs is refused", async () => {
     const database = await postgres.migratedDatabase();
     await postgres.sql(
