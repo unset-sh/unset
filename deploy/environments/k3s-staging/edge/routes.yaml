@@ -58,7 +58,7 @@ http:
       rule: Host(`k3s.unset.sh`) && Path(`/oauth-client-metadata.json`) && Method(`GET`)
       middlewares: [request-id]
       service: web
-    # Without these the PDS confirms no registration, and nobody's inbox is read (apps/api/src/domains/graph/space-notify.ts).
+    # Without these the PDS confirms no registration, and nobody's inbox is read (apps/api/src/shared/ingestion/space-notify.ts).
     space-notify:
       entryPoints: [internal]
       rule: Host(`k3s.unset.sh`) && (Path(`/xrpc/com.atproto.space.confirmRegistration`) || Path(`/xrpc/com.atproto.space.notifySpaceUpdate`)) && Method(`POST`)

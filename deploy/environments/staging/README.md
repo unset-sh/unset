@@ -932,6 +932,13 @@ dc exec postgres psql -U postgres -d unset -c \
   "SELECT did, attempts, due_at, owed_since FROM app.graph_due WHERE due_at <= now() OR attempts > 0 ORDER BY owed_since LIMIT 20"
 ```
 
+The indexer's own answer says how far the index of public records is behind. `indexWaiting` counts the events Tap holds:
+those the index has not taken, and commits kept back of repos Tap is reading. It rises while someone's repo is read and
+falls again; act when it has only grown for 15 minutes, as public pages are then old. `indexFailing` counts events that
+could not be stored, which Tap sends again, and `indexSilentS` the seconds since Tap last answered. `indexReader` is 1 in
+the process that reads. `indexWaiting` stays out while another process reads and when Tap does not say within half a
+second. None turns the check unhealthy.
+
 `grantsOverdue` counts what is left to revoke of deleted members' community grants past its 24 hours. A job drops each in
 time, every minute, so a number above 0 means that the job does not run: look at `queueAway` and `jobs.failed` with
 `job: community-grant-ends`. The rows go by themselves in its next run.

@@ -1,5 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
+  import { wantsLessMotion } from "#lib/less-motion.ts";
+
   interface Props {
     paused?: boolean;
   }
@@ -102,7 +104,7 @@
     }
 
     function refresh() {
-      stopped = userPaused || motion.matches || document.hidden || !visible;
+      stopped = userPaused || wantsLessMotion() || document.hidden || !visible;
       if (frame) cancelAnimationFrame(frame);
       frame = 0;
       lastDraw = performance.now();

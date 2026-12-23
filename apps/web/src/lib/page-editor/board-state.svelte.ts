@@ -1,10 +1,10 @@
 // The cards as the member edits them, and what changes them: moves, resizes, deletes, Undo and announcements.
 import { flushSync, tick, untrack } from "svelte";
-import { prefersReducedMotion } from "svelte/motion";
 import { SvelteMap } from "svelte/reactivity";
 import type { CardSize } from "@unset-sh/card-grid";
 import type { OwnedCard } from "#lib/card-board/cards.ts";
 import type { ItemContent } from "#lib/card-board/content.ts";
+import { wantsLessMotion } from "#lib/less-motion.ts";
 import type { Move } from "#lib/card-board/layout.ts";
 import type { Visibility } from "@unset-sh/authz/visibility";
 import type { WordsActions } from "#lib/components/markdown-body/index.ts";
@@ -161,7 +161,7 @@ export class BoardState {
    * shows it.
    */
   relayout = async (change: () => void): Promise<void> => {
-    if (typeof document.startViewTransition !== "function" || prefersReducedMotion.current) {
+    if (typeof document.startViewTransition !== "function" || wantsLessMotion()) {
       change();
       await tick();
     } else await document.startViewTransition(() => flushSync(change)).updateCallbackDone;

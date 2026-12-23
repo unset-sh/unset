@@ -5,11 +5,7 @@ params:
   doc_kind: reference
 ---
 
-Features are moving into `src/modules/<feature>/` (model, service, routes); this page shrinks as each moves. What it says
-of `src/domains/` and plugin runs describes today
-([what changes, and when](../../../docs/current-status.md#rules-that-are-changing)).
-
-This page records behaviour of the code in `src/domains/` that a single file's name and types do not show. The
+This page records behaviour of the product rules in `src/modules/<feature>/`, and of chat's in `src/domains/chat/`, that a single file's name and types do not show. The
 source files carry a one-line header and point here for the longer contract.
 
 ## Who may do what

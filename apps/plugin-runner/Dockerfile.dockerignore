@@ -29,9 +29,11 @@
 !apps/plugin-runner/src/
 !packages/server-kit/src/
 apps/plugin-runner/src/fixtures/
-# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
+# Tests, checks run by hand (docs/testing.md), fakes, fixtures and their helpers, in every folder above.
 **/*.test.ts
 **/*.check.ts
 **/*.fake.ts
+**/*.fixture.ts
+**/*-fixtures.ts
 **/test-*.ts
 **/fake-*.ts

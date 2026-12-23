@@ -5,6 +5,7 @@ import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
+import { NoBody } from "../../shared/http/schema.ts";
 import { unreachable } from "../../utils/unreachable.ts";
 import type { MemberExport } from "./export.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
@@ -280,6 +281,7 @@ export function plugin({
       "/me/account/deletion-request",
       {
         authz: { resource: "account", action: "delete" },
+        body: NoBody,
         response: {
           200: DeletionRequestBody,
           201: DeletionRequestBody,

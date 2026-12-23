@@ -28,9 +28,11 @@
 !packages/ui/package.json
 !apps/personas/src/
 !packages/server-kit/src/
-# Tests, checks run by hand (docs/testing.md), fakes and their helpers, in every folder above.
+# Tests, checks run by hand (docs/testing.md), fakes, fixtures and their helpers, in every folder above.
 **/*.test.ts
 **/*.check.ts
 **/*.fake.ts
+**/*.fixture.ts
+**/*-fixtures.ts
 **/test-*.ts
 **/fake-*.ts
