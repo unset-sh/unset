@@ -377,6 +377,9 @@ signed in; one drawn for a member and sent after they signed out goes to `/login
 that takes a member's post must set `openedFor`, or be listed with its reason in `src/lib/server/http/routes.test.ts`.
 This guards against a mix-up, not an attack: backend still authorises every operation by the session.
 
+Opening `/notifications` marks its list seen, unless another site sent the browser there (`Sec-Fetch-Site`): that page
+may never have been shown.
+
 A sign-in lands on `/setup/continue`, which shows the setup roadmap (`/setup`) while a required step is left and
 goes home otherwise. Each step's state comes from what the member saved (`src/lib/setup/steps.ts`): the terms, a
 display name, a passkey. Only the terms and the profile hold a member in setup: the passkey step offers **Skip for
