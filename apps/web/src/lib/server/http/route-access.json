@@ -398,7 +398,7 @@
   "/report": {
     "group": "public",
     "limit": "default",
-    "writeLimit": "visitorReport",
+    "writeLimit": "report",
     "maxBody": 16384,
     "session": "optional"
   },

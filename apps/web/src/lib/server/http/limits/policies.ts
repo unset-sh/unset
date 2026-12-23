@@ -60,9 +60,13 @@ export const policies = definePolicies({
   // apart, so neither spends a member's foundings nor the other.
   communityJoins: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
   communitySettings: [PAGE_IP, SITE_CEILING, { capacity: 5, refillPerSec: 5 / 86_400, scope: "did" }],
-  // A report a signed-out visitor sends (routes/report), which unset files with its moderators in its own name: 5 at once
+  // A report from the form anyone can use (routes/report): the page limits, and for a member, whose report goes through
+  // their own server, 30 at once and 30 a minute, in their own bucket so it never spends their saves.
+  report: [PAGE_IP, SITE_CEILING, { capacity: 30, refillPerSec: 30 / 60, scope: "did" }],
+  // Beside that, a report a signed-out visitor sends, which unset files with its moderators in its own name: 5 at once
   // and 10 an hour for one address, and 60 at once and one every 10 s for the whole site, so a flood never buries
-  // Ozone's queue. In socket mode the edge holds the per-address part (deploy/environments/staging/traefik/web.yaml).
+  // Ozone's queue. A member's report never counts here, so visitors cannot use it up for them. In socket mode the edge
+  // holds the per-address part (deploy/environments/staging/traefik/web.yaml).
   visitorReport: [
     { capacity: 5, refillPerSec: 10 / 3600, scope: "ip" },
     { capacity: 60, refillPerSec: 1 / 10, scope: "global" },
