@@ -5,6 +5,7 @@ import { accessEnded, chatAccount, discoverability, groupGrant, memberTrust, not
 import { and, desc, eq, notLike, sql } from "drizzle-orm";
 import type { AppHeld } from "../../modules/account/export.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import { createNotificationChoices } from "./notification-choices.ts";
 import type { Pool } from "./pool.ts";
 
 /** Only what the member asked for: what others ended with them is not theirs to know. */
@@ -13,7 +14,7 @@ const asked = (did: Did) => and(eq(accessEnded.actor, did), notLike(accessEnded.
 export function createMemberExport(pool: Pool) {
   const db = createDb(pool);
   return async (userId: string, did: Did): Promise<AppHeld> => {
-    const [notifications, search, trust, chat, groups, removals] = await Promise.all([
+    const [notifications, held, search, trust, chat, groups, removals] = await Promise.all([
       db
         .select({
           reason: notification.reason,
@@ -26,6 +27,7 @@ export function createMemberExport(pool: Pool) {
         .from(notification)
         .where(eq(notification.userId, userId))
         .orderBy(desc(notification.createdAt)),
+      createNotificationChoices(pool).of(userId),
       db
         .select({
           searchEngines: discoverability.searchEngines,
@@ -62,6 +64,11 @@ export function createMemberExport(pool: Pool) {
     ]);
     return {
       notifications,
+      notificationSettings: [...new Set([...(held.settings?.keys() ?? []), ...held.muted])].map((sender) => ({
+        sender,
+        show: !held.muted.includes(sender) && held.settings?.get(sender)?.show !== false,
+        badge: held.settings?.get(sender)?.badge !== false,
+      })),
       searchAndAi: search[0] ?? null,
       newMemberLimits: trust[0] ?? null,
       chat: chat[0] ?? null,

@@ -121,6 +121,35 @@ export const notification = app.table(
   ],
 );
 
+/**
+ * Which senders a member hides or keeps off the bell, as last read from the record in their private space, so a notice is
+ * listed by it without asking their server. `choices` is null until it was read once: what the member hides is then not
+ * known. Keyed as the inbox is, by Better Auth's user id.
+ */
+export const notificationChoices = app.table(
+  "notification_choices",
+  {
+    userId: uuid("user_id").primaryKey(),
+    /** `{ "<sender>": { "show": …, "badge": … } }`, a sender with no choice of its own left out. */
+    choices: jsonb("choices"),
+    /** Senders hidden here whose record does not say so yet. */
+    muted: text("muted")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    /** Counts what made an earlier read old, so one that began before it is not kept. */
+    version: bigint("version", { mode: "number" }).notNull().default(0),
+    /** When the record was read, or null once it is known to have changed since. */
+    readAt: timestamp("read_at", { withTimezone: true, mode: "date" }),
+    /** When a read last failed. */
+    failedAt: timestamp("failed_at", { withTimezone: true, mode: "date" }),
+  },
+  (table) => [
+    check("notification_choices_object", sql`jsonb_typeof(${table.choices}) = 'object'`),
+    check("notification_choices_muted", sql`cardinality(${table.muted}) <= 500`),
+  ],
+);
+
 /** How far this browser has marked the inbox seen. One row per Better Auth session id; the session row is not referenced. */
 export const notificationSessionSeen = app.table("notification_session_seen", {
   sessionId: uuid("session_id").primaryKey(),

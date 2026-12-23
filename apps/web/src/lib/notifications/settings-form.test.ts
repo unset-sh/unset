@@ -68,6 +68,19 @@ describe("notification settings form", () => {
     ).toBeNull();
   });
 
+  test("going back to the default sends that alone, whatever the boxes say", () => {
+    expect(
+      changesOf(
+        form([
+          ["source", "people"],
+          ["was:people", "11"],
+          ["show:people", "on"],
+          ["reset:people", "on"],
+        ]),
+      ),
+    ).toEqual([{ source: "people", reset: true }]);
+  });
+
   test("the drawn state is two digits", () => {
     expect(wasOf({ show: true, badge: false })).toBe("10");
   });

@@ -38,6 +38,7 @@ async function seed(letter: string) {
   await admin(`
     INSERT INTO app.notification (user_id, reason) VALUES ('${member.userId}', 'sign_in');
     INSERT INTO app.notification_account_seen (user_id, seen_at) VALUES ('${member.userId}', now());
+    INSERT INTO app.notification_choices (user_id, muted) VALUES ('${member.userId}', '{people}');
     INSERT INTO app.notification_session_seen (session_id, seen_at)
       VALUES ('${member.sessionIds[0]}', now()), ('${member.sessionIds[1]}', now());
     INSERT INTO app.chat_account (did, localpart, state) VALUES ('${member.did}', '${localpart}', 'ready');
@@ -65,6 +66,7 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
   admin(`SELECT
     (SELECT count(*) FROM app.notification WHERE user_id = '${member.userId}'),
     (SELECT count(*) FROM app.notification_account_seen WHERE user_id = '${member.userId}'),
+    (SELECT count(*) FROM app.notification_choices WHERE user_id = '${member.userId}'),
     (SELECT count(*) FROM app.notification_session_seen
       WHERE session_id IN ('${member.sessionIds[0]}', '${member.sessionIds[1]}')),
     (SELECT count(*) FROM app.chat_account WHERE did = '${member.did}'),
@@ -84,8 +86,8 @@ describe("member rows", () => {
     const [gone, kept] = [await seed("a"), await seed("b")];
     await eraseRows(backend, gone);
     await eraseRows(backend, gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|1|2|1|1|1|1|1|1|2|2|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -96,7 +98,7 @@ describe("member rows", () => {
     // Nor for an erasure they asked for since: it is another one.
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
-    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(back)).toBe("1|1|1|2|1|1|1|1|1|1|2|2|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {
@@ -132,7 +134,7 @@ describe("member rows", () => {
   test("a member with no session left still loses the rest", async () => {
     const member = await seed("c");
     await eraseRows(backend, { ...member, sessionIds: [] });
-    expect(await countsOf(member)).toBe("0|0|2|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(member)).toBe("0|0|0|2|0|0|0|0|0|0|0|0|0|0|0");
   });
 
   test("every column in any schema that names a member is one erasure covers, or a named exception", async () => {
@@ -153,6 +155,7 @@ describe("member rows", () => {
       "app.notification.about",
       "app.notification.user_id",
       "app.notification_account_seen.user_id",
+      "app.notification_choices.user_id",
       "app.notification_session_seen.session_id",
       "app.page_narrowing.did",
       "app.page_unpublished.did",

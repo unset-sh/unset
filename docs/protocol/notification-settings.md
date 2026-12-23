@@ -1,6 +1,6 @@
 ---
 title: Notification settings
-description: Which senders' notifications a member sees and counts on the bell, where that is kept, and how delivery reads it.
+description: Which senders' notifications a member sees and counts on the bell, where that is kept, and how the inbox reads it.
 params:
   doc_kind: reference
 ---
@@ -32,45 +32,50 @@ The member's choices are one `sh.unset.notification.settings` record with the ke
 (`packages/lexicons/lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
 other preferences.
 
-- `sources` holds one entry for each sender the member changed: `source` (`people`, `communities`, `community:<group DID>` or `plugin:<name>`), `show` and
-  `badge`. A sender with no entry is shown and counted (a community follows the `communities` entry). A sender set back to both on leaves the record, and a community set back to what `communities` says leaves it too.
+- `sources` holds one entry for each sender the member chose about: `source` (`people`, `communities`,
+  `community:<group DID>` or `plugin:<name>`), `show` and `badge`. A sender with no entry is shown and counted; a
+  community with none follows the `communities` entry. An entry stays when it says what the default says, so a community
+  keeps its own choice when the member changes All communities later. "Back to the default" on the page (`reset`) takes
+  the entry away.
 - Readers keep the first entry for a sender and ignore entries they don't know.
-- A save sends only the senders changed on the page. The API reads the record, applies the changes and writes it
-  back, holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in
-  `@atproto/pds` 0.6.4), so the record's CID is read again just before the write, and a record changed elsewhere in
-  between answers `conflict`.
-- Removing a plugin drops its entry, and leaving a community drops that community's.
+- A save sends only the senders changed on the page. The API reads the record, changes those entries and writes it back,
+  holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in `@atproto/pds` 0.6.4),
+  so the record's CID is read again just before the write. When the record changed in between, the change is made over
+  the new one; it answers `conflict` only when the same sender's choice is what changed.
+- Leaving a community drops that community's entry. Removing a plugin keeps its entry, so it is still hidden when
+  installed again.
 
-## Delivery
+## How the inbox reads it
 
-Before a notice is stored, the API asks the member's settings:
+Postgres holds one row for each member, `app.notification_choices`: the choices as last read, and the senders hidden
+since that the record does not say yet ([decision 0031](../decisions/0031-the-inbox-reads-what-a-member-hides-from-postgres.md)).
+Listing, counting, dismissing and marking seen read it in the same statement as the entries.
 
-- A hidden sender's notice is dropped. A plugin is still answered `ok`, after its hourly count, so it can't learn the
-  member's settings.
-- A notice from a sender kept off the badge is stored with `counted` false: it is listed, but the bell doesn't count
-  it.
+- **Hiding a sender holds at once**, for entries already there and for a notice on its way. The row says so before the
+  member's server is asked. If that server does not answer, the page says that the sender is hidden here and not saved
+  yet, and it is saved with the next read that succeeds. If the server refuses, the hiding is taken back.
+- **Every other change waits for the member's server.**
+- A notice from a sender known to be hidden is not stored. A plugin is still answered `ok`, after its hourly count, so
+  it can't learn the member's settings. Entries that were there before are kept, and are listed again when the sender is.
+- A sender kept off the badge is listed, and the bell doesn't count it.
+- **Choices that can't be read leave the last ones standing.** Until they were read once, notices are stored but wait:
+  they aren't listed, counted or marked seen, and the inbox says that some are waiting (`waiting`). Security is always
+  listed.
 
-Delivery never reads the PDS on each send. It reads a cached copy in the cache Valkey (or the process without one).
-A save replaces the copy, and a missing copy is filled once from the space; a read made outside the member's lock only
-fills an empty copy (`SET NX`), so it never replaces a save's. A copy lasts an hour, or five minutes when the space
-couldn't be read. Settings that can't be read deliver everything, because a mute is a preference, not a security
-control.
-
-A change made in another app reaches delivery through the space host. Each fill from the space also authorizes a sync
-of the member's private space with unset's notify endpoint (the one inboxes use too, with a token
-made for that space). When the host reports a change, `notifySpaceUpdate` drops the copy, and the next notice reads
-the space again. A dropped copy leaves a one-minute fence, so a read that started before the drop can't fill it with
-the old settings. A save also registers. A registration lasts as long as its sync credential; the host's first notice after it lapses
-(`registrationExpired`) also drops the copy, and the next read registers again. Without `SPACE_NOTIFY_KEY`, an
-outside change reaches delivery when the copy expires.
+The record is read again when the last read is an hour old, when a sender hidden here is not saved yet, or when the
+space host reports a change; after a read that failed, not for a minute. Each read also authorizes a sync of the
+member's private space with unset's notify endpoint (the one inboxes use too, with a token made for that space). A
+registration lasts as long as its sync credential; the host's first notice after it lapses (`registrationExpired`) counts
+as a change, and the next read registers again. Without `SPACE_NOTIFY_KEY`, a change made in another app is read within
+the hour.
 
 ## Routes
 
-| Route                             | Needs                            | Does                                                                                              |
-| --------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `GET /me/notification-settings`   | `account` `read_notifications`   | Lists the senders with `show`, `badge` and `locked`; a plugin also carries its name and title.    |
-| `PATCH /me/notification-settings` | `account` `manage_notifications` | `{ changes: [{ source, show?, badge? }] }`. Security or a sender not listed is `invalid_request`. |
+| Route                             | Needs                            | Does                                                                                                                                            |
+| --------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /me/notification-settings`   | `account` `read_notifications`   | Lists the senders with `show`, `badge` and `locked`; `chosen` for the member's own choice, `saving` for one not saved yet. `old`: as last read. |
+| `PATCH /me/notification-settings` | `account` `manage_notifications` | `{ changes: [{ source, show?, badge?, reset? }] }`. Security or a sender not listed is `invalid_request`.                                       |
 
-A sign-in from before the private space permission can read the senders but can't save: `PATCH` answers
-`scope_missing`. Settings > Notifications then says a fresh sign-in is needed and offers "Sign in again"
+A sign-in from before the private space permission can't read or save them: both answer
+`scope_missing`, and notices wait until the member signs in again. Settings > Notifications then says a fresh sign-in is needed and offers "Sign in again"
 (`/login/again`), which asks the account's server for the new permission and comes back to the page.

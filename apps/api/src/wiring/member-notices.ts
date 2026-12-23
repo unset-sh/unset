@@ -5,7 +5,7 @@ import type { memberNotificationSettings } from "./notification-settings.ts";
 import type { Stores } from "./stores.ts";
 
 export type MemberNoticeDeps = Pick<Stores, "memberUser"> & {
-  readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "choose">;
+  readonly settings: Pick<ReturnType<typeof memberNotificationSettings>, "wants">;
   readonly store: Pick<Stores["notificationStore"], "insertUnder">;
 };
 
@@ -22,9 +22,8 @@ export const memberNotices =
     await notify(
       {
         insert: async (checked) => {
-          const choice = await settings.choose(to, checked);
-          if (!choice.show) return;
-          await store.insertUnder(userId, { ...checked, counted: choice.badge }, 1, 24, members);
+          if (await settings.wants({ did: to, userId }, checked))
+            await store.insertUnder(userId, checked, 1, 24, members);
         },
       },
       notification,

@@ -9,6 +9,7 @@ import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
 import { createLogger } from "../shared/log/index.ts";
@@ -131,7 +132,12 @@ beforeEach(async () => {
     testDeps({
       sessions: { current: (headers) => members.sessions.current(headers) },
       authorizer: { may: async () => "allow" },
-      notifications: createNotifications(store, (headers) => members.sessions.viewer(headers), handleOf),
+      notifications: createNotifications(
+        store,
+        (headers) => members.sessions.viewer(headers),
+        handleOf,
+        nothingHidden(pool),
+      ),
       graph: createGraph({
         ...servers(),
         ended: createAccessEnded(pool),
@@ -142,9 +148,9 @@ beforeEach(async () => {
           memberUser: (did) => userOf(did as Did),
           identity: { handleOf },
           settings: {
-            choose: async () => {
+            wants: async () => {
               await hold.beforeWriting();
-              return { show: true, badge: true };
+              return true;
             },
           },
           store: {

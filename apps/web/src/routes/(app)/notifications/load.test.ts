@@ -73,6 +73,12 @@ test("a long inbox is read from the part the address names, and says where the n
   expect(await loaded("?more=3kaaa")).toMatchObject({ part: "3kaaa", nextPart: null });
 });
 
+test("notifications held back are said to wait, and the bell keeps its count", async () => {
+  notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false, heldBack: true } });
+  markNotificationsSeen.mockResolvedValue({ ok: true });
+  expect(await loaded()).toMatchObject({ inbox: { heldBack: true }, bell: { heldBack: true, count: 1 } });
+});
+
 test("a mark that fails keeps the bell's count", async () => {
   notifications.mockResolvedValue({ ok: true, list: { entries: [ENTRY], count: 1, more: false } });
   markNotificationsSeen.mockResolvedValue({ ok: false, code: "service.unavailable", sessionEnded: false });

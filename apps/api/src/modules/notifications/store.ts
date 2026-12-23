@@ -23,6 +23,8 @@ export type NotificationStore = {
   /** `sentAt` is the session's start for a sign-in alert, so the two times compare as the same instant. */
   insert(userId: string, notification: Notification, sentAt?: Date): Promise<void>;
   /**
+   * What the member's choices list (modules/preferences/notification-settings): none of a sender they hide, and of any
+   * but security none while their choices are not known. Dismissing and marking seen reach only what is listed.
    * Newest first, `limit` entries; with `after`, only those sorting after that entry (none when it is gone).
    * `unseen` counts every counted entry the browser may see and has not seen, listed or not; 0 when none is listed.
    */
@@ -31,6 +33,8 @@ export type NotificationStore = {
     limit: number,
     after?: NotificationId,
   ): Promise<{ readonly entries: Entry[]; readonly unseen: number }>;
+  /** Whether entries wait to be listed until the member's choices are known. */
+  hasWaiting(viewer: NotificationViewer): Promise<boolean>;
   dismiss(viewer: NotificationViewer, ids: readonly NotificationId[]): Promise<Entry[]>;
   dismissUpTo(viewer: NotificationViewer, upTo: NotificationId): Promise<Entry[]>;
   markSeen(viewer: NotificationViewer, upTo: NotificationId): Promise<void>;

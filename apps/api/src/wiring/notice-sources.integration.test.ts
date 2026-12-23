@@ -4,6 +4,9 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { NotificationViewer } from "../modules/notifications/store.ts";
 import { createCommunityNotices } from "../modules/communities/notices.ts";
@@ -25,8 +28,6 @@ let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
 let viewer: NotificationViewer;
-/** The member's settings: whether the sender is shown, read as each notice is sent. */
-let shown: boolean;
 /** Runs between the look at the settings and the write. */
 let meanwhile: () => Promise<void>;
 
@@ -36,34 +37,35 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
 }, 60_000);
 afterAll(() => postgres?.stop());
-beforeEach(() => {
-  viewer = { userId: crypto.randomUUID(), sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
-  shown = true;
+beforeEach(async () => {
+  await postgres.empty(database);
+  const [userId = ""] = await signUp((text) => postgres.sql(database, text), ME, ASKER, OTHER);
+  viewer = { userId, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
   meanwhile = async () => {};
+  await nothingHidden(pool)(viewer);
 });
 
 function senders() {
   const store = createNotificationStore(pool);
   const memberUser = async () => viewer.userId;
-  const choose = async () => {
-    const choice = { show: shown, badge: shown };
+  const wants = async () => {
     await meanwhile();
-    return choice;
+    return true;
   };
   const { tell, untell } = graphNotices({
     log,
     memberUser,
     identity: { handleOf: async () => ({ status: "verified", handle: "asker.test" as Handle }) },
-    settings: { choose },
+    settings: { wants },
     store,
   });
   const community = createCommunityNotices({
     holders: async () => [ME],
     admits: async () => true,
-    tell: communityTell({ log, memberUser, settings: { choose }, store }),
+    tell: communityTell({ log, memberUser, settings: { wants }, store }),
     forget: async () => {},
   });
-  const notify = pluginNotices({ memberUser, choose, limit: async () => true, store: permitted(store) });
+  const notify = pluginNotices({ memberUser, wants, limit: async () => true, store: permitted(store) });
   const plugin = (text: string, dedupeKey?: string) =>
     notify(
       ME,
@@ -172,22 +174,13 @@ describe("a request taken back", () => {
   });
 });
 
-describe("muting a sender", () => {
-  test("stops the next notice, and leaves the entries and the count already there", async () => {
+describe("hiding a sender", () => {
+  test("while its notice is between the look at the settings and the write, lists and counts none of it", async () => {
     const { tell } = senders();
     await tell(ME, "new_follower", ASKER);
-    shown = false;
+    meanwhile = () => createNotificationChoices(pool).mute(viewer.userId, ["people"]);
     await tell(ME, "new_follower", OTHER);
-    expect((await list()).entries.map((entry) => entry.about)).toEqual([ASKER]);
-    expect(await unseen()).toBe(1);
-  });
-
-  test("while a notice is between the look at the settings and the write, still delivers it", async () => {
-    const { tell } = senders();
-    meanwhile = async () => void (shown = false);
-    await tell(ME, "new_follower", ASKER);
-    expect(shown).toBe(false);
-    expect(await reasons()).toEqual(["new_follower"]);
+    expect(await list()).toEqual({ entries: [], unseen: 0 });
   });
 });
 

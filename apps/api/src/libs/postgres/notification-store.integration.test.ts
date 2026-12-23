@@ -6,11 +6,13 @@ import type { Did } from "../../shared/identity/index.ts";
 import { asUser } from "../../shared/identity/test-user.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../shared/notifications.ts";
 import type { NotificationViewer } from "../../modules/notifications/store.ts";
+import { createNotificationChoices } from "./notification-choices.ts";
 import { createNotificationStore } from "./notification-store.ts";
 import { createMemberRows } from "./member-rows.ts";
 import { createPluginInstallations } from "./plugin-installations.ts";
 import type { Pool } from "./pool.ts";
 import { signUp, signUpAs } from "./test-account.ts";
+import { nothingHidden } from "./test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -25,6 +27,7 @@ beforeAll(async () => {
     admin,
     ...Array.from({ length: 60 }, (_, n) => `did:plc:${"u".repeat(22)}${"abcdefgh"[n >> 3]}${"abcdefgh"[n & 7]}`),
   );
+  await Promise.all(users.map((userId) => nothingHidden(backend)({ userId })));
 });
 afterAll(() => postgres.stop());
 
@@ -91,20 +94,14 @@ describe("notification store", () => {
   test("an older unseen entry stays counted behind newer ones kept off the badge", async () => {
     const store = createNotificationStore(backend);
     const alice = member(at(0));
+    const quiet = { show: true, badge: false };
+    const choices = new Map([["people", quiet] as const, ["plugin:hello", quiet] as const]);
+    await createNotificationChoices(backend).saved(alice.userId, choices, []);
     await store.insert(alice.userId, { reason: "sign_in" }, at(1));
     for (let minute = 2; minute < 13; minute++)
-      await store.insert(
-        alice.userId,
-        { reason: "new_follower", topic: `p${minute}.test`, counted: false },
-        at(minute),
-      );
+      await store.insert(alice.userId, { reason: "new_follower", topic: `p${minute}.test` }, at(minute));
     expect(
-      await store.insertUnder(
-        alice.userId,
-        { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello", counted: false },
-        5,
-        1,
-      ),
+      await store.insertUnder(alice.userId, { reason: "plugin", topic: "Hello", text: "hi", plugin: "hello" }, 5, 1),
     ).toBe(true);
     const listed = await store.list(alice, 5);
     expect(listed.entries).toHaveLength(5);
@@ -430,7 +427,7 @@ describe("notification store", () => {
     const now = Date.now();
     const oldBrowser = member(new Date(0));
     const newBrowser = member(new Date(0), oldBrowser.userId);
-    await store.insert(oldBrowser.userId, { reason: "sign_in" }, new Date(now - 31 * 86_400_000));
+    await store.insert(oldBrowser.userId, { reason: "sign_in" }, new Date(now - 2 * 86_400_000));
     await store.insert(oldBrowser.userId, { reason: "sign_in" }, new Date(now - 86_400_000));
     const ids = await admin(
       `SELECT id FROM app.notification WHERE user_id = '${oldBrowser.userId}' ORDER BY created_at`,
@@ -439,6 +436,8 @@ describe("notification store", () => {
     if (stale === undefined || fresh === undefined) throw new Error("entries were not stored");
     await store.markSeen(oldBrowser, stale);
     await store.markSeen(newBrowser, fresh);
+    await admin(`UPDATE app.notification_session_seen SET seen_at = now() - interval '31 days'
+                  WHERE session_id = '${oldBrowser.sessionId}'`);
     const marks = () =>
       admin(
         `SELECT session_id FROM app.notification_session_seen

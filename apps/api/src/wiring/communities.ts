@@ -162,7 +162,10 @@ export function wireCommunities(
           },
           tell: communityTell({ log, memberUser, settings: notificationSettings, store: notificationStore }),
           forget: async (member, group) => {
-            await notificationSettings.forget(member, communitySource(group));
+            const userId = await memberUser(member);
+            if (userId === null) return;
+            const forgot = await notificationSettings.forget({ did: member, userId }, communitySource(group));
+            if (!forgot.ok) throw new Error(`notification settings not changed: ${forgot.reason}`);
           },
         });
   return {

@@ -6,6 +6,7 @@ import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { signUp } from "../libs/postgres/test-account.ts";
+import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { communityTell } from "./communities.ts";
@@ -38,7 +39,7 @@ test("a member who changes handle and then leaves is in nobody's notifications",
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
     identity: { handleOf: async (did) => ({ status: "verified", handle: names.get(did) as Handle }) },
-    settings: { choose: async () => ({ show: true, badge: true }) },
+    settings: { wants: async () => true },
     store,
   });
   await tell(reader, "new_follower", leaving);
@@ -50,6 +51,7 @@ test("a member who changes handle and then leaves is in nobody's notifications",
     store,
     async () => viewer,
     async (did) => ({ status: "verified", handle: names.get(did) as Handle }),
+    nothingHidden(backend),
   );
   const topics = async () => {
     const read = await inbox.list(new Headers(), 10);
@@ -74,7 +76,7 @@ test("a request taken back takes only that member's entry, whoever has the handl
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
     identity: { handleOf: async (did) => ({ status: "verified", handle: names.get(did) as Handle }) },
-    settings: { choose: async () => ({ show: true, badge: true }) },
+    settings: { wants: async () => true },
     store,
   });
   const about = async () =>
@@ -102,7 +104,7 @@ test("a request taken back takes an entry from before entries named their member
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
     identity: { handleOf: async () => ({ status: "verified", handle: "old.test" as Handle }) },
-    settings: { choose: async () => ({ show: true, badge: true }) },
+    settings: { wants: async () => true },
     store,
   });
   await untell(reader, "friend_request", asking);
@@ -121,13 +123,13 @@ test("an entry about a member is named by who has the handle now, and by the DID
     log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
     memberUser: async () => userId,
     identity: { handleOf },
-    settings: { choose: async () => ({ show: true, badge: true }) },
+    settings: { wants: async () => true },
     store,
   });
   await tell(reader, "new_follower", former);
   await tell(reader, "new_follower", long);
   const viewer = { userId, did: reader, sessionId: crypto.randomUUID(), sessionCreatedAt: new Date(0) };
-  const inbox = createNotifications(store, async () => viewer, handleOf);
+  const inbox = createNotifications(store, async () => viewer, handleOf, nothingHidden(backend));
   const topics = async () => {
     const read = await inbox.list(new Headers(), 10);
     return read.ok ? new Set(read.list.entries.map((entry) => entry.topic)) : undefined;
@@ -157,10 +159,10 @@ describe("a notice held up while the member's settings are read", () => {
       memberUser: async () => readerId,
       identity: { handleOf: async () => ({ status: "invalid" }) },
       settings: {
-        choose: async () => {
+        wants: async () => {
           reached.resolve();
           await go.promise;
-          return { show: true, badge: true };
+          return true;
         },
       },
       store: createNotificationStore(backend),
@@ -208,9 +210,9 @@ describe("a community's notice held up while the member's settings are read", ()
       log: createLogger({ service: "api", commit: "test", env: "test", write: () => {} }),
       memberUser: async () => userId,
       settings: {
-        choose: async () => {
+        wants: async () => {
           await meanwhile();
-          return { show: true, badge: true };
+          return true;
         },
       },
       store: createNotificationStore(backend),

@@ -362,7 +362,7 @@ describe("backend accounts", () => {
     const signal = deadline();
     expect(await listed.accounts.notifications(TOKEN, signal, 5)).toEqual({
       ok: true,
-      list: { entries: [entry, friend, joined], count: 1, more: true },
+      list: { entries: [entry, friend, joined], count: 1, more: true, heldBack: false },
     });
     expect([listed.seen[0]?.method, listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
       "GET",
@@ -373,7 +373,7 @@ describe("backend accounts", () => {
     expect(listed.seen[0]?.signal).toBe(signal);
     expect(await over(200, { data: [], count: 0 }).accounts.notifications(TOKEN, deadline(), 50)).toEqual({
       ok: true,
-      list: { entries: [], count: 0, more: false },
+      list: { entries: [], count: 0, more: false, heldBack: false },
     });
     const calls = [
       [
@@ -837,7 +837,7 @@ describe("backend accounts", () => {
     const notificationSignal = deadline();
     expect(await accounts.notifications(TOKEN, notificationSignal, 5)).toEqual({
       ok: true,
-      list: { entries: [], count: 0, more: false },
+      list: { entries: [], count: 0, more: false, heldBack: false },
     });
     const bytes = new Blob([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], { type: "image/jpeg" });
     const uploadSignal = deadline();

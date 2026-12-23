@@ -5,20 +5,19 @@
 // inbox does not reset the count; without it the inbox's own entries are.
 import type { Did } from "../shared/identity/index.ts";
 import { notify } from "../shared/notifications.ts";
-import type { Choice } from "../modules/preferences/notification-settings/settings.ts";
+import type { NotificationSettings } from "../modules/preferences/notification-settings/settings.ts";
 import type { NotificationStore } from "../modules/notifications/store.ts";
 import { type CoreOperations, NOTICES_PER_HOUR } from "../modules/plugins/broker.ts";
-import type { Notification } from "../shared/notifications.ts";
 
 export type PluginNoticePorts = {
   readonly memberUser: (did: Did) => Promise<string | null>;
   readonly store: Pick<NotificationStore, "insertPermitted">;
   /** True while the plugin may send this member another notice this hour; counts the one asked for. */
   readonly limit?: (member: Did, plugin: string) => Promise<boolean>;
-  readonly choose: (did: Did, notification: Pick<Notification, "reason" | "plugin">) => Promise<Choice>;
+  readonly wants: NotificationSettings["wants"];
 };
 
-export function pluginNotices({ memberUser, store, limit, choose }: PluginNoticePorts): CoreOperations["notify"] {
+export function pluginNotices({ memberUser, store, limit, wants }: PluginNoticePorts): CoreOperations["notify"] {
   return async (member, plugin, notice, { allowed, version }) => {
     const userId = await memberUser(member);
     if (userId === null) return "no_inbox";
@@ -28,21 +27,20 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
     const sent = await notify(
       {
         insert: async (notification) => {
-          const choice = await choose(member, notification);
+          const wanted = await wants({ did: member, userId }, notification);
           if (limit !== undefined && !(await limit(member, plugin.name))) return;
           if (!(await allowed())) {
             outcome = "denied";
             return;
           }
-          const kept = { ...notification, counted: choice.badge };
           // shortcut: without Valkey the inbox's own rows are the count, and a muted notice adds none.
-          if (!choice.show) {
+          if (!wanted) {
             outcome = "sent";
             return;
           }
           const stored = await store.insertPermitted(
             userId,
-            kept,
+            notification,
             { did: member, plugin: plugin.name, operation: "sh.unset.plugin.notify", version },
             limit === undefined ? { limit: NOTICES_PER_HOUR, hours: 1 } : undefined,
           );

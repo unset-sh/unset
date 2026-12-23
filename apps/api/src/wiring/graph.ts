@@ -27,6 +27,7 @@ import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
+import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
@@ -50,7 +51,6 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     graphJobLockPool,
     pdsCall,
     guard,
-    valkey,
     notificationStore,
     memberUser,
     identity,
@@ -93,9 +93,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
         }),
   };
   const spaceReader = onePerCall(readerOptions);
-  // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
-  // copy, which every copy of the API shares.
-  const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
+  // Which senders' notifications the member wants shown and counted, from their private space, as last read.
+  const notificationSettings = memberNotificationSettings(
+    pdsCall,
+    createNotificationChoices(pool),
+    { pool: graphLockPool, log },
+    spaceReader,
+  );
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
@@ -146,7 +150,10 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     routes: {
       ...(spaceNotify === undefined ? {} : { spaceNotify }),
       graphChanged: changed,
-      settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
+      settingsChanged: async (did: Did) => {
+        const userId = await memberUser(did);
+        if (userId !== null) await notificationSettings.changedElsewhere(userId);
+      },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
       preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
@@ -192,7 +199,6 @@ type GraphDeps = Pick<
   | "graphJobLockPool"
   | "pdsCall"
   | "guard"
-  | "valkey"
   | "notificationStore"
   | "memberUser"
   | "identity"

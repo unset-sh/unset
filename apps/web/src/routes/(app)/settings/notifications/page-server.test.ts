@@ -29,13 +29,13 @@ const post = (entries: [string, string][]) =>
 describe("notification settings page", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    notificationSettings.mockResolvedValue({ ok: true, sources: SOURCES });
-    setNotificationSettings.mockResolvedValue({ ok: true, sources: SOURCES });
+    notificationSettings.mockResolvedValue({ ok: true, sources: SOURCES, old: false });
+    setNotificationSettings.mockResolvedValue({ ok: true, sources: SOURCES, old: false });
   });
 
   test("lists the senders the API returns", async () => {
     const data = await load({ locals, cookies: {} } as unknown as Parameters<typeof load>[0]);
-    expect(data).toEqual({ sources: SOURCES, error: null, signInAgain: false });
+    expect(data).toEqual({ sources: SOURCES, old: false, error: null, signInAgain: false });
   });
 
   test("a failed load shows the problem, never an empty list", async () => {
@@ -60,7 +60,20 @@ describe("notification settings page", () => {
     expect(setNotificationSettings).toHaveBeenCalledWith("synthetic-session", locals.deadline, [
       { source: "plugin:hello", badge: false },
     ]);
-    expect(result).toEqual({ saved: true, sources: SOURCES });
+    expect(result).toEqual({ saved: true, sources: SOURCES, old: false });
+  });
+
+  test("a sender hidden while the member's server is away comes back as hidden and not saved yet", async () => {
+    const people = { source: "people", locked: false, show: false, badge: true, chosen: true, saving: true };
+    setNotificationSettings.mockResolvedValue({ ok: true, sources: [people], old: true });
+    const result = await actions.save?.(
+      post([
+        ["source", "people"],
+        ["was:people", "11"],
+        ["badge:people", "on"],
+      ]),
+    );
+    expect(result).toEqual({ saved: true, sources: [people], old: true });
   });
 
   test("nothing changed saves nothing", async () => {

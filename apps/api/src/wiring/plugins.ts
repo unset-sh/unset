@@ -1,6 +1,6 @@
 // Plugins run in the plugin runner, from packages in RustFS read with the API's read-only key; all of it or none. Their
 // stored values sit in the same RustFS behind the API's own key to bucket plugin-data.
-import { type AccountUser, type Did, parseDid } from "../shared/identity/index.ts";
+import { type Did, parseDid } from "../shared/identity/index.ts";
 import { guardedFetch, internalPolicy } from "../libs/egress/index.ts";
 import { createPluginData, pluginDataPolicy } from "../libs/plugin-data/index.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
@@ -10,7 +10,6 @@ import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { createNoticeLimit } from "../libs/valkey/plugin-notices.ts";
 import { createRunSlots } from "../libs/valkey/plugin-run-slots.ts";
-import { pluginSource } from "../modules/preferences/notification-settings/settings.ts";
 import type { EventName } from "@unset-sh/plugin-contract";
 import { createPlugins, MAX_DATA_BYTES, NOTICES_PER_HOUR, PLUGIN_RUN_TIMEOUT_MS } from "../modules/plugins/broker.ts";
 import { createNotificationSettingsService } from "../modules/preferences/notification-settings/service.ts";
@@ -122,7 +121,7 @@ export function wirePlugins(
               memberUser: stores.memberUser,
               store: stores.notificationStore,
               ...(noticeLimit === undefined ? {} : { limit: noticeLimit }),
-              choose: notificationSettings.choose,
+              wants: notificationSettings.wants,
             }),
             saveBookmark: async (member, plugin, target, allowed) => {
               const saved = await bookmarks.saveFor(member, plugin, target, allowed);
@@ -162,21 +161,8 @@ export function wirePlugins(
     plugins,
     raisePluginEvent,
     routes: {
-      // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
-      plugins:
-        plugins === undefined
-          ? undefined
-          : {
-              ...plugins,
-              async remove(who: AccountUser, name: string) {
-                const removed = await plugins.remove(who, name);
-                if (removed === "removed") {
-                  const forgot = await notificationSettings.forget(who.did, pluginSource(name)).catch(() => null);
-                  if (forgot?.ok !== true) log.warn("notification.settings_forget_failed");
-                }
-                return removed;
-              },
-            },
+      // What the member chose for a removed plugin stays, for when they install it again.
+      plugins,
       // The senders a member can choose for: their enabled plugins that notify, and the communities they are in.
       notificationSettings: createNotificationSettingsService(
         notificationSettings,

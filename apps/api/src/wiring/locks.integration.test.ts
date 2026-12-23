@@ -208,7 +208,7 @@ test.each([
           },
         },
       } as never,
-      {} as never,
+      { notificationSettings: {} } as never,
       {} as never,
       {} as never,
     );

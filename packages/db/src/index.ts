@@ -10,6 +10,7 @@ export {
   groupGrant,
   notification,
   notificationAccountSeen,
+  notificationChoices,
   notificationSessionSeen,
   oauthSession,
   oauthState,

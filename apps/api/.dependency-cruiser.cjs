@@ -81,7 +81,6 @@ const LIB_FEATURE_IMPORTS = [
   ["libs/postgres/plugin-installations.ts", "modules/plugins/broker.ts"],
   ["libs/valkey/image-drafts.ts", "modules/image/served.ts"],
   ["libs/valkey/image-drafts.ts", "modules/image/upload.ts"],
-  ["libs/valkey/notification-settings.ts", "modules/preferences/notification-settings/settings.ts"],
   ["libs/valkey/plugin-run-slots.ts", "modules/plugins/broker.ts"],
 ];
 const exactly = (path) => `^src/${path.replaceAll(".", "\\.")}$`;

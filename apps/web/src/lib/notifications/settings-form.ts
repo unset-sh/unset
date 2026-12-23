@@ -1,5 +1,5 @@
 // The Settings > Notifications form: each sender sends its name, its two boxes, and what they were when the page was
-// drawn, so a save sends only the senders changed here and a tab left open cannot put back another tab's choice.
+// drawn, and may ask to follow the default again, so a save sends only the senders changed here and a tab left open cannot put back another tab's choice.
 import type { NotificationSourceChange } from "#lib/server/accounts/index.ts";
 
 const SOURCE = /^(people|communities|community:did:plc:[a-z2-7]{24}|plugin:[a-z][a-z0-9-]{1,39})$/;
@@ -18,6 +18,10 @@ export function changesOf(form: FormData): NotificationSourceChange[] | null {
     if (typeof source !== "string" || !SOURCE.test(source)) return null;
     const was = form.get(`was:${source}`);
     if (typeof was !== "string" || !/^[01]{2}$/.test(was)) return null;
+    if (form.has(`reset:${source}`)) {
+      changes.push({ source, reset: true });
+      continue;
+    }
     const show = form.has(`show:${source}`);
     const badge = form.has(`badge:${source}`);
     const change = {

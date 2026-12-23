@@ -3,12 +3,25 @@ import { describe, expect, test } from "bun:test";
 import { internalApi } from "../../../app.ts";
 import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { createNotificationSettings, type SettingsStore } from "./settings.ts";
+import type { PrivateRecordStore } from "../private-record.ts";
+import type { ChoicesStore } from "./contracts.ts";
+import { createNotificationSettings } from "./settings.ts";
 import { createNotificationSettingsService, type MemberCommunity, type NotifyingPlugin } from "./service.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const GROUP = "did:plc:gggggggggggggggggggggggg" as Did;
 const RIDERS: MemberCommunity = { did: GROUP, handle: "riders.c.unset.test", displayName: "Riders" };
+
+/** Postgres holding nothing of the member's choices (wiring/notification-choices.integration.test.ts has the real one). */
+const NOTHING_HELD: ChoicesStore = {
+  of: async () => ({ settings: null, muted: [], due: true, version: 0 }),
+  mute: async () => {},
+  unmute: async () => {},
+  saved: async () => {},
+  read: async () => {},
+  failed: async () => {},
+  changed: async () => {},
+};
 
 function app(
   stored: unknown,
@@ -22,7 +35,7 @@ function app(
 ) {
   let record = stored;
   const plugins = options.plugins ?? [{ name: "hello", title: "Hello" }];
-  const store: SettingsStore = {
+  const store: PrivateRecordStore = {
     load: async () => ({ ok: true, value: record, cid: record === null ? null : "cid" }),
     saveOver: async (_did, value) => {
       if (options.conflict) return { ok: false, failure: "conflict" };
@@ -32,12 +45,7 @@ function app(
   };
   const settings = createNotificationSettings({
     store,
-    cache: {
-      get: async () => null,
-      put: async () => undefined,
-      fill: async () => undefined,
-      drop: async () => undefined,
-    },
+    choices: NOTHING_HELD,
     serialize: (_did, work) => work(),
     watch: async () => {},
     now: () => "2026-12-10T00:00:00.000Z",
@@ -46,6 +54,8 @@ function app(
     testDeps({
       sessions: {
         current: async () => (options.signedIn === false ? null : { did: DID, expiresAt: new Date() }),
+        viewer: async () =>
+          options.signedIn === false ? null : { did: DID, userId: "u", sessionId: "s", sessionCreatedAt: new Date(0) },
       },
       authorizer: { may: async () => (options.allow === false ? "deny" : "allow") },
       notificationSettings: createNotificationSettingsService(

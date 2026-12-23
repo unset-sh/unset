@@ -28,9 +28,20 @@ export const REASONS = [
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
-const COMMUNITY_REASONS: ReadonlySet<string> = new Set<Reason>(["community_join_request", "community_accepted"]);
+export const COMMUNITY_REASONS: readonly string[] = [
+  "community_join_request",
+  "community_accepted",
+] satisfies readonly Reason[];
 /** Whether an entry for `reason` is about a community rather than a member. */
-export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.has(reason);
+export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.includes(reason);
+
+/** The account's own security: always listed and counted, whatever the member hides. */
+export const SECURITY_REASONS: readonly string[] = [
+  "sign_in",
+  "chat_key_reset",
+  "chat_history_deleted",
+  "account_deletion_requested",
+] satisfies readonly Reason[];
 
 /** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */
 export const RETIRED_REASONS: readonly Reason[] = ["follow_ended", "friend_ended", "follower_removed"];
@@ -82,8 +93,6 @@ export type Notification = {
   readonly plugin?: string;
   /** With `plugin` only: a place in the plugin's page, which opens with it as its location hash. */
   readonly place?: string;
-  /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
-  readonly counted?: boolean;
   /** The community a community's entry is about, which its page is opened by: a name can become another's. */
   readonly community?: Did;
 };

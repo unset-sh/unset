@@ -1135,6 +1135,10 @@ describe("devices", () => {
       INSERT INTO auth."oauthConsent" ("clientId", "userId", scopes, "createdAt", "updatedAt")
       SELECT 'https://agent.example/client.json', "userId", '{profile:read}', now(), now()
         FROM auth.account WHERE "accountId" = '${DID_A}';
+      INSERT INTO app.notification_choices (user_id, choices, muted)
+      SELECT "userId", '{"communities": {"show": true, "badge": false}}', '{people}'
+        FROM auth.account WHERE "accountId" = '${DID_A}'
+      ON CONFLICT (user_id) DO UPDATE SET choices = excluded.choices, muted = excluded.muted;
     `);
     const response = await call("GET", "/me/export", { headers: bearer(token) });
     expect(response.status).toBe(200);
@@ -1142,6 +1146,7 @@ describe("devices", () => {
     const held = JSON.parse(text) as {
       account: { did: string; authenticatorApp: boolean; securityEmail: unknown };
       signIns: { browser: string; thisBrowser: boolean; address: string | null }[];
+      notificationSettings: unknown[];
       searchAndAi: { searchEngines: boolean } | null;
       newMemberLimits: { state: string } | null;
       passkeys: unknown[];
@@ -1157,6 +1162,10 @@ describe("devices", () => {
       { browser: "Firefox on Linux", thisBrowser: false, address: "192.0.2.7" },
     ]);
     expect([held.searchAndAi?.searchEngines, held.newMemberLimits?.state]).toEqual([true, "limited"]);
+    expect(held.notificationSettings).toEqual([
+      { sender: "communities", show: true, badge: false },
+      { sender: "people", show: false, badge: true },
+    ]);
     expect(held.passkeys).toEqual([]);
     expect(held.plugins).toEqual([
       {
