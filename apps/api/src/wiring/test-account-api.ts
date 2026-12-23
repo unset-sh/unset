@@ -25,7 +25,8 @@ import type { TestPostgres } from "../libs/postgres/test-database.ts";
 import { type ErasureStep, eraseMember, type MemberRows } from "../modules/account/erasure.ts";
 import { type Did, IdentityError, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { grantOver, memberGrants } from "./test-member-grants.ts";
+import { grantOver, idleFollowUps, memberGrants } from "./test-member-grants.ts";
+import { routeSessions } from "./sign-in-follow-ups.ts";
 
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
@@ -153,12 +154,13 @@ export async function startAccountApi(
     clientMetadataFetch: () => Promise.resolve(new Response(null, { status: 404 })),
     log,
   });
-  const sessions = createSessions(auth, {
+  const plain = createSessions(auth, {
     serializeErasure: (did, work) => erased.serialize(did, work),
     askEmail: () => Promise.resolve("unknown_scope"),
     disconnectAgents: () => Promise.resolve(),
     log,
   });
+  const sessions = routeSessions(plain, idleFollowUps(), undefined, log);
   const accounts = createAccounts(auth, log, signInLock.exclusive);
   const headersOf = (token: string) => new Headers({ authorization: `Bearer ${token}` });
   return {

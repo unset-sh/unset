@@ -51,7 +51,9 @@ import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../domains/chat/account.ts";
 import { createChatAccountLifecycle } from "../domains/chat/lifecycle.ts";
-import { createSessionEnds, endingChatDevices } from "../domains/chat/session-end.ts";
+import { createSessionEnds } from "../domains/chat/session-end.ts";
+import { routeSessions } from "../wiring/sign-in-follow-ups.ts";
+import { idleFollowUps } from "../wiring/test-member-grants.ts";
 import { sessionRef } from "../domains/chat/ticket.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { createServer } from "../serve.ts";
@@ -340,7 +342,7 @@ beforeAll(async () => {
         // No PDS to read the handle from: the passkey is labelled with the DID.
         profiles: { get: async () => ({ ok: false, reason: "pds_unreachable" }) },
       }),
-      sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
+      sessions: routeSessions(sessions, idleFollowUps(), sessionEnds, log),
       passkeys,
       confirmations: createConfirmations(auth, undefined, createCodeAttempts(authDatabase), (_userId, work) => work()),
       accounts: createAccounts(auth, log, signInLock.exclusive),
