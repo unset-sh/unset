@@ -337,6 +337,7 @@ still runs it goes in this order. Write down what the comparisons print, with th
 other release with OpenFGA, and this one too if its settings do not say `AUTHZ_MODE=postgres`. That release's own scripts then
 make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
 running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
+It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
 [The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
 question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 
