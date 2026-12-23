@@ -713,6 +713,63 @@ describe("what was asked last holds, however long the other took", () => {
   });
 });
 
+describe("two members changing one list at once, each under their own lock", () => {
+  const ACTS = {
+    follow: (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`),
+    unfollow: (api: Copy) => api.send(READER, "DELETE", `/users/${OWNER}/follow`),
+    remove: (api: Copy) => api.send(OWNER, "DELETE", `/me/followers/${READER}`),
+    block: (api: Copy) => api.send(OWNER, "PUT", `/users/${READER}/block`),
+    unblock: (api: Copy) => api.send(OWNER, "DELETE", `/users/${READER}/block`),
+  };
+  type Act = keyof typeof ACTS;
+  /** `first` is held at its write to the owner's list while all of `second` happens; `ends`: whether they are on it then. */
+  const PAIRS: readonly { before: readonly Act[]; first: Act; second: Act; ends: boolean }[] = [
+    { before: [], first: "follow", second: "remove", ends: false },
+    { before: [], first: "follow", second: "block", ends: false },
+    { before: ["follow"], first: "unfollow", second: "remove", ends: false },
+    { before: ["follow"], first: "unfollow", second: "block", ends: false },
+    { before: ["follow", "block"], first: "unfollow", second: "unblock", ends: false },
+    { before: ["follow"], first: "remove", second: "follow", ends: true },
+    { before: ["follow"], first: "remove", second: "unfollow", ends: false },
+    { before: ["follow"], first: "block", second: "follow", ends: false },
+    { before: ["follow"], first: "block", second: "unfollow", ends: false },
+    { before: ["follow", "block"], first: "unblock", second: "unfollow", ends: false },
+    { before: ["follow", "block"], first: "unblock", second: "follow", ends: true },
+  ];
+  test.each(PAIRS)("$first held at the list, then $second: on it is $ends", async ({ before, first, second, ends }) => {
+    const [one, two] = [copy(), copy(1)];
+    for (const act of before) await ACTS[act](one);
+    const held = servers.hold(first === "follow" || first === "unblock" ? "members.add" : "members.remove", OWNER);
+    const going = ACTS[first](one);
+    await held.reached;
+    await ACTS[second](two);
+    held.release();
+    await going;
+    const seen = ends ? ["followers"] : [];
+    // Already, not only once a visit has looked.
+    expect({ listed: listed("followers"), shown: await two.shown() }).toEqual({ listed: ends, shown: seen });
+    await visits(two);
+    expect({ listed: listed("followers"), shown: await two.shown(), left: await unfinished() }).toEqual({
+      listed: ends,
+      shown: seen,
+      left: 0,
+    });
+  });
+
+  test("another follower who comes while one is taken off stays, and the one taken off goes", async () => {
+    const third = `did:plc:${"c".repeat(24)}` as Did;
+    const [one, two] = [copy(), copy(1)];
+    await ACTS.follow(one);
+    const held = servers.hold("members.remove", OWNER);
+    const removing = ACTS.remove(one);
+    await held.reached;
+    expect(await two.graph.ask(third, OWNER, "follow")).toEqual({ ok: true, value: "accepted" });
+    held.release();
+    await removing;
+    expect([...servers.world.list(OWNER, listOf("followers"))]).toEqual([third]);
+  });
+});
+
 describe("someone let in by a process that stopped before it checked", () => {
   const follow = (api: Copy) => api.send(READER, "PUT", `/users/${OWNER}/follow`);
   const record = `${READER} sh.unset.graph.follow ${OWNER}`;
