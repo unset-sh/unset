@@ -144,7 +144,9 @@ export function createVisibleCards({
       page.gonePictures,
     );
     if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
-    return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
+    const cards = uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]);
+    const leftOut = isOwner ? (page.leftOut ?? 0) + (extra.ok ? (extra.leftOut ?? 0) : 0) : 0;
+    return { ok: true, cards, ...(leftOut === 0 ? {} : { leftOut }) };
   }
 
   /**

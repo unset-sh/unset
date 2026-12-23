@@ -279,6 +279,7 @@ export function plugin({
             // A page kept from this reader is never offered to search, whatever its record says.
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
+            ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
           };
           if (isOwner || seen.restricted) return answer;
           const narrowed = await visible.narrowedSince(owner, result);

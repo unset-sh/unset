@@ -55,6 +55,8 @@ export type PublicProfileResult =
       readonly noPage?: true;
       /** The page names no level (shared/documents/public-page.ts). */
       readonly noLevel?: true;
+      /** As in `publicPage`; only what the member themself reads carries it. */
+      readonly leftOut?: number;
       /** The most open level of each card an unfinished change still holds, by record key; absent when none is. */
       readonly held?: ReadonlyMap<string, Visibility>;
       /** The changes to fewer people that this answer already accounts for, by version. */
@@ -270,6 +272,7 @@ export function createPublicProfiles(options: PublicProfileOptions) {
         visibility: member.visibility,
         ...(member.noPage ? { noPage: true } : {}),
         ...(member.noLevel ? { noLevel: true } : {}),
+        ...(own && member.leftOut !== undefined ? { leftOut: member.leftOut } : {}),
         ...(held.size === 0 ? {} : { held }),
         ...(gone.size === 0 ? {} : { gonePictures: gone }),
         ...(narrowings.length === 0 ? {} : { changes: new Set(narrowings.map((each) => each.version)) }),

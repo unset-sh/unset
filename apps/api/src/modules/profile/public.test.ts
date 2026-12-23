@@ -79,6 +79,43 @@ describe("GET /users/:actor/profile", () => {
     expect(((await empty.json()) as { newMember?: true }).newMember).toBe(true);
   });
 
+  test("the owner is told how many of their cards could not be shown, and nobody else is", async () => {
+    const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+    const pageOf = (cards: Record<string, unknown>) =>
+      publicPage(DID, async (collection, rkey) => {
+        if (collection === PAGE_COLLECTION) {
+          const listed = Object.keys(cards).map((key) => ({ uri: `at://${DID}/${CARD_COLLECTION}/${key}` }));
+          return { ok: true, value: { $type: PAGE_COLLECTION, visibility: "public", cards: listed } };
+        }
+        return cards[rkey] === undefined ? { ok: false, reason: "not_found" } : { ok: true, value: cards[rkey] };
+      });
+    const text = { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: "Whole" } };
+    const seenBy = async (viewer: string | null, broken: Record<string, unknown>) => {
+      const open = await pageOf({ "3jzfcijpj2z2a": text, ...broken });
+      const kept = await pageOf(broken);
+      if (!open.ok || !kept.ok) throw new Error("the pages are there");
+      const deps = testDeps();
+      const response = await internalApi(
+        testDeps({
+          publicProfiles: {
+            read: async () => ({ ...open, profile: { did: DID, handle: "ada.test" }, style: DEFAULT_STYLE }),
+          },
+          privatePages: { read: async () => kept },
+          graph: { ...deps.graph, safety: async () => ({ ok: true, value: { blocked: false, muted: false } }) },
+          discoverability: noChoices,
+          sessions: { current: async () => (viewer === null ? null : { did: viewer, expiresAt: new Date() }) as never },
+          authorizer: { may: async () => "allow" },
+        }),
+      ).handle(new Request(`http://backend/users/${DID}/profile`));
+      expect(response.status).toBe(200);
+      return (await response.json()) as { leftOut?: number; cards: unknown[] };
+    };
+    const broken = { "3jzfcijpj2z2b": undefined, "3jzfcijpj2z2c": { $type: CARD_COLLECTION, content: 7 } };
+    expect(await seenBy(DID, broken)).toMatchObject({ leftOut: 4, cards: [{ text: "Whole" }] });
+    expect(await seenBy(DID, {})).not.toHaveProperty("leftOut");
+    for (const viewer of [OTHER, null]) expect(await seenBy(viewer, broken)).toEqual(await seenBy(viewer, {}));
+  });
+
   test("a visitor's answer is the same with cards kept from them, with none, and when those cannot be read", async () => {
     const card = (rkey: string) => ({ uri: `at://${DID}/sh.unset.card/${rkey}` });
     const answer = async (

@@ -250,13 +250,15 @@ export function createPrivatePages(pdsCall: PdsCall) {
       did: Did,
       keep: (ref: CardRef) => boolean,
       gone?: GonePictures,
-    ): Promise<{ readonly ok: true; readonly cards: readonly PublicCard[] } | { readonly ok: false }> {
+    ): Promise<
+      { readonly ok: true; readonly cards: readonly PublicCard[]; readonly leftOut?: number } | { readonly ok: false }
+    > {
       const result = await pdsCall(
         context(),
         did,
         async (_agent, client) => {
           const space = await findSpace(client, did);
-          if (space === undefined) return [];
+          if (space === undefined) return { cards: [] };
           const read = async (collection: string, rkey: string): Promise<PublicRecordRead> => {
             try {
               return { ok: true, value: (await readRecord(client, space, { collection, rkey })).value };
@@ -267,11 +269,11 @@ export function createPrivatePages(pdsCall: PdsCall) {
           };
           const page = await publicPage(did, withoutPicturesIn(gone, read), keep);
           if (!page.ok) throw new Error("private page could not be read");
-          return page.cards;
+          return { cards: page.cards, ...(page.leftOut === undefined ? {} : { leftOut: page.leftOut }) };
         },
         { idempotent: true },
       );
-      return result.kind === "ok" ? { ok: true, cards: result.value } : { ok: false };
+      return result.kind === "ok" ? { ok: true, ...result.value } : { ok: false };
     },
   };
 }

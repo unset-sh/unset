@@ -113,6 +113,12 @@
     </p>
   {/if}
   <p role="status" class={["text-sm", failed && "text-destructive"]}>{status}</p>
+  {#if data.own && data.leftOut > 0}
+    <p class="text-sm">
+      {data.leftOut === 1 ? "1 card isn't" : `${data.leftOut} cards aren't`} shown here: what your page lists is missing or
+      can't be read. Another app may have changed or deleted it. Only you see this.
+    </p>
+  {/if}
   {#if blocked}
     <!-- Nothing more of a blocked member is shown. -->
   {:else if data.unpublished}
