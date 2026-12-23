@@ -252,6 +252,16 @@ const FAILURES = {
 const stricter = (page: Level, card: Card): Level =>
   card === "same" ? page : (LEVELS[Math.max(LEVELS.indexOf(page), LEVELS.indexOf(card))] ?? page);
 
+// Named in every run, so that nobody takes them for checked. A decision moves one to the table, with its document.
+test("NOT CHECKED, waits for a decision: chosen people at followers and friends, blocked people at signed-in, and people who blocked the owner at public and signed-in", () => {
+  const open = PEOPLE.map((person) => [person, LEVELS.filter((level) => EXPECTED[person][level] === "open")] as const);
+  expect(Object.fromEntries(open.filter(([, levels]) => levels.length > 0))).toEqual({
+    chosen: ["followers", "friends"],
+    blocked: ["signed-in"],
+    "blocked the owner": ["public", "signed-in"],
+  });
+});
+
 describe("who sees a card", () => {
   let all: Awaited<ReturnType<typeof everyone>>;
   beforeAll(async () => {
