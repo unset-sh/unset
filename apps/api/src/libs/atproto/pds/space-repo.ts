@@ -6,6 +6,7 @@ import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Client } from "@atproto/lex-client";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
+import { community } from "@unset-sh/lexicons/community";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
@@ -620,10 +621,10 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         async (_agent, client) => {
           const space = await findSpace(client, did);
           if (space === undefined) return [];
-          const found: { rkey: string; value: unknown }[] = [];
+          const found: { rkey: string; cid: string; value: unknown }[] = [];
           const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
-            for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
+            for (const { rkey, cid, value } of page) found.push({ rkey: rkey as string, cid: cid as string, value });
           }
           return found;
         },
@@ -650,18 +651,41 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         },
         { idempotent: true },
       ).then((result) => done(result)),
+    /**
+     * Removes the record if it is still the version `cid`. Space deletes take no version (com.atproto.space.deleteRecord,
+     * @atproto/api 0.34.2), so it is read again just before. shortcut: another app's write landing between that read and
+     * the delete is not seen; upgrade when the space API takes a swap.
+     */
+    removeVersion: (did: Did, collection: string, rkey: string, cid: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
+          if (space === undefined) return "removed" as const;
+          const current = await recordIn(client, space, { collection, rkey });
+          if (current === null) return "removed" as const;
+          if (current.cid !== cid) return "changed" as const;
+          await deleteRecord(client, space, { collection, rkey });
+          return "removed" as const;
+        },
+        { idempotent: true },
+      ).then((result) => done(result)),
   };
 }
 
-/** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+/**
+ * Every record type unset writes in a member's spaces, listed so a bundled build cannot lose one: each of sh.unset
+ * (packages/lexicons/lexicons/sh/unset, type "record") and the community's bookmark.
+ */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   // First, so a batch still on its way when the account is erased is refused and brings nothing back.
   sh.unset.fence.$type,
+  community.lexicon.bookmarks.bookmark.$type,
   sh.unset.actor.page.$type,
   sh.unset.actor.preferences.$type,
   sh.unset.actor.profile.$type,
   sh.unset.actor.style.$type,
-  sh.unset.bookmark.$type,
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
   sh.unset.community.joinForm.$type,

@@ -1,4 +1,4 @@
-// Community bookmarks (modules/bookmarks/community-bookmarks.ts) on a real PDS, through the API's own records adapter:
+// Community bookmarks (modules/bookmarks/service.ts) on a real PDS, through the API's own records adapter:
 // they stay in the member's private space, a save sent again is one record, and Unsave leaves none. Each protection has
 // a case without it, which must show the harm. It runs as libs/atproto/spaces.check.ts does, and fails, not skips,
 // without the PDS.
@@ -8,7 +8,7 @@ import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPrivateRecords, newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { createSpaceReader } from "../libs/atproto/space-reader.ts";
-import { COMMUNITY_BOOKMARK, createCommunityBookmarks } from "../modules/bookmarks/community-bookmarks.ts";
+import { COMMUNITY_BOOKMARK, createBookmarks } from "../modules/bookmarks/service.ts";
 import { parseTarget, type Target } from "../modules/bookmarks/targets.ts";
 import type { Did } from "../shared/identity/index.ts";
 
@@ -25,7 +25,7 @@ const CARD = target(`at://${OWNER}/sh.unset.card/3lzy2ji4nxx2k`);
 const FRIENDS_CARD = target(`at:space/${OWNER}/sh.unset.space.friends/self/${OWNER}/sh.unset.card/3lzy2ji4nxx2k`);
 const LINK = target("https://example.com/a?b=c#d");
 
-type Ports = Parameters<typeof createCommunityBookmarks>[0];
+type Ports = Parameters<typeof createBookmarks>[0];
 /** One member's writes one after another, as the bookmark lock has them in every process. */
 function oneByOne(): Ports["serialize"] {
   let last: Promise<unknown> = Promise.resolve();
@@ -36,7 +36,7 @@ function oneByOne(): Ports["serialize"] {
   };
 }
 const bookmarksWith = (ports: Partial<Ports> = {}) =>
-  createCommunityBookmarks({
+  createBookmarks({
     own,
     now: () => new Date().toISOString(),
     newKey: newRecordKey,
@@ -164,6 +164,24 @@ test("Unsave removes every record of the target, and only those", async () => {
     value: { bookmarks: [{ target: LINK }, { target: CARD, createdAt: "2026-01-01T00:00:00Z" }] },
   });
   expect((await bookmarks.unsave(me, CARD.uri)).ok).toBe(true);
+  expect((await records(me)).map(({ value }) => (value as { subject: string }).subject)).toEqual([LINK.uri]);
+}, 60_000);
+
+test("Unsave leaves a record another app pointed elsewhere after it was read", async () => {
+  const me = await member();
+  const key = newRecordKey();
+  const bookmark = (subject: string) => ({ $type: COMMUNITY_BOOKMARK, subject, createdAt: "2026-01-01T00:00:00Z" });
+  await own.put(me, COMMUNITY_BOOKMARK, key, bookmark(CARD.uri));
+  const bookmarks = bookmarksWith({
+    own: {
+      ...own,
+      removeVersion: async (did, collection, rkey, cid) => {
+        await own.put(did, collection, rkey, bookmark(LINK.uri));
+        return own.removeVersion(did, collection, rkey, cid);
+      },
+    },
+  });
+  expect(await bookmarks.unsave(me, CARD.uri)).toEqual({ ok: false, failure: "changed" });
   expect((await records(me)).map(({ value }) => (value as { subject: string }).subject)).toEqual([LINK.uri]);
 }, 60_000);
 

@@ -159,6 +159,7 @@ const EVENTS = [
   "plugin.call",
   // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
+  "plugin.bookmark_uncounted",
   "plugin.approved_list_unreadable",
   // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
   // reason), and a job whose id names no event this build knows. No member or plugin.

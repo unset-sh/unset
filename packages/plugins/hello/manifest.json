@@ -1,9 +1,9 @@
 {
   "$type": "sh.unset.plugin.manifest",
   "name": "hello",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "author": "did:web:unset.sh",
-  "core": "^2.4.0",
+  "core": "^3.0.0",
   "title": "Hello",
   "description": "Greets you by the name on your profile and counts the greetings. A small plugin that shows how plugins work.",
   "operations": [

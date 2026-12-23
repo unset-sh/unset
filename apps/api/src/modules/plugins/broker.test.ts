@@ -29,12 +29,9 @@ const createPlugins = (ports: PluginPorts) =>
     },
   });
 
-/** Core's bookmark operations for a test that calls none of them. */
-const noBookmarks: Pick<CoreOperations, "saveBookmark" | "listBookmarks" | "removeBookmark" | "clearBookmarkPlaces"> = {
+/** Core's bookmark operation for a test that calls it not. */
+const noBookmarks: Pick<CoreOperations, "saveBookmark"> = {
   saveBookmark: async () => "invalid",
-  listBookmarks: async () => [],
-  removeBookmark: async () => "not_found",
-  clearBookmarkPlaces: async () => {},
 };
 
 const ALICE = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -793,16 +790,14 @@ describe("a run whose member no longer has the plugin", () => {
 
 describe("bookmarks", () => {
   const ADD = "sh.unset.plugin.bookmark.add";
-  const LIST = "sh.unset.plugin.bookmark.list";
-  const REMOVE = "sh.unset.plugin.bookmark.remove";
   const notes = {
     name: "notes",
     author: AUTHOR,
     title: "Notes",
-    operations: [ADD, LIST, REMOVE],
+    operations: [ADD],
   } as unknown as Manifest;
   const POST = "at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/app.bsky.feed.post/3l";
-  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD, LIST, REMOVE]) => {
+  const setup = (over: Partial<CoreOperations> = {}, granted: string[] = [ADD]) => {
     const runs: { call: RunCall; end: () => void }[] = [];
     const asked: unknown[][] = [];
     const removed: string[] = [];
@@ -835,7 +830,7 @@ describe("bookmarks", () => {
         readProfile: async () => null,
         notify: async () => "sent",
         ...noBookmarks,
-        saveBookmark: async (member, plugin, target) => (asked.push([member, plugin, target]), { key: "k".repeat(32) }),
+        saveBookmark: async (member, plugin, target) => (asked.push([member, plugin, target]), "saved"),
         ...over,
       },
     });
@@ -852,67 +847,41 @@ describe("bookmarks", () => {
     return { plugins, call, asked, removed };
   };
 
-  test("saves a record or a place in the plugin's own page, for the member it runs for", async () => {
+  test("saves an address for the member it runs for, and answers nothing about it", async () => {
     const s = setup();
-    expect(await s.call(ADD, { subject: POST })).toEqual({ ok: true, value: { key: "k".repeat(32) } });
-    expect(await s.call(ADD, { href: "list?id=7" })).toEqual({ ok: true, value: { key: "k".repeat(32) } });
-    expect(s.asked).toEqual([
-      [ALICE, "notes", { subject: POST }],
-      [ALICE, "notes", { href: "list?id=7" }],
-    ]);
+    expect(await s.call(ADD, { subject: POST })).toEqual({ ok: true, value: {} });
+    expect(s.asked).toEqual([[ALICE, "notes", POST]]);
   });
 
-  test("refuses without the grant, and a bad place, before Core is asked", async () => {
-    const s = setup({}, [LIST]);
+  test("refuses without the grant, and what is no address, before Core is asked", async () => {
+    const s = setup({}, []);
     expect(await s.call(ADD, { subject: POST })).toEqual({ ok: false, error: "denied" });
     const t = setup();
-    for (const bad of [{}, { subject: POST, href: "a" }, { href: "a b" }, { href: "https://evil.test/" }])
+    for (const bad of [{}, { href: "a" }, { subject: "a b" }, { subject: "javascript:x()" }])
       expect(await t.call(ADD, bad)).toEqual({ ok: false, error: "invalid" });
     expect([...s.asked, ...t.asked]).toEqual([]);
   });
 
-  test("answers full, rate limited and an unreachable space as Core does", async () => {
-    expect(await setup({ saveBookmark: async () => "full" }).call(ADD, { href: "a" })).toEqual({
-      ok: false,
-      error: "too_large",
-    });
-    expect(await setup({ saveBookmark: async () => "rate_limited" }).call(ADD, { href: "a" })).toEqual({
-      ok: false,
-      error: "rate_limited",
-    });
-    const down = async () => {
-      throw new Error("down");
-    };
-    const s = setup({ saveBookmark: down, listBookmarks: down, removeBookmark: down });
-    expect(await s.call(ADD, { href: "a" })).toEqual({ ok: false, error: "unavailable" });
-    expect(await s.call(LIST, {})).toEqual({ ok: false, error: "unavailable" });
-    expect(await s.call(REMOVE, { key: "a".repeat(32) })).toEqual({ ok: false, error: "unavailable" });
+  test("answers full, rate limited, uncounted and an unreachable space as Core does", async () => {
+    const answering = (saveBookmark: CoreOperations["saveBookmark"]) =>
+      setup({ saveBookmark }).call(ADD, { subject: POST });
+    expect(await answering(async () => "full")).toEqual({ ok: false, error: "too_large" });
+    for (const error of ["rate_limited", "unavailable", "denied", "invalid"] as const)
+      expect(await answering(async () => error)).toEqual({ ok: false, error });
+    expect(await answering(() => Promise.reject(new Error("down")))).toEqual({ ok: false, error: "unavailable" });
   });
 
-  test("lists the plugin's own a page at a time, and removing another's answers not found", async () => {
-    const all = Array.from({ length: 3 }, (_, i) => ({
-      key: `${i}`.repeat(32),
-      createdAt: "2026-12-14T00:00:00.000Z",
-      href: `p${i}`,
-    }));
-    const s = setup({ listBookmarks: async (_m, plugin) => (plugin === "notes" ? all : []) });
-    expect(await s.call(LIST, { limit: 2 })).toEqual({ ok: true, value: { bookmarks: all.slice(0, 2), cursor: "2" } });
-    expect(await s.call(LIST, { limit: 2, cursor: "2" })).toEqual({ ok: true, value: { bookmarks: all.slice(2) } });
-    expect(await s.call(REMOVE, { key: "a".repeat(32) })).toEqual({ ok: false, error: "not_found" });
+  test("a plugin that names listing or removing gets neither", async () => {
+    const s = setup();
+    for (const operation of ["sh.unset.plugin.bookmark.list", "sh.unset.plugin.bookmark.remove"])
+      expect(await s.call(operation, {})).toEqual({ ok: false, error: "undeclared" });
   });
 
-  test("removing the plugin clears the places in its page, and a failure leaves it installed", async () => {
-    const cleared: string[] = [];
-    const s = setup({ clearBookmarkPlaces: async (_m, plugin) => void cleared.push(plugin) });
+  test("removing the plugin leaves the bookmarks it saved to the member", async () => {
+    const s = setup();
+    await s.call(ADD, { subject: POST });
     expect(await s.plugins.remove(asUser(ALICE), "notes")).toBe("removed");
-    expect([cleared, s.removed]).toEqual([["notes"], ["notes"]]);
-    const down = setup({
-      clearBookmarkPlaces: async () => {
-        throw new Error("down");
-      },
-    });
-    expect(await down.plugins.remove(asUser(ALICE), "notes")).toBe("data_unavailable");
-    expect(down.removed).toEqual([]);
+    expect([s.removed, s.asked.length]).toEqual([["notes"], 1]);
   });
 });
 

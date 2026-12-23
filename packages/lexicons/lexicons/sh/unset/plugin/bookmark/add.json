@@ -1,7 +1,7 @@
 {
   "lexicon": 1,
   "id": "sh.unset.plugin.bookmark.add",
-  "description": "A Core operation for plugins: save something to the member's bookmarks, marked as saved by this plugin. Give exactly one of `subject` or `href`. Saving what the member already keeps answers the same key and changes nothing.",
+  "description": "A Core operation for plugins: save something to the member's bookmarks. It answers the same whether or not the member had saved it already, and a plugin cannot list or remove bookmarks. What is saved stays the member's when the plugin is removed.",
   "defs": {
     "main": {
       "type": "procedure",
@@ -9,17 +9,13 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
+          "required": ["subject"],
           "properties": {
             "subject": {
               "type": "string",
-              "format": "at-uri",
+              "format": "uri",
               "maxLength": 2048,
-              "description": "at:// address of any record, written with the DID, such as a Bluesky post."
-            },
-            "href": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "A place in this plugin's own page, opened with it as its location hash, as sh.unset.plugin.notify's href. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+              "description": "What to save: the at:// address of any record, written with the DID, such as a Bluesky post; the at:space address of a page or card in its owner's sh.unset.space.followers, friends or chosen; or an http(s) link."
             }
           }
         }
@@ -28,10 +24,7 @@
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["key"],
-          "properties": {
-            "key": { "type": "string", "maxLength": 32, "description": "The bookmark's record key." }
-          }
+          "properties": {}
         }
       },
       "errors": [

@@ -351,7 +351,7 @@ beforeAll(async () => {
                   return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
                 },
                 async (_viewer, space, _repo, collection) =>
-                  collection === "sh.unset.bookmark" && space.endsWith("/3n3nuu23k2l2d")
+                  collection === "community.lexicon.bookmarks.bookmark" && space.endsWith("/3n3nuu23k2l2d")
                     ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
                     : { ok: false, reason: "not_found" },
                 member,
@@ -1187,7 +1187,10 @@ describe("devices", () => {
       ["sh.unset.space.friends", true, 0],
       ["sh.unset.space.chosen", false, null],
     ]);
-    expect(held.spaces[0]?.records?.[0]).toMatchObject({ collection: "sh.unset.bookmark", rkey: "3n3pfgfshrz2d" });
+    expect(held.spaces[0]?.records?.[0]).toMatchObject({
+      collection: "community.lexicon.bookmarks.bookmark",
+      rkey: "3n3pfgfshrz2d",
+    });
     expect(held.chatServer).toEqual({
       available: true,
       devices: [{ name: "unset chat", lastSeenAt: null }],

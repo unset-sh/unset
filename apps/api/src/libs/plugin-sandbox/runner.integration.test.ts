@@ -27,12 +27,9 @@ import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { startTestRunner, type TestRunner } from "./test-runner.ts";
 import { silent } from "../postgres/test-log.ts";
 
-/** Core's bookmark operations for a test that calls none of them. */
+/** Core's bookmark operation for a test that calls it not. */
 const noBookmarks = {
   saveBookmark: async () => "invalid" as const,
-  listBookmarks: async () => [],
-  removeBookmark: async () => "not_found" as const,
-  clearBookmarkPlaces: async () => {},
 };
 
 const FIXTURES = join(import.meta.dirname, "../../../../plugin-runner/src/fixtures");

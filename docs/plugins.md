@@ -18,7 +18,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
   "name": "profile-log",
   "version": "0.1.0",
   "author": "did:web:example.com",
-  "core": "^2.0.0",
+  "core": "^3.0.0",
   "title": "Profile log",
   "description": "Tells you when your profile was changed, and remembers when that last was.",
   "operations": [
@@ -33,7 +33,7 @@ Read the limits at the end first: plugins are early, and only the operator of an
 ```
 
 `packages/plugin-contract/manifest.ts` (`parseManifest`) is the rule. `name` is `[a-z][a-z0-9-]{1,39}`; `version` is
-exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (2.4.0);
+exactly `MAJOR.MINOR.PATCH`; `author` is a DID; `core` is a semver range that must take in `CORE_VERSION` (3.0.0);
 `title` and `description` are plain text with no control characters; `backend` ends in `.js` and `ui` in `.html`, each a
 lowercase path of `[a-z0-9-]` segments (no underscores). `operations` names each operation once. A field Core does not know is refused, so a manifest written for a
 newer Core fails loudly instead of losing options. A refusal names only the first bad field.
@@ -51,8 +51,6 @@ Each one is a lexicon in `packages/lexicons/lexicons/sh/unset/plugin/` and has a
 | `sh.unset.plugin.notify`               | Send you notifications                       |
 | `sh.unset.plugin.settings.read`        | Read the options you set for it              |
 | `sh.unset.plugin.bookmark.add`         | Save things to your bookmarks                |
-| `sh.unset.plugin.bookmark.list`        | See the bookmarks it saved                   |
-| `sh.unset.plugin.bookmark.remove`      | Remove the bookmarks it saved                |
 | `sh.unset.plugin.event.profileChanged` | Run when you change your profile             |
 
 The `event.*` entry is not called; Core runs your backend for it, with `{ $type, at }` as input. `at` is when the member
@@ -94,7 +92,7 @@ plugin was added again or its permissions changed, it is refused and nothing is 
 One bundled ES module whose default export is `(input, core) => result` (`packages/plugin-sdk`). Input and result are
 JSON. `core.call(operation, input)` is typed: a wrong operation name or input is a compile error. It answers
 `{ ok: true, value }`, where `value` is what the operation's lexicon says and `{}` when it has nothing to say (`notify`,
-`storage.write`, `bookmark.remove`), or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
+`storage.write`, `bookmark.add`), or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
 `denied` (the member did not grant it, or changed or removed your plugin since the run began), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call: a run goes on only under the choices it began with, so any change the member saves, even
 one that grants more, ends what that run may still do. The next run has the new choices.
@@ -124,7 +122,7 @@ time in storage, read it on each run and write it back after notifying. The samp
 `packages/plugins/hello`: only its bundled `backend.js` is in the folder. It greets the member by name, counts greetings in
 storage, and sends a notice or bookmarks its page on request.
 
-A notice may say more than its text (Core 2.1.0, so ask for `"core": "^2.1.0"`):
+A notice may say more than its text:
 
 ```ts
 await core.call("sh.unset.plugin.notify", {
@@ -139,20 +137,17 @@ await core.call("sh.unset.plugin.notify", {
 notice opens your page; read `location.hash` in `ui.html` to go to the place. Replacing a notice still counts toward
 the hourly limit, which is per plugin whatever the topic.
 
-A plugin may save to the member's bookmarks (Core 2.4.0, so ask for `"core": "^2.4.0"`): any record by its at://
-address with a DID, or a place in its own page by `href` (the same shape as a notice's):
+A plugin may add to the member's bookmarks: a record by its at:// address with a DID, a page or card
+shared with fewer people by its full address in its space, or an `http` or `https` link.
 
 ```ts
 await core.call("sh.unset.plugin.bookmark.add", { subject: "at://did:plc:…/app.bsky.feed.post/3l…" });
-const saved = await core.call("sh.unset.plugin.bookmark.add", { href: "list?id=7" });
-// saved.value.key names it for bookmark.remove; bookmark.list pages through the ones this plugin saved
 ```
 
-Give exactly one of `subject` or `href`. The member sees each under your title on their bookmarks page, and a place
-opens your page with `href` as its location hash. A plugin lists and removes only the bookmarks it saved; saving what
-the member already keeps answers its key and leaves it theirs. The member's 1,000 bookmarks are shared by them and every
-plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). When the member removes
-your plugin, the places in your page go with it; records you saved stay theirs.
+Adding is all it can do: a plugin cannot list or remove bookmarks, and the answer is the same whether or not the address
+was saved before. An address unset cannot save answers `invalid`. The member's 1,000 bookmarks are shared by them and
+every plugin (past it `too_large`), and a plugin may save 30 an hour for each member (`rate_limited`). What you saved is
+the member's, and stays when they remove your plugin.
 
 What your plugin stored goes too. One thing can stay: when its very first write is still on its way as the member removes
 it, an empty object may be left in Core's store. It holds none of your values, but its name holds the member's DID. It goes

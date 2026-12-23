@@ -17,8 +17,10 @@ import {
 import { fakeCore } from "@unset-sh/plugin-sdk/testing";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createBookmarks } from "../modules/bookmarks/service.ts";
+import { memoryRecords } from "../modules/bookmarks/test-records.ts";
 import { createPlugins } from "../modules/plugins/broker.ts";
 import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
+import { newRecordKey } from "../libs/atproto/pds/space-repo.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPluginRunner } from "../libs/plugin-sandbox/index.ts";
 import { startTestRunner, type TestRunner } from "../libs/plugin-sandbox/test-runner.ts";
@@ -27,6 +29,7 @@ import { createNotificationStore } from "../libs/postgres/notification-store.ts"
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { pluginBookmarks } from "../wiring/plugin-bookmarks.ts";
 import { pluginNotices } from "../wiring/plugin-notices.ts";
 import { internalApi } from "../app.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
@@ -53,7 +56,7 @@ const caller = parsed({
   name: "caller",
   version: "1.0.0",
   author: "did:web:unset.sh",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Caller",
   description: "Makes the calls it is told to.",
   operations: OPERATION_NAMES.filter((name) => name !== "sh.unset.plugin.settings.read"),
@@ -80,8 +83,8 @@ let runner: TestRunner;
 let app: ReturnType<typeof internalApi>;
 let token = "";
 const values = new Map<string, Readonly<Record<string, object>>>();
-/** The member's own bookmark records, by key. */
-const space = new Map<string, unknown>();
+/** The member's own bookmark records. */
+const space = memoryRecords();
 let readProfile: () => Promise<typeof PROFILE | null> = async () => PROFILE;
 
 const request = async (method: string, path: string, body?: unknown) => {
@@ -108,16 +111,13 @@ beforeAll(async () => {
   members = await startTestMembers(postgres, database, WEB_ORIGIN);
   const pool = await postgres.connectAs(database, "backend");
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
-  const done = <T>(value: T) => Promise.resolve({ ok: true as const, value });
   let clock = Date.UTC(2026, 0, 1);
   const bookmarks = createBookmarks({
-    own: {
-      get: (_did, _collection, key) => done(space.has(key) ? { value: space.get(key) } : null),
-      list: () => done([...space].map(([rkey, value]) => ({ rkey, value }))),
-      put: (_did, _collection, key, record) => done(void space.set(key, record)),
-      remove: (_did, _collection, key) => done(void space.delete(key)),
-    },
+    own: space.own,
     now: () => new Date((clock += 1_000)).toISOString(),
+    newKey: newRecordKey,
+    pluginLimit: async () => "within",
+    serialize: (_did, work) => work(),
   });
   const userOf = async () =>
     (await members.sessions.viewer(new Headers({ authorization: `Bearer ${token}` })))?.userId ?? null;
@@ -151,28 +151,7 @@ beforeAll(async () => {
             store: createNotificationStore(pool),
             choose: async () => ({ show: true, badge: true }),
           }),
-          saveBookmark: async (member, plugin, target, allowed) => {
-            const saved = await bookmarks.saveFor(member, plugin, target, allowed);
-            if (saved.ok) return saved.value;
-            if (saved.failure === "invalid" || saved.failure === "rate_limited") return saved.failure;
-            throw new Error(saved.failure);
-          },
-          listBookmarks: async (member, plugin) => {
-            const held = await bookmarks.listFor(member, plugin);
-            if (!held.ok) throw new Error(held.failure);
-            return held.value.map(({ key, createdAt, subject, place }) => ({
-              key,
-              createdAt,
-              ...(subject === undefined ? { href: place.href } : { subject: subject.uri }),
-            }));
-          },
-          removeBookmark: async (member, plugin, key, allowed) => {
-            const removed = await bookmarks.removeFor(member, plugin, key, allowed);
-            if (removed.ok) return "removed";
-            if (removed.failure === "not_found") return "not_found";
-            throw new Error(removed.failure);
-          },
-          clearBookmarkPlaces: async () => {},
+          saveBookmark: pluginBookmarks(bookmarks),
         },
       }),
     }),
@@ -193,16 +172,8 @@ beforeEach(async () => {
     expect((await request("DELETE", `/me/plugins/${name}`)).status).toBeOneOf([204, 404]);
   await postgres.sql(database, "DELETE FROM app.notification");
   values.clear();
-  space.clear();
+  space.records.clear();
 });
-
-/** An answer with what each Core makes up itself, a bookmark's key and time, by its shape only. */
-const comparable = (answer: unknown) =>
-  JSON.parse(
-    JSON.stringify(answer)
-      .replaceAll(/"[a-z2-7]{32}"/g, '"<key>"')
-      .replaceAll(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, '"<time>"'),
-  ) as unknown;
 
 /** What the plugin was answered by Core and by the SDK's fake, each through the runner. */
 async function answers(manifest: Manifest, granted: readonly OperationName[], calls: readonly Call[]) {
@@ -215,7 +186,7 @@ async function answers(manifest: Manifest, granted: readonly OperationName[], ca
     calls,
     (operation, input) => fake.call(operation, input),
   );
-  return { core: comparable(core), sdk: comparable(sdk) };
+  return { core, sdk: sdk as unknown };
 }
 
 const ran = (...value: readonly unknown[]) => ({ ok: true, value });
@@ -224,9 +195,7 @@ const EMPTY = { ok: true, value: {} };
 
 /** One valid call for each operation a plugin may call. */
 const VALID: Record<Exclude<OperationName, EventName>, unknown> = {
-  "sh.unset.plugin.bookmark.add": { href: "list?id=7" },
-  "sh.unset.plugin.bookmark.list": {},
-  "sh.unset.plugin.bookmark.remove": { key: "a".repeat(32) },
+  "sh.unset.plugin.bookmark.add": { subject: POST },
   "sh.unset.plugin.notify": { text: "Hello" },
   "sh.unset.plugin.profile.read": {},
   "sh.unset.plugin.settings.read": {},
@@ -242,12 +211,15 @@ describe("Core and the SDK's fake give a plugin the same answers", () => {
     const { core, sdk } = await answers(withSettings, all, [
       ["sh.unset.plugin.notify", { text: "Hello" }],
       ["sh.unset.plugin.storage.write", { key: "a", value: { n: 1 } }],
+      ["sh.unset.plugin.bookmark.add", { subject: POST }],
+      ["sh.unset.plugin.bookmark.add", { subject: POST }],
     ]);
-    expect(core).toEqual(ran(EMPTY, EMPTY));
+    expect(core).toEqual(ran(EMPTY, EMPTY, EMPTY, EMPTY));
+    expect([...space.records.values()].map(({ value }) => value)).toMatchObject([{ subject: POST }]);
     expect(sdk).toEqual(core);
   });
 
-  test("a value from each call that reads or saves one", async () => {
+  test("a value from each call that reads one", async () => {
     const { core, sdk } = await answers(withSettings, all, [
       ["sh.unset.plugin.profile.read", {}],
       ["sh.unset.plugin.storage.read", { key: "a" }],
@@ -255,9 +227,6 @@ describe("Core and the SDK's fake give a plugin the same answers", () => {
       ["sh.unset.plugin.storage.read", { key: "a" }],
       ["sh.unset.plugin.storage.read", { key: "__proto__" }],
       ["sh.unset.plugin.settings.read", {}],
-      ["sh.unset.plugin.bookmark.add", { subject: POST }],
-      ["sh.unset.plugin.bookmark.add", { href: "list?id=7" }],
-      ["sh.unset.plugin.bookmark.list", { limit: 1 }],
     ]);
     expect(core).toEqual(
       ran(
@@ -267,9 +236,6 @@ describe("Core and the SDK's fake give a plugin the same answers", () => {
         { ok: true, value: { key: "a", value: { n: 1 } } },
         { ok: true, value: { key: "__proto__" } },
         { ok: true, value: { values: { tone: "calm" } } },
-        { ok: true, value: { key: "<key>" } },
-        { ok: true, value: { key: "<key>" } },
-        { ok: true, value: { bookmarks: [{ key: "<key>", createdAt: "<time>", href: "list?id=7" }], cursor: "1" } },
       ),
     );
     expect(sdk).toEqual(core);
@@ -292,16 +258,19 @@ describe("Core and the SDK's fake give a plugin the same answers", () => {
     expect(sdk).toEqual(core);
   });
 
-  test("invalid for an input outside its lexicon, and not_found for what is not there", async () => {
+  test("invalid for an input outside its lexicon, and undeclared for reading or removing bookmarks", async () => {
     const { core, sdk } = await answers(withSettings, all, [
       ["sh.unset.plugin.storage.write", { key: "a b", value: {} }],
       ["sh.unset.plugin.storage.write", { key: "a", value: "text" }],
       ["sh.unset.plugin.notify", { text: "x".repeat(141) }],
       ["sh.unset.plugin.profile.read", { did: "nobody" }],
-      ["sh.unset.plugin.bookmark.add", { href: "x", subject: POST }],
-      ["sh.unset.plugin.bookmark.remove", { key: "a".repeat(32) }],
+      ["sh.unset.plugin.bookmark.add", { subject: "list?id=7" }],
+      ["sh.unset.plugin.bookmark.list", {}],
+      ["sh.unset.plugin.bookmark.remove", { key: "a" }],
     ]);
-    expect(core).toEqual(ran(...[1, 2, 3, 4, 5].map(() => refused("invalid")), refused("not_found")));
+    expect(core).toEqual(
+      ran(...[1, 2, 3, 4, 5].map(() => refused("invalid")), refused("undeclared"), refused("undeclared")),
+    );
     expect(sdk).toEqual(core);
   });
 

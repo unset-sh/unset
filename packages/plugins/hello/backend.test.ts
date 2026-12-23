@@ -24,10 +24,10 @@ test("sends a notice on request", async () => {
   expect(fake.notices).toEqual([{ text: "Hello from the Hello plugin." }]);
 });
 
-test("saves a place in its page to the member's bookmarks on request", async () => {
+test("saves the member's own page to the member's bookmarks on request", async () => {
   const fake = fakeCore({ manifest, granted: manifest.operations });
   expect(await backend({ action: "bookmark" }, fake.core)).toEqual({ bookmark: "saved" });
-  expect([...fake.bookmarks.values()]).toMatchObject([{ href: "greeting" }]);
+  expect([...fake.bookmarks]).toEqual(["at://did:plc:aaaaaaaaaaaaaaaaaaaaaaaa/sh.unset.actor.page/self"]);
   const refused = fakeCore({ manifest, granted: [] });
   expect(await backend({ action: "bookmark" }, refused.core)).toEqual({ bookmark: null, refused: "denied" });
 });

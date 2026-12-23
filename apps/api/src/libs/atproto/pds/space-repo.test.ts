@@ -906,6 +906,8 @@ test("the erasure reaches every sh.unset record type the lexicons define", async
     if (lexicon.defs.main?.type === "record") records.push(lexicon.id);
   }
   expect(records.length).toBeGreaterThan(0);
+  // The one record unset writes that is not its own.
+  records.push("community.lexicon.bookmarks.bookmark");
   expect([...UNSET_RECORD_COLLECTIONS].sort()).toEqual(records.sort());
 });
 
@@ -970,8 +972,8 @@ describe("friendship protocol provisioning", () => {
     expect(await good.own.list(DID, "sh.unset.graph.delivery")).toEqual({
       ok: true,
       value: [
-        { rkey: "one", value: {} },
-        { rkey: "two", value: {} },
+        { rkey: "one", cid: CID, value: {} },
+        { rkey: "two", cid: CID, value: {} },
       ],
     });
     expect(good.queries).toEqual(["", "next"]);
@@ -1034,6 +1036,33 @@ test("a list says when someone was put on it by more than one request, as the fi
   };
   expect(await listed()).toEqual({ ok: true, value: { repeated: false } });
   expect(await listed(504)).toEqual({ ok: true, value: { repeated: true } });
+});
+
+describe("removing a private record as the version it was read at", () => {
+  const FOLLOW = "sh.unset.graph.follow";
+  function held() {
+    const w = pds();
+    w.state.space = SPACE;
+    w.state.records.set(`${FOLLOW}/a`, { subject: "a" });
+    const sent: unknown[] = [];
+    w.state.says.set("deleteRecord", () => (sent.push("deleteRecord"), {}));
+    return { own: createPrivateRecords(w.pdsCall), sent, state: w.state };
+  }
+
+  test("deletes that version", async () => {
+    const { own, sent } = held();
+    expect(await own.removeVersion(DID, FOLLOW, "a", CID)).toEqual({ ok: true, value: "removed" });
+    expect(sent).toEqual(["deleteRecord"]);
+  });
+
+  test("leaves one written since, and has nothing to do for one that is gone", async () => {
+    const { own, sent, state } = held();
+    expect(await own.removeVersion(DID, FOLLOW, "a", "bafyother")).toEqual({ ok: true, value: "changed" });
+    expect(await own.removeVersion(DID, FOLLOW, "b", CID)).toEqual({ ok: true, value: "removed" });
+    state.space = null;
+    expect(await own.removeVersion(DID, FOLLOW, "a", CID)).toEqual({ ok: true, value: "removed" });
+    expect(sent).toEqual([]);
+  });
 });
 
 describe("several of a member's private records at once", () => {

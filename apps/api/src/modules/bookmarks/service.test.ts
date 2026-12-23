@@ -1,275 +1,341 @@
+// Community bookmarks over a member's own records held in memory: the store below answers, fails and loses answers as
+// the member's PDS does (wiring/bookmarks.check.ts asks a real one the same).
 import { describe, expect, test } from "bun:test";
+import { community } from "@unset-sh/lexicons/community";
 import type { Did } from "../../shared/identity/index.ts";
-import {
-  BOOKMARK_LIMIT,
-  bookmarkKey,
-  createBookmarks,
-  PLUGIN_BOOKMARKS_PER_HOUR,
-  parseRecord,
-  parseSubject,
-  type Subject,
-  subjectUri,
-} from "./service.ts";
+import { COMMUNITY_BOOKMARK, createBookmarks, RECORD_LIMIT } from "./service.ts";
+import { parseTarget, type Target } from "./targets.ts";
 
-/** A plugin whose permission stands when its write is made. */
-const always = async () => true;
+const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const YOU = "did:plc:dddddddddddddddddddddddd" as Did;
+const card = (rkey: string) => target(`at://did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.card/${rkey}`);
+const KEY = "3lzy2ji4nxx2k";
+const day = (n: number) => new Date(Date.UTC(2026, 0, n)).toISOString();
+/** A TID for each number. */
+const tid = (n: number) =>
+  `3mzz${String(n)
+    .padStart(9, "0")
+    .replaceAll(/\d/g, (d) => "abcdefghij"[Number(d)] ?? "")}`;
 
-const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
-const B = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
-
-function subject(uri: string): Subject {
-  const parsed = parseSubject(uri);
-  if (parsed === null) throw new Error(`not a subject: ${uri}`);
+function target(uri: string): Target {
+  const parsed = parseTarget(uri);
+  if (parsed === null) throw new Error(`not a target: ${uri}`);
   return parsed;
 }
 
-function world(pluginLimit?: () => Promise<boolean>) {
+function world(limited: "within" | "over" | "unavailable" = "within") {
   const records = new Map<string, unknown>();
-  let clock = 0;
-  let down = false;
-  let slow = 0;
-  const ok = <T>(value: T) =>
-    Promise.resolve(down ? { ok: false as const, failure: "pds_unreachable" as const } : { ok: true as const, value });
+  const cidOf = (value: unknown) => JSON.stringify(value);
+  const at = (did: Did, collection: string, rkey: string) => `${did} ${collection} ${rkey}`;
+  const away = { ok: false as const, failure: "pds_unreachable" as const };
+  const late: (() => void)[] = [];
+  let [clock, keys, down, answersLost, removals] = [0, 0, false, false, Number.POSITIVE_INFINITY];
+  let beforeRemoval = () => {};
+  const queues = new Map<Did, Promise<unknown>>();
   const bookmarks = createBookmarks({
     own: {
-      get: (did, c, r) => ok(records.has(`${did} ${c} ${r}`) ? { value: records.get(`${did} ${c} ${r}`) } : null),
-      list: (did, c) =>
-        ok(
-          [...records]
-            .filter(([k]) => k.startsWith(`${did} ${c} `))
-            .map(([k, value]) => ({ rkey: k.split(" ")[2] as string, value })),
-        ),
-      put: async (did, c, r, v) => {
-        await Bun.sleep(slow);
-        return ok(records.set(`${did} ${c} ${r}`, v));
+      list: async (did, collection) =>
+        down
+          ? away
+          : {
+              ok: true,
+              value: [...records]
+                .filter(([key]) => key.startsWith(at(did, collection, "")))
+                .map(([key, value]) => ({ rkey: key.split(" ")[2] ?? "", cid: cidOf(value), value })),
+            },
+      put: async (did, collection, rkey, record) => {
+        await Bun.sleep(0);
+        if (down) return away;
+        const land = () => void records.set(at(did, collection, rkey), record);
+        if (answersLost) {
+          late.push(land);
+          return away;
+        }
+        land();
+        return { ok: true, value: undefined };
       },
-      remove: (did, c, r) => ok(records.delete(`${did} ${c} ${r}`)),
+      removeVersion: async (did, collection, rkey, cid) => {
+        if (down || removals <= 0) return away;
+        beforeRemoval();
+        removals -= 1;
+        const key = at(did, collection, rkey);
+        if (records.has(key) && cidOf(records.get(key)) !== cid) return { ok: true, value: "changed" };
+        records.delete(key);
+        return { ok: true, value: "removed" };
+      },
     },
-    now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString(),
-    ...(pluginLimit === undefined ? {} : { pluginLimit }),
+    now: () => new Date(Date.UTC(2026, 5, 1, 0, 0, clock++)).toISOString(),
+    newKey: () => tid(keys++),
+    pluginLimit: async () => limited,
+    serialize: (did, work) => {
+      const next = (queues.get(did) ?? Promise.resolve()).then(work, work);
+      queues.set(did, next);
+      return next;
+    },
   });
-  return { records, bookmarks, fail: () => (down = true), slowWrites: (ms: number) => (slow = ms) };
+  return {
+    bookmarks,
+    records,
+    /** A record as another app may have left it. */
+    held: (rkey: string, subject: string, createdAt: string, did = ME) =>
+      records.set(at(did, COMMUNITY_BOOKMARK, rkey), { $type: COMMUNITY_BOOKMARK, subject, createdAt }),
+    keysOf: (did = ME) =>
+      [...records.keys()].filter((key) => key.startsWith(`${did} `)).map((key) => key.split(" ")[2] ?? ""),
+    goDown: () => (down = true),
+    loseAnswers: (on: boolean) => (answersLost = on),
+    landLate: () => {
+      for (const land of late.splice(0)) land();
+    },
+    /** What another app does between the read and each removal. */
+    onRemoval: (does: () => void) => (beforeRemoval = does),
+    removeOnly: (count: number) => (removals = count),
+  };
 }
 
-describe("parseSubject", () => {
-  test("accepts a page or a card named with a DID", () => {
-    expect(parseSubject(`at://${B}/sh.unset.actor.page/self`)).toEqual({
-      uri: `at://${B}/sh.unset.actor.page/self`,
-      did: B,
-      kind: "page",
-      rkey: "self",
+const always = async () => true;
+
+describe("save", () => {
+  test("writes the community's record and nothing about the target but its address", async () => {
+    const { bookmarks, records } = world();
+    const saved = await bookmarks.save(ME, card("a"), KEY);
+    expect(saved).toEqual({
+      ok: true,
+      value: { key: KEY, target: card("a"), createdAt: "2026-06-01T00:00:00.000Z" },
     });
-    expect(parseSubject(`at://${B}/sh.unset.card/3lzy2ji4nxx2k`)?.kind).toBe("card");
-  });
-
-  test("refuses handles, other collections and bad keys", () => {
-    expect(parseSubject("at://alice.test/sh.unset.actor.page/self")).toBeNull();
-    expect(parseSubject(`at://${B}/app.bsky.feed.post/3lzy2ji4nxx2k`)).toBeNull();
-    expect(parseSubject(`at://${B}/sh.unset.card/..`)).toBeNull();
-    expect(parseSubject(`at://${B}/sh.unset.card/a/b`)).toBeNull();
-    expect(parseSubject(`at://${B}`)).toBeNull();
-  });
-});
-
-test("the key is the lexicon's: 32 base32 characters, the same for the same subject", async () => {
-  const uri = subjectUri(B, "page", "self");
-  const key = await bookmarkKey(uri);
-  expect(key).toMatch(/^[a-z2-7]{32}$/);
-  expect(await bookmarkKey(uri)).toBe(key);
-  expect(await bookmarkKey(subjectUri(A, "page", "self"))).not.toBe(key);
-});
-
-test("saving twice keeps one bookmark, listed newest first, and removing it is repeatable", async () => {
-  const { bookmarks } = world();
-  const page = subject(subjectUri(B, "page", "self"));
-  const card = subject(subjectUri(B, "card", "3lzy2ji4nxx2k"));
-  const first = await bookmarks.add(A, page);
-  const again = await bookmarks.add(A, page);
-  expect(again).toEqual(first);
-  await bookmarks.add(A, card);
-  const listed = await bookmarks.list(A);
-  expect(listed.ok && listed.value.map((b) => b.subject?.kind)).toEqual(["card", "page"]);
-  expect((await bookmarks.find(A, page)).ok).toBe(true);
-  const key = first.ok ? first.value.key : "";
-  expect((await bookmarks.remove(A, key)).ok).toBe(true);
-  expect((await bookmarks.remove(A, key)).ok).toBe(true);
-  expect(await bookmarks.find(A, page)).toEqual({ ok: true, value: null });
-});
-
-test("each member's bookmarks are their own", async () => {
-  const { bookmarks } = world();
-  const page = subject(subjectUri(B, "page", "self"));
-  await bookmarks.add(A, page);
-  expect(await bookmarks.list(B)).toEqual({ ok: true, value: [] });
-  expect(await bookmarks.find(B, page)).toEqual({ ok: true, value: null });
-  await bookmarks.remove(B, await bookmarkKey(page.uri));
-  expect((await bookmarks.find(A, page)).ok && (await bookmarks.find(A, page))).toMatchObject({
-    value: { subject: page },
-  });
-});
-
-test("a record that is neither a record address nor a place, or is both, is skipped", async () => {
-  const { records, bookmarks } = world();
-  const at = "2026-01-01T00:00:00Z";
-  records.set(`${A} sh.unset.bookmark x`, { subject: "at://alice.test/x/y", createdAt: at });
-  records.set(`${A} sh.unset.bookmark y`, { createdAt: at });
-  records.set(`${A} sh.unset.bookmark z`, { subject: POST, place: { plugin: "notes", href: "a" }, createdAt: at });
-  records.set(`${A} sh.unset.bookmark w`, { place: { plugin: "notes", href: "a b" }, createdAt: at });
-  expect(await bookmarks.list(A)).toEqual({ ok: true, value: [] });
-});
-
-const POST = `at://${B}/app.bsky.feed.post/3lzy2ji4nxx2k`;
-
-describe("parseRecord", () => {
-  test("takes any record named with a DID, a page or card as such and any other as a record", () => {
-    expect(parseRecord(POST)?.kind).toBe("record");
-    expect(parseRecord(`at://${B}/sh.unset.card/3lzy2ji4nxx2k`)?.kind).toBe("card");
-    expect(parseRecord("at://alice.test/app.bsky.feed.post/3l")).toBeNull();
-    expect(parseRecord(`at://${B}/not-an-nsid/3l`)).toBeNull();
-  });
-});
-
-describe("a plugin's bookmarks", () => {
-  test("a record and a place are saved marked as the plugin's, and listed with the member's", async () => {
-    const { records, bookmarks } = world();
-    const post = await bookmarks.saveFor(A, "notes", { subject: POST }, always);
-    const place = await bookmarks.saveFor(A, "notes", { href: "list?id=7" }, always);
-    expect(post.ok && place.ok).toBe(true);
-    const placeKey = await bookmarkKey("notes#list?id=7");
-    expect(place).toEqual({ ok: true, value: { key: placeKey } });
-    expect(records.get(`${A} sh.unset.bookmark ${placeKey}`)).toMatchObject({
-      $type: "sh.unset.bookmark",
-      place: { plugin: "notes", href: "list?id=7" },
-      via: "notes",
+    const record = records.get(`${ME} ${COMMUNITY_BOOKMARK} ${KEY}`);
+    expect(record).toEqual({
+      $type: "community.lexicon.bookmarks.bookmark",
+      subject: card("a").uri,
+      createdAt: "2026-06-01T00:00:00.000Z",
     });
-    const listed = await bookmarks.list(A);
-    expect(listed.ok && listed.value.map((b) => [b.subject?.kind ?? b.place?.href, b.via])).toEqual([
-      ["list?id=7", "notes"],
-      ["record", "notes"],
+    expect(community.lexicon.bookmarks.bookmark.$safeParse(record).success).toBe(true);
+  });
+
+  test("takes every kind of address the community's schema calls a uri", async () => {
+    const { bookmarks, records } = world();
+    const space =
+      "at:space/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.space.friends/self/did:plc:bbbbbbbbbbbbbbbbbbbbbbbb/sh.unset.card/a";
+    for (const uri of [space, "https://example.com/a?b#c"])
+      expect((await bookmarks.save(ME, target(uri))).ok, uri).toBe(true);
+    for (const record of records.values())
+      expect(community.lexicon.bookmarks.bookmark.$safeParse(record).success).toBe(true);
+  });
+
+  test("keeps one bookmark of a target, also when two saves run together", async () => {
+    const { bookmarks, keysOf } = world();
+    const [first, second] = await Promise.all([bookmarks.save(ME, card("a")), bookmarks.save(ME, card("a"))]);
+    expect(first.ok).toBe(true);
+    expect(second).toEqual(first);
+    expect(keysOf()).toHaveLength(1);
+  });
+
+  test("sent again under its key after its answer was lost, keeps one record when the first lands late", async () => {
+    const { bookmarks, keysOf, loseAnswers, landLate } = world();
+    loseAnswers(true);
+    expect(await bookmarks.save(ME, card("a"), KEY)).toEqual({ ok: false, failure: "pds_unreachable" });
+    loseAnswers(false);
+    expect((await bookmarks.save(ME, card("a"), KEY)).ok).toBe(true);
+    landLate();
+    expect(keysOf()).toEqual([KEY]);
+  });
+
+  test("without a key of its own, such a save leaves two records, still shown as one", async () => {
+    const { bookmarks, keysOf, loseAnswers, landLate } = world();
+    loseAnswers(true);
+    await bookmarks.save(ME, card("a"));
+    loseAnswers(false);
+    await bookmarks.save(ME, card("a"));
+    landLate();
+    expect(keysOf()).toHaveLength(2);
+    expect(await bookmarks.list(ME, 30)).toMatchObject({ ok: true, value: { bookmarks: [{ target: card("a") }] } });
+  });
+
+  test("never writes over the bookmark of another target", async () => {
+    const { bookmarks, keysOf } = world();
+    await bookmarks.save(ME, card("a"), KEY);
+    const second = await bookmarks.save(ME, card("b"), KEY);
+    expect(second).toMatchObject({ ok: true, value: { target: card("b") } });
+    expect(keysOf()).toHaveLength(2);
+    expect(await bookmarks.matching(ME, () => true)).toMatchObject({
+      ok: true,
+      value: [{ target: card("b") }, { target: card("a") }],
+    });
+  });
+
+  test("refuses a key that is not a TID", async () => {
+    const { bookmarks, keysOf } = world();
+    for (const key of ["", "self", "../x", "abcdefghijklmnopqrstuvwxyz234567", KEY.toUpperCase()])
+      expect(await bookmarks.save(ME, card("a"), key)).toEqual({ ok: false, failure: "invalid" });
+    expect(keysOf()).toEqual([]);
+  });
+
+  test("past the most records a member keeps, refuses a new target and still answers a saved one", async () => {
+    const { bookmarks, held } = world();
+    for (let n = 0; n < RECORD_LIMIT; n++) held(tid(n), card(`c${n}`).uri, day(1));
+    expect(await bookmarks.save(ME, card("new"))).toEqual({ ok: false, failure: "bookmarks_full" });
+    expect(await bookmarks.save(ME, card("c7"))).toMatchObject({ ok: true, value: { key: tid(7) } });
+  });
+
+  test("fails, and claims nothing, when the member's records cannot be read", async () => {
+    const { bookmarks, goDown } = world();
+    goDown();
+    const away = { ok: false, failure: "pds_unreachable" } as const;
+    expect(await bookmarks.save(ME, card("a"))).toEqual(away);
+    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual(away);
+    expect(await bookmarks.list(ME, 30)).toEqual(away);
+    expect(await bookmarks.matching(ME, () => true)).toEqual(away);
+  });
+});
+
+describe("unsave", () => {
+  test("removes every record of the target, and no other target's or member's", async () => {
+    const { bookmarks, held, keysOf } = world();
+    held(tid(1), card("a").uri, day(1));
+    held(tid(2), card("a").uri, day(2));
+    held(tid(3), card("b").uri, day(3));
+    held(tid(4), card("a").uri, day(4), YOU);
+    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: true, value: undefined });
+    expect(keysOf()).toEqual([tid(3)]);
+    expect(keysOf(YOU)).toEqual([tid(4)]);
+    // Again, with nothing left.
+    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: true, value: undefined });
+  });
+
+  test("stopped halfway says so, still shows the target as saved, and finishes when asked again", async () => {
+    const { bookmarks, held, keysOf, removeOnly } = world();
+    held(tid(1), card("a").uri, day(1));
+    held(tid(2), card("a").uri, day(2));
+    removeOnly(1);
+    expect(await bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: false, failure: "pds_unreachable" });
+    expect(await bookmarks.matching(ME, () => true)).toMatchObject({ ok: true, value: [{ target: card("a") }] });
+    removeOnly(9);
+    expect((await bookmarks.unsave(ME, card("a").uri)).ok).toBe(true);
+    expect(keysOf()).toEqual([]);
+  });
+
+  test("leaves a record another app pointed elsewhere meanwhile, and says so", async () => {
+    const w = world();
+    w.held("3lzy2ji4nxx2k", card("a").uri, day(1));
+    w.onRemoval(() => w.held("3lzy2ji4nxx2k", card("b").uri, day(1)));
+    expect(await w.bookmarks.unsave(ME, card("a").uri)).toEqual({ ok: false, failure: "changed" });
+    const left = await w.bookmarks.list(ME, 30);
+    expect(left.ok && left.value.bookmarks.map(({ target: saved }) => saved)).toEqual([card("b")]);
+  });
+});
+
+describe("list", () => {
+  const all = async (bookmarks: ReturnType<typeof world>["bookmarks"], size: number, between = () => {}) => {
+    const pages: string[][] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await bookmarks.list(ME, size, cursor);
+      if (!page.ok) throw new Error(page.failure);
+      pages.push(page.value.bookmarks.map(({ target }) => target.uri.slice(target.uri.lastIndexOf("/") + 1)));
+      ({ cursor } = page.value);
+      between();
+    } while (cursor !== undefined);
+    return pages;
+  };
+
+  test("shows each target once, at its first save, newest first", async () => {
+    const { bookmarks, held } = world();
+    held(tid(1), card("a").uri, day(1));
+    held(tid(2), card("b").uri, day(2));
+    held(tid(3), card("a").uri, day(3));
+    const listed = await bookmarks.list(ME, 30);
+    expect(listed).toEqual({
+      ok: true,
+      value: {
+        bookmarks: [
+          { key: tid(2), target: card("b"), createdAt: day(2) },
+          { key: tid(1), target: card("a"), createdAt: day(1) },
+        ],
+      },
+    });
+  });
+
+  test("orders by the moment, however the time is written", async () => {
+    const { bookmarks, held } = world();
+    held(tid(1), card("later").uri, "2026-01-01T12:00:00+01:00");
+    held(tid(2), card("earlier").uri, "2026-01-01T10:59:59Z");
+    expect(await all(bookmarks, 30)).toEqual([["later", "earlier"]]);
+  });
+
+  test("pages through bookmarks of one moment without losing or repeating one", async () => {
+    const { bookmarks, held } = world();
+    for (let n = 0; n < 7; n++) held(tid(n), card(`c${n}`).uri, day(1));
+    const pages = await all(bookmarks, 3);
+    expect(pages.map((page) => page.length)).toEqual([3, 3, 1]);
+    expect(new Set(pages.flat()).size).toBe(7);
+  });
+
+  test("skips nothing when the bookmark a page ended on is removed before the next", async () => {
+    const { bookmarks, held, records } = world();
+    for (let n = 1; n <= 4; n++) held(tid(n), card(`c${n}`).uri, day(n));
+    const pages = await all(bookmarks, 2, () => records.delete(`${ME} ${COMMUNITY_BOOKMARK} ${tid(3)}`));
+    expect(pages).toEqual([
+      ["c4", "c3"],
+      ["c2", "c1"],
     ]);
   });
 
-  test("saving what the member already keeps answers its key and leaves it the member's", async () => {
+  test("refuses a cursor it did not make", async () => {
     const { bookmarks } = world();
-    const page = subject(subjectUri(B, "page", "self"));
-    await bookmarks.add(A, page);
-    expect(await bookmarks.saveFor(A, "notes", { subject: page.uri }, always)).toEqual({
+    for (const cursor of ["", "30", "%%%", btoa("x y"), btoa("1 ../x")])
+      expect(await bookmarks.list(ME, 30, cursor)).toEqual({ ok: false, failure: "invalid" });
+  });
+
+  test("shows an address unset cannot open as such, so the member can remove it, and skips what is no bookmark", async () => {
+    const { bookmarks, held, records } = world();
+    held(tid(1), "mailto:someone@example.com", day(1));
+    held(tid(2), card("a").uri, "yesterday");
+    records.set(`${ME} ${COMMUNITY_BOOKMARK} ${tid(3)}`, { subject: 7 });
+    expect(await bookmarks.list(ME, 30)).toMatchObject({
       ok: true,
-      value: { key: await bookmarkKey(page.uri) },
+      value: { bookmarks: [{ key: tid(1), target: { kind: "other", uri: "mailto:someone@example.com" } }] },
     });
-    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: true, value: [] });
-    expect(await bookmarks.removeFor(A, "notes", await bookmarkKey(page.uri), always)).toEqual({
-      ok: false,
-      failure: "not_found",
-    });
-    expect((await bookmarks.find(A, page)).ok && (await bookmarks.find(A, page))).toMatchObject({
-      value: { subject: page },
-    });
-  });
-
-  test("a plugin's save waits for the member's, and never takes over the bookmark they made", async () => {
-    const { records, bookmarks, slowWrites } = world();
-    slowWrites(20);
-    const page = subject(subjectUri(B, "page", "self"));
-    const saving = bookmarks.add(A, page);
-    await Bun.sleep(1);
-    const [mine, theirs] = await Promise.all([saving, bookmarks.saveFor(A, "notes", { subject: page.uri }, always)]);
-    expect(mine.ok && theirs.ok).toBe(true);
-    expect(records.get(`${A} sh.unset.bookmark ${await bookmarkKey(page.uri)}`)).not.toHaveProperty("via");
-    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: true, value: [] });
-  });
-
-  test("a plugin lists and removes only its own", async () => {
-    const { bookmarks } = world();
-    const mine = await bookmarks.saveFor(A, "notes", { href: "a" }, always);
-    const theirs = await bookmarks.saveFor(A, "other", { subject: POST }, always);
-    const theirKey = theirs.ok ? theirs.value.key : "";
-    const listed = await bookmarks.listFor(A, "notes");
-    expect(listed.ok && listed.value.map((b) => b.key)).toEqual([mine.ok ? mine.value.key : ""]);
-    expect(await bookmarks.removeFor(A, "notes", theirKey, always)).toEqual({ ok: false, failure: "not_found" });
-    expect(await bookmarks.removeFor(A, "other", theirKey, always)).toEqual({ ok: true, value: undefined });
-    expect(await bookmarks.removeFor(A, "other", theirKey, always)).toEqual({ ok: false, failure: "not_found" });
-  });
-
-  test("asks whether the plugin still may once its turn has come, and changes nothing when it may not", async () => {
-    const { bookmarks } = world();
-    const saved = await bookmarks.saveFor(A, "notes", { href: "a" }, always);
-    const key = saved.ok ? saved.value.key : "";
-    let may = true;
-    const asked = async () => may;
-    const removal = bookmarks.clearPlaces(A, "notes").then(() => (may = false));
-    const late = bookmarks.saveFor(A, "notes", { href: "b" }, asked);
-    await removal;
-    expect(await late).toEqual({ ok: false, failure: "denied" });
-    await bookmarks.saveFor(A, "notes", { href: "a" }, always);
-    expect(await bookmarks.removeFor(A, "notes", key, asked)).toEqual({ ok: false, failure: "denied" });
-    expect(await bookmarks.listFor(A, "notes")).toMatchObject({ ok: true, value: [{ key }] });
-  });
-
-  test("refuses a handle address and a bad href", async () => {
-    const { bookmarks } = world();
-    expect(await bookmarks.saveFor(A, "notes", { subject: "at://alice.test/app.bsky.feed.post/3l" }, always)).toEqual({
-      ok: false,
-      failure: "invalid",
-    });
-    expect(await bookmarks.saveFor(A, "notes", { href: "javascript:x()" }, always)).toEqual({
-      ok: false,
-      failure: "invalid",
-    });
-  });
-
-  test(`stops at ${PLUGIN_BOOKMARKS_PER_HOUR} an hour from its own records, and at the limit Core counts`, async () => {
-    const { bookmarks } = world();
-    for (let i = 0; i < PLUGIN_BOOKMARKS_PER_HOUR; i++)
-      expect((await bookmarks.saveFor(A, "notes", { href: `p${i}` }, always)).ok).toBe(true);
-    expect(await bookmarks.saveFor(A, "notes", { href: "over" }, always)).toEqual({
-      ok: false,
-      failure: "rate_limited",
-    });
-    expect((await bookmarks.saveFor(A, "other", { href: "x" }, always)).ok).toBe(true);
-    const counted = world(async () => false);
-    expect(await counted.bookmarks.saveFor(A, "notes", { href: "a" }, always)).toEqual({
-      ok: false,
-      failure: "rate_limited",
-    });
-  });
-
-  test("the shared limit of the member's bookmarks holds", async () => {
-    const { records, bookmarks } = world();
-    for (let i = 0; i < BOOKMARK_LIMIT; i++) records.set(`${A} sh.unset.bookmark k${i}`, {});
-    expect(await bookmarks.saveFor(A, "notes", { href: "a" }, always)).toEqual({
-      ok: false,
-      failure: "bookmarks_full",
-    });
-  });
-
-  test("an unreachable space is said, not taken for an empty one", async () => {
-    const { bookmarks, fail } = world();
-    fail();
-    expect(await bookmarks.saveFor(A, "notes", { href: "a" }, always)).toEqual({
-      ok: false,
-      failure: "pds_unreachable",
-    });
-    expect(await bookmarks.listFor(A, "notes")).toEqual({ ok: false, failure: "pds_unreachable" });
-    expect(await bookmarks.clearPlaces(A, "notes")).toEqual({ ok: false, failure: "pds_unreachable" });
-  });
-
-  test("removing the plugin clears the places in its page and keeps the records it saved", async () => {
-    const { bookmarks } = world();
-    await bookmarks.saveFor(A, "notes", { href: "a" }, always);
-    await bookmarks.saveFor(A, "notes", { subject: POST }, always);
-    await bookmarks.saveFor(A, "other", { href: "b" }, always);
-    expect(await bookmarks.clearPlaces(A, "notes")).toEqual({ ok: true, value: undefined });
-    const left = await bookmarks.list(A);
-    expect(left.ok && left.value.map((b) => b.subject?.uri ?? b.place?.plugin)).toEqual(["other", POST]);
   });
 });
 
-test(`stops at ${BOOKMARK_LIMIT}`, async () => {
-  const { records, bookmarks } = world();
-  for (let i = 0; i < BOOKMARK_LIMIT; i++) records.set(`${A} sh.unset.bookmark k${i}`, {});
-  expect(await bookmarks.add(A, subject(subjectUri(B, "page", "self")))).toEqual({
-    ok: false,
-    failure: "bookmarks_full",
+describe("a plugin's save", () => {
+  test("answers the same whether or not the member had saved the target", async () => {
+    const { bookmarks, held, keysOf } = world();
+    held(KEY, card("mine").uri, day(1));
+    const [again, fresh] = [
+      await bookmarks.addFor(ME, "hello", card("mine"), always),
+      await bookmarks.addFor(ME, "hello", card("new"), always),
+    ];
+    expect(again).toEqual({ ok: true, value: undefined });
+    expect(fresh).toEqual(again);
+    expect(keysOf()).toHaveLength(2);
+  });
+
+  test.each(["mine", "new"])("is refused before it says anything about the member's bookmarks: %s", async (rkey) => {
+    for (const [limited, failure] of [
+      ["over", "rate_limited"],
+      ["unavailable", "unavailable"],
+    ] as const) {
+      const { bookmarks, held, keysOf } = world(limited);
+      held(KEY, card("mine").uri, day(1));
+      expect(await bookmarks.addFor(ME, "hello", card(rkey), always)).toEqual({ ok: false, failure });
+      expect(keysOf()).toEqual([KEY]);
+    }
+    const { bookmarks, held, keysOf } = world();
+    held(KEY, card("mine").uri, day(1));
+    expect(await bookmarks.addFor(ME, "hello", card(rkey), async () => false)).toEqual({
+      ok: false,
+      failure: "denied",
+    });
+    expect(keysOf()).toEqual([KEY]);
+    for (let n = 1; n < RECORD_LIMIT; n++) held(tid(n), card(`c${n}`).uri, day(1));
+    expect(await bookmarks.addFor(ME, "hello", card(rkey), always)).toEqual({ ok: false, failure: "bookmarks_full" });
+  });
+
+  test("leaves the record a member's own save would, naming no plugin", async () => {
+    const { bookmarks, records } = world();
+    await bookmarks.addFor(ME, "hello", card("a"), always);
+    expect([...records.values()].map((record) => Object.keys(record as object).toSorted())).toEqual([
+      ["$type", "createdAt", "subject"],
+    ]);
   });
 });

@@ -50,7 +50,7 @@ const packageOf = (name: string): string => {
       name,
       version: "1.0.0",
       author: "did:web:unset.sh",
-      core: "^2.0.0",
+      core: "^3.0.0",
       title: "Notes",
       description: "Keeps notes.",
       operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],

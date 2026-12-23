@@ -1,5 +1,5 @@
 // Greets the member by their profile's name and counts the greetings in its own storage. It can also send the member a
-// notice and save its page to their bookmarks.
+// notice and save their own page to their bookmarks.
 /** @type {import("@unset-sh/plugin-sdk").Backend} */
 export default async (input, core) => {
   const kind = /** @type {{ action?: unknown } | null} */ (input);
@@ -8,7 +8,10 @@ export default async (input, core) => {
     return sent.ok ? { notice: "sent" } : { notice: null, refused: sent.error };
   }
   if (kind?.action === "bookmark") {
-    const saved = await core.call("sh.unset.plugin.bookmark.add", { href: "greeting" });
+    const mine = await core.call("sh.unset.plugin.profile.read", {});
+    if (!mine.ok) return { bookmark: null, refused: mine.error };
+    const subject = `at://${mine.value.did}/sh.unset.actor.page/self`;
+    const saved = await core.call("sh.unset.plugin.bookmark.add", { subject });
     return saved.ok ? { bookmark: "saved" } : { bookmark: null, refused: saved.error };
   }
   const profile = await core.call("sh.unset.plugin.profile.read", {});

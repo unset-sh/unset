@@ -3,7 +3,7 @@
     "folder": "hello",
     "author": "did:web:unset.sh",
     "name": "hello",
-    "version": "2.3.0",
-    "hash": "3c8e957c198955917e968b67c408696ae61614f7b70285f745f5eceafbacac59"
+    "version": "3.0.0",
+    "hash": "02cc652e557d4bbbec0449ac7d0281f254a60a3f04f3f945bb96057cf6643607"
   }
 ]

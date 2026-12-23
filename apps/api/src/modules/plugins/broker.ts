@@ -224,34 +224,15 @@ export type CoreOperations = {
     run: NoticeRun,
   ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
   /**
-   * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
-   * Throws when the member's space cannot be reached.
+   * As sh.unset.plugin.bookmark.add saves it. `unavailable` when it cannot be counted or the member's space cannot be
+   * reached; whether the member had saved it already is not said, here or in the answer.
    */
   saveBookmark(
     member: Did,
     plugin: string,
-    target: { readonly subject: string } | { readonly href: string },
+    subject: string,
     allowed: StillAllowed,
-  ): Promise<{ readonly key: string } | "invalid" | "full" | "rate_limited" | "denied">;
-  /** The bookmarks the plugin saved, newest first. Throws when the member's space cannot be reached. */
-  listBookmarks(member: Did, plugin: string): Promise<readonly PluginBookmark[]>;
-  /** Removes one the plugin saved; any other key is `not_found`. Throws when the member's space cannot be reached. */
-  removeBookmark(
-    member: Did,
-    plugin: string,
-    key: string,
-    allowed: StillAllowed,
-  ): Promise<"removed" | "not_found" | "denied">;
-  /** Removes every place in the plugin's page the member keeps. Throws when the member's space cannot be reached. */
-  clearBookmarkPlaces(member: Did, plugin: string): Promise<void>;
-};
-
-/** A bookmark a plugin saved, as sh.unset.plugin.bookmark.list shows it: exactly one of `subject` or `href`. */
-export type PluginBookmark = {
-  readonly key: string;
-  readonly createdAt: string;
-  readonly subject?: string;
-  readonly href?: string;
+  ): Promise<"saved" | "invalid" | "full" | "rate_limited" | "denied" | "unavailable">;
 };
 
 /** A plugin's notice, as sh.unset.plugin.notify takes it. */
@@ -515,36 +496,11 @@ export const broker =
         if (body === null) return { ok: false, error: "invalid" };
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
-        const target = body.subject === undefined ? { href: body.href as string } : { subject: body.subject };
-        const saved = await core.saveBookmark(member, manifest.name, target, allowed).catch(() => null);
-        if (saved === null) return { ok: false, error: "unavailable" };
-        if (saved === "invalid") return { ok: false, error: "invalid" };
+        const saved = await core
+          .saveBookmark(member, manifest.name, body.subject, allowed)
+          .catch(() => "unavailable" as const);
         if (saved === "full") return { ok: false, error: "too_large" };
-        if (saved === "rate_limited" || saved === "denied") return { ok: false, error: saved };
-        return { ok: true, value: { key: saved.key } };
-      }
-      case "sh.unset.plugin.bookmark.list": {
-        const params = parseInput(operation, input);
-        if (params === null) return { ok: false, error: "invalid" };
-        const decision = await granted;
-        if (decision !== "allow") return refusal(decision);
-        const all = await core.listBookmarks(member, manifest.name).catch(() => null);
-        if (all === null) return { ok: false, error: "unavailable" };
-        const from = Number(params.cursor ?? "0");
-        const to = from + (params.limit ?? 50);
-        return await handOver({
-          bookmarks: all.slice(from, to),
-          ...(to < all.length ? { cursor: String(to) } : {}),
-        });
-      }
-      case "sh.unset.plugin.bookmark.remove": {
-        const body = parseInput(operation, input);
-        if (body === null) return { ok: false, error: "invalid" };
-        const decision = await granted;
-        if (decision !== "allow") return refusal(decision);
-        const removed = await core.removeBookmark(member, manifest.name, body.key, allowed).catch(() => null);
-        if (removed === null) return { ok: false, error: "unavailable" };
-        return removed === "removed" ? { ok: true, value: {} } : { ok: false, error: removed };
+        return saved === "saved" ? { ok: true, value: {} } : { ok: false, error: saved };
       }
     }
   };
@@ -739,16 +695,14 @@ export function createPlugins(ports: PluginPorts) {
     }
   };
   /**
-   * Deletes a plugin's stored values and the places in its page the member bookmarked, while its installation is still
-   * the one switched off as `off` (null: there is none). False when one could not be deleted.
+   * Deletes a plugin's stored values while its installation is still the one switched off as `off` (null: there is
+   * none). False when they could not be deleted. Bookmarks it saved stay the member's.
    */
   const clearKept = async (did: Did, name: string, off: string | null): Promise<boolean> => {
     try {
       const still = async () => ((await ports.store.get(did, name))?.version ?? null) === off;
       await data.clear(did, name, still);
-      if (!(await still())) return false;
-      await ports.core.clearBookmarkPlaces(did, name);
-      return true;
+      return await still();
     } catch {
       return false;
     }
@@ -851,11 +805,6 @@ export function createPlugins(ports: PluginPorts) {
         await ports.store.remove(did, name, off.version);
         return "removed";
       });
-    },
-
-    /** Each plugin Core offers, by name, with its title. */
-    async titles(): Promise<ReadonlyMap<string, string>> {
-      return new Map((await ports.catalog.list()).map((e) => [e.manifest.name, e.manifest.title]));
     },
 
     /** The plugin's UI page and its hash, for a member who has it enabled; null otherwise. */
