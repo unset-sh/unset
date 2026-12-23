@@ -746,7 +746,9 @@ test("while the page is missing the card says where to choose who sees it, and i
   await addSkills("Clay");
   pageGone = true;
   await pressSave();
-  await screen.findAllByText(/open Settings › Privacy in another tab, choose who can see your page/);
+  await screen.findAllByText(
+    /^Your page isn't there: open Settings › Privacy in another tab, choose who can see your page/,
+  );
   expect(screen.queryByText(/changed somewhere else/)).toBeNull();
   pageGone = false;
   await pressSave();

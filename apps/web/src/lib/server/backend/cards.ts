@@ -82,7 +82,8 @@ export function createCards(client: BackendClient) {
     /**
      * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
      * of a kind web does not know as `unknown`. `versions`: the public copy of each card whose private one in `cards` differs from it.
-     * `noPage`: the member has no page yet, which their first save says (`saveDocuments`). `pageGone`: it is missing though they had one.
+     * `noPage`: the member has no page yet, which their first save says (`saveDocuments`). `pageGone`: it is missing though they had
+     * one or chose who sees it.
      */
     ownCards: (token: string, deadline: AbortSignal) =>
       call(async () => {

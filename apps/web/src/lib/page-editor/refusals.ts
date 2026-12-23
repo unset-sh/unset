@@ -18,9 +18,9 @@ export type Problem = {
 const CONFLICT_WORDS =
   "This card changed somewhere else since you opened it. Copy your words, reload the page, then add them to the new version.";
 const CONFLICT = "This card changed somewhere else since you opened it. Reload the page, then make your change again.";
-/** For every conflict while the page itself is missing: reloading does not help then. */
+/** For every conflict while the page itself is missing, deleted or never made: reloading does not help then. */
 const PAGE_GONE =
-  "Your page was deleted somewhere else: open Settings › Privacy in another tab, choose who can see your page, then save here again.";
+  "Your page isn't there: open Settings › Privacy in another tab, choose who can see your page, then save here again.";
 
 const REASONS: Readonly<Record<string, string>> = {
   document_empty: "An empty card isn't saved. Write something in it, or delete it.",

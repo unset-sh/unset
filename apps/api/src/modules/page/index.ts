@@ -182,7 +182,7 @@ export function plugin({
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
             "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
-            "says so with `firstPage`. `pageGone`: the page is missing though the caller had one, and nothing can be " +
+            "says so with `firstPage`. `pageGone`: the page is missing though the caller had one or chose who sees it, and nothing can be " +
             "saved to it until they choose who sees it. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
