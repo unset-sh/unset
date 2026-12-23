@@ -923,6 +923,8 @@ type Keeping = {
   readonly asked: string;
   /** Resolves once it is on record that something stays; until then nothing that names the inbox is deleted. */
   readonly leaving: () => Promise<void>;
+  /** Resolves once it is on record that deleting has begun; nothing is asked to be deleted before. */
+  readonly starting: () => Promise<void>;
   readonly left: Set<string>;
 };
 
@@ -975,6 +977,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
     );
     for (let at = 0; at < still.length; at += INBOXES_AT_ONCE) {
       const group = still.slice(at, at + INBOXES_AT_ONCE);
+      await keeping.starting();
       await Promise.all(
         group.map(async (other) => {
           if (await clearInbox(client, other as Did, keeping.asked, notices)) return;
@@ -999,6 +1002,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>, keepi
       }
       await emptied(pages, async (page) => {
         await clear(named(page));
+        await keeping.starting();
         await deleteFromSpace(client, own, collection, page);
       });
     }
@@ -1044,6 +1048,8 @@ function onlyRefused(there: readonly string[], refused: ReadonlySet<string>): vo
  * we did when we still asked for it. That one is left, the rest goes, and the answer counts the places that kept one:
  * a collection in one space or in the public repo, or another person's inbox. A later try cannot find such an inbox once
  * the records that name it are gone, so `leaving` puts on record that something stays before the first of them goes.
+ * `starting` is asked once, before the first delete: when it throws nothing goes, and a run that never gets so far, as
+ * when the server does not answer, has not begun.
  *
  * Once `stop` aborts, as when the sign-in turn is lost, or the time is up, no further call is sent, whichever step it
  * had reached (pds-call.ts `stop`); one already sent may still be carried out.
@@ -1060,13 +1066,20 @@ export function createMemberRecordsCleanup(
     did: Did,
     stop?: AbortSignal,
     leaving: () => Promise<void> = () => Promise.resolve(),
+    starting: () => Promise<void> = () => Promise.resolve(),
   ): ReturnType<MemberRecordsPort> => {
     for (const [member, { at }] of earlier) if (at < Date.now() - EARLIER_MS) earlier.delete(member);
     const { cleared } = earlier.get(did) ?? { cleared: new Set<string>() };
     earlier.set(did, { at: Date.now(), cleared });
     const inboxes = new Set<string>();
     let recorded: Promise<void> | undefined;
-    const keeping: Keeping = { asked, left: inboxes, leaving: () => (recorded ??= leaving()) };
+    let begun: Promise<void> | undefined;
+    const keeping: Keeping = {
+      asked,
+      left: inboxes,
+      leaving: () => (recorded ??= leaving()),
+      starting: () => (begun ??= starting()),
+    };
     const ctx = context(timeoutMs);
     const deadline = stop === undefined ? ctx.deadline : AbortSignal.any([ctx.deadline, stop]);
     const result = await pdsCall(
@@ -1101,6 +1114,7 @@ export function createMemberRecordsCleanup(
             emptied(
               () => publicRecords(forKeys(client, did), collection),
               async (page) => {
+                await keeping.starting();
                 for (const rkeys of chunks(keysOf(page))) {
                   const writes = rkeys.map((rkey) => ({
                     $type: "com.atproto.repo.applyWrites#delete" as const,
@@ -1121,7 +1135,10 @@ export function createMemberRecordsCleanup(
               await orLeave(collection, type, refused, () =>
                 emptied(
                   () => spacePages(forKeys(client, did), space, collection),
-                  (page) => deleteFromSpace(client, space, collection, page),
+                  async (page) => {
+                    await keeping.starting();
+                    await deleteFromSpace(client, space, collection, page);
+                  },
                 ),
               );
             };

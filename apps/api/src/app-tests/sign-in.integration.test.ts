@@ -144,6 +144,8 @@ const facts = {
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+/** How a clean-up ends that stops before it asks for anything to go, as when their PDS cannot be reached. */
+let stopsFirst: "session_ended" | "refused" | "failed" | undefined;
 /** How their PDS clears them. */
 let clearing = async (
   _leaving?: () => Promise<void>,
@@ -362,7 +364,13 @@ beforeAll(async () => {
           ),
         leaving: (did) => erasedMembers.leaving(did),
       }),
-      clearRecords: async (did, _stop, leaving) => {
+      clearRecords: async (did, _stop, leaving, starting) => {
+        if (stopsFirst !== undefined) return stopsFirst;
+        try {
+          await starting?.();
+        } catch {
+          return "failed";
+        }
         recordsCleared.push(did);
         return clearing(leaving);
       },
@@ -1546,6 +1554,7 @@ describe("deleting the account", () => {
     const loseLock = (userId: string) => admin(endHolders(LockNamespace.deletionRequest, userId));
     afterEach(async () => {
       requestLocks = own;
+      stopsFirst = undefined;
       clearing = async () => "ok";
       forgotten.length = 0;
       ended.length = 0;
@@ -1598,8 +1607,30 @@ describe("deleting the account", () => {
       ).toBe("0");
     });
 
+    test.each([
+      ["failed", 503, "records_failed"],
+      ["refused", 403, "records_refused"],
+      ["session_ended", 401, "session_ended"],
+    ] as const)(
+      "has not begun when the clean-up %s before the first delete: it can be cancelled, and lapses",
+      async (stop, status, code) => {
+        const { token, userId, cancel } = await mayDelete();
+        stopsFirst = stop;
+        expect(await remove(token, "?records=delete")).toEqual([status, code]);
+        const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+        expect(await asked.json()).toMatchObject({ request: { begun: false } });
+        expect(
+          await admin(`SELECT "expiresAt" < now() + interval '30 days' FROM auth.verification
+          WHERE identifier = 'account-delete-request:${userId}'`),
+        ).toBe("t");
+        expect(await cancel()).toEqual([204]);
+        expect(await remove(token, "?records=delete")).toEqual([403, "passkey_required"]);
+        expect(await userIdOf(DID_C)).toBe(userId);
+      },
+    );
+
     test.each(["?records=delete", ""])(
-      "one whose process stopped before anything was deleted stays begun, until a later sign-in finishes it with '%s'",
+      "one whose process stopped as the first delete was on its way stays begun, until a later sign-in finishes it with '%s'",
       async (query) => {
         const { token, userId, cancel } = await mayDelete();
         clearing = async () => {

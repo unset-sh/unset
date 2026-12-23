@@ -760,8 +760,10 @@ signed in within ten minutes once `DELETE_WAIT_S` (72 hours) has passed and for 
 and stays until the erasure begins, so a deletion that never began can be tried again. The start uses it up in the
 transaction that records the erasure (`app.take_deletion_request`), so a cancelled request begins nothing, even when the
 lease below was lost, and a cancel after the start answers `deletion_begun`. With `records=delete` the first step that
-cannot be undone comes before the erasure, on the member's own server. So the request is marked as begun before it
-(`DeletionClaim.commit`), by one statement that a cancel's delete either precedes or finds done. From then on a cancel
+cannot be undone comes before the erasure, on the member's own server. So the request is marked as begun right before
+the first delete is asked for there (`DeletionClaim.commit`), by one statement that a cancel's delete either precedes or
+finds done. A server that could not be reached, or had nothing to delete, leaves the request as it was: it can be
+cancelled and lapses. From the mark on a cancel
 answers `deletion_begun` and the request does not lapse; when the records do not all go, the account is still there and
 the next `DELETE /me/account` goes on from where it stopped. When the process stops after that mark and before the
 erasure is recorded, nobody can tell what the member's server has deleted, so nothing finishes the deletion or takes it

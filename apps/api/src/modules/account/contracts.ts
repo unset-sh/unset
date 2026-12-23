@@ -32,12 +32,14 @@ export type DeleteOutcome =
  * `refused`: their PDS does not let this sign-in delete something that a new one may. `left`: everything went but what no
  * sign-in of ours may delete, in so many places; that says nothing of what it is.
  * It starts no further call once `stop` aborts. `leaving` is called, and waited for, before it deletes what says where such
- * a record is: a try after this one could not find it, and would answer `ok`.
+ * a record is: a try after this one could not find it, and would answer `ok`. `starting` is called, and waited for, before
+ * it asks for the first delete; when it throws, nothing is deleted.
  */
 export type MemberRecordsPort = (
   did: Did,
   stop?: AbortSignal,
   leaving?: () => Promise<void>,
+  starting?: () => Promise<void>,
 ) => Promise<"ok" | { readonly left: number } | "session_ended" | "refused" | "failed">;
 
 /**
@@ -60,8 +62,8 @@ export type AccountsPort = {
    * Deletes the account the session belongs to, and everything unset.sh keeps about its member. It checks no
    * confirmation itself: its one caller, the account route, passes `PasskeysPort.gate` first. `clearRecords` runs before
    * anything on unset.sh is deleted, for the session's member and while nobody can sign in to the account. With `claim`
-   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`. Before
-   * `clearRecords` the request is committed, so no cancel is answered once a record may be gone.
+   * the deletion begins only while that request is still kept, and uses it up as it begins; else it is `failed`. The
+   * request is committed before `clearRecords` deletes anything, so no cancel is answered once a record may be gone.
    */
   delete(headers: Headers, clearRecords?: MemberRecordsPort, claim?: DeletionClaim): Promise<DeleteOutcome>;
 };
