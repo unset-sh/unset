@@ -119,9 +119,10 @@ function pds() {
         }),
       { idempotent: false },
     );
-  const unfenced = { batches: 0 };
+  const unfenced = { batches: 0, allowed: true };
   const repo = createSpaceCardRepo(pdsCall, undefined, () => {
     unfenced.batches += 1;
+    return unfenced.allowed;
   });
   return { state, repo, older, unfenced };
 }

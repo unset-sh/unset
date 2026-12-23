@@ -222,7 +222,8 @@ test("the pools of the API's copies fit the 84 connections the backend role may 
         new RegExp(`^${key}=(\\d+)$`, "m").exec(shared)?.[1],
     );
   const pools = (name: string) => setting(name, "PG_POOL_MAX") + setting(name, "LOCK_POOL_MAX");
-  // Beside those, the lock pools of a fixed size, as in staging-connection-budget.test.ts.
-  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + 4 + 9 * 2);
+  // Beside those, the lock pools of a fixed size (apps/api libs/postgres/create.ts), as in staging-connection-budget.test.ts.
+  const FIXED_LOCK_POOLS = 26;
+  const api = (named(workloads, "api").replicas ?? 1) * (pools("api") + FIXED_LOCK_POOLS);
   expect(api).toBeLessThanOrEqual(84);
 });

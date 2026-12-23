@@ -1,9 +1,9 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
-import { OAuthCallbackError } from "@atproto/oauth-client";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type Grant } from "../libs/atproto/oauth/grant.ts";
+import { unknownState } from "../libs/atproto/oauth/test-oauth-server.ts";
 import { keyOfSet, type NewGrant, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../libs/auth/atproto-plugin.ts";
@@ -24,7 +24,9 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
-import { createRequestLock, LockError } from "../libs/postgres/lock.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -95,6 +97,8 @@ let factsDown = false;
 let returnDown = false;
 /** Holds an erasure at its last step. */
 let beforeForgetting: () => Promise<void> = async () => undefined;
+/** Awaited between a deletion's last look at its lock and the end of the user. */
+let beforeUserGoes: () => Promise<void> = async () => undefined;
 /** What ending the grants on a member's communities does, midway through an erasure. */
 let endingGroups: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
@@ -150,7 +154,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
     pending: async () => JSON.stringify({ v: 1, nonce: NONCE, did: null }),
     exchange: async (query) => {
       const did = query.get("sub");
-      if (did === null) throw new OAuthCallbackError(query, "Unknown authorization session");
+      if (did === null) throw unknownState(query);
       left = query.get("spaces") ?? "";
       return newGrantOf(did);
     },
@@ -186,10 +190,13 @@ beforeAll(async () => {
   authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
+  const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
+  const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
   const signInLock = createSignInLock({
     store: { ...store, keyOf: keyOfSet },
-    lock: (...asked) => (lockDown ? Promise.reject(new LockError("lock.timeout")) : requestLock(...asked)),
+    lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
+    turn: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : turn(...asked)),
   });
   signInLockOf = () => signInLock;
   const grant = standInGrant(signInLock);
@@ -214,6 +221,7 @@ beforeAll(async () => {
         ).erase,
         rows: createMemberRows(backend),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: () => endingGroups(),
         facts,
@@ -245,7 +253,10 @@ beforeAll(async () => {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the last step,
     // on the member's permissions (libs/postgres/authorizer.integration.test.ts), stand in.
-    erase: (userId) => eraseUser(userId, signInLock.lost()),
+    erase: async (userId) => {
+      await eraseUser(userId, signInLock.lost());
+      await beforeUserGoes();
+    },
     returned: async (did, signedUp) => {
       if (returnDown) throw new Error("postgres down");
       await erasedMembers.returned(did, signedUp);
@@ -352,6 +363,7 @@ beforeEach(async () => {
   factsDown = false;
   returnDown = false;
   beforeForgetting = async () => undefined;
+  beforeUserGoes = async () => undefined;
   endingGroups = async () => undefined;
   doorDown = false;
   chatDown = false;
@@ -1751,17 +1763,13 @@ describe("deleting the account", () => {
     });
   });
 
-  /** Ends the locks held now; only an account's is held by an open transaction here. */
-  const cutLocks = async () => {
-    await admin(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-      WHERE usename = 'backend' AND state = 'idle in transaction' AND datname = current_database()`);
-    await Bun.sleep(100);
-  };
+  /** Takes the locks held now from their process, as when its connections went. */
+  const cutLocks = () => admin(endHolders(LockNamespace.signIn)).then(() => admin(END_LEASES));
 
-  test("a deletion whose lock went with its connection stops there, and the retry finishes it", async () => {
+  test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
-    endingGroups = cutLocks;
+    endingGroups = async () => void (await cutLocks());
     expect(await remove(token)).toEqual([503, "failed"]);
     expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "1"]);
     endingGroups = async () => undefined;
@@ -1782,7 +1790,8 @@ describe("deleting the account", () => {
     expect(await retryErasures()).toBe(1);
     expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
     expect(await oauthSessionExists(backend, DID_C)).toBe(false);
-  });
+    // The sign-in waits until the deletion notices its loss, up to a third of the lock's 15 seconds.
+  }, 20_000);
 
   test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
     const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
@@ -1809,6 +1818,45 @@ describe("deleting the account", () => {
     expect(await userIdOf(DID_C)).not.toBe(old);
     await signOutEverywhere(DID_C);
   });
+
+  test("a member who signs in again while a deletion sleeps before its last step keeps what they then get", async () => {
+    const token = await signIn(DID_C);
+    const old = await userIdOf(DID_C);
+    let again: Promise<string> | undefined;
+    beforeUserGoes = async () => {
+      // As after a sleep: every lease is over, and only what a sleeping process keeps still holds.
+      await admin(END_LEASES);
+      again = signIn(DID_C);
+      // Longer than a process takes to notice that its lease is gone.
+      await Promise.race([again, Bun.sleep(6_000)]);
+    };
+    expect(await remove(token)).toEqual([204]);
+    const back = String(await again);
+    expect(await whoami(back)).toBe(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(old);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(true);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    await signOutEverywhere(DID_C);
+  }, 20_000);
+
+  test.each(["done", "returned", "failed"] as const)(
+    "a try that ends as %s changes nothing about an erasure asked for since it began",
+    async (outcome) => {
+      const row = () => admin("SELECT since, next_at, attempts, kind FROM app.erasure_pending");
+      await admin(
+        `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      );
+      let asked = "";
+      const ended = await erasedMembers.retry(DID_C, new Date(), async ({ id }) => {
+        expect(await erasedMembers.begin(DID_C)).not.toBe(id);
+        asked = await row();
+        return outcome;
+      });
+      expect(ended).toBe("skipped");
+      expect([await row(), await erasedRow()]).toEqual([asked, "0"]);
+      await admin(`DELETE FROM app.erasure_pending WHERE did = '${DID_C}'`);
+    },
+  );
 
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
     await signIn(DID_C);

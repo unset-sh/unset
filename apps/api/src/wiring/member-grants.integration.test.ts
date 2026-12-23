@@ -8,8 +8,10 @@ import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { PdsOperation } from "../libs/atproto/pds/repo-record.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { grantOver, memberGrants, sealer, signInOver, silent } from "./test-member-grants.ts";
 
 const PAST = "2026-01-01T00:00:00.000Z";
@@ -78,7 +80,8 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
     delete broken[part];
     return error === undefined ? send() : Promise.reject(error);
   };
-  return Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
+  const tagged = (strings: TemplateStringsArray, ...values: unknown[]) => unlessBroken(() => pool(strings, ...values));
+  return Object.assign(tagged, {
     unsafe: (text: string, params: unknown[]) => {
       if (broken.writes === undefined || !/^\s*(insert|update)/i.test(text))
         return unlessBroken(() => pool.unsafe(text, params));
@@ -91,15 +94,17 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
 }
 
 async function replica(pause?: ReturnType<typeof pauseAt>, broken: Broken = {}) {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool);
+  open.push(pool, lockPool, signInLockPool);
   const grants = await memberGrants(
     {
       pool: breakable(pause === undefined ? pool : pause.wrap(pool), broken, "store"),
       lockPool: breakable(lockPool, broken, "lock"),
+      signInLockPool,
     },
     server,
   );
@@ -511,8 +516,7 @@ describe("a renewed token set that cannot be stored at once", () => {
     const renewed = Promise.withResolvers<void>();
     server.refreshed = async () => {
       broken.writes = "before";
-      await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+      await loseLocks();
       renewed.resolve();
     };
     const waiting = a.callPds();
@@ -552,10 +556,8 @@ test("a stored key the library cannot load is an outage, not the end of the memb
   expect((await a.callPds()).kind).toBe("ok");
 });
 
-/** Every replica loses the connections its sign-in locks are held on, as when a proxy or Postgres drops them. */
-const loseLocks = () =>
-  sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted
-    AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`);
+/** Every replica loses its sign-in locks, as when its connections went. */
+const loseLocks = () => sql(endHolders(LockNamespace.signIn)).then(() => sql(END_LEASES));
 
 /** Waits until `ready`, for at most a few seconds. */
 async function until(ready: () => boolean) {
@@ -565,7 +567,7 @@ async function until(ready: () => boolean) {
 
 const grantOf = (on: Replica) => grantOver(on);
 
-// The lock of a sign-in or a sign-out goes with its connection, and the work goes on. What it still writes or deletes
+// The lock of a sign-in or a sign-out can go while the work goes on. What it still writes or deletes
 // must then leave alone what the other replica stored since. Each case runs with either replica as the one that fails.
 for (const failing of ["first", "second"] as const) {
   describe(`when the ${failing} replica loses the account's lock`, () => {
@@ -886,4 +888,75 @@ describe("a process told to stop", () => {
     expect((await b.callPds()).kind).toBe("ok");
     expect((await b.sessionStore.get(did))?.tokenSet.access_token).toBe("at-1-1");
   });
+});
+
+describe("a write under a lease on the member's page", () => {
+  const record = { $type: "sh.unset.card", text: "Hello" };
+  const write = (on: Replica, stillHeld: () => Promise<boolean>) =>
+    on.pdsCall(
+      null,
+      did,
+      (xrpc) => xrpc.com.atproto.repo.putRecord({ repo: did, collection: record.$type, rkey: "a", record }),
+      {
+        idempotent: true,
+        lease: { stillHeld },
+      },
+    );
+  let renewed: number;
+  let arrived: number;
+  /** A member just signed in, from whom on every renewal and request is counted. */
+  async function signedIn() {
+    const one = await replica();
+    await one.signIn("first");
+    [renewed, arrived] = [0, 0];
+    server.refreshed = async () => void (renewed += 1);
+    server.called = async () => void (arrived += 1);
+    return one;
+  }
+
+  test("is not sent when the lease goes while its token is renewed, and the renewal is kept", async () => {
+    const one = await signedIn();
+    await expire(one);
+    const asked: number[] = [];
+    const stillHeld = async () => {
+      asked.push(renewed);
+      return renewed === 0;
+    };
+    expect(await write(one, stillHeld)).toEqual({
+      kind: "transient",
+      code: "pds_unavailable",
+      wroteNothing: "not_sent",
+    });
+    // Asked once, with the token renewed.
+    expect([asked, renewed, arrived]).toEqual([[1], 1, 0]);
+    expect((await one.callPds()).kind).toBe("ok");
+    expect(renewed).toBe(1);
+  });
+
+  test("asks again before the request goes out with a renewed token", async () => {
+    const one = await signedIn();
+    server.refused.add("1");
+    let asked = 0;
+    expect((await write(one, async () => ++asked === 1)).kind).toBe("transient");
+    expect([asked, arrived]).toEqual([2, 1]);
+  });
+});
+
+test("a renewal that lost the account's lock while it read the credentials spends no refresh token", async () => {
+  const one = await replica();
+  await one.signIn("first");
+  await expire(one);
+  let renewed = 0;
+  server.refreshed = async () => void (renewed += 1);
+  const pause = pauseAt(1, /^\s*select.*"oauth_session"/is);
+  const slow = await replica(pause);
+  const call = slow.callPds();
+  await pause.reached;
+  expect(await sql("SELECT count(*) FROM app.work_lease WHERE expires_at > now()")).toBe("1");
+  await sql(END_LEASES);
+  pause.resume();
+  expect(await call).toMatchObject({ kind: "transient" });
+  expect(renewed).toBe(0);
+  expect((await one.callPds()).kind).toBe("ok");
+  expect([renewed, await browsers()]).toEqual([1, ["first"]]);
 });

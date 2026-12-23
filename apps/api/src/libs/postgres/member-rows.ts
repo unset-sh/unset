@@ -5,7 +5,7 @@
 // index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
-import type { ErasedMember, MemberRows } from "../../modules/account/erasure.ts";
+import type { MemberRows } from "../../modules/account/erasure.ts";
 import { holdAccounts } from "./access-ended.ts";
 import type { Pool } from "./pool.ts";
 
@@ -23,8 +23,13 @@ const GRAPH_REASONS = [
 
 export function createMemberRows(pool: Pool): MemberRows {
   return {
-    async forget(member: ErasedMember) {
+    async forget(member) {
       await pool.begin(async (tx) => {
+        // A sign-in takes the erasure off the record (erased-members.ts `returned`), and waits here for one under way.
+        const onRecord = await tx<unknown[]>`
+          SELECT 1 FROM app.erasure_pending
+           WHERE did = ${member.did} AND since = ${member.erasure}::timestamptz FOR SHARE`;
+        if (onRecord.length === 0) throw new Error("erasure: not on record");
         // A notice being written for or about them, and what is being recorded between them and someone else, lands first
         // and goes with the rest (notification-store.ts, access-ended.ts).
         await holdAccounts(tx, [member.did]);

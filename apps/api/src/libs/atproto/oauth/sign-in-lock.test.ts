@@ -8,7 +8,7 @@ const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
 
 /** A store that records every call, and a lock that queues callers and records when it is held. */
-function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
+function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
   const log: string[] = [];
   const store = {
@@ -49,7 +49,7 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
     const run = queue.then(async () => {
       log.push(name === NAME ? "lock" : `lock ${name}`);
       try {
-        return await fn();
+        return await fn(async () => true);
       } finally {
         log.push("unlock");
       }
@@ -60,8 +60,11 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
     );
     return run;
   };
-  const exclusiveLock = options.exclusiveLock;
-  return { rows, log, ...createSignInLock({ store, lock, ...(exclusiveLock === undefined ? {} : { exclusiveLock }) }) };
+  return {
+    rows,
+    log,
+    ...createSignInLock({ store, lock, ...(options.turn === undefined ? {} : { turn: options.turn }) }),
+  };
 }
 
 describe("signInLock", () => {
@@ -154,30 +157,48 @@ describe("signInLock", () => {
     expect(log).toEqual(["lock", "del", "gone", "unlock"]);
   });
 
-  test("an_exclusive_scope_holds_the_exclusive_lock", async () => {
+  test("a_sign_in_and_an_exclusive_scope_hold_the_turn_and_a_renewal_does_not", async () => {
     const used: string[] = [];
-    const exclusiveLock: NamedLock = async (name, fn) => {
+    const turn: NamedLock = async (name, fn) => {
       used.push(name);
-      return await fn();
+      return await fn(async () => true);
     };
-    const { tokenSets, requestLock, exclusive } = world({ exclusiveLock });
+    const { log, tokenSets, requestLock, during, replace, exclusive } = world({ turn });
     await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
     expect(used).toEqual([NAME]);
+    await during(() => replace(DID, "new"));
+    expect(used).toEqual([NAME, NAME]);
+    expect(log).not.toContain("lock");
+    await requestLock(NAME, () => tokenSets.get(DID));
+    expect(used).toHaveLength(2);
+    expect(log).toContain("lock");
   });
 
   test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
-    const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
-      const result = fn();
-      onLost?.();
-      return await result;
+    let lose = () => {};
+    const turn: NamedLock = async (_name, fn, onLost) => {
+      lose = () => onLost?.();
+      return await fn(async () => true);
     };
-    const { exclusive } = world({ exclusiveLock });
+    const { exclusive } = world({ turn });
     let seen = false;
     await exclusive(DID, async (lost) => {
-      await Promise.resolve();
+      lose();
       seen = lost.aborted;
     });
     expect(seen).toBe(true);
+  });
+
+  test("an_exclusive_scope_ends_only_what_was_stored_when_it_began", async () => {
+    const { rows, tokenSets, requestLock, exclusive } = world();
+    rows.set(DID, "old");
+    await exclusive(DID, async () => {
+      // Stored by another process, whose turn this one's sleep made room for.
+      rows.set(DID, "new");
+      await expect(requestLock(NAME, () => tokenSets.get(DID))).rejects.toThrow("another token set");
+      await tokenSets.del(DID);
+    });
+    expect(rows.get(DID)).toBe("new");
   });
 
   test("a_revoke_that_outlives_its_ending_is_not_handed_a_newer_token_set", async () => {

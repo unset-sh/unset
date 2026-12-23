@@ -163,13 +163,13 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
    * The request that finds out was not sent, so it goes out once on a session restored from the new set, and so do those
    * after it. `mayWrite` is asked again for each.
    */
-  function xrpcFromSession(did: Did, session: S, mayWrite: () => Promise<void>, stop?: AbortSignal): Agent {
+  function xrpcFromSession(did: Did, session: S, stop?: AbortSignal, mayWrite?: () => Promise<void>): Agent {
     const requestsOn = (own: S): SessionFetch["fetchHandler"] => {
       const send = own.fetchHandler.bind(own);
       return (url, init) =>
         deps.attempt(async () => {
           stop?.throwIfAborted();
-          return askingToWrite(mayWrite, () => send(url, init));
+          return mayWrite === undefined ? send(url, init) : askingToWrite(mayWrite, () => send(url, init));
         }, own);
     };
     let send = requestsOn(session);
@@ -228,10 +228,12 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     const key = `pds:${did}`;
     const { stop, lease } = opts;
     let leaseLost = false;
+    let wrote = false;
     const mayWrite = async () => {
-      if (lease === undefined || (await lease.stillHeld(did).catch(() => false))) return;
-      leaseLost = true;
-      throw new Error("write lease lost");
+      leaseLost = !((await lease?.stillHeld(did).catch(() => false)) ?? true);
+      if (leaseLost) throw new Error("write lease lost");
+      stop?.throwIfAborted();
+      wrote = true;
     };
     // A client that stops or asks is this call's own, never the request's shared one.
     const shared = stop === undefined && lease === undefined;
@@ -239,7 +241,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
     if (xrpc === undefined) {
       const session = await restore(ctx, did);
       if ("kind" in session) return session;
-      xrpc = xrpcFromSession(did, session, mayWrite, stop);
+      xrpc = xrpcFromSession(did, session, stop, lease === undefined ? undefined : mayWrite);
       if (shared) ctx?.memo.set(key, xrpc);
     }
     const timeoutMs = opts.timeoutMs ?? timeoutDefault;
@@ -254,7 +256,8 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
         const client = memberClient(agent.sessionManager, did);
         return { kind: "ok", value: await untilAbort(op(agent, client), signal) };
       } catch (error: unknown) {
-        // Not `notSent`: an earlier write of `op`, such as the space it made first, may have landed.
+        // An earlier write of `op`, such as the space it made first, may have landed.
+        if (leaseLost && !wrote) return notSent;
         if (spent(ctx) || leaseLost) return unavailable;
         const failure = opFailure(error);
         if (failure.kind === "unauthorized") {

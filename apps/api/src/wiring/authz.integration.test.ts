@@ -15,15 +15,13 @@ import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { confirmPage, finishPage } from "../modules/page/finish-narrowings.ts";
-import { createPageLease } from "../shared/documents/page-lease.ts";
 import { PAGE_COLLECTION, readVisibility, type Visibility } from "../shared/documents/visibility.ts";
 import { createProfileVisibility, type PageStore } from "../modules/profile/operations.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges, STUCK_TRIES } from "../libs/postgres/page-changes.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
@@ -32,7 +30,7 @@ import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-data
 import { testDeps } from "../app-tests/test-deps/index.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { levelFacts } from "./authz.ts";
-import { leasedFacts } from "./page-cards.ts";
+import { leasedFacts, wirePageLease } from "./page-cards.ts";
 import { wirePageTry } from "./page-job.ts";
 
 type Levels = ReturnType<typeof createProfileLevels>;
@@ -41,7 +39,7 @@ let postgres: TestPostgres;
 let members: Awaited<ReturnType<typeof startTestMembers>>;
 let pool: Pool;
 let lockPool: Pool;
-/** The lock connections of a backend that loses them (`cutLock`). */
+/** The lock connections of a backend that loses its lease (`cutLock`). */
 let losingLockPool: Pool;
 let onPostgres: Authorizer;
 let levels: Levels;
@@ -91,6 +89,8 @@ beforeEach(async () => {
 });
 
 const LOSING = "losing-backend";
+/** Asked about each half second, so a loss is noticed soon. */
+const LEASE_MS = 1_500;
 let made = 0;
 async function member(): Promise<Did> {
   const n = made++;
@@ -103,7 +103,7 @@ const open = (did: Did) => onPostgres.may(principalOf(null), "read", ownProfile(
 const [CLOSED, OPEN] = ["deny", "allow"] as const;
 
 const erase = async (did: Did) => {
-  await createMemberRows(pool).forget({ did, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(pool, { did });
   await facts().forgetMember(did);
 };
 const comeBack = (did: Did) =>
@@ -149,13 +149,17 @@ const NO_CARDS: CardRepo = {
 };
 /** A member's PDS that answers nothing. */
 const PDS_DOWN: Partial<PageStore> = { loadPage: async () => ({ ok: false, failure: "pds_unreachable" }) };
-/** One process: its page's lock, and what it does to a page under it. */
+/** One process: its page's lease, and what it does to a page under it. */
 function backend(over: { store?: Partial<PageStore>; facts?: AuthzFacts; locks?: Pool } = {}) {
-  const lease = createPageLease((did, work, onLost) =>
-    withAdvisoryLock({ pool: over.locks ?? lockPool, log }, LockNamespace.pageAudience, did, work, {
-      keepAlive: true,
-      onLost,
-    }),
+  const lease = wirePageLease(
+    {
+      pool,
+      lockPool: over.locks ?? lockPool,
+      pageLockPool: lockPool,
+      sessionStore: { get: async () => undefined },
+      log,
+    },
+    { leaseMs: LEASE_MS },
   );
   const store = { ...pageStore, ...over.store };
   const narrowings = createPageNarrowings(pool);
@@ -296,9 +300,10 @@ test("a level left on record for a member who is erased opens nothing, and takes
   expect(await record(did, "public")).toBe("refused");
 });
 
-/** Ends the lock connections of the losing backend, as a network that drops them would. */
+/** Ends the page's lease, as when its backend slept for longer than it lasts; that backend learns it within a second. */
 const cutLock = () =>
-  sql(`SELECT bool_and(pg_terminate_backend(pid)) FROM pg_stat_activity WHERE application_name = '${LOSING}'`);
+  sql(`WITH ended AS (UPDATE app.work_lease SET expires_at = now() WHERE expires_at > now() RETURNING 1)
+    SELECT count(*) = 1 FROM ended`);
 
 describe.each([
   { from: "owner-only", old: "public", newer: "owner-only", after: CLOSED },
@@ -638,14 +643,14 @@ test("a card that stays where it is keeps its page queued until it has moved, an
   expect((await changes.waiting()).stuck).toBe(0);
 });
 
-test("a try that throws, or whose lock went with its connection, is made again", async () => {
+test("a try that throws, or whose lease ran out, is made again", async () => {
   const did = await member();
   putPage(did, "public");
   await changes.enqueue(did);
   expect(await workerPass({ cards: () => Promise.reject(new Error("moving failed")) })).toBe(1);
   const cut = async () => {
     await cutLock();
-    await Bun.sleep(50);
+    await Bun.sleep(LEASE_MS);
     return 0;
   };
   expect(await workerPass({ locks: losingLockPool, cards: cut })).toBe(1);

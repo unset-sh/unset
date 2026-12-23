@@ -27,7 +27,11 @@ const pool = (service: string) =>
   createPool({ connection: connectionOf(config), service, max: 2, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
 const [data, locks] = [pool("count-duplicates"), pool("count-duplicates-lock")];
 try {
-  const { pdsCall } = await createAtprotoRuntime(config, data, locks, log).catch(exitOnConfigError);
+  const { pdsCall } = await createAtprotoRuntime(
+    config,
+    { pool: data, lockPool: locks, signInLockPool: locks },
+    log,
+  ).catch(exitOnConfigError);
   const counted = await countDuplicates(
     { public: createCardRepo(pdsCall), private: createSpaceCardRepo(pdsCall) },
     one === null ? await oauthSessionDids(data) : [one],

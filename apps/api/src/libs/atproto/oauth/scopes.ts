@@ -25,6 +25,31 @@ export const KEY_COPY_BLOB_SCOPE = "blob:application/json";
 export const allowsKeyCopy = (granted: string): boolean =>
   new ScopePermissions(granted.split(" ").filter((token) => token !== "")).allowsBlob({ mime: "application/json" });
 
+const PAGE_SPACES = [
+  sh.unset.space.private,
+  sh.unset.space.followers,
+  sh.unset.space.friends,
+  sh.unset.space.chosen,
+].map((space) => space.main.spaceType);
+
+/**
+ * Whether `granted` lets `did`'s saves carry the fence (pds/space-fence.ts) in each space a page is kept in, so that one
+ * which comes late is refused. A PDS writes the member's DID where the scope left the authority out.
+ */
+export function allowsFence(granted: string, did: string): boolean {
+  const permissions = new ScopePermissions(granted.split(" ").filter((token) => token !== ""));
+  return PAGE_SPACES.every((spaceType) =>
+    (["create", "delete"] as const).every((action) =>
+      [did, "self"].some((authority) =>
+        permissions.allowsSpace(
+          { spaceType, authority, skey: "self" } as Parameters<ScopePermissions["allowsSpace"]>[0],
+          { collection: sh.unset.fence.$type, action },
+        ),
+      ),
+    ),
+  );
+}
+
 /** The space type that holds a member's private cards and their private page (libs/atproto/pds/space-repo.ts). */
 export const PRIVATE_SPACE = "sh.unset.space.private";
 

@@ -1,5 +1,6 @@
 // The systems around a member's OAuth grant that are not ours, for the tests of the wiring (wiring/member-grants.integration.test.ts): the
 // member's PDS with its authorization server, the lookup of the member's identity, and a client key for unset.
+import { OAuthCallbackError } from "@atproto/oauth-client";
 import { JoseKey } from "@atproto/jwk-jose";
 import { Secret } from "@unset-sh/server-kit";
 import type { Did } from "../../../shared/identity/index.ts";
@@ -143,3 +144,7 @@ export function standInServer() {
 export const identity = identityOver({
   fetch: plcAnswering((asked) => (asked === did || asked === otherDid ? didDocument(asked, PDS) : undefined)),
 });
+
+/** What the library throws for a callback whose state it does not know. */
+export const unknownState = (query: URLSearchParams): Error =>
+  new OAuthCallbackError(query, "Unknown authorization session");

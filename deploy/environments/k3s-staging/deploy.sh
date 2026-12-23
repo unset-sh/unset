@@ -90,6 +90,19 @@ job() {
   fi
   k logs "job/$1" --tail=20
 }
+# The API's copies take turns at a member's data, and copies that take them in different ways do not see each other. The
+# manifest names the way; one from before it had a name, or no API at all, has none. A rolling update would run both at
+# once, so when the names differ, in either direction, the old copies are gone before `phase app` starts any.
+stop_other_locks() {
+  local live next
+  live=$(k get deployment/api --ignore-not-found -o jsonpath='{.metadata.annotations.unset\.sh/member-locks}') ||
+    { echo "Could not read which locks the running API takes; stopped" >&2; exit 1; }
+  next=$(sed -nE 's|.*unset\.sh/member-locks: *([a-z0-9-]+).*|\1|p' "$tree/app.yaml")
+  [[ $live == "$next" ]] && return
+  echo "Stopping the running API: its locks (${live:-unnamed}) are not this commit's (${next:-unnamed})"
+  # In the foreground: it ends once the last pod is gone.
+  k delete deployment/api --ignore-not-found --cascade=foreground --wait
+}
 rolled_out() {
   local each
   for each in "$@"; do k rollout status "$each" --timeout=600s; done
@@ -174,6 +187,7 @@ keep PLUGIN_PACKAGES "$(job plugin-hello | grep -oE '[0-9a-f]{64}' | tail -1)"
 job migrate
 render
 phase config
+stop_other_locks
 phase app
 rolled_out deployment/api deployment/web deployment/image-worker deployment/plugin-runner \
   statefulset/tap deployment/indexer

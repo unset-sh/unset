@@ -18,7 +18,7 @@ import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { callsTo } from "../libs/atproto/test-pds.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool, type Pool } from "../libs/postgres/pool.ts";
 import { createLogger } from "../shared/log/index.ts";
 
@@ -315,8 +315,7 @@ if (import.meta.main) {
   const graph = createGraph({
     ...ports,
     ended: guarded ? ports.ended : unguarded(ports.ended),
-    serialize: (did, work) =>
-      withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+    serialize: (did, work) => lockOn({ pool: locks, log }, LockNamespace.graph)(did, work),
   });
   await graph.ask(me, other, "follow");
   process.exit(0);

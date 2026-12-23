@@ -6,6 +6,7 @@ import { createGrant, type FinishFailure } from "../libs/atproto/oauth/grant.ts"
 import { SCOPE } from "../libs/atproto/oauth/scopes.ts";
 import { did, identity, otherDid, PDS, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
+import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
@@ -48,11 +49,12 @@ type Write = (send: () => Promise<unknown>) => Promise<unknown>;
 
 /** One API process. */
 async function replica(write: Write = (send) => send()) {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
     await postgres.connectAs(database, "backend", 2),
   ];
-  open.push(pool, lockPool);
+  open.push(pool, lockPool, signInLockPool);
   const watched = Object.assign((strings: TemplateStringsArray, ...values: unknown[]) => pool(strings, ...values), {
     unsafe: (text: string, params: unknown[]) =>
       /^\s*(insert|update).*oauth_session/is.test(text)
@@ -60,7 +62,7 @@ async function replica(write: Write = (send) => send()) {
         : pool.unsafe(text, params),
     options: pool.options,
   }) as unknown as Pool;
-  const grants = await memberGrants({ pool: watched, lockPool }, server);
+  const grants = await memberGrants({ pool: watched, lockPool, signInLockPool }, server);
   const grant = createGrant({ ...grants.signInParts, resolveHandle: identity.resolve, log: silent });
   /** The browser holding `nonce` asks for `account`: the answer its server will send it back with. */
   async function start(nonce = NONCE, account: Did = did): Promise<URLSearchParams> {
@@ -205,7 +207,7 @@ describe("a sign-in that is not stored leaves the old one working", () => {
     expect(await api.works()).toBe("ok");
   });
 
-  test("the process is gone as it stores the new one: its lock goes with it", async () => {
+  test("the process is gone as it stores the new one: its lock goes with it, and its lease runs out", async () => {
     const api = await signedIn();
     const reached = Promise.withResolvers<void>();
     const dead = await replica(() => {
@@ -215,6 +217,7 @@ describe("a sign-in that is not stored leaves the old one working", () => {
     void dead.finish(await dead.start(), "second").catch(() => undefined);
     await reached.promise;
     await sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND pid <> pg_backend_pid()`);
+    await sql(END_LEASES);
     expect(await api.works()).toBe("ok");
     expect(await sessions()).toEqual(["first"]);
     expect(await api.finish(await api.start(), "third")).toBe("signed in");

@@ -63,6 +63,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
+  "page.busy": "Another change to this page is still being saved, so yours was not. Try again in a few seconds.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",

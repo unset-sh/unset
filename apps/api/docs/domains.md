@@ -159,7 +159,7 @@ sequenceDiagram
     participant R as Public repo
     participant W as Page job
     M->>A: Show this card to me only
-    A->>P: Take the page's lock, record the change (moving)
+    A->>P: Take the page's lease, record the change (moving)
     Note over A,P: From here nobody else is shown the card
     A->>S: Withdraw the audiences' copies
     A->>S: Write the private card and its page entry
@@ -172,7 +172,7 @@ sequenceDiagram
     else a write failed or its answer was lost
         A->>P: Queue the page
         A-->>M: 200, unfinished: moving
-        W->>P: Take the lock, read the change
+        W->>P: Take the lease, read the change
         W->>S: Repeat what is missing
         W->>R: Delete the public card if it still matches
         W->>P: Mark the change settling
@@ -265,10 +265,12 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.
 
-One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
-the lock is still held, and so does each request it sends that writes, one sent again included (`pds-call.ts`
-`underLease`). A public write also names the repo head it was built from, and every move changes that head, so
-the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
+One process at a time changes a member's page, under a lease in Postgres (`page-lease.ts`,
+[decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A write outside a lease is refused. Each write
+asks first whether the lease is still held, and each request that writes asks again as it leaves, after any token renewal
+and when it is sent a second time (`write-check.ts`). A page that stays busy for five seconds answers 503 `busy` with
+`Retry-After`. A public write also names the repo head it was built from, and every move changes that head, so
+the public repo refuses a write from a process that lost the lease. A space has no such check. So each batch to the
 personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
 makes the next (`libs/atproto/pds/space-fence.ts`,
 [decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)).
@@ -276,8 +278,10 @@ A delete, an edit or a layout that arrives after a later batch is refused whole,
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
 
-Two kinds of writer end no fence: an API or worker image from before it, and a member whose sign-in is older than the
-permission to write it (each such batch logs `pds.space_unfenced`). What they send late can still land. After taking the
+A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
+`pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
+anything, and a turn that can write the fence waits until nobody holds it (`libs/postgres/page-turns.ts`). Every other
+batch goes with the fence or not at all. An API image from before the fence takes neither. After taking the
 public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
 publish to an audience starts with an empty page, so that taking copies away always meets something to end
 (`modules/page/audience-copies.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
@@ -605,16 +609,18 @@ erasure lock, so it never races a retry that rechecks and erases an abandoned si
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A member's own deletion holds the account's OAuth sign-in lock until the user is gone
+leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
 its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
 sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
 later. A sign-up after the old user is gone forgets the erasure at once.
-Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
-until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
+a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
+process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
+one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
+turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
+only while that erasure is on record, which a sign-in ends (`member-rows.ts`). It does so
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
@@ -667,3 +673,4 @@ long we keep it" (`apps/web/src/lib/legal/privacy.md`). The backup column is set
 | `evidence.package`                                                          | Not exported (sealed, by decision)                                                   | Outside deletion, by decision                                          | 21 days after police notification, or on dismissal; a warning after 7 days unreviewed                             | Set by P05    |
 | Container logs (journald)                                                   | Not exported (no IP or account identifier)                                           | Not applicable                                                         | 30 days (`MaxRetentionSec`)                                                                                       | Not backed up |
 | `app.access_ended`                                                          | What the member asked for, not what others ended with them, nor a list being checked | Deleted, for both people                                               | Until the records on the data servers say the same                                                                | Set by P05    |
+| `app.work_lease`                                                            | Not exported (a lock on running work, usually named by a DID)                        | Not deleted: sooner than an hour would break the leases' order         | Deleted by an hourly job once unused for an hour                                                                  | Set by P05    |

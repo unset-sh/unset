@@ -11,6 +11,7 @@ import {
 import { isXrpcErrorPayload, XrpcFetchError, XrpcResponseError } from "@atproto/lex-client";
 import { identityErrorIn } from "../../../shared/identity/index.ts";
 import { isUnreachable, NetGuardError } from "../../egress/index.ts";
+import { isBusy } from "../../../shared/busy.ts";
 
 export function className(error: unknown): string {
   return error instanceof Error && error.name !== "" ? error.name : "Error";
@@ -43,8 +44,8 @@ function authenticate(error: unknown): string | undefined {
 export function isLockTimeout(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   if (error.name === "LockTimeout") return true;
-  // src/libs/postgres/lock.ts throws LockError with code lock.timeout; matched by name, not imported.
-  return error.name === "LockError" && record(error)?.code === "lock.timeout";
+  // The turn on a token set did not come in time (src/libs/postgres/work-lease.ts).
+  return isBusy(error);
 }
 
 /** What `client.restore` did. `unexpected` is still not a logout: the caller logs the class and returns transient. */

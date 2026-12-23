@@ -91,11 +91,12 @@ const atOnce: Jobs = {
 
 /** The member signed in at the old PDS, where their page is public, in an API that has not looked at them since. */
 async function signedInMember() {
-  const [pool, lockPool] = [
+  const [pool, lockPool, signInLockPool] = [
+    await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
     await postgres.connectAs(database, "backend", 4),
   ];
-  open.push(pool, lockPool);
+  open.push(pool, lockPool, signInLockPool);
   const server = standInServer();
   const answer = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
@@ -127,7 +128,7 @@ async function signedInMember() {
     { now: () => now },
   );
   await signedIn.signIn(did);
-  const grants = await memberGrants({ pool, lockPool }, { answer }, identity);
+  const grants = await memberGrants({ pool, lockPool, signInLockPool }, { answer }, identity);
   await grants.client.authorize(PDS, { scope: SCOPE });
   await grants.client.callback(new URLSearchParams({ code: "code", iss: PDS, state: server.lastState }));
   const repo = createCardRepo(callsTo(old.url, [{ did, bearer: `Bearer ${did}` }], silent));
@@ -148,7 +149,14 @@ async function signedInMember() {
   if (!saved.ok) throw new Error(saved.failure);
   // What the sign-in learnt of the member is out of date by now.
   now = 24 * 60 * 60_000;
-  return { pool, lockPool, identity, pdsCall: grants.pdsCall };
+  return {
+    pool,
+    lockPool,
+    pageLockPool: signInLockPool,
+    sessionStore: grants.sessionStore,
+    identity,
+    pdsCall: grants.pdsCall,
+  };
 }
 type SignedIn = Awaited<ReturnType<typeof signedInMember>>;
 
@@ -165,15 +173,14 @@ async function narrowing({ pool }: SignedIn) {
   await sql("UPDATE appview.page_change SET due_at = now()");
 }
 
-async function runPageJob({ pool, lockPool, identity, pdsCall }: SignedIn) {
+async function runPageJob({ identity, ...stores }: SignedIn) {
+  const { pool } = stores;
   const levels = createProfileLevels(pool);
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   const job = wirePageJob(
     {
       log: silent,
-      pool,
-      pageJobLockPool: lockPool,
-      pdsCall,
+      ...stores,
       // The old PDS is not on the network: it is read with the grant alone.
       guard: createNetGuardWith(
         { internalHosts: [], allowLoopback: false, commit: "a".repeat(40), ca: tls.cert },

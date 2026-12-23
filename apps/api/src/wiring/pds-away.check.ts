@@ -84,15 +84,13 @@ const pdsCall = (async (_context, did, op) => {
 let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
-let pageLockPool: Pool;
-let pageJobLockPool: Pool;
+let lockPool: Pool;
 let indexer: Pool;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
-  pageLockPool = await postgres.connectAs(database, "backend");
-  pageJobLockPool = await postgres.connectAs(database, "backend");
+  lockPool = await postgres.connectAs(database, "backend");
   indexer = await postgres.connectAs(database, "indexer");
 }, 60_000);
 afterAll(() => postgres?.stop());
@@ -192,9 +190,10 @@ async function world() {
   function resolved(actor: string) {
     return Promise.resolve({ did: actor, handle: { status: "unknown" }, pds: new URL(PDS) });
   }
+  const stores = { pool, lockPool, pageLockPool: lockPool, sessionStore: { get: () => Promise.resolve(undefined) } };
   /** One process's own wiring of members' pages. */
   const processOf = (more: object) =>
-    wirePageCards({ log: silent, pool, pageLockPool, pdsCall, facts, ...more } as never, images as never);
+    wirePageCards({ log: silent, ...stores, pdsCall, facts, ...more } as never, images as never);
   const recorded = processOf({}).narrowings;
   const publicProfiles = createPublicProfiles({
     ...(reads as object),
@@ -214,8 +213,7 @@ async function world() {
   wirePageJob(
     {
       log: silent,
-      pool,
-      pageJobLockPool,
+      ...stores,
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,

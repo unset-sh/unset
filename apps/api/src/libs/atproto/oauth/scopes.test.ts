@@ -4,6 +4,7 @@ import { isAtprotoOauthScope, ScopePermissions, SpacePermission } from "@atproto
 import { sh } from "@unset-sh/lexicons";
 import {
   ACCOUNT_EMAIL_SCOPE,
+  allowsFence,
   allowsKeyCopy,
   COMING_PRIVATE_COLLECTIONS,
   GRAPH_DECLARATION_SCOPE,
@@ -142,6 +143,24 @@ describe("scopes", () => {
       Array.isArray(permission.options.collection) ? permission.options.collection.map(String) : [],
     );
     expect(collections.filter((collection) => !permissions.allowsRepo({ collection, action: "create" }))).toEqual([]);
+  });
+
+  test("allowsFence_only_with_the_fence_in_every_space_a_page_is_kept_in", () => {
+    const did = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+    expect(allowsFence(SCOPE, did)).toBe(true);
+    // As a PDS writes the grant out.
+    const written = SCOPE.replaceAll(/(space:[^ ?]+\?)(?!authority=)/g, `$1authority=${did}&`);
+    expect(written).not.toBe(SCOPE);
+    expect(allowsFence(written, did)).toBe(true);
+    expect(allowsFence(written, "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb")).toBe(false);
+    expect(allowsFence(SCOPE.replaceAll("&collection=sh.unset.fence", ""), did)).toBe(false);
+    const inThree = SCOPE.split(" ").map((token) =>
+      token.startsWith("space:sh.unset.space.chosen?") && !token.includes("authority=")
+        ? token.replace("&collection=sh.unset.fence", "")
+        : token,
+    );
+    expect(allowsFence(inThree.join(" "), did)).toBe(false);
+    expect(allowsFence("atproto", did)).toBe(false);
   });
 
   test("allowsKeyCopy_only_with_a_json_blob_scope", () => {
