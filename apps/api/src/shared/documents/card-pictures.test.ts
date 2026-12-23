@@ -33,6 +33,46 @@ describe("imageUris and withoutImages", () => {
     });
   });
 
+  const document = (text: string) => ({ $type: "sh.unset.md.defs#document", text, images: [use("a"), use("b")] });
+  const without = (text: string) =>
+    (withoutImages(document(text), new Set([uri("a")])) as { text: string } | undefined)?.text;
+
+  test.each([
+    ["after image syntax in code", "The syntax starts with `![` and this explanation matters. ", " End."],
+    ["after an escaped one", "Write \\![ like so, ", "\n\nEnd."],
+    ["after one that never ends", "Odd ![ here and ![ there ", "\ttail"],
+    ["after a fenced one", "```\n![\n```\n\n", "\n"],
+    [
+      "next to its own address in words, code and a link",
+      `See ${uri("a")}, \`![x](${uri("a")})\`, [l](${uri("a")}) `,
+      "!",
+    ],
+    ["between other pictures", `![b](${uri("b")}) `, `![b](${uri("b")})`],
+    ["with entities, line ends and spaces kept", "a &amp; b  \r\nc\u00a0", "  \r\n<b>d</b>"],
+  ])("a picture %s goes, and every other byte stays", (_name, before, after) => {
+    for (const shown of [
+      `![Photo](${uri("a")})`,
+      `![A [nested] *one*](${uri("a")})`,
+      `![x](<${uri("a")}> 'It\\'s (one)')`,
+      `![x]( ${uri("a")} "a) \\" b" )`,
+      `![](${uri("a")} (title))`,
+    ])
+      expect(without(`${before}${shown}${after}`)).toBe(before + after);
+  });
+
+  test("a picture's description is plain words, whatever syntax is in it", () => {
+    const inside = `![a ![b](${uri("a")})](${uri("b")})`;
+    expect(without(inside)).toBe(inside);
+    expect(without(`Before ![a ![b](${uri("b")})](${uri("a")}) after`)).toBe("Before  after");
+  });
+
+  test.each([["that a link would become a picture without", `!![x](${uri("a")})[b](${uri("b")})`]])(
+    "a text with a picture %s is refused",
+    (_name, text) => {
+      expect(without(text)).toBeUndefined();
+    },
+  );
+
   test("a text that still names the picture another way is refused", () => {
     const doc = { $type: "sh.unset.md.defs#document", text: `![shore][a]\n\n[a]: ${uri("a")}`, images: [use("a")] };
     expect(withoutImages(doc, new Set([uri("a")]))).toBeUndefined();

@@ -1,7 +1,7 @@
 // The pictures a card names: found, renamed or taken out wherever its content holds one, and what others may see of a card
 // while a picture it shows is being deleted.
 import { fromJson, sh } from "@unset-sh/lexicons";
-import { markdownImageDestinations, parseDocument } from "../records/document.ts";
+import { markdownImageDestinations, parseDocument, withoutMarkdownImages } from "../records/document.ts";
 import type { Did } from "../identity/index.ts";
 import { type Narrowing, type PictureEnd, pictureKeys } from "./narrowing.ts";
 import { IMAGE_COLLECTION } from "./page-commit.ts";
@@ -27,6 +27,17 @@ export function namedImages(value: unknown): readonly { readonly uri: string; re
   if (!isObject(value)) return [];
   const ref = imageRef(value);
   return [...(ref === undefined ? [] : [ref]), ...Object.values(value).flatMap(namedImages)];
+}
+
+/**
+ * `namedImages` of a card's content that a reader is shown: a markdown document may list a picture its text no longer
+ * has.
+ */
+export function shownImages(content: unknown): ReturnType<typeof namedImages> {
+  const uses = namedImages(content);
+  if (!isObject(content) || content.$type !== DOCUMENT || typeof content.text !== "string") return uses;
+  const shown = new Set(markdownImageDestinations(content.text));
+  return uses.filter(({ uri }) => shown.has(uri));
 }
 
 /** Every image URI an image use in `value` names, at any depth. */
@@ -97,25 +108,6 @@ export function stillNames(value: unknown, uri: string): boolean {
 /** The most bytes a markdown document's text may have (sh.unset.md.defs#document `text.maxLength`). */
 const MAX_TEXT_BYTES = 80_000;
 
-/** What follows a picture's description: its destination, then a title or nothing. */
-const DESTINATION = /\]\(\s*<?([^\s<>()]+)>?(?:\s+"[^"]*")?\s*\)/g;
-
-/** `text` without the pictures whose address is in `uris`. Reads the text once, however many brackets it has. */
-function withoutPictures(text: string, uris: ReadonlySet<string>): string {
-  const kept: string[] = [];
-  let from = 0;
-  for (const match of text.matchAll(DESTINATION)) {
-    if (!uris.has(match[1] as string) || match.index < from) continue;
-    // A description holds no `]`, so it starts after the last one.
-    const after = Math.max(from, text.lastIndexOf("]", match.index - 1) + 1);
-    const start = text.slice(after, match.index).indexOf("![");
-    if (start < 0) continue;
-    kept.push(text.slice(from, after + start));
-    from = match.index + match[0].length;
-  }
-  return kept.join("") + text.slice(from);
-}
-
 /**
  * `value` without any use of `uris`: an array loses the item, an object the field, a markdown document the pictures in
  * its text. Undefined when the text still names one in a form not removed here, or is longer than a document may be.
@@ -153,8 +145,8 @@ export function withoutImages(
     // A picture in the text is the version the document lists.
     const others = new Set(namedImages(value.images).flatMap((use) => (means(use) ? [] : [use.uri])));
     const going = uris.difference(others);
-    const text = withoutPictures(value.text, going);
-    if (markdownImageDestinations(text).some((destination) => going.has(destination))) return undefined;
+    const text = withoutMarkdownImages(value.text, going);
+    if (text === undefined) return undefined;
     kept.text = text;
   }
   return kept;

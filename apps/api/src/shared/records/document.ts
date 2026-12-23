@@ -64,6 +64,67 @@ export function markdownImages(text: string): readonly MarkdownImage[] {
 export const markdownImageDestinations = (text: string): readonly string[] =>
   markdownImages(text).map(({ src }) => src);
 
+/** From the address to the end of its picture: a title or none, then the bracket. */
+const PICTURE_END = />?(?:\s+(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\((?:\\.|[^()\\])*\)))?\s*\)/y;
+/** Where a picture may start: `![`, not after a backslash that takes its meaning away. */
+const PICTURE_START = /(?<=(?<!\\)(?:\\\\)*)!\[/g;
+
+/**
+ * `text` without its pictures whose destination is in `gone`, every other byte as it was. Undefined when it shows one in
+ * a way that cannot be cut out alone, such as by a link reference.
+ *
+ * Bun's parser gives no positions, so it is asked: each place a picture may start and end gets a mark no text has, and
+ * a cut goes from the mark drawn right before a picture to the one right after it.
+ */
+export function withoutMarkdownImages(text: string, gone: ReadonlySet<string>): string | undefined {
+  const before = markdownImageDestinations(text);
+  if (!before.some((src) => gone.has(src))) return text;
+  let mark = "x";
+  while (text.includes(mark)) mark += "x";
+  const inserts: { readonly at: number; readonly text: string }[] = [];
+  const starts = [...text.matchAll(PICTURE_START)].map(({ index }) => index);
+  const ends: number[] = [];
+  for (const { 0: open, index } of text.matchAll(/\]\(\s*<?/g)) {
+    const from = index + open.length;
+    const uri = /[^\s<>()]*/y;
+    uri.lastIndex = from;
+    const [src = ""] = uri.exec(text) ?? [];
+    PICTURE_END.lastIndex = from + src.length;
+    if (!gone.has(src) || !PICTURE_END.test(text)) continue;
+    // The address gets the number of its end, so that the parser's picture can be told from another with the same one.
+    inserts.push({ at: from + src.length, text: `~${ends.length}` }, { at: PICTURE_END.lastIndex, text: `${mark}e` });
+    ends.push(PICTURE_END.lastIndex);
+  }
+  // After the ends: where one picture follows another, the first one's end comes first.
+  for (const [i, at] of starts.entries()) inserts.push({ at, text: `${mark}${i}s` });
+  let marked = "";
+  let done = 0;
+  for (const { at, text: insert } of inserts.toSorted((a, b) => a.at - b.at)) {
+    marked += text.slice(done, at) + insert;
+    done = at;
+  }
+  marked += text.slice(done);
+
+  const cuts = new Map<number, number>();
+  const drawn = new RegExp(`${mark}(\\d+)s\u0001(\\d+)\u0001${mark}e`, "g");
+  for (const options of READINGS) {
+    const image = (_alt: string, { src }: { src: string }) => `\u0001${/~(\d+)$/.exec(src)?.[1] ?? ""}\u0001`;
+    for (const [, start, end] of Bun.markdown.render(marked, { image }, options).matchAll(drawn))
+      cuts.set(starts[Number(start)] as number, ends[Number(end)] as number);
+  }
+  let left = "";
+  let from = 0;
+  for (const [start, end] of [...cuts].toSorted(([a], [b]) => a - b)) {
+    if (start < from) return undefined;
+    left += text.slice(from, start);
+    from = end;
+  }
+  left += text.slice(from);
+  // Nothing else may have become a picture, or stopped being one, by what is next to it now.
+  const [now, kept] = [markdownImageDestinations(left), before.filter((src) => !gone.has(src))];
+  return now.length === kept.length && now.every((src, at) => src === kept[at]) ? left : undefined;
+}
+
 function lexValue<T>(
   safeParse: (input: unknown) => { success: true; value: T } | { success: false },
   raw: unknown,
