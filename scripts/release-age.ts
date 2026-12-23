@@ -46,9 +46,11 @@ const isRegistryVersion = (version: string): boolean =>
   /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/.test(version);
 
 // Every resolved package in bun.lock: all workspaces, production and development, direct and transitive. The
-// first element of each `packages` entry is "name@version" (the real package, also for an npm: alias). Registry
-// packages get the age check. A workspace member is this repository's own code and is skipped. Anything else
-// (git, tarball, http, file, link) has no npm publish time, so it is returned separately and fails unless an
+// first element of each `packages` entry is "name@version" (the real package, also for an npm: alias), and a registry
+// package's second says where it comes from, empty for the npm registry (oven-sh/bun, bun-v1.5.0,
+// src/install/lockfile/bun.lock.rs, "only write the registry if it's not the default"). Packages of the npm registry
+// get the age check. A workspace member is this repository's own code and is skipped. Anything else (git, tarball,
+// http, file, link, another registry) has no npm publish time, so it is returned separately and fails unless an
 // exception names it with a reason.
 export const lockedPackages = (lockText: string): Locked => {
   const lock: unknown = Bun.JSONC.parse(lockText);
@@ -64,8 +66,14 @@ export const lockedPackages = (lockText: string): Locked => {
     const name = id.slice(0, at);
     const version = id.slice(at + 1);
     if (version.startsWith("workspace:")) continue;
-    if (isRegistryVersion(version)) registry.set(id, { name, version });
-    else nonRegistry.set(id, { name, version });
+    if (!isRegistryVersion(version)) {
+      nonRegistry.set(id, { name, version });
+      continue;
+    }
+    const from = (entry as unknown[])[1];
+    if (typeof from !== "string") throw new Error(`bun.lock entry ${key} does not say which registry it comes from`);
+    if (from === "") registry.set(id, { name, version });
+    else nonRegistry.set(`${id} from ${from}`, { name, version: `${version} from ${from}` });
   }
   if (registry.size === 0) throw new Error("bun.lock lists no registry packages");
   const order = (a: LockedPackage, b: LockedPackage) =>

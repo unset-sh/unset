@@ -142,9 +142,9 @@ export const REASON_SCREENS = {
     title: "Others can read something you didn't make public",
     topicTitle: "Others can read {topic}",
     hint: "Another app changed who can read it. Treat it as public.",
-    body: "Another app you gave access to your account changed who can read something you keep there. Treat what is in it as public. unset saves nothing there while others can read it. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+    body: "Another app you gave access to your account changed who can read something you keep there. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
     topicBody:
-      "Another app you gave access to your account changed who can read {topic}. Treat what is in it as public. unset saves nothing there while others can read it. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
+      "Another app you gave access to your account changed who can read {topic}. Treat what is in it as public. unset saves nothing new there while others can read it, but you can still delete. Where unset can close it, it does, and you get a second notice. If none comes, only an app allowed to change this can close it, such as the one that opened it, or the service that hosts your account. Once it's closed, take that app's access away there.",
     action: "Open Security",
     icon: "warning",
     href: "/(app)/settings/security",
