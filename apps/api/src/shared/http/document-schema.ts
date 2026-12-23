@@ -104,12 +104,13 @@ const OwnedCard = t.Union([
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
  * A card with nothing to show is listed too, so its lists and text may be empty, and a card whose kind this version
  * does not know is `{kind: "unknown", surface?}` with no body. `versions` holds the public copy of each card whose
- * private one in `cards` differs from it.
+ * private one in `cards` differs from it. `noPage`: the caller has no page yet, and one they closed or lost is not that.
  */
 export const OwnedDocumentsBody = closed({
   // The public page's 100 and the private page's 100.
   cards: t.Array(OwnedCard, { maxItems: 200 }),
   versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
+  noPage: t.Optional(t.Literal(true)),
 });
 
 /**
@@ -128,6 +129,8 @@ export const OwnedDocumentsBody = closed({
  * (`audience_widened`), and an absent one counts as only the caller. A community's tab is its audience: it is not read.
  * `from`, on an entry that changes a stored card's layout, lists where the editor may find the card (null: no layout).
  * One found anywhere else but the new place was moved meanwhile: a conflict, and nothing of that entry is written.
+ * `firstPage`: the editor found the caller without a page (`OwnedDocumentsBody.noPage`), so this save may make their
+ * first. A community's tab does not read it.
  */
 export const DocumentEditBody = closed({
   documents: t.Array(
@@ -176,6 +179,7 @@ export const DocumentEditBody = closed({
     ]),
     { maxItems: 100 },
   ),
+  firstPage: t.Optional(t.Literal(true)),
 });
 
 export const SavedDocumentsBody = closed({

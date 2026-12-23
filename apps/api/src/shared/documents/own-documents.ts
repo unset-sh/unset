@@ -13,7 +13,17 @@ import {
 import type { Did } from "../identity/index.ts";
 import type { CardLoad, CardRepo, ListedRecord, SpaceCardRepo } from "./card-repo.ts";
 import { readOwnedStores, type StoreRead } from "./owned-stores.ts";
-import { heldLevels, heldPage, type Hold, letGo, levelHeld, type Narrowings } from "./narrowing.ts";
+import {
+  heldFor,
+  heldLevels,
+  heldPage,
+  type Hold,
+  letGo,
+  levelHeld,
+  type Narrowing,
+  type Narrowings,
+  WHOLE_PAGE,
+} from "./narrowing.ts";
 import { CARD_COLLECTION, type CardLayout, cardRefs, parsedCard } from "./public-page.ts";
 import { type CardBody, ownerCardBody, type Surface, type UnknownCard } from "../records/card-kinds.ts";
 import { createDocument, saveDocument, type SaveDocumentCode, surfaceOf } from "./save-document.ts";
@@ -200,7 +210,14 @@ function ownerCards(did: Did, page: unknown, records: ReadonlyMap<string, Listed
   return cards;
 }
 
-/** The member's cards in both stores and the changes on record (owned-stores.ts). */
+/**
+ * Whether the member has no page at all, so their first card may make one: none in the repo, none in their space, where
+ * a page they closed leaves its cards, and no change to who sees it still on record.
+ */
+const hasNoPage = (repoPage: unknown, spacePage: unknown, changes: readonly Narrowing[]): boolean =>
+  repoPage === null && spacePage === null && heldFor(changes, WHOLE_PAGE) === undefined;
+
+/** The member's cards in both stores and the changes on record (owned-stores.ts); `noPage` as `hasNoPage` says. */
 export async function readOwnedPages(
   stores: {
     readonly public: CardRepo;
@@ -213,7 +230,9 @@ export async function readOwnedPages(
   if (typeof read === "string") return read;
   const shown = (store: StoreRead): OwnedRead =>
     store.ok ? { ok: true, cards: ownerCards(did, store.page, store.records) } : store;
-  return { open: shown(read.public), closed: shown(read.private), changes: read.beside };
+  const { public: open, private: closed, beside: changes } = read;
+  const noPage = open.ok && closed.ok && hasNoPage(open.page, closed.page, changes);
+  return { open: shown(open), closed: shown(closed), changes, noPage };
 }
 
 function textOf(value: unknown): string {
@@ -830,6 +849,10 @@ const writesContent = (draft: DocumentDraft): draft is DocumentEdit | DocumentCo
  * own commit. What the member writes for fewer people is never sent to the repo: a card whose level is not public, but
  * which has not been moved yet, is moved first, and stays unsaved when it cannot be. Words written for fewer people than
  * would read them now are not saved at all (`audience_widened`): the member is asked first.
+ *
+ * A missing page says nothing of who may read a card. Only a save that names itself the member's first page
+ * (`firstPage`: their editor found that they have none) makes one around its cards. Any other that finds no page is a
+ * conflict but for what it deletes, and so is a new card for a first page that is there by now.
  */
 export async function saveOwnedPages(
   stores: OwnedStores,
@@ -842,6 +865,7 @@ export async function saveOwnedPages(
     private: OPEN_SCREEN,
   },
   deletes?: DeleteHolds,
+  firstPage = false,
 ): Promise<OwnedSave> {
   const held = deletes ?? (await holdDeletes(stores.narrowings, did, drafts));
   const nothingSaved = (failure: StoreFailure): OwnedSave => {
@@ -875,7 +899,14 @@ export async function saveOwnedPages(
     const refs = cardRefs(did, read.at.page);
     const levels = new Map([...refs, ...space.refs].map((ref) => [ref.rkey, levelHeld(level, ref, changing)]));
     const closed = refs.filter((ref) => levelHeld(level, ref, changing) !== "public");
-    return { ok: true as const, at: read.at, level, levels, closed: new Set(closed.map((ref) => ref.rkey)) };
+    return {
+      ok: true as const,
+      at: read.at,
+      level,
+      levels,
+      closed: new Set(closed.map((ref) => ref.rkey)),
+      none: space.at !== undefined && hasNoPage(read.at.page, space.at.page, recorded),
+    };
   };
   // Read only when a draft may be for the repo or writes what others may read. Without the level nothing says who may
   // see the card, so nothing is saved.
@@ -887,6 +918,11 @@ export async function saveOwnedPages(
   /** Why drafts are left unsaved before either store's commit. */
   let halted: Stopped | undefined;
   const ready: { readonly draft: DocumentDraft; readonly index: number }[] = [];
+  /** Whether the page the draft was made for is not the one that is there. */
+  const pageGone = (draft: DocumentDraft) => {
+    if (repo?.ok !== true || "delete" in draft) return false;
+    return repo.at.page === null ? !(firstPage && repo.none) : firstPage && draft.rkey === "";
+  };
   const misplaced = (draft: DocumentDraft) =>
     writesCard(draft) && !inSpace.has(draft.rkey) && repo?.ok === true && repo.closed.has(draft.rkey);
   /**
@@ -910,7 +946,7 @@ export async function saveOwnedPages(
   let moves = 0;
   for (const [index, draft] of drafts.entries()) {
     const newKey = newKeyOf(draft);
-    if (newKey !== undefined && (inSpace.has(newKey) || onPage.has(newKey))) {
+    if (pageGone(draft) || (newKey !== undefined && (inSpace.has(newKey) || onPage.has(newKey)))) {
       conflicts.push({ rkey: draft.rkey, index });
       continue;
     }
@@ -959,7 +995,7 @@ export async function saveOwnedPages(
       if (unread !== undefined) {
         unsaved.push(ref);
         halted = stoppedOf(unread) ?? "pds_unreachable";
-      } else if (misplaced(draft) || widened(draft)) conflicts.push(ref);
+      } else if (pageGone(draft) || misplaced(draft) || widened(draft)) conflicts.push(ref);
       else ready.push({ draft, index });
     }
   }

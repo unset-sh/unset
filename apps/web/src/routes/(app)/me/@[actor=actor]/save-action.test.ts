@@ -6,11 +6,13 @@ import { messageOf } from "#lib/errors/index.ts";
 
 let answer: Awaited<ReturnType<Accounts["saveDocuments"]>>;
 const received: unknown[] = [];
+const first: unknown[] = [];
 vi.mock("#lib/server/compose.ts", () => ({
   services: () => ({
     accounts: {
-      saveDocuments: async (_token: string, documents: unknown) => {
+      saveDocuments: async (_token: string, documents: unknown, _deadline: unknown, firstPage: unknown) => {
         received.push(documents);
+        first.push(firstPage);
         return answer;
       },
     },
@@ -19,9 +21,9 @@ vi.mock("#lib/server/compose.ts", () => ({
 vi.mock("#lib/server/runtime.ts", () => ({ config: { UNSET_ENV: "test" } }));
 const { actions } = await import("./+page.server.ts");
 
-function event(): Parameters<typeof actions.save>[0] {
+function event(form: Record<string, string> = {}): Parameters<typeof actions.save>[0] {
   return {
-    request: new Request("http://web/me/@ada.example?/save", { method: "POST", body: new URLSearchParams() }),
+    request: new Request("http://web/me/@ada.example?/save", { method: "POST", body: new URLSearchParams(form) }),
     locals: {
       reqId: "synthetic",
       steps: [],
@@ -80,4 +82,12 @@ test("a failed retry remains an action failure rather than a saved confirmation"
   answer = { ok: false, code: "profile.pds_unavailable" };
   const result = await actions.save(event());
   expect(isActionFailure(result) && result.data).toEqual({ error: messageOf("profile.pds_unavailable"), save: null });
+});
+
+test("a save says that it makes the member's first page only when the editor was told they have none", async () => {
+  answer = { ok: true, save: saved };
+  first.length = 0;
+  await actions.save(event({ firstPage: "1" }));
+  await actions.save(event());
+  expect(first).toEqual([true, false]);
 });

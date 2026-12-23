@@ -279,6 +279,11 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   content is saved; if it cannot be moved, or the level cannot be read, the save answers it as `unsaved` with `stopped`
   (`own-documents.ts` `saveOwnedPages`). A sign-in without the permission for personal spaces is one such case: the
   member is asked to sign in again.
+- A page that is missing, or names no level, opens nothing by itself. Only a save with `firstPage` makes a page around its
+  cards: the editor sends it when `GET /me/page/documents` said `noPage`, which means no page in the repo or the space and
+  no unfinished change to the page's level. Any other save that finds no page is a conflict and writes nothing but its
+  deletes; the member makes a page again by choosing who sees it. A private card asked to follow such a page stays private
+  (`card-visibility.ts`).
 - That choice and the write belong to one revision of the repo. The save names the head read before the page it was
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.

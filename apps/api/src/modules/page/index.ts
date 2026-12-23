@@ -181,7 +181,8 @@ export function plugin({
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
-            "when that cannot be told the answer is `busy` (503). `scope_missing` (403): the sign-in has no permission for " +
+            "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
+            "says so with `firstPage`. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -190,7 +191,7 @@ export function plugin({
         const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
         if (owned === "busy") return status(503, problem(503, "busy"));
         if (owned === "late") return status(503, problem(503, "pds_unreachable"));
-        const { open: read, closed: spaceRead, changes: unfinished } = owned;
+        const { open: read, closed: spaceRead, changes: unfinished, noPage } = owned;
         // A sign-in without the space permission cannot tell whether an earlier one left private cards there, so it gets
         // no list without them: the member signs in again.
         const result = read.ok ? spaceRead : read;
@@ -221,6 +222,7 @@ export function plugin({
               own,
             ).map(marked),
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
+            ...(noPage ? { noPage: true as const } : {}),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));
@@ -397,7 +399,9 @@ export function plugin({
             "request does not name keeps its place and fields. An entry that changes a stored card's layout lists in " +
             "`from` where its editor may find the card (`null`: no layout); a card found anywhere else but the new " +
             "place is a conflict, and nothing of that entry is written. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
-            "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
+            "400. Without a page only a save with `firstPage: true` makes one, from an editor that `GET` told `noPage`; any " +
+            "other entry but a delete is then a conflict, as a new card with `firstPage` is once there is a page. " +
+            "Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
             "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
@@ -441,6 +445,7 @@ export function plugin({
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
             deletes,
+            body.firstPage === true,
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;

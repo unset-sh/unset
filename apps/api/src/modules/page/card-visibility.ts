@@ -442,7 +442,10 @@ export async function setCardVisibility(
     sideOf(stores, "private", did, rkey),
   ]);
   if (!openSide.ok) return unread(openSide);
-  const pageLevel = readVisibility(heldPage(did, openSide.side.page, recorded));
+  // No page, or one that names no level, opens no card that is not in the repo already.
+  const { page: openPage, copy: inRepo } = openSide.side;
+  const opensNone = openPage === null || (inRepo === undefined && !namesLevel(openPage));
+  const pageLevel = opensNone ? "only-me" : readVisibility(heldPage(did, openPage, recorded));
   const asked = cardVisibility(pageLevel, level ?? undefined);
   // A grant without the space permission has no private cards; it cannot make one either.
   if (!closedSide.ok && (closedSide.reason !== "scope_missing" || asked !== "public")) return unread(closedSide);

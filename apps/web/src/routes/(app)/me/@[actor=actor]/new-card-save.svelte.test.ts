@@ -40,6 +40,7 @@ const dataNow = () => ({
   name: "Ada",
   cards: [...store.values()].map((card) => ({ ...card })),
   publicCards: [],
+  noPage,
   asPublic: false,
   previewAs: null,
   restricted: false,
@@ -52,6 +53,9 @@ let store: Map<string, Card>;
 /** Who may see the page, as stored: another window can change it, or a card's own level, at any time. */
 let level: Visibility;
 let sent: Entry[][];
+/** Whether the member has no page yet, and what each save said of that. */
+let noPage: boolean;
+let firstPages: boolean[];
 let version: number;
 /**
  * What becomes of the next saves, in order: answered (the default); written with the answer lost; written once the
@@ -117,6 +121,8 @@ beforeEach(() => {
   store = new Map();
   level = "public";
   sent = [];
+  noPage = true;
+  firstPages = [];
   version = 1;
   fates = [];
   readable = true;
@@ -125,6 +131,7 @@ beforeEach(() => {
     const fate = fates.shift() ?? "answer";
     const entries = entriesOf(form);
     sent.push(entries);
+    firstPages.push(form.get("firstPage") === "1");
     const before = writing;
     const letGo = fate === "hold" || fate === "late" ? new Promise<void>((give) => (release = give)) : undefined;
     const writes = (async () => {
@@ -135,6 +142,7 @@ beforeEach(() => {
     writing = writes;
     if (fate === "late") return { result: { type: "error" }, update: () => Promise.resolve() };
     const written = await writes;
+    noPage = false;
     if (fate !== "answer" && fate !== "unconfirmed")
       return { result: { type: "error" }, update: () => Promise.resolve() };
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
@@ -718,4 +726,14 @@ test("unanswered: a page read from before that save settles nothing", async () =
   readable = true;
   await pressSave();
   await waitFor(() => expect(cards()).toEqual([]));
+});
+
+test("only the save of an editor that found no page says that it makes the first one", async () => {
+  await addSkills("Clay");
+  await pressSave();
+  await screen.findByText("Saved");
+  await addSkills("Glaze");
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual(["Clay", "Glaze"]));
+  expect(firstPages).toEqual([true, false]);
 });

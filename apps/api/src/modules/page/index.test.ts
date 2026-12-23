@@ -469,7 +469,7 @@ describe("saving the caller's cards", () => {
         pages: { sync: async (did) => (synced.push(did), true) },
         cards: {
           latestCommit: async () => ({ ok: true, cid: "rev1" }),
-          loadPage: async () => ({ ok: true, value: null }),
+          loadPage: async () => ({ ok: true, value: { $type: "sh.unset.actor.page", visibility: "public" } }),
           loadCard: async () => ({ ok: false, failure: "not_found" }),
         },
         privateCards: {

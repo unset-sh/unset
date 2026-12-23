@@ -323,8 +323,9 @@ a request to brand (see the web instructions in `apps/web/AGENTS.md`).
 ### How a save maps to the API
 
 The page's `save` action reads one entry per card from parallel form fields (`op`, `rkey`, `cid`, `text`, `layout`,
-`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. `toSend` chooses
-the entry for each card:
+`surface`, `content`; `save-form.ts`) and sends them to `PATCH /me/page/documents` in reading order. When the page's load
+said that the member has no page yet (`noPage`), the form also holds `firstPage`, without which the API makes none.
+`toSend` chooses the entry for each card:
 
 | `op`      | When                                                         | Carries                                                    |
 | --------- | ------------------------------------------------------------ | ---------------------------------------------------------- |

@@ -4538,3 +4538,116 @@ describe("the member's own list while a card is between its two places", () => {
     }
   });
 });
+
+describe("when the member's page is not there", () => {
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  const NEW = { rkey: "", cid: "", audience: "public", text: "new words", layout: { x: 0, y: 4, w: 2, h: 2 } };
+  const save = (w: World, documents: readonly object[], more: object = {}) =>
+    w.ask("/me/page/documents", "PATCH", { documents, ...more });
+  const inRepo = (w: World) => JSON.stringify([...w.open.records]);
+  /** Another app deletes the page's own record; the member's space keeps what it had. */
+  const deletePage = (w: World) => w.open.records.delete(PAGE);
+  /** Someone who has saved a profile and nothing else. */
+  const newcomer = async () => {
+    const w = await world([]);
+    for (const store of [w.open, w.closed]) store.records.delete(PAGE);
+    await w.index();
+    return w;
+  };
+
+  test("a save from an editor that had one is a conflict, and writes nothing to either store", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER, level: "only-me" },
+    ]);
+    const own = (await w.own()).cards.find((card) => card.rkey === OTHER);
+    deletePage(w);
+    const before = [inRepo(w), JSON.stringify([...w.closed.records])];
+    const { status, body } = await save(w, [NEW, { rkey: OTHER, cid: own?.cid, audience: "public", text: "changed" }]);
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ saved: [], refused: [], unsaved: [], conflicts: [{ index: 0 }, { index: 1 }] });
+    expect([inRepo(w), JSON.stringify([...w.closed.records])]).toEqual(before);
+  });
+
+  test("the member can still delete a private card", async () => {
+    const w = await world([{ rkey: OTHER, text: OTHER, level: "only-me" }]);
+    const own = (await w.own()).cards.find((card) => card.rkey === OTHER);
+    deletePage(w);
+    const { body } = await save(w, [NEW, { rkey: OTHER, cid: own?.cid, delete: true }]);
+    expect(body).toMatchObject({ saved: [], deleted: [{ rkey: OTHER, index: 1 }], conflicts: [{ index: 0 }] });
+    expect(w.closed.records.has(`${CARD_COLLECTION}/${OTHER}`)).toBe(false);
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test("a newcomer is told so, and their first save makes one that others find", async () => {
+    const w = await newcomer();
+    expect((await w.ask("/me/page/documents")).body).toEqual({ cards: [], noPage: true });
+    const { body } = await save(w, [NEW], { firstPage: true });
+    expect(body).toMatchObject({ saved: [{ index: 0 }], conflicts: [] });
+    await w.index();
+    expect((await w.everyone()).visitor).toEqual(["new words"]);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("noPage");
+  });
+
+  test("a first save sent once more after its card was deleted does not make the card again", async () => {
+    const w = await newcomer();
+    const first = { ...NEW, key: "3jzfcijpj2z2k" };
+    const { body } = await save(w, [first], { firstPage: true });
+    const [made] = body.saved as { rkey: string; cid: string }[];
+    const gone = await save(w, [{ rkey: made?.rkey, cid: made?.cid, delete: true }]);
+    expect(gone.body.deleted).toHaveLength(1);
+    expect((await save(w, [first], { firstPage: true })).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test.each([
+    { name: "their space still has a page", close: async (_w: World) => undefined },
+    {
+      name: "a change to who sees it is not finished",
+      close: async (w: World) => {
+        w.open.setDown(true);
+        await setPage(w, "friends");
+        w.open.setDown(false);
+        w.closed.records.delete(PAGE);
+      },
+    },
+  ])("it is no first page while $name", async ({ close }) => {
+    const w = await world([]);
+    await close(w);
+    deletePage(w);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("noPage");
+    expect((await save(w, [NEW], { firstPage: true })).body).toMatchObject({ saved: [], conflicts: [{ index: 0 }] });
+    expect(inRepo(w)).not.toContain("new words");
+  });
+
+  test("choosing who sees it makes one, and the editor saves again", async () => {
+    const w = await world([]);
+    deletePage(w);
+    expect((await setPage(w, "only-me")).status).toBe(200);
+    expect((await save(w, [NEW])).body.saved).toHaveLength(1);
+    expect(inRepo(w)).not.toContain("new words");
+    expect(await texts(w)).toEqual(["new words"]);
+  });
+
+  test.each([
+    { name: "there is no page", change: deletePage },
+    {
+      name: "the page names no level",
+      change: (w: World) => w.open.put(PAGE, { $type: PAGE_COLLECTION, createdAt: NOW, cards: [] }),
+    },
+  ])("a private card stays private while $name, whoever asks for its page's level", async ({ change }) => {
+    // By the member, and by the page job for a card its page had taken in.
+    for (const by of ["member", "job"] as const) {
+      const w = await world([{ rkey: SECRET, text: SECRET, level: "only-me" }]);
+      change(w);
+      if (by === "member") await setCard(w, null);
+      else {
+        const ask = { card: SECRET, level: "only-me", ownLevel: null, withPage: true, sourceCid: null } as const;
+        await createPageNarrowings(pool).begin(w.owner, ask);
+      }
+      await w.finish();
+      expect({ by, open: inRepo(w).includes(SECRET) }).toEqual({ by, open: false });
+      expect(w.closed.records.has(`${CARD_COLLECTION}/${SECRET}`)).toBe(true);
+    }
+  });
+});
