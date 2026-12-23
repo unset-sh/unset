@@ -512,9 +512,16 @@ the `evidence_reader` group, both granted by hand. They read a package in two st
    wrote it, and only within 10 minutes. In one transaction with the first step it is refused, so a rollback leaves
    nothing read. Each read in those 10 minutes counts under the same line.
 
-`evidence.mark_notified('<package id>', '<reason>')` (the day the police were told), `evidence.hold('<package id>',
-'<until>', '<reason>')` (a court order's date) and `evidence.dismiss('<package id>', '<reason>')` (destroys a package
-never notified, and answers false for one an order still holds) write their line together with the change. The name in every line is the login, never one the reader
+Three more functions change a package. Each answers whether it did, and writes its line together with the change:
+
+- `evidence.mark_notified('<package id>', '<reason>')`: the police were told today. Once only.
+- `evidence.hold('<package id>', '<until>', '<reason>')`: a court order's date. It must be still to come and later than
+  the one that stands, so a hold is only made longer: check the date, as none of these functions ends a hold early. A
+  package past its time is not held again.
+- `evidence.dismiss('<package id>', '<reason>')`: destroys a package never notified, unless a hold stands.
+
+A line that ends in `_attempt` (`hold_attempt`) changed nothing. Lines from before 2026-12-23 do not make that difference.
+An `open` line says that someone asked, not that there was a package to read. The name in every line is the login, never one the reader
 gives. The log does not bind the owner of the schema (`migrator`) or a superuser: they can read the tables without a
 line, and change or remove lines. What they read is still sealed to the key Alex keeps offline.
 

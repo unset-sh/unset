@@ -151,7 +151,7 @@ describe("evidence store", () => {
     await change(`mark_notified('${id}', 'reported to police')`);
     await change(`dismiss('${id}', 'mistake')`);
     expect(await linesOf(id)).toBe(
-      ["as the group|open", "court order|held", "reported to police|notified", "mistake|dismissed"]
+      ["as the group|open", "court order|held", "reported to police|notified", "mistake|dismiss_attempt"]
         .map((rest) => `${READER}|${rest}`)
         .join("\n"),
     );
@@ -233,27 +233,154 @@ describe("evidence store", () => {
     ).toBe("1");
   });
 
+  /** Sets a package's dates as they would stand later: `notified` and `held` are SQL for the time, or NULL. */
+  const dated = (id: string, notified: string, held: string) =>
+    postgres.sql(
+      database,
+      `UPDATE evidence.package SET notified_at = ${notified}, held_until = ${held} WHERE id = '${id}'`,
+    );
+  const heldUntil = (id: string) =>
+    postgres.sql(database, `SELECT held_until::text FROM evidence.package WHERE id = '${id}'`);
+  const isKept = async (id: string) =>
+    (await postgres.sql(database, `SELECT count(*) FROM evidence.package WHERE id = '${id}'`)) === "1";
+  /**
+   * What `statement` of the other reader answers when it starts while `first` is not committed yet: `first` commits once
+   * the other waits for it or has answered, and `meanwhile` is done.
+   */
+  const overtakenBy = async (
+    first: (tx: SQL) => Promise<unknown>,
+    statement: string,
+    meanwhile: () => Promise<unknown> = () => Promise.resolve(),
+  ) => {
+    const { later } = await reader.begin(async (tx) => {
+      await first(tx);
+      let answered = false;
+      const later = other
+        .unsafe<{ done: boolean }[]>(`SELECT evidence.${statement} AS done`)
+        .execute()
+        .finally(() => (answered = true));
+      const waiting = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND wait_event_type = 'Lock'`;
+      while (!answered && (await postgres.sql(database, waiting)) === "0");
+      await meanwhile();
+      return { later };
+    });
+    return (await later)[0]?.done;
+  };
+
   test("a_package_a_court_order_holds_is_not_dismissed_before_the_orders_date", async () => {
     const [held, past, overtaken] = [await keep(), await keep(), await keep()];
     await change(`hold('${held}', now() + interval '1 day', 'court order')`);
     expect(await change(`dismiss('${held}', 'not a match on review')`)).toBe(false);
-    expect(await linesOf(held)).toBe(`${READER}|court order|held\n${READER}|not a match on review|dismissed`);
-    await change(`hold('${past}', now() - interval '1 second', 'court order')`);
+    expect(await isKept(held)).toBe(true);
+    await dated(past, "NULL", "now() - interval '1 second'");
     expect(await change(`dismiss('${past}', 'not a match on review')`)).toBe(true);
     // An order recorded while the dismissal waits for the same package counts.
-    const dismissal = await reader.begin(async (tx) => {
-      await tx`SELECT evidence.hold(${overtaken}::uuid, now() + interval '1 day', 'court order')`;
-      const later = other<
-        { done: boolean }[]
-      >`SELECT evidence.dismiss(${overtaken}::uuid, 'not a match on review') AS done`.execute();
-      const waiting = `SELECT count(*) FROM pg_stat_activity WHERE datname = '${database}' AND wait_event_type = 'Lock'`;
-      while ((await postgres.sql(database, waiting)) === "0");
-      return { later };
-    });
-    expect((await dismissal.later)[0]).toEqual({ done: false });
     expect(
-      await postgres.sql(database, `SELECT count(*) FROM evidence.package WHERE id IN ('${held}', '${overtaken}')`),
-    ).toBe("2");
+      await overtakenBy(
+        (tx) => tx`SELECT evidence.hold(${overtaken}::uuid, now() + interval '1 day', 'court order')`,
+        `dismiss('${overtaken}', 'not a match on review')`,
+      ),
+    ).toBe(false);
+    expect(await isKept(overtaken)).toBe(true);
+  });
+
+  test("a_hold_is_only_ever_made_longer", async () => {
+    const id = await keep();
+    expect(await change(`hold('${id}', now() + interval '10 days', 'court order')`)).toBe(true);
+    const until = await heldUntil(id);
+    for (const other of [
+      "now() + interval '9 days'",
+      "now() - interval '1 day'",
+      "NULL",
+      "'infinity'",
+      "'-infinity'",
+      `'${until}'`,
+    ])
+      expect([other, await change(`hold('${id}', ${other}, 'another date')`)]).toEqual([other, false]);
+    expect(await heldUntil(id)).toBe(until);
+    expect(await change(`hold('${id}', now() + interval '11 days', 'extended')`)).toBe(true);
+    const longer = await heldUntil(id);
+    expect(longer).not.toBe(until);
+    // The first order's date passed: a later order can hold it again, as it was never notified.
+    await dated(id, "NULL", "now() - interval '1 day'");
+    for (const other of ["now() - interval '1 hour'", "NULL"])
+      expect(await change(`hold('${id}', ${other}, 'another date')`)).toBe(false);
+    expect(await change(`hold('${id}', now() + interval '1 day', 'a second order')`)).toBe(true);
+    // Of two at once the shorter one, waiting, finds the longer one there.
+    expect(
+      await overtakenBy(
+        (tx) => tx`SELECT evidence.hold(${id}::uuid, now() + interval '20 days', 'longer')`,
+        `hold('${id}', now() + interval '15 days', 'shorter')`,
+      ),
+    ).toBe(false);
+  });
+
+  test("a_package_past_its_time_is_neither_held_nor_read_again_while_it_waits_for_the_sweep", async () => {
+    const PAST = [
+      ["now() - interval '22 days'", "NULL"],
+      ["now() - interval '60 days'", "now() - interval '1 minute'"],
+    ] as const;
+    for (const [notified, held] of PAST) {
+      const id = await keep();
+      const line = await ask(id);
+      expect(await read(line)).toEqual([{ sealed: SEALED }]);
+      await dated(id, notified, held);
+      expect(await change(`hold('${id}', now() + interval '1 year', 'late order')`)).toBe(false);
+      expect(await change(`mark_notified('${id}', 'again')`)).toBe(false);
+      expect(await change(`dismiss('${id}', 'late')`)).toBe(false);
+      expect(await read(line)).toEqual([]);
+      expect(await createEvidenceStore(backend).expire()).toBe(1);
+      expect(await isKept(id)).toBe(false);
+    }
+  });
+
+  test("a_hold_that_waited_until_the_package_was_past_its_time_is_refused", async () => {
+    const [ends, swept] = [await keep(), await keep()];
+    // Its 21 days end while the hold waits for the row: the clock is read after the wait.
+    await dated(ends, "now() - interval '21 days' + interval '1 second'", "NULL");
+    expect(
+      await overtakenBy(
+        (tx) => tx`SELECT evidence.dismiss(${ends}::uuid, 'takes the row')`,
+        `hold('${ends}', now() + interval '1 year', 'late order')`,
+        async () => {
+          const over = `SELECT notified_at <= clock_timestamp() - interval '21 days' FROM evidence.package WHERE id = '${ends}'`;
+          while ((await postgres.sql(database, over)) !== "t");
+        },
+      ),
+    ).toBe(false);
+    expect(await createEvidenceStore(backend).expire()).toBe(1);
+    expect(
+      await overtakenBy(
+        (tx) => tx`SELECT evidence.dismiss(${swept}::uuid, 'not a match on review')`,
+        `hold('${swept}', now() + interval '1 year', 'late order')`,
+      ),
+    ).toBe(false);
+  });
+
+  test("the_log_names_what_changed_nothing_as_an_attempt", async () => {
+    const id = await keep();
+    const nowhere = randomUUID();
+    const calls = [
+      [`dismiss('${nowhere}', 'r')`, "dismiss_attempt"],
+      [`mark_notified('${nowhere}', 'r')`, "notify_attempt"],
+      [`hold('${nowhere}', now() + interval '1 day', 'r')`, "hold_attempt"],
+      [`hold('${id}', NULL, 'r')`, "hold_attempt"],
+      [`hold('${id}', now() + interval '1 day', 'r')`, "held"],
+      [`dismiss('${id}', 'r')`, "dismiss_attempt"],
+      [`mark_notified('${id}', 'r')`, "notified"],
+      [`mark_notified('${id}', 'r')`, "notify_attempt"],
+    ] as const;
+    for (const [call, action] of calls) {
+      expect(await change(call)).toBe(!action.endsWith("_attempt"));
+      const last = await postgres.sql(
+        database,
+        "SELECT who || '|' || action FROM evidence.access ORDER BY id DESC LIMIT 1",
+      );
+      expect([call, last]).toEqual([call, `${READER}|${action}`]);
+    }
+    const other = await keep();
+    expect(await change(`dismiss('${other}', 'r')`)).toBe(true);
+    expect(await linesOf(other)).toBe(`${READER}|r|dismissed`);
   });
 
   test("a_package_waiting_over_7_days_for_review_is_counted_and_kept", async () => {

@@ -1025,7 +1025,8 @@ export const evidencePackage = evidence.table(
 /**
  * Who asked for a package, or changed one, and why; an `open` line is committed before the package can be read. `who` is
  * the database login, and `askedIn` the transaction that wrote the line. Where `askedIn` is null, `who` is `retention` for
- * the sweep, or, on a line from before 2026-12-23, the name the reader gave.
+ * the sweep, or, on a line from before 2026-12-23, the name the reader gave. An action that ends in `_attempt` changed nothing; on a
+ * line from before then the other words do not say whether it did.
  */
 export const evidenceAccess = evidence.table(
   "access",
@@ -1041,7 +1042,10 @@ export const evidenceAccess = evidence.table(
     askedIn: transactionId("asked_in"),
   },
   (table) => [
-    check("access_action", sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed')`),
+    check(
+      "access_action",
+      sql`${table.action} IN ('open', 'notified', 'held', 'dismissed', 'destroyed', 'notify_attempt', 'hold_attempt', 'dismiss_attempt')`,
+    ),
     check("access_who", sql`length(${table.who}) BETWEEN 1 AND 200`),
     check("access_reason", sql`length(${table.reason}) BETWEEN 1 AND 2000`),
   ],

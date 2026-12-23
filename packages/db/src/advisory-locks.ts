@@ -1,7 +1,7 @@
 // Who may take which advisory lock. Postgres lets every login take any of them, and one login's lock stops another's
 // work: a migration, a member's sign-in. The whole server keeps them in one table, so what holds many stops everyone.
 // Only the superuser can take that right back, so the step that makes the database does it (`CLOSE_LOCKS`), before any
-// migration runs; it lets `migrator` pass on what it was given, and migration 20261223165955_lock_rights gives each
+// migration runs; it lets `migrator` pass on what it was given, and migration 20261223173505_lock_rights gives each
 // process its own. schema-state.ts compares a database with this list.
 
 /** The functions each login may take a lock with. `migrator` owns the functions that lock a member's rows for others. */
