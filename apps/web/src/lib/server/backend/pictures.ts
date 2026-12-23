@@ -1,17 +1,8 @@
+import type { LibraryImageAddress } from "../../image-library/library-image.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, UploadOrigin } from "../accounts/index.ts";
+import type { AccountWrites, UploadOrigin } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type PictureMethods =
-  | "libraryImage"
-  | "avatarImage"
-  | "pictures"
-  | "addPicture"
-  | "deletePicture"
-  | "keepPicture"
-  | "libraryDraft"
-  | "uploadImage";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type LibraryImageCodes = CodesOf<
   Api["users"][":actor"]["images"][":rkey"][":cid"]["get"] | Api["users"][":actor"]["avatar"]["get"]
@@ -100,41 +91,10 @@ function isDraft(value: unknown): value is ImageAnswer {
   );
 }
 
-export function createPictures(client: BackendClient): Pick<Accounts, PictureMethods> {
+export function createPictures(client: BackendClient) {
   const { api, fetcher, url, as } = client;
 
-  return {
-    libraryImage: ({ did, rkey, cid }, deadline, token) =>
-      call(async () => {
-        const result = await api
-          .users({ actor: did })
-          .images({ rkey })({ cid })
-          .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
-      }),
-
-    avatarImage: (did, cid, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor: did }).avatar.get({
-          query: cid === undefined ? {} : { cid },
-          fetch: { signal: deadline },
-        });
-        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
-        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
-        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
-        return { ok: true, bytes: result.data };
-      }),
-
-    pictures: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.pictures.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PICTURES);
-        return { ok: true, pictures: result.data.data };
-      }),
-
+  const writes: Pick<AccountWrites, "addPicture" | "deletePicture" | "keepPicture" | "libraryDraft" | "uploadImage"> = {
     addPicture: (token, draft, deadline) =>
       call(async () => {
         const result = await api.me.pictures.post({ draft }, as(token, deadline));
@@ -192,6 +152,46 @@ export function createPictures(client: BackendClient): Pick<Accounts, PictureMet
         if (response.ok) throw new AppError("service.unavailable");
         return mapped({ value }, IMAGES);
       }),
+  };
+  return {
+    /**
+     * The WebP file of a library image, by the address a card's image use names (owner DID, record key, record CID).
+     * Backend checked it is that file and WebP; the bytes never change for that address. `token`: the viewer's session,
+     * for a private card's picture they may see.
+     */
+    libraryImage: ({ did, rkey, cid }: LibraryImageAddress, deadline: AbortSignal, token?: string) =>
+      call(async () => {
+        const result = await api
+          .users({ actor: did })
+          .images({ rkey })({ cid })
+          .get(token === undefined ? { fetch: { signal: deadline } } : as(token, deadline));
+        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
+        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
+        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+        return { ok: true as const, bytes: result.data };
+      }),
+
+    /** The WebP picture `did` chose as their avatar, only if its CID is `cid` when given. No session. */
+    avatarImage: (did: string, cid: string | undefined, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.users({ actor: did }).avatar.get({
+          query: cid === undefined ? {} : { cid },
+          fetch: { signal: deadline },
+        });
+        if (result.error) return mapped(result.error, LIBRARY_IMAGE);
+        // Backend answers application/octet-stream, which Eden reads as an ArrayBuffer.
+        if (!(result.data instanceof ArrayBuffer)) throw new AppError("service.unavailable");
+        return { ok: true as const, bytes: result.data };
+      }),
+
+    /** The member's pictures, newest first, read from their PDS. */
+    pictures: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.pictures.get(as(token, deadline)),
+        PICTURES,
+        (data) => ({ pictures: data.data }),
+      ),
+    ...writes,
   };
 }
 

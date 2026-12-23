@@ -1,6 +1,7 @@
 import { isActionFailure } from "@sveltejs/kit";
 import { expect, test, vi } from "vitest";
-import type { Accounts, DocumentSave } from "#lib/server/accounts/index.ts";
+import type { DocumentSave } from "#lib/server/accounts/index.ts";
+import type { Accounts } from "#lib/server/backend/accounts.ts";
 import { messageOf } from "#lib/errors/index.ts";
 
 let answer: Awaited<ReturnType<Accounts["saveDocuments"]>>;

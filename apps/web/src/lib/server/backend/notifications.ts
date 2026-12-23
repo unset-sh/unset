@@ -1,15 +1,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts, NotificationPage } from "../accounts/index.ts";
+import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type NotificationMethods =
-  | "notifications"
-  | "markNotificationsSeen"
-  | "dismissNotifications"
-  | "dismissNotificationsUpTo"
-  | "notificationSettings"
-  | "setNotificationSettings";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type NotificationCodes = CodesOf<
   | Api["me"]["notifications"]["get"]
@@ -39,27 +31,13 @@ const SETTINGS = {
   conflict: "notifications.settings_conflict",
 } as const satisfies Record<SettingsCodes, ErrorCode>;
 
-export function createNotifications(client: BackendClient): Pick<Accounts, NotificationMethods> {
+export function createNotifications(client: BackendClient) {
   const { api, as } = client;
 
-  return {
-    notifications: (token, deadline, limit) =>
-      call(async () => {
-        const result = await api.me.notifications.get({
-          query: { limit },
-          ...as(token, deadline),
-        });
-        if (result.error) return mapped(result.error, NOTIFICATIONS);
-        return {
-          ok: true,
-          list: {
-            entries: result.data.data,
-            count: result.data.count,
-            more: result.data.cursor !== undefined,
-          } satisfies NotificationPage,
-        };
-      }),
-
+  const writes: Pick<
+    AccountWrites,
+    "markNotificationsSeen" | "dismissNotifications" | "setNotificationSettings" | "dismissNotificationsUpTo"
+  > = {
     markNotificationsSeen: (token, deadline, upTo) =>
       call(async () => {
         const result = await api.me.notifications.seen.post({ upTo }, as(token, deadline));
@@ -72,13 +50,6 @@ export function createNotifications(client: BackendClient): Pick<Accounts, Notif
         const result = await api.me.notifications.dismissals.post({ ids: [...ids] }, as(token, deadline));
         if (result.error) return mapped(result.error, NOTIFICATIONS);
         return { ok: true };
-      }),
-
-    notificationSettings: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["notification-settings"].get(as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true, sources: result.data.data };
       }),
 
     setNotificationSettings: (token, deadline, changes) =>
@@ -94,5 +65,23 @@ export function createNotifications(client: BackendClient): Pick<Accounts, Notif
         if (result.error) return mapped(result.error, NOTIFICATIONS);
         return { ok: true };
       }),
+  };
+  return {
+    /** The caller's notifications, newest first, at most `limit`. `count`: how many are unseen, capped at 10. `more`: older ones exist. */
+    notifications: (token: string, deadline: AbortSignal, limit: number) =>
+      answer(
+        () => api.me.notifications.get({ query: { limit }, ...as(token, deadline) }),
+        NOTIFICATIONS,
+        ({ data, count, cursor }) => ({ list: { entries: data, count, more: cursor !== undefined } }),
+      ),
+
+    /** The senders that may notify the caller, and whether each is shown and counted on the badge. */
+    notificationSettings: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["notification-settings"].get(as(token, deadline)),
+        SETTINGS,
+        (data) => ({ sources: data.data }),
+      ),
+    ...writes,
   };
 }

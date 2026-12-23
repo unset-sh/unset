@@ -4,6 +4,11 @@ import { requestIdHeaders } from "@unset-sh/server-kit";
 import type { DefaultMetadata, DefaultSingleton, Elysia } from "elysia";
 
 export type Api = Routes;
+/** What a route answers with `Status`, as its own type says. */
+export type Answer<
+  Route extends { response: unknown },
+  Status extends keyof Route["response"] = 200 & keyof Route["response"],
+> = Route["response"][Status];
 /** What Eden types its calls from: the server's routes in web's own Elysia, the copy Eden also uses. */
 export type ServerApp = Elysia<"", "local", DefaultSingleton, Elysia["~Definitions"], DefaultMetadata, Routes>;
 export type BackendClient = ReturnType<typeof createBackendClient>;

@@ -1,7 +1,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type BookmarkCodes = CodesOf<
   Api["me"]["bookmarks"]["get"] | Api["me"]["bookmarks"]["post"] | Api["me"]["bookmarks"][":key"]["delete"]
@@ -20,24 +20,9 @@ const BOOKMARKS = {
   authorization_unavailable: "bookmarks.unavailable",
 } as const satisfies Record<BookmarkCodes, ErrorCode>;
 
-export function createBookmarks(client: BackendClient): Pick<Accounts, "bookmarks" | "addBookmark" | "removeBookmark"> {
+export function createBookmarks(client: BackendClient) {
   const { api, as } = client;
-  return {
-    bookmarks: (token, { subject, cursor, owner }, deadline) =>
-      call(async () => {
-        const result = await api.me.bookmarks.get({
-          ...as(token, deadline),
-          query: {
-            ...(subject === undefined ? {} : { subject }),
-            ...(cursor === undefined ? {} : { cursor }),
-            ...(owner === undefined ? {} : { owner }),
-          },
-        });
-        if (result.error) return mapped(result.error, BOOKMARKS);
-        const { data, cursor: next } = result.data;
-        return { ok: true, bookmarks: data, ...(next === undefined ? {} : { cursor: next }) };
-      }),
-
+  const writes: Pick<AccountWrites, "addBookmark" | "removeBookmark"> = {
     addBookmark: (token, subject, deadline) =>
       call(async () => {
         const result = await api.me.bookmarks.post({ subject }, as(token, deadline));
@@ -51,5 +36,30 @@ export function createBookmarks(client: BackendClient): Pick<Accounts, "bookmark
         if (result.error) return mapped(result.error, BOOKMARKS);
         return { ok: true };
       }),
+  };
+  return {
+    /**
+     * The member's bookmarks, newest first, from `cursor` on; with `subject`, only the bookmark of that page or card; with
+     * `owner`, every card saved from that DID's page.
+     */
+    bookmarks: (
+      token: string,
+      { subject, cursor, owner }: { readonly subject?: string; readonly cursor?: string; readonly owner?: string },
+      deadline: AbortSignal,
+    ) =>
+      answer(
+        () =>
+          api.me.bookmarks.get({
+            ...as(token, deadline),
+            query: {
+              ...(subject === undefined ? {} : { subject }),
+              ...(cursor === undefined ? {} : { cursor }),
+              ...(owner === undefined ? {} : { owner }),
+            },
+          }),
+        BOOKMARKS,
+        ({ data, cursor: next }) => ({ bookmarks: data, ...(next === undefined ? {} : { cursor: next }) }),
+      ),
+    ...writes,
   };
 }

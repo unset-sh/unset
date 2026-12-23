@@ -1,11 +1,8 @@
 import type { ErrorCode } from "../../errors/index.ts";
 import { CHAT_SETUP } from "../../shell/nav.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { ChatAccounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped } from "./responses.ts";
-
-type ChatMethods =
-  "chatTicket" | "chatCount" | "chatSetup" | "chatPasskeys" | "removeChatPasskey" | "deleteChatHistory";
 
 type ChatTicketCodes = CodesOf<Api["me"]["chat"]["tickets"]["post"]>;
 type ChatPasskeyCodes = CodesOf<Api["me"]["chat"]["passkeys"]["get"] | Api["me"]["chat"]["passkeys"][":id"]["delete"]>;
@@ -42,7 +39,7 @@ const CHAT_HISTORY = {
   failed: "chat.unavailable",
 } as const satisfies Record<ChatHistoryCodes, ErrorCode>;
 
-export function createChat(client: BackendClient): Pick<Accounts, ChatMethods> {
+export function createChat(client: BackendClient): ChatAccounts {
   const { api, as } = client;
 
   return {

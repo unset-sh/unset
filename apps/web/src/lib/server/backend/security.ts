@@ -1,34 +1,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Device, Passkey } from "../accounts/index.ts";
+import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type SecurityMethods =
-  | "passkeys"
-  | "startPasskey"
-  | "addPasskey"
-  | "renamePasskey"
-  | "removePasskey"
-  | "startPasskeyCheck"
-  | "checkPasskey"
-  | "confirmMethods"
-  | "startAuthenticator"
-  | "finishAuthenticator"
-  | "removeAuthenticator"
-  | "newBackupCodes"
-  | "startSecurityEmail"
-  | "verifySecurityEmail"
-  | "removeSecurityEmail"
-  | "sendConfirmCode"
-  | "checkCode"
-  | "devices"
-  | "endDevice"
-  | "endOtherDevices"
-  | "deleteAccount"
-  | "deletionState"
-  | "requestDeletion"
-  | "cancelDeletion"
-  | "exportData";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type PasskeyCodes = CodesOf<
   | Api["me"]["passkeys"]["get"]
@@ -139,20 +112,32 @@ const EXPORT = {
   failed: "export.unavailable",
 } as const satisfies Record<ExportCodes, ErrorCode>;
 
-export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMethods> {
+export function createSecurity(client: BackendClient) {
   const { api, as } = client;
 
-  return {
-    passkeys: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.passkeys.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PASSKEY);
-        return {
-          ok: true,
-          passkeys: result.data.data.map((p): Passkey => ({ ...p })),
-        };
-      }),
-
+  const writes: Pick<
+    AccountWrites,
+    | "startPasskey"
+    | "addPasskey"
+    | "renamePasskey"
+    | "removePasskey"
+    | "startPasskeyCheck"
+    | "checkPasskey"
+    | "startAuthenticator"
+    | "finishAuthenticator"
+    | "removeAuthenticator"
+    | "newBackupCodes"
+    | "startSecurityEmail"
+    | "verifySecurityEmail"
+    | "removeSecurityEmail"
+    | "sendConfirmCode"
+    | "checkCode"
+    | "endDevice"
+    | "endOtherDevices"
+    | "deleteAccount"
+    | "requestDeletion"
+    | "cancelDeletion"
+  > = {
     startPasskey: (token, deadline) =>
       call(async () => {
         const result = await api.me["passkey-registrations"].post(undefined, as(token, deadline));
@@ -193,13 +178,6 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         const result = await api.me["passkey-assertions"].post(answer, as(token, deadline));
         if (result.error) return mapped(result.error, PASSKEY);
         return { ok: true };
-      }),
-
-    confirmMethods: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["confirmation-methods"].get(as(token, deadline));
-        if (result.error) return mapped(result.error, CONFIRM);
-        return { ok: true, methods: result.data };
       }),
 
     startAuthenticator: (token, deadline) =>
@@ -265,16 +243,6 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         return { ok: true };
       }),
 
-    devices: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.sessions.get(as(token, deadline));
-        if (result.error) return mapped(result.error, DEVICE);
-        return {
-          ok: true,
-          devices: result.data.data.map((d): Device => ({ ...d })),
-        };
-      }),
-
     endDevice: (token, id, deadline) =>
       call(async () => {
         const result = await api.me.sessions({ id }).delete(undefined, as(token, deadline));
@@ -289,13 +257,6 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         return { ok: true };
       }),
 
-    exportData: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.export.get(as(token, deadline));
-        if (result.error) return mapped(result.error, EXPORT);
-        return { ok: true, data: result.data };
-      }),
-
     deleteAccount: (token, deadline, records) =>
       call(async () => {
         const result = await api.me.account.delete(undefined, {
@@ -304,13 +265,6 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         });
         if (result.error) return mapped(result.error, ACCOUNT_DELETE);
         return { ok: true };
-      }),
-
-    deletionState: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.account["deletion-request"].get(as(token, deadline));
-        if (result.error) return mapped(result.error, DELETION_REQUEST);
-        return { ok: true, state: result.data };
       }),
 
     requestDeletion: (token, deadline) =>
@@ -326,5 +280,50 @@ export function createSecurity(client: BackendClient): Pick<Accounts, SecurityMe
         if (result.error) return mapped(result.error, DELETION_REQUEST);
         return { ok: true };
       }),
+  };
+  return {
+    passkeys: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.passkeys.get(as(token, deadline)),
+        PASSKEY,
+        (data) => ({ passkeys: data.data }),
+      ),
+
+    confirmMethods: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me["confirmation-methods"].get(as(token, deadline)),
+        CONFIRM,
+        (data) => ({ methods: data }),
+      ),
+
+    /** The member's signed-in browsers, newest first. Refused with `devices.sign_in_again` after a day. */
+    devices: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.sessions.get(as(token, deadline)),
+        DEVICE,
+        (data) => ({ devices: data.data }),
+      ),
+
+    /**
+     * Everything unset.sh keeps about the member, as one JSON object to download as it is. Refused with
+     * `export.sign_in_again` when the sign-in is more than a day old.
+     */
+    exportData: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.export.get(as(token, deadline)),
+        EXPORT,
+        (data) => ({ data }),
+      ),
+
+    /** The pending deletion request, how long a new one waits and stays usable, and what deletion removes and keeps. */
+    deletionState: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.account["deletion-request"].get(as(token, deadline)),
+        DELETION_REQUEST,
+        (data) => ({
+          state: data,
+        }),
+      ),
+    ...writes,
   };
 }

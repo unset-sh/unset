@@ -1,8 +1,8 @@
 // The member's plugins over the internal API (apps/api modules/plugins).
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts, Plugin } from "../accounts/index.ts";
+import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type Route = Api["me"]["plugins"];
 type Codes = CodesOf<
@@ -31,58 +31,74 @@ const PLUGINS = {
   settings_too_large: "plugins.settings_full",
 } as const satisfies Record<Codes, ErrorCode>;
 
-type Methods =
-  "plugins" | "installPlugin" | "removePlugin" | "pluginUi" | "invokePlugin" | "pluginSettings" | "savePluginSettings";
-
 /** Reading or saving options: the store being down is about the options, not removing the plugin. */
 const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavailable" } as const satisfies Record<
   Codes,
   ErrorCode
 >;
 
-export function createPlugins({ api, as }: BackendClient): Pick<Accounts, Methods> {
-  return {
-    plugins: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true, plugins: result.data.data.map((p): Plugin => ({ ...p })) };
-      }),
+export function createPlugins({ api, as }: BackendClient) {
+  const writes: Pick<AccountWrites, "installPlugin" | "removePlugin" | "savePluginSettings" | "invokePlugin"> = {
     installPlugin: (token, name, operations, author, deadline) =>
       call(async () => {
         const result = await api.me.plugins({ name }).put({ operations: [...operations], author }, as(token, deadline));
         if (result.error) return mapped(result.error, PLUGINS);
         return { ok: true };
       }),
+
     removePlugin: (token, name, deadline) =>
       call(async () => {
         const result = await api.me.plugins({ name }).delete(undefined, as(token, deadline));
         if (result.error) return mapped(result.error, PLUGINS);
         return { ok: true };
       }),
-    pluginUi: (token, name, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).ui.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PLUGINS);
-        return { ok: true, html: result.data.html, hash: result.data.hash };
-      }),
-    pluginSettings: (token, name, deadline) =>
-      call(async () => {
-        const result = await api.me.plugins({ name }).settings.get(as(token, deadline));
-        if (result.error) return mapped(result.error, SETTINGS);
-        return { ok: true, settings: result.data.settings, values: result.data.values };
-      }),
+
     savePluginSettings: (token, name, values, deadline) =>
       call(async () => {
         const result = await api.me.plugins({ name }).settings.put({ values: { ...values } }, as(token, deadline));
         if (result.error) return mapped(result.error, SETTINGS);
         return { ok: true };
       }),
+
     invokePlugin: (token, name, input, deadline) =>
       call(async () => {
         const result = await api.me.plugins({ name }).invoke.post({ input }, as(token, deadline));
         if (result.error) return mapped(result.error, PLUGINS);
         return { ok: true, outcome: result.data };
       }),
+  };
+  return {
+    /** The plugins Core offers and the member's installations of them. */
+    plugins: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.plugins.get(as(token, deadline)),
+        PLUGINS,
+        (data) => ({
+          plugins: data.data,
+        }),
+      ),
+
+    /** An installed plugin's UI page, to be served only into a sandboxed frame (routes/(app)/plugins). */
+    pluginUi: (token: string, name: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.plugins({ name }).ui.get(as(token, deadline)),
+        PLUGINS,
+        (data) => ({
+          html: data.html,
+          hash: data.hash,
+        }),
+      ),
+
+    /** An installed plugin's options as Core draws them, and the member's value for each. */
+    pluginSettings: (token: string, name: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.plugins({ name }).settings.get(as(token, deadline)),
+        SETTINGS,
+        (data) => ({
+          settings: data.settings,
+          values: data.values,
+        }),
+      ),
+    ...writes,
   };
 }

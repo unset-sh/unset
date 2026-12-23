@@ -4,7 +4,7 @@
 import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
-import { createBackendAccounts } from "./accounts.ts";
+import { type Accounts, createBackendAccounts } from "./accounts.ts";
 import type { ServerApp } from "./client.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
@@ -401,20 +401,20 @@ describe("backend accounts", () => {
   });
 
   test.each([
-    ["list", (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) => a.notifications(TOKEN, signal, 5)],
+    ["list", (a: Accounts, signal: AbortSignal) => a.notifications(TOKEN, signal, 5)],
     [
       "seen",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.markNotificationsSeen(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
     ],
     [
       "dismissals_by_id",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.dismissNotifications(TOKEN, signal, ["00000000-0000-4000-8000-000000000001"]),
     ],
     [
       "dismissals_up_to",
-      (a: ReturnType<typeof createBackendAccounts>, signal: AbortSignal) =>
+      (a: Accounts, signal: AbortSignal) =>
         a.dismissNotificationsUpTo(TOKEN, signal, "00000000-0000-4000-8000-000000000001"),
     ],
   ] as const)("notification_%s_transport_failure_is_unavailable", async (_operation, run) => {
@@ -769,6 +769,42 @@ describe("backend accounts", () => {
     await expect(refused).rejects.toThrow(AppError);
     await expect(refused).rejects.toMatchObject({ code: "service.unavailable", message: "service.unavailable" });
     expect(received).toBe(signal);
+  });
+
+  test("a_success_without_the_answer_it_promises_is_unavailable", async () => {
+    for (const body of [undefined, null, "a page of a proxy"]) {
+      const { accounts } = over(body === undefined ? 204 : 200, body);
+      await expect(accounts.profile(TOKEN, deadline())).rejects.toMatchObject({ code: "service.unavailable" });
+      await expect(accounts.passkeys(TOKEN, deadline())).rejects.toMatchObject({ code: "service.unavailable" });
+      await expect(accounts.listedMembers("search-engines", deadline())).rejects.toMatchObject({
+        code: "service.unavailable",
+      });
+    }
+  });
+
+  test.each([
+    ["read", (a: Accounts, signal: AbortSignal) => a.profile(TOKEN, signal)],
+    ["write", (a: Accounts, signal: AbortSignal) => a.addBookmark(TOKEN, "at://did:plc:a/b/c", signal)],
+  ] as const)("a_%s_left_while_backend_is_silent_stops_once_and_has_no_known_outcome", async (_kind, run) => {
+    const leaving = new AbortController();
+    const asked: string[] = [];
+    let stopped = 0;
+    const fetcher = Object.assign(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise<Response>((_answer, lost) => {
+          asked.push(init?.method ?? "GET");
+          init?.signal?.addEventListener("abort", () => {
+            stopped += 1;
+            lost(init.signal?.reason as Error);
+          });
+          leaving.abort();
+        }),
+      { preconnect: fetch.preconnect },
+    );
+    const outcome = run(createBackendAccounts({ url: "http://backend.internal:3000", fetcher }), leaving.signal);
+    // Thrown, never a refusal: a refusal says the write did not happen, and nobody knows that here.
+    await expect(outcome).rejects.toMatchObject({ code: "service.unavailable" });
+    expect({ asked: asked.length, stopped }).toEqual({ asked: 1, stopped: 1 });
   });
 
   test("eden_and_raw_upload_share_the_supplied_tls_and_keep_their_request_options", async () => {

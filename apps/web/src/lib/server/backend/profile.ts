@@ -1,21 +1,7 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import type { Accounts, ProfileField, SearchField } from "../accounts/index.ts";
+import type { AccountWrites, ListingKind, PreviewAudience, ProfileField, SearchField } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, fieldOf, mapped } from "./responses.ts";
-
-type ProfileMethods =
-  | "publicProfile"
-  | "profile"
-  | "editProfile"
-  | "visibility"
-  | "setVisibility"
-  | "preferences"
-  | "setPreferences"
-  | "style"
-  | "setStyle"
-  | "searchChoices"
-  | "setSearchChoices"
-  | "listedMembers";
+import { answer, call, type CodesOf, fieldOf, mapped } from "./responses.ts";
 
 type ProfileCodes = CodesOf<Api["me"]["profile"]["get"] | Api["me"]["profile"]["patch"]>;
 type PublicProfileCodes = CodesOf<Api["users"][":actor"]["profile"]["get"]>;
@@ -101,41 +87,13 @@ const LISTING = {
 const FIELDS: ReadonlySet<string> = new Set<ProfileField>(["displayName", "description"]);
 const SEARCH_FIELDS: ReadonlySet<string> = new Set<SearchField>(["title", "description"]);
 
-export function createProfile(client: BackendClient): Pick<Accounts, ProfileMethods> {
+export function createProfile(client: BackendClient) {
   const { api, as } = client;
 
-  return {
-    publicProfile: (actor, deadline, token, previewAs) =>
-      call(async () => {
-        const query = previewAs === undefined ? {} : { as: previewAs };
-        const result = await api
-          .users({ actor })
-          .profile.get(
-            token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
-          );
-        if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, unpublished, search, style, ...profile } = result.data;
-        if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
-          throw new AppError("service.unavailable");
-        }
-        return {
-          ok: true,
-          profile,
-          cards,
-          search,
-          style,
-          ...(restricted === true ? { restricted } : {}),
-          ...(unpublished === true ? { unpublished } : {}),
-        };
-      }),
-
-    profile: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.profile.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PROFILE);
-        return { ok: true, profile: result.data };
-      }),
-
+  const writes: Pick<
+    AccountWrites,
+    "editProfile" | "setVisibility" | "setPreferences" | "setStyle" | "setSearchChoices"
+  > = {
     editProfile: (token, edit, deadline) =>
       call(async () => {
         const result = await api.me.profile.patch(edit, as(token, deadline));
@@ -145,19 +103,6 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           return field === null ? refused : { ...refused, field };
         }
         return { ok: true, profile: result.data };
-      }),
-
-    visibility: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.page.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PAGE);
-        const { visibility, chosen, unfinished } = result.data;
-        return {
-          ok: true,
-          visibility,
-          ...(chosen === undefined ? {} : { chosen }),
-          ...(unfinished === undefined ? {} : { unfinished }),
-        };
       }),
 
     setVisibility: (token, visibility, deadline) =>
@@ -173,13 +118,6 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
         };
       }),
 
-    preferences: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.preferences.get(as(token, deadline));
-        if (result.error) return mapped(result.error, PREFERENCES);
-        return { ok: true, preferences: result.data };
-      }),
-
     setPreferences: (token, edit, deadline) =>
       call(async () => {
         const result = await api.me.preferences.patch(edit, as(token, deadline));
@@ -187,25 +125,11 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
         return { ok: true, preferences: result.data };
       }),
 
-    style: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.style.get(as(token, deadline));
-        if (result.error) return mapped(result.error, STYLE);
-        return { ok: true, style: result.data };
-      }),
-
     setStyle: (token, edit, deadline) =>
       call(async () => {
         const result = await api.me.style.patch(edit, as(token, deadline));
         if (result.error) return mapped(result.error, STYLE);
         return { ok: true, style: result.data };
-      }),
-
-    searchChoices: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.discoverability.get(as(token, deadline));
-        if (result.error) return mapped(result.error, SEARCH_CHOICES);
-        return { ok: true, choices: result.data };
       }),
 
     setSearchChoices: (token, choices, deadline) =>
@@ -218,8 +142,86 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
         }
         return { ok: true, choices: result.data };
       }),
+  };
+  return {
+    /**
+     * A public profile for a DID or handle, and the cards the viewer may see that web can draw, in page order. `token`:
+     * the viewer's session, so the API shows them the private cards they may see; none reads as a visitor. `previewAs`:
+     * the page as that audience reads it, for its owner; the API ignores it for anyone else.
+     */
+    publicProfile: (actor: string, deadline: AbortSignal, token?: string, previewAs?: PreviewAudience) =>
+      call(async () => {
+        const query = previewAs === undefined ? {} : { as: previewAs };
+        const result = await api
+          .users({ actor })
+          .profile.get(
+            token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
+          );
+        if (result.error) return mapped(result.error, PUBLIC_PROFILE);
+        const { cards, restricted, unpublished, search, style, ...profile } = result.data;
+        if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
+          throw new AppError("service.unavailable");
+        }
+        return {
+          ok: true as const,
+          profile,
+          cards,
+          search,
+          style,
+          ...(restricted === true ? { restricted } : {}),
+          ...(unpublished === true ? { unpublished } : {}),
+        };
+      }),
 
-    listedMembers: (kind, deadline) =>
+    profile: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.profile.get(as(token, deadline)),
+        PROFILE,
+        (data) => ({ profile: data }),
+      ),
+
+    /** Who sees the member's profile, as their main page chooses it. `unfinished`: as a card's (OwnedCard). */
+    visibility: (token: string, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.page.get(as(token, deadline));
+        if (result.error) return mapped(result.error, PAGE);
+        const { visibility, chosen, unfinished } = result.data;
+        return {
+          ok: true as const,
+          visibility,
+          ...(chosen === undefined ? {} : { chosen }),
+          ...(unfinished === undefined ? {} : { unfinished }),
+        };
+      }),
+
+    preferences: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.preferences.get(as(token, deadline)),
+        PREFERENCES,
+        (data) => ({ preferences: data }),
+      ),
+
+    /** The look the member chose for their pages; no choice reads as `default`. */
+    style: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.style.get(as(token, deadline)),
+        STYLE,
+        (data) => ({ style: data }),
+      ),
+
+    /** The member's Search and AI choices; both off until they turn one on. */
+    searchChoices: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.discoverability.get(as(token, deadline)),
+        SEARCH_CHOICES,
+        (data) => ({ choices: data }),
+      ),
+
+    /**
+     * The members whose page is public and who turned `kind` on, capped by the API. No session. Throws an AppError when
+     * the list cannot be had, so a caller never mistakes a failure for nobody.
+     */
+    listedMembers: (kind: ListingKind, deadline: AbortSignal) =>
       call(async () => {
         const result = await api["discoverable-profiles"].get({ query: { for: kind }, fetch: { signal: deadline } });
         if (result.error) {
@@ -227,7 +229,9 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           const refused = mapped(result.error, LISTING);
           throw new AppError(refused.code);
         }
-        return result.data.data.map((member) => ({ ...member }));
+        if (!Array.isArray(result.data?.data)) throw new AppError("service.unavailable");
+        return result.data.data;
       }),
+    ...writes,
   };
 }

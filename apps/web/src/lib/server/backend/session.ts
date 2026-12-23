@@ -1,19 +1,7 @@
 import { AppError, type ErrorCode } from "../../errors/index.ts";
-import { type Accounts, type EmailStatus, isSessionToken } from "../accounts/index.ts";
+import { isSessionToken, type AccountWrites, type EmailStatus } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { call, type CodesOf, mapped, refusal } from "./responses.ts";
-
-type SessionMethods =
-  | "oauthClientMetadata"
-  | "serviceDidDocument"
-  | "startSignIn"
-  | "startSignUp"
-  | "completeSignIn"
-  | "signOut"
-  | "memberOf"
-  | "signInServer"
-  | "acceptLegal"
-  | "checkEmail";
 
 type StartCodes = CodesOf<Api["auth"]["sign-in"]["atproto"]["post"]>;
 type SignUpCodes = CodesOf<Api["auth"]["sign-up"]["atproto"]["post"]>;
@@ -60,27 +48,13 @@ const EMAIL_STATUSES: ReadonlySet<unknown> = new Set<EmailStatus>(["confirmed", 
 /** Eden does not check an answer against the route's schema, so a status outside it is out of contract. */
 const isEmailStatus = (value: unknown): value is EmailStatus => EMAIL_STATUSES.has(value);
 
-export function createSession(client: BackendClient): Pick<Accounts, SessionMethods> {
+export function createSession(client: BackendClient) {
   const { api, as } = client;
 
-  return {
-    oauthClientMetadata: (deadline) =>
-      call(async () => {
-        const result = await api.auth["oauth-client-metadata"].get({
-          fetch: { signal: deadline },
-        });
-        if (result.error) throw new AppError("service.unavailable");
-        return JSON.stringify(result.data);
-      }),
-
-    serviceDidDocument: (deadline) =>
-      call(async () => {
-        const result = await api.auth["service-did-document"].get({ fetch: { signal: deadline } });
-        if (result.error?.status === 404) return null;
-        if (result.error) throw new AppError("service.unavailable");
-        return JSON.stringify(result.data);
-      }),
-
+  const writes: Pick<
+    AccountWrites,
+    "startSignIn" | "startSignUp" | "completeSignIn" | "signOut" | "acceptLegal" | "checkEmail"
+  > = {
     startSignIn: (handle, nonce, deadline) =>
       call(async () => {
         const result = await api.auth["sign-in"].atproto.post({ handle, nonce }, { fetch: { signal: deadline } });
@@ -121,24 +95,6 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         throw new AppError("service.unavailable");
       }),
 
-    memberOf: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.session.get(as(token, deadline));
-        if (!result.error) {
-          const { did, expiresAt, email, legal } = result.data;
-          if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
-          return { did, expiresAt, email, legal };
-        }
-        if (result.error.status === 401) return null;
-        throw new AppError("service.unavailable");
-      }),
-
-    signInServer: (token, deadline) =>
-      call(async () => {
-        const result = await api.me["sign-in-server"].get(as(token, deadline));
-        return result.error ? null : result.data.server;
-      }),
-
     acceptLegal: (token, versions, deadline) =>
       call(async () => {
         const result = await api.me.legal.put(versions, as(token, deadline));
@@ -154,5 +110,47 @@ export function createSession(client: BackendClient): Pick<Accounts, SessionMeth
         if (!isEmailStatus(result.data.email)) throw new AppError("service.unavailable");
         return { ok: true, email: result.data.email };
       }),
+  };
+  return {
+    /** The authoritative public OAuth registration document, already JSON; no browser credentials are sent. */
+    oauthClientMetadata: (deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.auth["oauth-client-metadata"].get({
+          fetch: { signal: deadline },
+        });
+        if (result.error) throw new AppError("service.unavailable");
+        return JSON.stringify(result.data);
+      }),
+
+    /** unset's did:web document, already JSON, or null where unset has no service identity. */
+    serviceDidDocument: (deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.auth["service-did-document"].get({ fetch: { signal: deadline } });
+        if (result.error?.status === 404) return null;
+        if (result.error) throw new AppError("service.unavailable");
+        return JSON.stringify(result.data);
+      }),
+
+    /** The DID of a live session, when it ends unless used again, whether the member's email is confirmed, and the
+     * legal versions they last agreed to (null: never), or null for none. Throws an AppError when backend cannot answer. */
+    memberOf: (token: string, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me.session.get(as(token, deadline));
+        if (!result.error) {
+          const { did, expiresAt, email, legal } = result.data;
+          if (!futureExpiry(expiresAt) || !isEmailStatus(email)) throw new AppError("service.unavailable");
+          return { did, expiresAt, email, legal };
+        }
+        if (result.error.status === 401) return null;
+        throw new AppError("service.unavailable");
+      }),
+
+    /** The origin of the server that holds the member's account (their OAuth issuer), or null when unknown. */
+    signInServer: (token: string, deadline: AbortSignal) =>
+      call(async () => {
+        const result = await api.me["sign-in-server"].get(as(token, deadline));
+        return result.error ? null : result.data.server;
+      }),
+    ...writes,
   };
 }

@@ -1,20 +1,7 @@
 import type { ErrorCode } from "../../errors/index.ts";
-import type { Accounts } from "../accounts/index.ts";
+import type { AccountWrites } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";
-import { call, type CodesOf, mapped } from "./responses.ts";
-
-type RelationshipMethods =
-  | "relationship"
-  | "relate"
-  | "setSafety"
-  | "hidden"
-  | "report"
-  | "visitorReport"
-  | "inbox"
-  | "identity"
-  | "chosen"
-  | "setChosen"
-  | "answer";
+import { answer, call, type CodesOf, mapped } from "./responses.ts";
 
 type GraphCodes = CodesOf<
   | Api["users"][":actor"]["relationship"]["get"]
@@ -74,18 +61,10 @@ const VISITOR_REPORT = {
   reports_unavailable: "report.unavailable",
 } as const satisfies Record<VisitorReportCodes, ErrorCode>;
 
-export function createRelationships(client: BackendClient): Pick<Accounts, RelationshipMethods> {
+export function createRelationships(client: BackendClient) {
   const { api, as } = client;
 
-  return {
-    relationship: (token, did, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor: did }).relationship.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        const { follow, friend, blocked, muted } = result.data;
-        return { ok: true, follow, friend, blocked, muted };
-      }),
-
+  const writes: Pick<AccountWrites, "relate" | "setSafety" | "report" | "visitorReport" | "setChosen" | "answer"> = {
     relate: (token, did, kind, ask, deadline) =>
       call(async () => {
         const at = api.users({ actor: did })({ kind });
@@ -106,13 +85,6 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true, on: result.data.on };
       }),
 
-    hidden: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.hidden.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, blocked: result.data.blocked, muted: result.data.muted };
-      }),
-
     report: (token, subject, reason, details, deadline) =>
       call(async () => {
         const result = await api.reports.post(
@@ -128,28 +100,6 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         const result = await api["visitor-reports"].post(report, { fetch: { signal: deadline } });
         if (result.error) return mapped(result.error, VISITOR_REPORT);
         return { ok: true };
-      }),
-
-    inbox: (token, deadline, cursor) =>
-      call(async () => {
-        const query = cursor === undefined ? {} : { cursor };
-        const result = await api.me.inbox.get({ ...as(token, deadline), query });
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, inbox: result.data };
-      }),
-
-    identity: (actor, token, deadline) =>
-      call(async () => {
-        const result = await api.users({ actor }).identity.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, ...result.data };
-      }),
-
-    chosen: (token, deadline) =>
-      call(async () => {
-        const result = await api.me.chosen.get(as(token, deadline));
-        if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, members: result.data.members };
       }),
 
     setChosen: (token, did, on, deadline) =>
@@ -171,5 +121,47 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true };
       }),
+  };
+  return {
+    /** The member's follow and friendship with `did` (none, asked and waiting, or accepted), and whether they blocked or muted it. */
+    relationship: (token: string, did: string, deadline: AbortSignal) =>
+      answer(
+        () => api.users({ actor: did }).relationship.get(as(token, deadline)),
+        GRAPH,
+        ({ follow, friend, blocked, muted }) => ({ follow, friend, blocked, muted }),
+      ),
+
+    /** The accounts the member blocked and muted, named where their profiles read. */
+    hidden: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.hidden.get(as(token, deadline)),
+        GRAPH,
+        (data) => ({ blocked: data.blocked, muted: data.muted }),
+      ),
+
+    /** Requests and notices others left for the member, read now. The first part of it, or the one `cursor` asks for. */
+    inbox: (token: string, deadline: AbortSignal, cursor?: string) =>
+      answer(
+        () => api.me.inbox.get({ ...as(token, deadline), query: cursor === undefined ? {} : { cursor } }),
+        GRAPH,
+        (data) => ({ inbox: data }),
+      ),
+
+    /** Any account's DID and handle, by handle or DID; it need not use unset. */
+    identity: (actor: string, token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.users({ actor }).identity.get(as(token, deadline)),
+        GRAPH,
+        (data) => data,
+      ),
+
+    /** Who the member picked for their "People I choose" pages, by DID. */
+    chosen: (token: string, deadline: AbortSignal) =>
+      answer(
+        () => api.me.chosen.get(as(token, deadline)),
+        GRAPH,
+        (data) => ({ members: data.members }),
+      ),
+    ...writes,
   };
 }
