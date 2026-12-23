@@ -74,8 +74,8 @@ ends a friendship leaves a declined response; taking someone off a member list a
 - **A response** stays, one for each attempt. A refusal has to outlast a late acceptance, and an acceptance is the
   friendship. It holds the request's address, which names both people, a status and a time.
 - **When a member deletes their account with what unset saved**, both kinds they wrote are deleted from the inbox of
-  everyone their records or lists still name. That deletion first lists the records, which needs the permission
-  `read_self` on others' inboxes; asking for it is an open question of its own.
+  everyone their records or lists still name. Their own data server empties each inbox of what they wrote in one call, which
+  needs only the permission to delete these records and reads nothing.
 - **When a person's own inbox space is deleted**, what others wrote for it stays in those writers' repositories until
   the writers delete it.
 

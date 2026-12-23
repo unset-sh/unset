@@ -127,11 +127,21 @@ A request that has already left cannot be called back. What each kind does when 
 
 - **The member's own records** (the block, a follow, a friendship): the server refuses it. Each write ends the space's
   [fence](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md), and an ending ends it before it reads what there
-  is to end.
+  is to end. **Not yet for every sign-in:** one from before the fence may not write it, so its changes go without, and a late
+  one lands. That ends with the reset that ends those sign-ins, when this fallback is removed.
 - **A list** (followers, friends, chosen people, who is barred from the inbox): the server takes it, as a member list has no
-  such condition. The block counts in unset all along, and the graph job's visit, asked for before the write, mends the list.
-  **Known limit:** until that visit, a minute later or more, the person can write to the inbox, where unset shows nothing of
-  theirs. Someone put on an audience's list late can read that audience's cards through another app until the list is looked at.
+  such condition. The block counts in unset all along, and the graph job mends the list:
+  - Someone put on an audience's list late can read that audience's cards through another app until they are taken off. The
+    list is looked at 45 seconds, 10 minutes and 24 hours after the change was asked for. A data server that keeps running
+    (`@atproto/pds` 0.6.0) has carried out or refused the write within about nine minutes: our call and its retries take 15
+    seconds, the proof sent with it is good for about three minutes, Node waits five for the rest of the request, and a busy
+    database is tried for five seconds. So **access given late ends at the 10 minute look**, or later when the server does not
+    answer that visit or the owner is signed out.
+  - **Known limit:** a server that stood still between checking the proof and writing can be later than that. The 24 hour look
+    covers a day of it. After that the ordinary visits, one a day at least, still take off anyone blocked, and anyone on the
+    friends list who is no friend. A follower or someone chosen who was only taken off stays listed until taken off again.
+  - A late lifting of the bar lets the person write to the inbox, where unset shows nothing of theirs. The next ordinary
+    visit bars them again, within a day.
 - **Chat:** a member's changes there take turns. A block waits for one under way and closes chat after it. If the database
   drops that turn's lock too, chat can stay open until the blocker next opens chat, which closes it for everyone they blocked.
 
