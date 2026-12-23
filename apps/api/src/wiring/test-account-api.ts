@@ -17,7 +17,7 @@ import { createChatAccountStore } from "../libs/postgres/chat-account-store.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createProfileLevels } from "../libs/postgres/authorizer.ts";
-import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
+import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createReplacedGrantStore } from "../libs/postgres/replaced-grants.ts";
 import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { TestPostgres } from "../libs/postgres/test-database.ts";
@@ -76,12 +76,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   });
   /** The server vouches for the DID the callback names, with a grant of its own for each sign-in. */
   const grant = createGrant({
-    client: {
-      revoke: async (did: Did) => {
-        outside.pds.delete(did);
-        await signInLock.tokenSets.del(did);
-      },
-    } as never,
+    client: {} as never,
     pending: () => Promise.resolve(JSON.stringify({ v: 1, nonce: NONCE, did: null })),
     exchange: (query) => {
       const did = parseDid(query.get("sub") ?? "");
@@ -91,9 +86,8 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
       const fetchHandler = () => Promise.reject(new Error("not asked"));
       return Promise.resolve({ did, saved: () => saved, fetchHandler, end: () => Promise.resolve() });
     },
-    endSaved: async () => {},
+    endSaved: async (did) => void outside.pds.delete(did),
     replaced: createReplacedGrantStore<SavedSession>({ pool: backend, sealer, log }),
-    stillStored: (did) => oauthSessionExists(backend, did),
     askForSpaces: () => Promise.resolve("allowed"),
     dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,

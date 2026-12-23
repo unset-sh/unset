@@ -82,9 +82,9 @@ async function member() {
   members.set(did, { did, handle, didDoc: didDocument(did, issuer, [handle]) });
   const sql = (text: string) => postgres.sql(database, text);
   const [userId] = await signUp(sql, did);
-  const addBrowser = (browser: string) =>
-    sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-      VALUES (now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}')`);
+  const addBrowser = (browser: string, session: string = crypto.randomUUID()) =>
+    sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
+      VALUES ('${session}', now() + interval '7 days', '${browser} ${did}', now(), '${userId}', '${did}')`);
   return {
     did,
     account,
@@ -94,7 +94,7 @@ async function member() {
         on,
         did,
         (url) => agree(account, url),
-        () => addBrowser(browser),
+        (session) => addBrowser(browser, session),
       );
     },
     /** The browsers signed in as the member, oldest first. */

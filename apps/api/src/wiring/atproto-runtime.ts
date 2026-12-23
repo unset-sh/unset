@@ -161,7 +161,6 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
       exchange,
       endSaved,
       replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log }),
-      stillStored: (did: string) => oauthSessionExists(pool, did),
       askForSpaces: askForPrivateSpace,
       dropTokenSet: (did: string) => signInLock.tokenSets.del(did),
       scopes: signInLock,

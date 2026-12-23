@@ -32,12 +32,13 @@ export const memberGrants = (
   identity: Pick<Identity, "oauth" | "knownPds"> = homeIdentity,
   seal = sealer,
   userOf: (did: string) => Promise<string | null> = () => Promise.resolve(null),
+  log: Logger = silent,
 ) =>
   createMemberGrants({
     ...pools,
     userOf,
     sealer: seal,
-    log: silent,
+    log,
     redirectUri: "https://unset.example/auth/callback",
     signingKeyset,
     fetch: (input, init) =>
@@ -81,12 +82,12 @@ export function sessionsOver(
   });
 }
 
-/** A whole sign-in of `did`, by one browser: `agree` is what the member does at their server. */
+/** A whole sign-in of `did`, by one browser: `agree` is what the member does at their server, `addBrowser` its session. */
 export async function signInOver(
   grants: Parameters<typeof grantOver>[0],
   did: Did,
   agree: (url: URL) => Promise<URLSearchParams>,
-  addBrowser: () => Promise<unknown>,
+  addBrowser: (session: string) => Promise<unknown>,
   removeBrowser: () => Promise<unknown> = async () => {},
 ): Promise<void> {
   const grant = grantOver(grants);
@@ -94,8 +95,9 @@ export async function signInOver(
   if (!started.ok) throw new Error(started.reason);
   const answer = await agree(new URL(started.url));
   const admit = async () => {
-    await addBrowser();
-    return { result: true, undo: async () => void (await removeBrowser()) };
+    const session = crypto.randomUUID();
+    await addBrowser(session);
+    return { result: true, session, undo: async () => void (await removeBrowser()) };
   };
   const finished = await grant.finish(answer, NONCE, () => Promise.resolve({ ok: true, admit }));
   if (!finished.ok) throw new Error(finished.reason);

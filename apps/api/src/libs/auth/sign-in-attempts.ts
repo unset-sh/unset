@@ -3,10 +3,12 @@
 // open before it, and a callback signs in only while its own is the open one. Both happen under the browser's lock, in
 // the database the sessions are in.
 // The row is Better Auth's verification table's: the nonce's hash, the open sign-in and the session it made, for an hour.
-// Better Auth deletes the expired ones.
-import { createHash } from "node:crypto";
+// Better Auth deletes the expired ones. The statement that stores a grant asks again (migration sign_in_races).
 import { session, verification } from "@unset-sh/db/auth-schema";
 import { and, eq, gt, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import type { Did } from "../../shared/identity/index.ts";
+import { browserKey } from "../atproto/oauth/grant.ts";
 import { LockNamespace } from "../postgres/lock.ts";
 import type { AuthDatabase } from "./database.ts";
 
@@ -15,6 +17,8 @@ const KEPT_S = 60 * 60;
 
 /** `session`: the one this sign-in made or kept. */
 type Open = { readonly attempt: string; readonly session?: string };
+/** A sign-in's name among its browser's, and when it started, by Postgres's clock. */
+export type Started = { readonly attempt: string; readonly startedAt: string };
 type Tx = Parameters<Parameters<AuthDatabase["db"]["transaction"]>[0]>[0];
 
 export type SignInAttempts = {
@@ -23,17 +27,25 @@ export type SignInAttempts = {
    * has made a session the browser does not send, its answer is still on the way: the session ends here. `held` is the id
    * of the session the browser did send.
    */
-  begin(nonce: string, held: string | undefined): Promise<string>;
+  begin(nonce: string, held: string | undefined): Promise<Started>;
+  /** For a browser that signs out: the same, with no sign-in begun. */
+  end(nonce: string, held: string | undefined): Promise<void>;
   /**
    * Whether `attempt` is the open sign-in of the browser with `nonce` and has signed nobody in. One without a name began
    * on an earlier release, and is open while the browser has started none here.
    */
   isOpen(nonce: string, attempt: string | undefined): Promise<boolean>;
-  /** The same, and from then on `attempt` has signed in with the session `id`. */
-  admit(nonce: string, attempt: string | undefined, id: string): Promise<boolean>;
+  /**
+   * The same, and from then on `attempt` has signed in with the session `id`. `expired`: `from`, the session it was asked
+   * from, is over.
+   */
+  admit(nonce: string, attempt: string | undefined, id: string, from?: string): Promise<"ok" | "replaced" | "expired">;
+  /** Whether the browser has started another sign-in, or signed out, since `attempt` was admitted. */
+  overtaken(nonce: string, attempt: string | undefined): Promise<boolean>;
+  /** Whether `did`'s deletion was asked for since the sign-in that `startedAt` then; unknown, it can be ten minutes old. */
+  deletedSince(did: Did, startedAt: string | undefined): Promise<boolean>;
 };
 
-const keyOf = (nonce: string) => `sign-in-browser:${createHash("sha256").update(nonce).digest("hex")}`;
 const isTheOpenOne = (open: Open | undefined, attempt: string | undefined): boolean =>
   open?.attempt === attempt && open?.session === undefined;
 
@@ -55,22 +67,45 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
       await tx.execute(sql`SELECT pg_advisory_xact_lock(${LockNamespace.signInAttempts}::int4, hashtext(${key}))`);
       return work(tx);
     });
+  const begin: SignInAttempts["begin"] = (nonce, held) =>
+    locked(browserKey(nonce), async (tx) => {
+      const before = await read(tx, browserKey(nonce));
+      if (before?.session !== undefined && before.session !== held)
+        await tx.delete(session).where(eq(session.id, before.session));
+      const attempt = crypto.randomUUID();
+      await write(tx, browserKey(nonce), { attempt });
+      // The clock, not the transaction's start, which can be long before the lock was had.
+      const [clock] = await tx.execute<{ at: string }>(sql`SELECT clock_timestamp()::text AS at`);
+      if (clock === undefined) throw new Error("sign-in: Postgres gave no time");
+      return { attempt, startedAt: clock.at };
+    });
   return {
-    begin: (nonce, held) =>
-      locked(keyOf(nonce), async (tx) => {
-        const before = await read(tx, keyOf(nonce));
-        if (before?.session !== undefined && before.session !== held)
-          await tx.delete(session).where(eq(session.id, before.session));
-        const attempt = crypto.randomUUID();
-        await write(tx, keyOf(nonce), { attempt });
-        return attempt;
+    begin,
+    // Nobody is told the name of the one that is open then.
+    end: async (nonce, held) => void (await begin(nonce, held)),
+    isOpen: async (nonce, attempt) => isTheOpenOne(await read(db, browserKey(nonce)), attempt),
+    admit: (nonce, attempt, id, from) =>
+      locked(browserKey(nonce), async (tx) => {
+        if (!isTheOpenOne(await read(tx, browserKey(nonce)), attempt)) return "replaced";
+        if (from !== undefined) {
+          const live = await tx
+            .select({ id: session.id })
+            .from(session)
+            .where(and(eq(session.id, from), gt(session.expiresAt, sql`now()`)));
+          if (live.length === 0) return "expired";
+        }
+        if (attempt !== undefined) await write(tx, browserKey(nonce), { attempt, session: id });
+        return "ok";
       }),
-    isOpen: async (nonce, attempt) => isTheOpenOne(await read(db, keyOf(nonce)), attempt),
-    admit: (nonce, attempt, id) =>
-      locked(keyOf(nonce), async (tx) => {
-        if (!isTheOpenOne(await read(tx, keyOf(nonce)), attempt)) return false;
-        if (attempt !== undefined) await write(tx, keyOf(nonce), { attempt, session: id });
-        return true;
-      }),
+    overtaken: async (nonce, attempt) => (await read(db, browserKey(nonce)))?.attempt !== attempt,
+    async deletedSince(did, startedAt) {
+      const noted = `deletion-asked:${createHash("sha256").update(did).digest("hex")}`;
+      const since = sql`coalesce(${startedAt ?? null}::timestamptz, now() - interval '10 minutes')`;
+      const found = await db
+        .select({ id: verification.id })
+        .from(verification)
+        .where(and(eq(verification.identifier, noted), sql`${verification.value}::timestamptz >= ${since}`));
+      return found.length > 0;
+    },
   };
 }

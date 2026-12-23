@@ -140,6 +140,15 @@ type BoundToKey = { readonly authMethod: { readonly method: string; readonly kid
 /** A stored token set as a sign-in finds it: its version, and its value unless an earlier release wrote it. */
 export type Replaceable<V> = { readonly version: string; readonly value: V | undefined };
 
+/** What a sign-in shows to store its grant: it is asked for in the statement that stores it (migration sign_in_races). */
+export type Admission = {
+  /** The browser it is for (grant.ts `browserKey`), and its name among that one's, if it has one. */
+  readonly browser: string;
+  readonly attempt: string | undefined;
+  /** The id of the session it made or kept. */
+  readonly session: string;
+};
+
 export type OAuthSessionStore<V> = SealedStore<V> & {
   /** The mark `value` was read with or last written with, landed or not. No two are alike, so it is a version. */
   versionOf(value: V): string | undefined;
@@ -150,9 +159,15 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   /**
    * Stores a sign-in's `value`: in place of `over`, or in a new row without one. The value of `over` goes to
    * `app.replaced_grant` in the same statement, where it waits to be ended. When the row holds something else, or
-   * `over` is gone (a sign-out, a deleted account), or the account is being deleted or gone, `store.superseded`.
+   * `over` is gone (a sign-out, a deleted account), or the account is being deleted or gone, or `admission` no longer
+   * holds (another sign-in in that browser, a sign-out, a deletion since), `store.superseded`.
    */
-  setOver(did: string, over: Replaceable<V> | undefined, value: V): Promise<void>;
+  setOver(did: string, over: Replaceable<V> | undefined, value: V, admission: Admission): Promise<void>;
+  /**
+   * Takes `old` out of use, in one statement: its row goes, and its value to `app.replaced_grant`, where it can only be
+   * ended. Answers its id there. `store.superseded` when the row holds something else or is gone.
+   */
+  retire(did: string, old: { readonly version: string; readonly value: V }): Promise<string>;
   /**
    * Stores `value` in the row while it holds a version in `known`, trying again when Postgres fails, until `until` on
    * `performance.now()`'s clock or for one try's time.
@@ -163,8 +178,9 @@ export type OAuthSessionStore<V> = SealedStore<V> & {
   delKnown(did: string, known: readonly string[]): Promise<void>;
 };
 
-/** Whether `did`'s account is there and not being deleted, from here until the write commits (`sign_in_while_here`). */
-const admitted = (did: string) => sql`app.admits_sign_in(${did})`;
+/** Whether the sign-in still may store a grant for `did`, from here until the write commits (`sign_in_races`). */
+const admitted = (did: string, { browser, attempt, session }: Admission) =>
+  sql`app.admits_grant(${did}, ${browser}, ${attempt ?? null}, ${session}::uuid)`;
 
 export function createOAuthSessionStore<V extends BoundToKey & object>(options: Options): OAuthSessionStore<V> {
   const { pool } = options;
@@ -188,32 +204,60 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
     return { sealed, jwe, clientKid: value.authMethod.kid ?? "", updatedAt: sql`now()` };
   };
   const replacedRows = createJweRows<V>({ kind: "replaced", sealer: options.sealer, log: options.log });
-  const replaceRow = async (did: string, columns: Awaited<ReturnType<typeof columnsOf>>, over: Replaceable<V>) => {
-    const update = db
-      .update(oauthSession)
-      .set(columns)
-      .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, over.version), admitted(did)));
-    // What is not read cannot be ended at its server.
-    if (over.value === undefined) return compile<{ count: number }>(pool, update);
+  /** The change of `did`'s row from `version`, for `keepingForItsEnd`: to `columns`, or away. */
+  const replacing = (
+    did: string,
+    version: string,
+    columns: Awaited<ReturnType<typeof columnsOf>>,
+    admission: Admission,
+  ) =>
+    db.$with("changed").as(
+      db
+        .update(oauthSession)
+        .set(columns)
+        .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, version), admitted(did, admission)))
+        .returning({ did: oauthSession.did }),
+    );
+  const removing = (did: string, version: string) =>
+    db.$with("changed").as(
+      db
+        .delete(oauthSession)
+        .where(and(eq(oauthSession.did, did), eq(oauthSession.sealed, version)))
+        .returning({ did: oauthSession.did }),
+    );
+  /** `changed` and, if it changed a row, `value` with those that wait for their end, under a new id. */
+  const keepingForItsEnd = async (did: string, value: V, changed: ReturnType<typeof replacing>) => {
     const id = crypto.randomUUID();
-    const jwe = await replacedRows.sealJwe(ownedKey(did, id), over.value);
-    const replaced = db.$with("replaced").as(update.returning({ did: oauthSession.did }));
-    return compile<{ count: number }>(
+    const jwe = await replacedRows.sealJwe(ownedKey(did, id), value);
+    const { count } = await compile<{ count: number }>(
       pool,
       db
-        .with(replaced)
+        .with(changed)
         .insert(replacedGrant)
         .select(
           db
             .select({
               id: sql<string>`${id}::uuid`.as("id"),
-              did: replaced.did,
+              did: changed.did,
               jwe: sql<string>`${jwe}::types.jwe`.as("jwe"),
               replacedAt: sql<Date>`now()`.as("replaced_at"),
             })
-            .from(replaced),
+            .from(changed),
         ),
     );
+    return { id, count };
+  };
+  const replaceRow = async (
+    did: string,
+    columns: Awaited<ReturnType<typeof columnsOf>>,
+    over: Replaceable<V>,
+    admission: Admission,
+  ) => {
+    if (over.value !== undefined)
+      return keepingForItsEnd(did, over.value, replacing(did, over.version, columns, admission));
+    // What is not read cannot be ended at its server.
+    const same = and(eq(oauthSession.did, did), eq(oauthSession.sealed, over.version), admitted(did, admission));
+    return compile<{ count: number }>(pool, db.update(oauthSession).set(columns).where(same));
   };
   const written = {
     sealed: sql`excluded.sealed`,
@@ -259,7 +303,12 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
       );
       return rows[0]?.sealed;
     },
-    async setOver(did, over, value) {
+    async retire(did, { version, value }) {
+      const { id, count } = await keepingForItsEnd(did, value, removing(did, version));
+      if (count === 0) throw new StoreError("store.superseded");
+      return id;
+    },
+    async setOver(did, over, value, admission) {
       const columns = await columnsOf(did, value);
       const landed =
         over === undefined
@@ -277,11 +326,11 @@ export function createOAuthSessionStore<V extends BoundToKey & object>(options: 
                       updatedAt: sql<Date>`now()`.as("updated_at"),
                     })
                     .from(sql`(SELECT) AS one_row`)
-                    .where(admitted(did)),
+                    .where(admitted(did, admission)),
                 )
                 .onConflictDoNothing(),
             )
-          : await replaceRow(did, columns, over);
+          : await replaceRow(did, columns, over, admission);
       if (landed.count === 0) throw new StoreError("store.superseded");
     },
     async renew(did, known, value, until = performance.now() + TRY_MS) {

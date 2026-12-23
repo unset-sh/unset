@@ -79,12 +79,13 @@ async function replica(write: Write = (send) => send(), read: Write = (send) => 
         .finish(answer, nonce, async (of) => ({
           ok: true,
           admit: async () => {
+            const session = crypto.randomUUID();
             await addSession(() =>
-              sql(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-                SELECT now() + interval '7 days', '${browser}', now(), "userId", '${of}' FROM auth.account WHERE "accountId" = '${of}'`),
+              sql(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
+                SELECT '${session}', now() + interval '7 days', '${browser}', now(), "userId", '${of}' FROM auth.account WHERE "accountId" = '${of}'`),
             );
             const undo = () => sql(`DELETE FROM auth."session" WHERE token = '${browser}'`);
-            return { result: "signed in" as const, undo: async () => void (await undo()) };
+            return { result: "signed in" as const, session, undo: async () => void (await undo()) };
           },
         }))
         .then((finished) => (finished.ok ? finished.result : finished.reason)),

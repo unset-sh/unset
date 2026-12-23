@@ -9,7 +9,7 @@ import { createOAuthSessionStore, createOAuthStateStore, oauthSessionExists } fr
 import { createErasedMembers } from "./erased-members.ts";
 import type { Pool } from "./pool.ts";
 import { createReplacedGrantStore } from "./replaced-grants.ts";
-import { signUp } from "./test-account.ts";
+import { signedInAs, signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -207,18 +207,23 @@ describe("oauth stores", () => {
     const stored = async () => (await other.get(did))?.tokenSet.a;
 
     await signUp(admin, did);
+    const admission = await signedInAs(admin, did);
     // Nothing was stored when this sign-in looked, and another one came first.
     await other.set(did, grant("first"));
-    await expect(mine.setOver(did, undefined, grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await expect(mine.setOver(did, undefined, grant("late"), admission)).rejects.toMatchObject({
+      code: "store.superseded",
+    });
     expect(await stored()).toBe("first");
 
     const [first, read] = [await mine.replaceable(did), await mine.current(did)];
     if (first === undefined || read === undefined) throw new Error("no grant stored");
-    await mine.setOver(did, first, grant("second"));
+    await mine.setOver(did, first, grant("second"), admission);
     expect(await stored()).toBe("second");
 
     // What it read is gone by now: neither a sign-in, a renewal nor a delete may touch the grant that replaced it.
-    await expect(mine.setOver(did, first, grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
+    await expect(mine.setOver(did, first, grant("late"), admission)).rejects.toMatchObject({
+      code: "store.superseded",
+    });
     await expect(mine.renew(did, [read], grant("late"))).rejects.toMatchObject({ code: "store.superseded" });
     await mine.delKnown(did, [read]);
     expect(await stored()).toBe("second");
@@ -240,8 +245,9 @@ describe("oauth stores", () => {
     ];
     const grant = (a: string): Saved => ({ authMethod: { method: "none" }, tokenSet: { a } });
     await signUp(admin, mine);
-    await session.setOver(mine, undefined, grant("old"));
-    await session.setOver(mine, await session.replaceable(mine), grant("new"));
+    const admission = await signedInAs(admin, mine);
+    await session.setOver(mine, undefined, grant("old"), admission);
+    await session.setOver(mine, await session.replaceable(mine), grant("new"), admission);
     const replaced = createReplacedGrantStore<Saved>({ pool: backend, sealer, log: silent });
     expect(await (await replaced.of(mine))[0]?.open()).toEqual(grant("old"));
     await admin(`UPDATE app.replaced_grant SET did = '${other}' WHERE did = '${mine}'`);
@@ -265,9 +271,10 @@ describe("oauth stores", () => {
     expect(await session.current(did)).toBe("s1.k1.x");
 
     await signUp(admin, did);
+    const admission = await signedInAs(admin, did);
     const old = await session.replaceable(did);
     expect(old).toEqual({ version: "s1.k1.x", value: undefined });
-    await session.setOver(did, old, grant);
+    await session.setOver(did, old, grant, admission);
     expect(await session.get(did)).toEqual(grant);
     // Nothing to end at the member's server: what the old row held is not known.
     expect(await admin(`SELECT count(*) FROM app.replaced_grant WHERE did = '${did}'`)).toBe("0");
@@ -354,9 +361,10 @@ describe("a sign-in's grant against its account's deletion", () => {
     const after = which === "the first grant" ? "1|0" : "1|1";
     async function signIn() {
       const { session } = setup();
-      if (which === "a grant in place of another") await session.setOver(DID, undefined, grant("old"));
+      const admission = await signedInAs(admin, DID);
+      if (which === "a grant in place of another") await session.setOver(DID, undefined, grant("old"), admission);
       const old = await session.replaceable(DID);
-      return (pool: Pool = backend) => setup(pool).session.setOver(DID, old, grant("new"));
+      return (pool: Pool = backend) => setup(pool).session.setOver(DID, old, grant("new"), admission);
     }
 
     test("is refused once the deletion is on record", async () => {

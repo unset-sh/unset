@@ -94,7 +94,8 @@ export type SessionsPort = {
   /**
    * `nonce`: the browser's own, the same at each of its starts. A start ends the sign-in this browser had open, whose
    * callback is then refused as `replaced`. `held`: the session token the browser has, which stays until the new one is
-   * in; one that a sign-in of this browser made and that it does not have ends.
+   * in; one that a sign-in of this browser made and that it does not have ends. Signing in again from a session needs it
+   * alive at the callback too.
    */
   start(
     handle: string,
@@ -127,6 +128,8 @@ export type SessionsPort = {
   ): Promise<
     { ok: true; sessionToken: string; expiresAt: Date; reconnected: boolean } | { ok: false; reason: CompleteFailure }
   >;
+  /** Ends the sign-ins this browser has open: their callbacks are refused as `replaced`. `held` as at a start. */
+  endSignIns(nonce: string, held?: string): Promise<void>;
   /** With `SESSION_USE` set to `none` in `headers` the read, and every other of the request, leaves the session's end. */
   current(headers: Headers): Promise<{ readonly did: Did; readonly expiresAt: Date } | null>;
   /** The caller with their user, for a write that is only theirs to make. Null when there is no session. */

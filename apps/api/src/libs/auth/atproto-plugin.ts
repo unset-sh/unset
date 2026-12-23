@@ -148,6 +148,22 @@ const callbackBody: StandardSchemaV1<CallbackBody> = {
   },
 };
 
+/** `nonceOnly`, and the session token the browser already holds. */
+const nonceAndHeld: StandardSchemaV1<{ nonce: string; held?: string }> = {
+  "~standard": {
+    version: 1,
+    vendor: "unset",
+    async validate(value) {
+      const checked = await nonceOnly["~standard"].validate(value);
+      if (checked.issues) return checked;
+      const { held } = value as { held?: string };
+      const issue = heldIssue(held);
+      if (issue !== undefined) return { issues: [{ message: issue }] };
+      return { value: { ...checked.value, ...(held === undefined ? {} : { held }) } };
+    },
+  },
+};
+
 /** A body of the browser's nonce alone, checked as `withNonce` checks it. */
 const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   "~standard": {
@@ -186,8 +202,11 @@ export function atproto(
         async (ctx): Promise<StartResult> => {
           const { handle, nonce, held } = ctx.body;
           const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
-          const attempt = await attempts.begin(nonce, (await liveSession(ctx.context, held))?.id);
-          return grant.start(handle, nonce, deadline, attempt);
+          const from = (await liveSession(ctx.context, held))?.id;
+          // Signed out in another tab since: signing in again would undo that.
+          if (held !== undefined && from === undefined) return { ok: false, reason: "failed" };
+          const begun = await attempts.begin(nonce, from);
+          return grant.start(handle, nonce, deadline, { ...begun, ...(from === undefined ? {} : { from }) });
         },
       ),
       /** Starts creating an account at the sign-up server and answers its URL; the callback signs the new account in. */
@@ -197,6 +216,14 @@ export function atproto(
           const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
           return grant.create(ctx.body.nonce, deadline, await attempts.begin(ctx.body.nonce, undefined));
         },
+      ),
+      /**
+       * Ends the sign-ins the browser with this nonce has open, for one that signs out: none of them signs it in again.
+       * One that made a session this browser does not send, as its answer is still on the way, loses that too.
+       */
+      atprotoEndSignIns: createAuthEndpoint.serverOnly(
+        { method: "POST", body: nonceAndHeld },
+        async (ctx): Promise<void> => attempts.end(ctx.body.nonce, (await liveSession(ctx.context, ctx.body.held))?.id),
       ),
       /**
        * Starts a new grant for the signed-in caller, whose session stays the same one: nothing about its age or what
@@ -210,8 +237,8 @@ export function atproto(
           const did = typeof stored === "string" ? parseDid(stored) : null;
           if (did === null) return { ok: false, reason: "failed" };
           const deadline = ctx.request?.signal ?? AbortSignal.timeout(15_000);
-          const attempt = await attempts.begin(ctx.body.nonce, session.id);
-          return grant.reconnect(did, ctx.body.nonce, session.id, deadline, attempt);
+          const begun = await attempts.begin(ctx.body.nonce, session.id);
+          return grant.reconnect(did, ctx.body.nonce, session.id, deadline, begun);
         },
       ),
       /**
@@ -228,18 +255,20 @@ export function atproto(
           const unfinishedDeletion = (did: Did) => deleting(did).catch(warnOf(log, "auth.deletion_unread"));
           /**
            * The account of `did`, made on their first sign-in, unless its member's own deletion has not finished or the
-           * browser is signed in as someone else, who signs out first, or has started another sign-in since. A member who
-           * reconnects keeps the session that asked, while this browser still has it.
+           * browser is signed in as someone else, who signs out first, or has started another sign-in or signed out since.
+           * A sign-in started before its account's deletion was asked for makes no account after it. A member who
+           * reconnects keeps the session that asked, while this browser still has it; one who signs in again needs it.
            */
           const enter = async (
             did: Did,
-            { attempt, session: reconnecting }: Asked,
+            { attempt, startedAt, from, session: reconnecting }: Asked,
           ): Promise<Entry<CompleteResult & { ok: true }>> => {
             const held = await heldSession();
             if (held !== undefined && (held as { did?: unknown }).did !== did)
               return { ok: false, reason: "other_account" };
             // Asked again as the session is admitted; here so that nothing is made for one that is over already.
             if (!(await attempts.isOpen(nonce, attempt))) return { ok: false, reason: "replaced" };
+            if (from !== undefined && held?.id !== from) return { ok: false, reason: "expired" };
             if (reconnecting !== undefined) {
               if (held?.id !== reconnecting) return { ok: false, reason: "expired" };
               const unfinished = await unfinishedDeletion(did);
@@ -253,9 +282,14 @@ export function atproto(
               const admit = async () => {
                 // Another browser can have ended it since.
                 if ((await heldSession())?.id !== reconnecting) return { ok: false, reason: "expired" } as const;
-                if (!(await attempts.admit(nonce, attempt, reconnecting)))
-                  return { ok: false, reason: "replaced" } as const;
-                return { result, undo: () => Promise.resolve() };
+                const answer = await attempts.admit(nonce, attempt, reconnecting);
+                if (answer !== "ok") return { ok: false, reason: answer } as const;
+                return {
+                  result,
+                  session: reconnecting,
+                  undo: () => Promise.resolve(),
+                  replaced: () => attempts.overtaken(nonce, attempt),
+                };
               };
               return { ok: true, admit };
             }
@@ -267,6 +301,7 @@ export function atproto(
               const unfinished = await unfinishedDeletion(did);
               if (unfinished !== false) return { ok: false, reason: unfinished === undefined ? "failed" : "deleting" };
             }
+            if (await attempts.deletedSince(did, startedAt)) return { ok: false, reason: "expired" };
             if (account === null) {
               try {
                 const created = await adapter.createOAuthUser(
@@ -295,13 +330,13 @@ export function atproto(
                 ipAddress: ctx.body.address ?? "",
               });
               const undo = () => adapter.deleteSession(session.token);
-              const open = await attempts.admit(nonce, attempt, session.id).catch(async (cause: unknown) => {
+              const answer = await attempts.admit(nonce, attempt, session.id, from).catch(async (cause: unknown) => {
                 await undo();
                 throw cause;
               });
-              if (!open) {
+              if (answer !== "ok") {
                 await undo();
-                return { ok: false, reason: "replaced" };
+                return { ok: false, reason: answer };
               }
               return {
                 result: {
@@ -310,7 +345,9 @@ export function atproto(
                   expiresAt: session.expiresAt,
                   reconnected: false,
                 },
+                session: session.id,
                 undo,
+                replaced: () => attempts.overtaken(nonce, attempt),
               };
             };
             return { ok: true, admit };
@@ -322,7 +359,8 @@ export function atproto(
 
       /**
        * Ends the caller's session only. The session goes first, so the browser is out whatever its PDS does. The
-       * grant ends after it, with the account's last session, since the others still use it. A grant that could not be ended then is the session sweep's.
+       * grant ends after it, with the account's last session, since the others still use it. A grant that could not be taken
+       * out of use then is the session sweep's, and one its server did not end the hourly cleanup's.
        */
       atprotoSignOut: createAuthEndpoint.serverOnly(
         { method: "POST", use: [sessionMiddleware] },
@@ -343,7 +381,7 @@ export function atproto(
             (await adapter.listSessions(session.userId, { onlyActiveSessions: true })).filter(
               (s) => (s as { did?: unknown }).did === did,
             ).length;
-          // A grant that cannot be ended now is logged there, and the session sweep ends it.
+          // What fails is logged there, and an hourly pass ends the grant.
           // ast-grep-ignore: no-silent-catch
           await grant
             .endIfLast(did, remaining, ctx.request?.signal ?? AbortSignal.timeout(15_000))

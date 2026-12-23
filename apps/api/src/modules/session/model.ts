@@ -13,6 +13,7 @@ const Nonce = t.String({ pattern: "^[A-Za-z0-9_-]{43}$" });
 /** A handle, or the account's DID for signing in again (the longest is a did:web). */
 export const SignInBody = closed({ handle: t.String({ minLength: 1, maxLength: MAX_ACCOUNT_NAME }), nonce: Nonce });
 export const SignUpBody = closed({ nonce: Nonce });
+export const EndSignInsBody = closed({ nonce: Nonce });
 export const SignInStarted = closed({ url: t.String({ format: "uri" }) });
 /** The callback URL's query exactly as the authorization server sent it, without the `?`. */
 export const CallbackBody = closed({

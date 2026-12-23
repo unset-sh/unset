@@ -9,7 +9,7 @@ import type { Pool } from "./pool.ts";
 import { createReplacedGrantStore } from "./replaced-grants.ts";
 import { columnStore, rewrapSealedColumns } from "./rewrap-cli.ts";
 import { sealedContext } from "./sealed-columns.ts";
-import { signUp } from "./test-account.ts";
+import { signedInAs, signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 let postgres: TestPostgres;
@@ -74,9 +74,10 @@ describe("seal:rewrap", () => {
     const DID = `did:plc:${"r".repeat(24)}` as Did;
     const using = (ring: Keyring) => ({ pool: backend, sealer: createJweSealer(ring.namedByKey()), log: silent });
     await signUp(admin, DID);
+    const admission = await signedInAs(admin, DID);
     const sessions = createOAuthSessionStore<Saved>(using(onlyA));
-    await sessions.setOver(DID, undefined, { authMethod: { method: "none" }, n: 1 });
-    await sessions.setOver(DID, await sessions.replaceable(DID), { authMethod: { method: "none" }, n: 2 });
+    await sessions.setOver(DID, undefined, { authMethod: { method: "none" }, n: 1 }, admission);
+    await sessions.setOver(DID, await sessions.replaceable(DID), { authMethod: { method: "none" }, n: 2 }, admission);
 
     expect(await rewrapSealedColumns({ pool: backend, keyring: aThenB, log: silent })).toBe(0);
 

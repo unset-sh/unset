@@ -49,6 +49,7 @@ export function accountDeps(overrides: AccountOverrides) {
     email: unused("sessions.email"),
     legal: unused("sessions.legal"),
     acceptLegal: unused("sessions.acceptLegal"),
+    endSignIns: unused("sessions.endSignIns"),
     signOut: unused("sessions.signOut"),
     list: unused("sessions.list"),
     end: unused("sessions.end"),

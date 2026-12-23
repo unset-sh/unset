@@ -28,6 +28,7 @@ import {
   ServiceDidDocument,
   SessionToken,
   SignInBody,
+  EndSignInsBody,
   SignUpBody,
   SignInStarted,
   SignOutFailed,
@@ -255,6 +256,28 @@ export function plugin({
         if (answers(COMPLETE_STATUS, reason, 502)) return status(502, problem(502, reason));
         if (answers(COMPLETE_STATUS, reason, 503)) return status(503, problem(503, reason));
         return unreachable(reason);
+      },
+    )
+    .post(
+      "/auth/sign-in/atproto/end",
+      {
+        // A browser whose session is over has sign-ins to end too: its nonce says which, as at a start.
+        public: true,
+        parse: "json",
+        body: EndSignInsBody,
+        response: { 204: t.Undefined(), 403: UNTRUSTED_ORIGIN, ...ALWAYS },
+        detail: {
+          summary: "End the sign-ins a browser has open, as it signs out",
+          description:
+            "Their callbacks are then refused as `replaced`. Web asks for it before `POST /auth/sign-out`, so no " +
+            "sign-in under way in another tab signs the browser in again. The browser's session, if it has one, comes " +
+            "as `Authorization: Bearer` and stays; one that a sign-in made and the browser does not send ends.",
+          tags: ["auth"],
+        },
+      },
+      async ({ request, body, status }) => {
+        await sessions.endSignIns(body.nonce, bearerOf(request));
+        return status(204, undefined);
       },
     )
     .post(

@@ -1,6 +1,6 @@
 // grant.ts: what sign-in and sign-out see of the OAuth client. A callback is accepted only for the browser and the
 // account that started it, and a refused one ends its new grant alone;
-// ending a grant leaves no token set even when the revocation fails.
+// an account that goes keeps no token set, whatever its server says.
 import { describe, expect, test } from "bun:test";
 import { type Did, IdentityError, type IdentityErrorKind } from "../../../shared/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
@@ -25,6 +25,7 @@ const scopes: SignInScopes = {
     stored.push(did);
     return true;
   },
+  retire: async () => ({ id: "retired", value: {} as SavedSession }),
   stillHeld: async () => true,
   exclusive: (did, fn) => {
     held.push(did);
@@ -39,11 +40,11 @@ const sealed = (nonce: string, did: Did = DID) => JSON.stringify({ v: 1, nonce, 
 const resolveHandle: GrantOptions["resolveHandle"] = async () => ({ did: DID });
 const nothing = () => Promise.reject(new Error("not asked in this test"));
 /** No grant is waiting to be ended: sign-in-replacement.integration.test.ts has those that are. */
-const replaced = { of: async () => [], due: async () => [], ended: nothing, giveUp: async () => 0 };
+const replaced = { of: async () => [], due: async () => [], ended: async () => undefined, giveUp: async () => 0 };
 /** The session of a browser let in, named by its account. */
 const admit = async (did: Did) => ({
   ok: true as const,
-  admit: async () => ({ result: did, undo: async () => undefined }),
+  admit: async () => ({ result: did, session: "session", undo: async () => undefined }),
 });
 const deps = {
   replaced,
@@ -51,7 +52,6 @@ const deps = {
   pending: nothing,
   exchange: nothing,
   endSaved: nothing,
-  stillStored: async () => true,
   askForSpaces: nothing,
   scopes,
   resolveHandle,
@@ -252,69 +252,80 @@ describe("grant", () => {
     expect(asked).toBe(0);
   });
 
+  /** A grant whose server is asked to end what `asked` lists. */
+  function ending(over: Partial<GrantOptions> = {}) {
+    const asked: Did[] = [];
+    const endSaved = async (did: Did) => void asked.push(did);
+    return { asked, grant: createGrant({ client: {} as GrantOptions["client"], ...deps, endSaved, ...over }) };
+  }
+
   test("end_if_last_revokes_only_when_no_session_remains", async () => {
-    const revoked: string[] = [];
-    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const grant = createGrant({ client: fake, ...deps });
+    const { asked, grant } = ending();
     held.length = 0;
     await grant.endIfLast(DID, async () => 1, AbortSignal.timeout(1000));
-    expect(revoked).toEqual([]);
+    expect(asked).toEqual([]);
     await grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
-    expect(revoked).toEqual([DID]);
+    expect(asked).toEqual([DID]);
     // Both counts ran under the account's own lock.
     expect(held).toEqual([DID, DID]);
   });
 
+  test("end_if_last_asks_the_server_once_the_lock_is_free_again", async () => {
+    let locked = false;
+    const seen: boolean[] = [];
+    const { grant } = ending({
+      endSaved: async () => void seen.push(locked),
+      scopes: {
+        ...scopes,
+        async exclusive(_did, fn) {
+          locked = true;
+          try {
+            return await fn(new AbortController().signal);
+          } finally {
+            locked = false;
+          }
+        },
+      },
+    });
+    await grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
+    expect(seen).toEqual([false]);
+  });
+
   test("end_if_last_keeps_the_grant_and_reports_the_failure_when_the_lock_or_count_fails", async () => {
-    const revoked: string[] = [];
-    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const broken: SignInScopes = {
-      ...scopes,
-      exclusive: async () => Promise.reject(new Error("timeout")),
-    };
-    const lockless = createGrant({ client: fake, ...deps, scopes: broken });
-    const unlocked = lockless.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
+    const lockless = ending({ scopes: { ...scopes, exclusive: async () => Promise.reject(new Error("timeout")) } });
+    const unlocked = lockless.grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
     await expect(unlocked).rejects.toThrow("timeout");
-    const countless = createGrant({ client: fake, ...deps });
+    const countless = ending();
     const failing = async () => Promise.reject(new Error("db down"));
-    const uncounted = countless.endIfLast(DID, failing, AbortSignal.timeout(1000));
-    await expect(uncounted).rejects.toThrow("db down");
-    expect(revoked).toEqual([]);
+    await expect(countless.grant.endIfLast(DID, failing, AbortSignal.timeout(1000))).rejects.toThrow("db down");
+    expect([lockless.asked, countless.asked]).toEqual([[], []]);
   });
 
   test("end_if_last_asks_for_nothing_once_the_lock_is_lost", async () => {
-    const revoked: string[] = [];
-    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const grant = createGrant({ client: fake, ...deps, scopes: { ...scopes, stillHeld: async () => false } });
+    const { asked, grant } = ending({ scopes: { ...scopes, stillHeld: async () => false } });
     await expect(grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000))).rejects.toThrow("lost");
-    expect(revoked).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
   test("end_if_last_leaves_a_grant_already_gone_alone", async () => {
-    const revoked: string[] = [];
-    const fake = { revoke: async (did: string) => void revoked.push(did) } as unknown as GrantOptions["client"];
-    const grant = createGrant({ client: fake, ...deps, stillStored: async () => false });
+    const { asked, grant } = ending({ scopes: { ...scopes, retire: async () => undefined } });
     await grant.endIfLast(DID, async () => 0, AbortSignal.timeout(1000));
-    expect(revoked).toEqual([]);
+    expect(asked).toEqual([]);
   });
 
-  test("end_drops_the_token_set_when_the_revoke_fails", async () => {
+  test("end_drops_the_token_set_when_it_cannot_be_taken_out_of_use", async () => {
     const dropped: Did[] = [];
-    const failing = {
-      revoke: async () => Promise.reject(new Error("unreachable")),
-    } as unknown as GrantOptions["client"];
-    const grant = createGrant({ client: failing, ...deps, dropTokenSet: async (did) => void dropped.push(did) });
+    const { grant } = ending({
+      scopes: { ...scopes, retire: async () => Promise.reject(new Error("no key")) },
+      dropTokenSet: async (did) => void dropped.push(did),
+    });
     await grant.end(DID, AbortSignal.timeout(1000));
     expect(dropped).toEqual([DID]);
   });
 
   test("end_throws_when_the_token_set_may_remain", async () => {
-    const failing = {
-      revoke: async () => Promise.reject(new Error("unreachable")),
-    } as unknown as GrantOptions["client"];
-    const grant = createGrant({
-      ...deps,
-      client: failing,
+    const { grant } = ending({
+      scopes: { ...scopes, retire: async () => Promise.reject(new Error("db down")) },
       dropTokenSet: async () => Promise.reject(new Error("db down")),
     });
     await expect(grant.end(DID, AbortSignal.timeout(1000))).rejects.toThrow("db down");

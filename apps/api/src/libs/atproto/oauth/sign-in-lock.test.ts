@@ -7,6 +7,9 @@ import { createSignInLock, type NamedLock } from "./sign-in-lock.ts";
 const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
 
+/** Postgres checks it (sign-in-races.integration.test.ts). */
+const ADMISSION = { browser: "browser", attempt: undefined, session: "session" };
+
 /** A store that records every call, and a lock that queues callers and records when it is held. */
 function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
@@ -38,6 +41,12 @@ function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
       if (rows.get(did) !== old?.version) throw new Error("superseded");
       log.push(`set ${value}`);
       rows.set(did, value);
+    },
+    retire: async (did: string, old: { version: string; value: string }) => {
+      if (rows.get(did) !== old.version) throw new Error("superseded");
+      log.push(`retire ${old.value}`);
+      rows.delete(did);
+      return "retired";
     },
     renew: async (did: string, known: readonly string[], value: string) => {
       if (!known.includes(rows.get(did) ?? "")) throw new Error("superseded");
@@ -74,11 +83,36 @@ function world(options: { failSet?: boolean; turn?: NamedLock } = {}) {
     log,
     ...signInLock,
     /** What a sign-in does with its new set. */
-    put: async (did: string, value: string) => signInLock.replace(did, await signInLock.stored(did), value),
+    put: async (did: string, value: string) => signInLock.replace(did, await signInLock.stored(did), value, ADMISSION),
   };
 }
 
 describe("signInLock", () => {
+  test("an_ending_takes_the_set_it_began_with_out_of_use", async () => {
+    const { log, rows, exclusive, retire } = world();
+    expect(await exclusive(DID, () => retire(DID))).toEqual({ id: "retired", value: "old" });
+    expect(log).toEqual(["lock", "get", "retire old", "unlock"]);
+    expect(rows.has(DID)).toBe(false);
+    expect(await exclusive(DID, () => retire(DID))).toBeUndefined();
+  });
+
+  test("an_ending_leaves_a_set_stored_since_it_began", async () => {
+    const { rows, exclusive, retire } = world();
+    const late = exclusive(DID, async () => {
+      rows.set(DID, "newer");
+      return retire(DID);
+    });
+    await expect(late).rejects.toThrow("another token set");
+    expect(rows.get(DID)).toBe("newer");
+  });
+
+  test("a_set_is_taken_out_of_use_only_inside_an_ending", async () => {
+    const { rows, during, retire } = world();
+    await expect(retire(DID)).rejects.toThrow("outside an ending");
+    await expect(during(() => retire(DID))).rejects.toThrow("outside an ending");
+    expect(rows.get(DID)).toBe("old");
+  });
+
   test("outside_a_sign_in_the_store_and_lock_are_unchanged", async () => {
     const { log, rows, tokenSets, requestLock } = world();
     await requestLock(NAME, () => tokenSets.get(DID));

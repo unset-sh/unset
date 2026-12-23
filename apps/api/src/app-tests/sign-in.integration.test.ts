@@ -103,7 +103,9 @@ const ended: Did[] = [];
 const refusedGrants: string[] = [];
 /** No lock can be had in time, as when every lock connection is taken. */
 let lockDown = false;
-/** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
+/** The authorization server does not end a grant. */
+let serverDown = false;
+/** The database fails whatever takes a stored grant away, so ending one throws. */
 let grantDown = false;
 /** The erasure's last step, on the member's permissions, fails. */
 let factsDown = false;
@@ -161,8 +163,7 @@ const newGrantOf = (did: string): NewGrant => ({
 
 /**
  * The real grant with the authorization server and the PDS standing in: the callback's query names the DID the server
- * vouches for (`sub=`) and, in `spaces=no`, that the member left private spaces out. Its revoke deletes the set, as the
- * library's does.
+ * vouches for (`sub=`) and, in `spaces=no`, that the member left private spaces out.
  */
 function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): Grant {
   let left = "";
@@ -172,15 +173,17 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
         reconnecting = state;
         return new URL("https://pds.example/oauth/authorize?request_uri=reconnect");
       },
-      revoke: async (did: string) => {
-        if (grantDown) throw new Error("authorization server down");
-        ended.push(did as Did);
-        await lock.tokenSets.del(did);
-      },
     },
-    // Without a start it is a browser of its own, whose nonce the state names; NONCE's otherwise.
+    // Without a start it is a browser of its own, whose nonce the state names; NONCE's otherwise. It starts now, so one
+    // beside a deletion starts after that was asked for (wiring/sign-in-races.integration.test.ts has the earlier ones).
     pending: async (state) =>
-      reconnecting ?? JSON.stringify({ v: 1, nonce: BROWSER_NONCE.test(state) ? state : NONCE, did: null }),
+      reconnecting ??
+      JSON.stringify({
+        v: 1,
+        nonce: BROWSER_NONCE.test(state) ? state : NONCE,
+        did: null,
+        startedAt: await admin("SELECT clock_timestamp()::text"),
+      }),
     exchange: async (query) => {
       reconnecting = undefined;
       const did = query.get("sub");
@@ -188,15 +191,17 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
       left = query.get("spaces") ?? "";
       return newGrantOf(did);
     },
-    endSaved: async () => {},
-    stillStored: (did) => oauthSessionExists(backend, did),
+    endSaved: async (did) => {
+      if (serverDown) throw new Error("authorization server down");
+      ended.push(did);
+    },
     replaced: createReplacedGrantStore({ pool: backend, sealer, log }),
     askForSpaces: async () => (left === "no" ? "not_allowed" : "allowed"),
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
       await lock.tokenSets.del(did);
     },
-    scopes: lock,
+    scopes: { ...lock, retire: (did) => (grantDown ? Promise.reject(new Error("db down")) : lock.retire(did)) },
     resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,
   });
@@ -410,6 +415,7 @@ afterAll(async () => {
 beforeEach(async () => {
   await postgres.empty(database);
   for (const list of [ended, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
+  serverDown = false;
   grantDown = false;
   factsDown = false;
   returnDown = false;
@@ -2212,7 +2218,7 @@ describe("deleting the account", () => {
       expect(recordsCleared).toEqual([DID_C]);
     });
 
-    test("a sign-in and a second deletion wait, and only the account there was is cleared and deleted", async () => {
+    test("a sign-in and a second deletion wait: only the account there was is deleted, and the next sign-in makes a new one", async () => {
       const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
       const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
       const old = await userIdOf(DID_C);
@@ -2226,13 +2232,15 @@ describe("deleting the account", () => {
       // Each gets long enough to finish, were nothing to hold it back.
       const second = remove(laptop, "?records=delete");
       await Promise.race([second, Bun.sleep(300)]);
-      const again = signIn(DID_C);
+      const again = refusedSignIn(DID_C);
       await Promise.race([again, Bun.sleep(300)]);
       released.resolve();
       expect(await removing).toEqual([204]);
       expect(await second).toEqual([401, "no_session"]);
       expect(recordsCleared).toEqual([DID_C]);
-      expect(await whoami(await again)).toBe(DID_C);
+      // The deletion is on record only once the records are gone, and this sign-in had started by then.
+      expect(await again).toEqual([400, "expired"]);
+      expect(await whoami(await signIn(DID_C))).toBe(DID_C);
       expect(await userIdOf(DID_C)).not.toBe(old);
       await signOutEverywhere(DID_C);
     });
@@ -2870,16 +2878,25 @@ describe("sign-in and session", () => {
     expect(await oauthSessionExists(backend, DID_A)).toBe(false);
   });
 
-  test("a last sign-out whose grant cannot end still signs the browser out, and leaves the grant to the sweep", async () => {
+  test("a last sign-out while the authorization server is away takes the grant out of use, and keeps it to be ended", async () => {
+    await signOutEverywhere(DID_B);
+    const token = await signIn(DID_B);
+    ended.length = 0;
+    serverDown = true;
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
+    expect(await whoami(token)).toBe(401);
+    // What `endReplaced` ends later (wiring/sign-in-races.integration.test.ts).
+    expect(await oauthSessionExists(backend, DID_B)).toBe(false);
+    expect(await admin(`SELECT count(*) FROM app.replaced_grant WHERE did = '${DID_B}'`)).toBe("1");
+    expect(ended).toEqual([]);
+  });
+
+  test("a last sign-out while the database fails the grant's end signs the browser out, and leaves it to the sweep", async () => {
     await signOutEverywhere(DID_B);
     const token = await signIn(DID_B);
     ended.length = 0;
     grantDown = true;
-    try {
-      expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
-    } finally {
-      grantDown = false;
-    }
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(token) })).status).toBe(204);
     expect(await whoami(token)).toBe(401);
     // What session-sweep.integration.test.ts ends: a stored grant no session names.
     expect(await oauthSessionExists(backend, DID_B)).toBe(true);

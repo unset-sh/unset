@@ -2,6 +2,8 @@
 // (packages/db migration account_leaving).
 import { createHash } from "node:crypto";
 
+import type { Admission } from "./oauth-stores.ts";
+
 type Run = (sql: string) => Promise<string>;
 
 /** Signs `dids` up through `run`, which runs SQL as an administrator; answers their Better Auth user ids, in order. */
@@ -19,4 +21,13 @@ export async function signUpAs(run: Run, ...users: readonly { did: string; userI
       VALUES ${users.map(({ did, userId }) => `('${userId}', '', '${email(did)}', false)`).join(", ")};
     INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
       VALUES ${users.map(({ did, userId }) => `('${did}', 'atproto', '${userId}', now())`).join(", ")}`);
+}
+
+/** A new session of `did`, who is signed up, and what a sign-in that made it shows to store its grant. */
+export async function signedInAs(run: Run, did: string): Promise<Admission> {
+  const session = crypto.randomUUID();
+  await run(`INSERT INTO auth."session" (id, "expiresAt", token, "updatedAt", "userId", did)
+    SELECT '${session}', now() + interval '7 days', '${session}', now(), "userId", '${did}'
+      FROM auth.account WHERE "accountId" = '${did}'`);
+  return { browser: `sign-in-browser:${session}`, attempt: undefined, session };
 }
