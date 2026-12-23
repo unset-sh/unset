@@ -108,6 +108,7 @@ export function pageDeps(overrides: PageOverrides) {
   // No personal space unless a test gives one: no private cards.
   const privateCards: SpaceCardRepo = {
     revision: () => Promise.resolve({ ok: true, rev: "none" }),
+    refuseLate: () => Promise.resolve(true),
     asOne: (reads) => reads(),
     latestCommit: () => Promise.resolve({ ok: true, cid: "none" }),
     loadPage: () => Promise.resolve({ ok: true, value: null }),

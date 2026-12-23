@@ -428,7 +428,9 @@ function memoryStore(gate: Faults, name: string) {
         if (closedTo || writes.some((write) => ungranted.has(write.collection)))
           return answer("ScopeMissingError", 403);
         if (down) return answer("InternalServerError", 503);
-        if (keepsCards && writes.some(({ $type }) => $type.endsWith("#delete"))) return answer("InvalidRequest", 400);
+        const takesAway = ({ $type, collection }: SpaceWrite) =>
+          $type.endsWith("#delete") && collection !== "sh.unset.fence";
+        if (keepsCards && writes.some(takesAway)) return answer("InvalidRequest", 400);
         return gate.write(
           () => apply(writes),
           () => answer("InternalServerError", 503),
@@ -459,6 +461,7 @@ function memoryStore(gate: Faults, name: string) {
   const inSpace: SpaceCardRepo = {
     ...repo,
     revision: (did) => space.revision(did),
+    refuseLate: (did) => space.refuseLate(did),
     asOne: (reads) => space.asOne(reads),
     latestCommit: (did) => space.latestCommit(did),
     applyWrites: (...args) => space.applyWrites(...args),
@@ -486,7 +489,7 @@ function memoryStore(gate: Faults, name: string) {
     setDown: (now: boolean) => {
       down = now;
     },
-    /** Whether a commit that deletes anything is refused, with nothing written. */
+    /** Whether a commit that deletes anything of the member's is refused, with nothing written. */
     refuseDeletes: (now: boolean) => {
       keepsCards = now;
     },
@@ -788,7 +791,14 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       clear: (...args) => ours(() => unpublished.clear(...args)),
     },
     publish: (member) =>
-      publishPage(member, { pages, narrowings, private: closed.repo, audiences, active: async () => true }),
+      publishPage(member, {
+        pages,
+        narrowings,
+        private: closed.repo,
+        audiences,
+        refuseLate: () => closed.spaceRepo.refuseLate(member),
+        active: async () => true,
+      }),
     withdraw: (member) => withdrawAudience(member, audiences),
     moveLoose: async (member) => {
       const files = pictureFiles({ public: open.image, private: closed.image });
@@ -3137,7 +3147,12 @@ describe("words an editor showed as being for fewer people than would read them 
     const cid = (await secretOf(w))?.cid;
     await widened.page(w);
     await settle(w);
-    const pictures = [...w.open.records.keys(), ...w.closed.records.keys()].toSorted();
+    // The fence of the space says nothing about what was sent: copies are made anew after a refused save too.
+    const stored = () =>
+      [...w.open.records.keys(), ...w.closed.records.keys()]
+        .filter((path) => !path.startsWith("sh.unset.fence/"))
+        .toSorted();
+    const pictures = stored();
     const [inRepo, inSpace] = [w.open.uploads(), w.closed.uploads()];
     const content = { kind: "pictures", images: [{ draft: "8f9c2b1e-3d4a-4b5c-9e6f-7a8b9c0d1e2f", alt: WORDS }] };
     for (const card of [
@@ -3147,7 +3162,7 @@ describe("words an editor showed as being for fewer people than would read them 
       const { body } = await save(w, { ...card, content, audience: "only-me" });
       expect(body).toMatchObject({ saved: [], refused: [{ rkey: card.rkey, index: 0, code: "audience_widened" }] });
     }
-    expect([...w.open.records.keys(), ...w.closed.records.keys()].toSorted()).toEqual(pictures);
+    expect(stored()).toEqual(pictures);
     expect([w.open.uploads(), w.closed.uploads()]).toEqual([inRepo, inSpace]);
     // Sent for everyone, as the page is now, the same picture is uploaded and published.
     const known = { rkey: "", cid: "", key: "3jzfcijpj2z2k", content, audience: "public" };

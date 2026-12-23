@@ -164,6 +164,19 @@ export function createSpaceCardRepo(
       );
       return result.kind === "ok" ? { ok: true, rev: result.value } : { ok: false, failure: failureOf(result) };
     },
+    async refuseLate(did) {
+      const result = await call(
+        did,
+        async (client) => {
+          const space = await spaceOfMember(client, did);
+          if (space === undefined) return;
+          await applyWrites(client, space, passFence(await readFence(client, space)).writes.map(spaceWrite));
+        },
+        false,
+      );
+      // A sign-in that may not end a fence writes no copy either: the batch to an audience's space ends that one's.
+      return result.kind === "ok" || failureOf(result) === "scope_missing";
+    },
     asOne: (reads) => together.run(new Map(), reads),
     async loadPage(did, until) {
       const result = await ask(did, (client) => read(client, did, PAGE_COLLECTION, MAIN_PAGE), until);
