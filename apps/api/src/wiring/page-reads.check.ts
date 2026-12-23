@@ -440,20 +440,22 @@ test("what each page reads", async () => {
   await host.stop();
 
   for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
+  // Whether an account is active is read in the statements that decide, so those count as index reads; a signed-in
+  // reader of someone else's page, and each route of a community, asks it once more, about the reader.
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
-    ["member page, visitor", 0, 0, 2, 6],
-    ["member page, signed-in stranger", 9, 0, 2, 11],
-    ["member page, follower", 15, 0, 2, 11],
+    ["member page, visitor", 0, 0, 5, 3],
+    ["member page, signed-in stranger", 9, 0, 7, 7],
+    ["member page, follower", 15, 0, 7, 7],
     ["member page, its owner", 4, 0, 2, 3],
-    ["public picture, visitor", 2, 0, 3, 5],
-    ["public picture, follower", 2, 0, 3, 7],
-    ["followers' picture, follower", 18, 0, 3, 12],
-    ["page for followers, follower", 12, 0, 1, 8],
-    ["member page not in the index, visitor", 13, 0, 2, 6],
-    ["public picture not in the index, visitor", 15, 0, 3, 5],
+    ["public picture, visitor", 2, 0, 6, 2],
+    ["public picture, follower", 2, 0, 6, 4],
+    ["followers' picture, follower", 18, 0, 10, 6],
+    ["page for followers, follower", 12, 0, 4, 6],
+    ["member page not in the index, visitor", 13, 0, 5, 3],
+    ["public picture not in the index, visitor", 15, 0, 6, 2],
     ["community page, visitor", 0, 5, 0, 0],
-    ["community page, member, Members tab", 4, 9, 0, 6],
-    ["community picture on the Members tab, member", 2, 10, 1, 2],
+    ["community page, member, Members tab", 4, 9, 2, 6],
+    ["community picture on the Members tab, member", 2, 10, 2, 2],
   ]);
 }, 300_000);
