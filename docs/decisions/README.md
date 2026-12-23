@@ -74,7 +74,8 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
 - 0016: each outside service has its own folder in `deploy/services/`, named after the software, with its own compose
   file and a pinned version; its code is never copied here. Compose now, production on K3s later.
 - 0017: `packages/db` is the one home for the database: Drizzle on Bun's SQL driver, native SQL only where Drizzle
-  can't; two application logins (unset's, and Better Auth's in schema `auth`), four pools at first, a migration role.
+  can't; two application logins (unset's, and Better Auth's in schema `auth`), a migration role. Four pools were
+  planned; 0026 says why there are more.
 - 0018: every PDS is treated the same, ours included: write through the member's OAuth grant; read public
   records through the indexer's projection, and protected ones straight from the member's PDS; the PDS admin secret never appears in product code.
 - 0019: SvelteKit starts each trace; Traefik removes outside trace headers, and they are never trusted.
