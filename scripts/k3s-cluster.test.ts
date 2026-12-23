@@ -7,6 +7,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -18,6 +19,12 @@ import { join } from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const K3S = "deploy/environments/k3s-staging";
 const API = "deploy/services/unset/kubernetes.yaml";
+const MIGRATIONS = "packages/db/migrations";
+/** The API's mark in this repository's manifest. */
+const marked = (mark: string) =>
+  new RegExp(`${mark}: "?([a-z0-9-]+)`).exec(readFileSync(join(root, API), "utf8"))?.[1] ?? "";
+/** The migration this repository names as the last that an earlier API must not run on. */
+const SCHEMA = marked("unset.sh/schema");
 const made: string[] = [];
 let repo = "";
 let log = "";
@@ -103,6 +110,8 @@ beforeEach(() => {
   cpSync(join(root, API), join(repo, API));
   mkdirSync(join(repo, "packages/lexicons/lexicons/sh/unset"), { recursive: true });
   writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
+  mkdirSync(join(repo, MIGRATIONS, `${SCHEMA}_x`), { recursive: true });
+  writeFileSync(join(repo, MIGRATIONS, `${SCHEMA}_x/migration.sql`), "");
   mkdirSync(join(repo, "bin"));
   writeFileSync(join(repo, "bin/kubectl"), KUBECTL);
   // The registry's check opens connections; its answer is this test's to give.
@@ -293,9 +302,6 @@ test("deploy.sh takes the database and the plugin package the cluster names, and
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
-/** The API's mark in this repository's manifest. */
-const marked = (mark: string) =>
-  new RegExp(`${mark}: ([a-z-]+)`).exec(readFileSync(join(root, API), "utf8"))?.[1] ?? "";
 /**
  * Deploys the API as this repository marks it, or as `mark` makes it, beside a running one whose locks are marked `live`
  * and whose plugins `plugins`; its schema is the same unless `env` says otherwise.
@@ -314,7 +320,7 @@ async function deployBeside(
     FAKE_APPLY: "0",
     FAKE_JOBS: "1",
     FAKE_LOCKS: live,
-    FAKE_SCHEMA: marked("unset.sh/schema"),
+    FAKE_SCHEMA: SCHEMA,
     FAKE_PLUGINS: plugins,
     ...env,
   });
@@ -375,29 +381,67 @@ test.each([
   expect(order).toEqual(order.toSorted((a, b) => a - b));
 });
 
-test.each([
-  { how: "a release with a schema that earlier copies cannot run on", schema: "", mark: undefined },
-  {
-    how: "a rollback to one from before it",
-    schema: undefined,
-    mark: withoutSchema,
-  },
-])("$how: every running API is gone before the migration", async ({ schema, mark }) => {
-  const { code, out, err } = await deployBeside(
-    LOCKS,
-    mark,
-    undefined,
-    schema === undefined ? {} : { FAKE_SCHEMA: schema },
-  );
+/** What the cluster kept: `applied` is the last such migration of each database. */
+const kept = (applied: Record<string, string>, database?: string) =>
+  JSON.stringify({
+    data: {
+      ...Object.fromEntries(Object.entries(applied).map(([name, schema]) => [`SCHEMA.${name}`, schema])),
+      ...(database === undefined ? {} : { PG_DATABASE: database }),
+    },
+  });
+
+test("the schema the manifest names is one of this repository's migrations", () => {
+  expect(SCHEMA).toMatch(/^[0-9]{14}$/);
+  expect(readdirSync(join(root, MIGRATIONS)).filter((name) => name.startsWith(`${SCHEMA}_`))).toHaveLength(1);
+});
+
+test("a schema that earlier copies cannot run on: every running API is gone, and the schema kept, before the migration", async () => {
+  const { code, out, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_SCHEMA: "" });
   expect({ code, err }).toEqual({ code: 0, err: "" });
   expect(out).toContain("Stopping the running API: its schemas");
   const order = [
     "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+    `"SCHEMA.unset": "${SCHEMA}"`,
     "delete job migrate",
     "-l unset.sh/phase=app ",
   ].map(at);
   expect(order).not.toContain(-1);
   expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+/** Makes the next commit one from before the migration. */
+const fromBefore = () => git("rm", "-rq", MIGRATIONS);
+
+test.each([
+  { which: "the first", ids: kept({ unset: SCHEMA }) },
+  { which: "a later", ids: kept({ next: SCHEMA }, "next") },
+])(
+  "a rollback to a release from before the schema of $which database in use is refused, and nothing stops",
+  async ({ ids }) => {
+    fromBefore();
+    const { code, err } = await deployBeside(LOCKS, withoutSchema, undefined, { FAKE_IDS: ids, FAKE_NAMESPACE: "yes" });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`Nothing was changed: the database has migration ${SCHEMA}`);
+    expect([at("delete deployment/api"), at("applied:"), at("delete job")]).toEqual([-1, -1, -1]);
+    // Another deployment may start.
+    expect(at("delete configmap deploy-lock")).not.toBe(-1);
+  },
+);
+
+test.each([
+  { where: "a database that has never had the schema", ids: kept({ unset: SCHEMA }, "next") },
+  { where: "a cluster that kept none", ids: kept({}) },
+])("such a release still goes on $where", async ({ ids }) => {
+  fromBefore();
+  const { code, err } = await deployBeside(LOCKS, withoutSchema, undefined, { FAKE_IDS: ids, FAKE_SCHEMA: "" });
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(at("delete job migrate")).not.toBe(-1);
+});
+
+test("a release that has the schema goes over it", async () => {
+  const { code, err } = await deployBeside(LOCKS, undefined, undefined, { FAKE_IDS: kept({ unset: SCHEMA }) });
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(at("delete deployment/api")).toBe(-1);
 });
 
 test("deploy.sh migrates nothing when it cannot read which schema the running API has", async () => {
@@ -663,6 +707,22 @@ echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
     expect(code).toBe(0);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
+  });
+
+  test("is refused once the database has a schema from after it, before anything stops", async () => {
+    fromBefore();
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres")), {
+      FAKE_LOCKS: LOCKS,
+      FAKE_LOCK: "0",
+      FAKE_NAMESPACE: "yes",
+      FAKE_IDS: kept({ unset: SCHEMA }),
+    });
+    expect(code).not.toBe(0);
+    expect(err).toContain(`Nothing was changed: the database has migration ${SCHEMA}`);
+    expect(changes().map((call) => / (?:create|delete|apply) .*/.exec(call)?.[0].split(" --")[0]?.trim())).toEqual([
+      "create configmap deploy-lock",
+      "delete configmap deploy-lock",
+    ]);
   });
 
   test("stops nothing while another deployment runs", async () => {

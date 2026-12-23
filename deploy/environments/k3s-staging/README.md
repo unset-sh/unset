@@ -189,11 +189,11 @@ of already or that was taken back (`notice-events`,
 [One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
-Some migrations take away what a running API relies on. The manifest names the last one like that (`unset.sh/schema`), and
-when the running copies have another name, or none, `deploy.sh` stops both before it migrates. The site is then away until
+Some migrations take away what a running API relies on. The manifest has the number of the last one like that
+(`unset.sh/schema`), and when the running copies have another, or none, `deploy.sh` stops both before it migrates. The site is then away until
 the new copies are ready, and stays away if the migration fails: correct it and run it again. The first is
 `20261223175205`, which takes the foreign key that earlier copies sign browsers out by. Whoever adds such a migration
-renames it in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
+puts its number in [kubernetes.yaml](../../services/unset/kubernetes.yaml), in the same commit.
 
 The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
 When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
@@ -533,9 +533,13 @@ the same gaps the other way round.
 
 Run `./deploy.sh <earlier commit>`. It applies that commit's images, manifests and set-up scripts together. If its release is
 no longer in `local/releases/`, build it first with `./images.sh <earlier commit>`. Migrations only go forward, so this works only when the earlier
-version can use the newer database. There is no way back to a commit from before migration `20261223175205`
-without steps of its own: it takes the foreign key from `auth.session` that such an API relies on to sign browsers out. Its
-old copies are stopped before the migration (`unset.sh/schema`). The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
+version can use the newer database. `deploy.sh` keeps
+the last migration that an earlier API cannot run on (`unset.sh/schema`) in the ConfigMap `ids`, as `SCHEMA.<database>`, and
+refuses a commit without it before anything stops. The first is `20261223175205`: it takes the foreign key from `auth.session`
+that an API from before it relies on to sign browsers out. The number is kept just before the migration, so it stays when that
+fails. To go back then, look first whether the database has it:
+`SELECT name FROM drizzle.__drizzle_migrations WHERE name LIKE '20261223175205%'`. Only if there is no row, take the key out of
+`ids` and deploy the earlier commit. The queue Valkey does not go back below 9.2.2: an older one cannot read its file, and
 the API is not ready beside one that answers. Going back and forth between two commits with the same migrations has been tried here; a
 restore has not.
 
