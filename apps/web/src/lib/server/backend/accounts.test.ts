@@ -238,7 +238,7 @@ describe("backend accounts", () => {
       [409, "removal_unfinished", "plugins.removal_unfinished"],
     ] as const) {
       const refused = over(status, problem(status, code)).accounts;
-      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", false, deadline())).toEqual({
+      expect(await refused.installPlugin(TOKEN, "hello", [], "did:web:unset.sh", {}, deadline())).toEqual({
         ok: false,
         code: expected,
       });
@@ -806,7 +806,10 @@ describe("backend accounts", () => {
 
   test.each([
     ["read", (a: Accounts, signal: AbortSignal) => a.profile(TOKEN, signal)],
-    ["write", (a: Accounts, signal: AbortSignal) => a.addBookmark(TOKEN, "at://did:plc:a/b/c", signal)],
+    [
+      "write",
+      (a: Accounts, signal: AbortSignal) => a.addBookmark(TOKEN, { subject: "at://did:plc:a/b/c", key: "k" }, signal),
+    ],
   ] as const)("a_%s_left_while_backend_is_silent_stops_once_and_has_no_known_outcome", async (_kind, run) => {
     const leaving = new AbortController();
     const asked: string[] = [];

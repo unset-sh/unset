@@ -34,6 +34,10 @@
         {
           "name": "TooLarge",
           "description": "The value, or the plugin's values for this member together, are over Core's limit."
+        },
+        {
+          "name": "RateLimited",
+          "description": "The member's plugins stored too much too often in the last hour."
         }
       ]
     }

@@ -13,6 +13,69 @@
       "kind": "removed-lexicon",
       "detail": "removed",
       "reason": "Withdrawn before plugins were open to other authors or the lexicon was published: only our own Hello plugin asked for it, and nothing raises it any more."
+    },
+    {
+      "nsid": "sh.unset.actor.preferences",
+      "path": "sh.unset.actor.preferences",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Replaced by a section of sh.unset.preferences before the lexicon was published or members outside staging kept the record: one record holds all of a member's private choices."
+    },
+    {
+      "nsid": "sh.unset.notification.settings",
+      "path": "sh.unset.notification.settings",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Replaced by a section of sh.unset.preferences before the lexicon was published or members outside staging kept the record: one record holds all of a member's private choices."
+    },
+    {
+      "nsid": "sh.unset.bookmark",
+      "path": "sh.unset.bookmark",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published. Bookmarks are the community's record, community.lexicon.bookmarks.bookmark, in the member's private space."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.subject",
+      "kind": "made-required",
+      "detail": "required now",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.subject",
+      "kind": "changed-type",
+      "detail": "format at-uri became uri",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.input.schema.href",
+      "kind": "removed-field",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.add",
+      "path": "sh.unset.plugin.bookmark.add#main.output.schema.key",
+      "kind": "removed-field",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.list",
+      "path": "sh.unset.plugin.bookmark.list",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
+    },
+    {
+      "nsid": "sh.unset.plugin.bookmark.remove",
+      "path": "sh.unset.plugin.bookmark.remove",
+      "kind": "removed-lexicon",
+      "detail": "removed",
+      "reason": "Never published, and only our own Hello plugin asked for it. A plugin may only add a bookmark, by an address that opens on its own, and is not told whether the member had it."
     }
   ],
   "lexicons": {
@@ -334,6 +397,31 @@
         }
       }
     },
+    "community.lexicon.bookmarks.bookmark": {
+      "id": "community.lexicon.bookmarks.bookmark",
+      "defs": {
+        "main": {
+          "key": "tid",
+          "type": "record",
+          "record": {
+            "type": "object",
+            "required": ["subject", "createdAt"],
+            "properties": {
+              "tags": {
+                "type": "array",
+                "items": { "type": "string" },
+                "description": "Tags for content the bookmark may be related to, for example 'news' or 'funny videos'"
+              },
+              "subject": { "type": "string", "format": "uri" },
+              "createdAt": { "type": "string", "format": "datetime" }
+            }
+          },
+          "description": "Record bookmarking a link to come back to later."
+        }
+      },
+      "$type": "com.atproto.lexicon.schema",
+      "lexicon": 1
+    },
     "sh.unset.actor.page": {
       "lexicon": 1,
       "id": "sh.unset.actor.page",
@@ -368,7 +456,30 @@
                 "knownValues": ["public", "followers", "friends", "chosen", "only-me", "signed-in", "owner-only"],
                 "description": "Who apps should show this page to: everyone, the account's followers, its friends, the people it picked by hand (`chosen`, from anyone on the network), or only the account (`only-me`). `signed-in` and `owner-only` are earlier values; `owner-only` means the same as `only-me`. Absent means public; an unknown value means owner-only. The main page's choice is the account's: readers apply it to the profile's details shown with the page and wherever they show the account. For what is in the account's repo this is a request to apps, not access control: repo records are public. A card whose own level is narrower than public is not kept in the repo: its source copy is in the account's private space and readable copies are in the matching audience spaces (sh.unset.space.followers, friends, chosen), whose hosts admit only their members. Narrowing a card writes the protected copy before deleting the public record, so a failure part way can leave both until it is retried; copies others already took from the repo are not withdrawn. Deleting the page record removes the page, and a missing page is public with no cards."
               },
+              "style": {
+                "type": "ref",
+                "ref": "#style",
+                "description": "How the account's pages look. Read on the account's main page (self) in its public repo, whatever the page's visibility: the look is public. Absent means the account has chosen none here: readers then take the earlier sh.unset.actor.style record, if there is one."
+              },
               "createdAt": { "type": "string", "format": "datetime", "description": "When the page was first created." }
+            }
+          }
+        },
+        "style": {
+          "type": "object",
+          "description": "A look chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows.",
+          "properties": {
+            "accent": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["default", "blue", "violet", "rose", "orange", "green"],
+              "description": "The colour of links, focus rings and the main button on the account's pages. Absent, or a value the reader does not know, means default."
+            },
+            "typography": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["default", "editorial", "classic", "mono", "system"],
+              "description": "The typefaces of the account's pages, as a pairing for headings and text: default (the reader's own), editorial (serif headings, sans-serif text), classic (serif throughout), mono (monospaced headings) or system (the device's own typeface). Absent, or a value the reader does not know, means default."
             }
           }
         },
@@ -423,160 +534,6 @@
         }
       }
     },
-    "sh.unset.actor.preferences": {
-      "lexicon": 1,
-      "id": "sh.unset.actor.preferences",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "literal:self",
-          "description": "The account's choices that every app acting for it should honour. Kept in the account's private space. A field left out means its default.",
-          "record": {
-            "type": "object",
-            "properties": {
-              "friendRequests": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": ["anyone", "followers", "nobody"],
-                "description": "Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody."
-              },
-              "followerCount": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": ["public", "followers", "friends", "chosen", "only-me"],
-                "description": "Who apps may show the account's follower count to: everyone, its followers, its friends, the people it picked by hand from anyone on the network (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me."
-              },
-              "publicFollows": {
-                "type": "boolean",
-                "description": "Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space."
-              },
-              "publicFriends": {
-                "type": "boolean",
-                "description": "Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no."
-              },
-              "theme": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": ["system", "light", "dark"],
-                "description": "The account's appearance in unset.sh. Absent means dark."
-              },
-              "mutedWords": {
-                "type": "array",
-                "maxLength": 1000,
-                "items": { "type": "ref", "ref": "#mutedWord" },
-                "description": "Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord."
-              },
-              "updatedAt": {
-                "type": "string",
-                "format": "datetime",
-                "description": "When the record was last written."
-              },
-              "searchCategory": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": [
-                  "web",
-                  "images",
-                  "videos",
-                  "news",
-                  "map",
-                  "music",
-                  "it",
-                  "science",
-                  "files",
-                  "social media",
-                  "other"
-                ],
-                "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
-              },
-              "searchLanguage": {
-                "type": "string",
-                "maxLength": 35,
-                "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
-              },
-              "searchFreshness": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": ["anytime", "day", "week", "month", "year"],
-                "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
-              },
-              "searchSafeSearch": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 2,
-                "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
-              },
-              "searchEnabledEngines": {
-                "type": "array",
-                "maxLength": 500,
-                "items": { "type": "string", "minLength": 1, "maxLength": 100 },
-                "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in searchDisabledEngines remains disabled."
-              },
-              "externalContent": {
-                "type": "string",
-                "maxLength": 32,
-                "knownValues": ["never", "click", "always"],
-                "description": "Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered."
-              },
-              "searchDisabledEngines": {
-                "type": "array",
-                "maxLength": 500,
-                "items": { "type": "string", "minLength": 1, "maxLength": 100 },
-                "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in searchEnabledEngines."
-              },
-              "sensitivePictures": {
-                "type": "ref",
-                "ref": "#sensitivePictures",
-                "description": "What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label."
-              }
-            }
-          }
-        },
-        "mutedWord": {
-          "type": "object",
-          "required": ["value"],
-          "description": "A word or phrase the account does not want to see.",
-          "properties": {
-            "value": { "type": "string", "maxLength": 10000, "maxGraphemes": 1000, "description": "The word itself." },
-            "expiresAt": {
-              "type": "string",
-              "format": "datetime",
-              "description": "When the mute ends. Absent means never."
-            }
-          }
-        },
-        "sensitivePictures": {
-          "type": "object",
-          "description": "The account's choice for each label a picture may carry.",
-          "properties": {
-            "nudity": {
-              "type": "string",
-              "maxLength": 32,
-              "knownValues": ["show", "blur", "hide"],
-              "description": "For pictures labelled nudity. Absent, or an unknown value, means blur."
-            },
-            "sexual": {
-              "type": "string",
-              "maxLength": 32,
-              "knownValues": ["show", "blur", "hide"],
-              "description": "For pictures labelled sexual. Absent, or an unknown value, means blur."
-            },
-            "porn": {
-              "type": "string",
-              "maxLength": 32,
-              "knownValues": ["show", "blur", "hide"],
-              "description": "For pictures labelled porn. Absent, or an unknown value, means blur."
-            },
-            "graphicMedia": {
-              "type": "string",
-              "maxLength": 32,
-              "knownValues": ["show", "blur", "hide"],
-              "description": "For pictures labelled graphic-media. Absent, or an unknown value, means blur."
-            }
-          }
-        }
-      }
-    },
     "sh.unset.actor.profile": {
       "lexicon": 1,
       "id": "sh.unset.actor.profile",
@@ -598,12 +555,12 @@
                 "type": "blob",
                 "accept": ["image/png", "image/jpeg", "image/webp"],
                 "maxSize": 1500000,
-                "description": "Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. When it is not generatedAvatar's dark circle, it is a picture the account chose, and readers show it in every frame, round or square, in place of the generated avatar."
+                "description": "Profile picture. Readers never hand it to a browser without checking its type and re-encoding it; the declared type may be wrong. Absent when the account chose none: readers show their own default. When it is generatedAvatar's dark circle, the account chose none either; any other picture is one it chose, and readers show it in every frame, round or square."
               },
               "generatedAvatar": {
                 "type": "ref",
                 "ref": "#generatedAvatar",
-                "description": "The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh writes it when the profile is created and puts the dark circle in avatar too, for readers that know only that field."
+                "description": "The account's generated avatar, drawn from its DID, in both shapes and both themes. unset.sh no longer writes it and draws the avatar itself; profiles from before hold it, with the dark circle in avatar too, for readers that know only that field."
               },
               "description": {
                 "type": "string",
@@ -665,7 +622,7 @@
         "main": {
           "type": "record",
           "key": "literal:self",
-          "description": "How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
+          "description": "The earlier place of an account's look, read only while its main page (sh.unset.actor.page, key self) carries no `style`. How an account's pages look, chosen by the account: an accent colour and a pairing of typefaces, each a name from a fixed list that readers map to their own checked colours and fonts. Never CSS: a reader draws only choices it knows. Public in the account's repo, so the look travels with the account to any app that honours it. Absent means each reader's default look.",
           "record": {
             "type": "object",
             "properties": {
@@ -791,56 +748,6 @@
               "action": ["read"]
             }
           ]
-        }
-      }
-    },
-    "sh.unset.bookmark": {
-      "lexicon": 1,
-      "id": "sh.unset.bookmark",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "any",
-          "description": "Something the writer saved to find again. It holds exactly one of `subject`, any record's at:// address, or `place`, a place in a plugin's page. Kept in the writer's private space, so only the writer and the apps it allows see it; the owner of what was saved is never told. The record key is the lowercase base32 (RFC 4648, no padding) of the first 20 bytes of the SHA-256 of `subject`, or of `<plugin>#<href>` for a place, so there is at most one per subject or place. Readers show a page (sh.unset.actor.page) or card (sh.unset.card) as such, any other record as a plain link, and one they can no longer reach as gone.",
-          "record": {
-            "type": "object",
-            "required": ["createdAt"],
-            "properties": {
-              "subject": {
-                "type": "string",
-                "format": "at-uri",
-                "maxLength": 2048,
-                "description": "at:// address of what was saved, written with the DID: a page (`at://<did>/sh.unset.actor.page/self` is an account's main page or a community's Overview), a card (`at://<did>/sh.unset.card/<rkey>`) or any other record, such as a Bluesky post."
-              },
-              "place": {
-                "type": "ref",
-                "ref": "#place",
-                "description": "A place in a plugin's page, which opens with `href` as its location hash."
-              },
-              "via": {
-                "type": "string",
-                "maxLength": 40,
-                "description": "The name of the plugin that saved it, as its manifest gives it. Left out when the writer saved it themselves."
-              },
-              "createdAt": { "type": "string", "format": "datetime", "description": "When it was saved." }
-            }
-          }
-        },
-        "place": {
-          "type": "object",
-          "required": ["plugin", "href"],
-          "properties": {
-            "plugin": {
-              "type": "string",
-              "maxLength": 40,
-              "description": "The plugin's name, as its manifest gives it."
-            },
-            "href": {
-              "type": "string",
-              "maxLength": 200,
-              "description": "1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%, as sh.unset.plugin.notify's href."
-            }
-          }
         }
       }
     },
@@ -1463,7 +1370,12 @@
               "requestId": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback only when both sides omit requestId."
+                "description": "Identity chosen once for a friendship request; retries reuse it. When two identified requests cross and are explicitly accepted, their canonical accepted requestId is the lexicographically smaller identity. Answers retain the incoming request identity. Notices correlate the original pending request through peerRequestId when canonicalization changes its identity. Timestamps are a legacy fallback when the request omits requestId."
+              },
+              "until": {
+                "type": "string",
+                "format": "datetime",
+                "description": "Everything the subject asked for up to this time is answered too, whatever its identity. Lifting a block leaves such an answer, so that nothing from before comes back."
               }
             }
           }
@@ -1524,7 +1436,7 @@
         "main": {
           "type": "record",
           "key": "tid",
-          "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Remove only after delivery succeeds; local withdrawal does not wait for delivery.",
+          "description": "A notice awaiting delivery, kept in the sender's private space. The record key is reused for the recipient's sh.unset.graph.notice record, making retries idempotent. Remove only after delivery succeeds; local withdrawal does not wait for delivery. One about an ended follow or a removed follower stays after that, so that its sender can find the notice again and delete it.",
           "record": {
             "type": "object",
             "required": ["subject", "kind", "createdAt"],
@@ -1541,7 +1453,7 @@
                   "follower-removed",
                   "friend-declined"
                 ],
-                "description": "The queued friendship transition. This implementation emits friend-accepted, friend-ended, or friend-declined. Unknown and non-friend kinds are ignored and retained, never silently discarded."
+                "description": "What the notice says. A friend-accepted, friend-ended or friend-declined one waits for delivery; follow-ended and follower-removed only name whose inbox holds the notice. Unknown kinds are ignored and retained, never silently discarded."
               },
               "createdAt": { "type": "string", "format": "datetime", "description": "When the record was written." },
               "requestId": {
@@ -1754,58 +1666,10 @@
         }
       }
     },
-    "sh.unset.notification.settings": {
-      "lexicon": 1,
-      "id": "sh.unset.notification.settings",
-      "defs": {
-        "main": {
-          "type": "record",
-          "key": "literal:self",
-          "description": "Which senders of notifications the account wants shown, and counted on the badge. Kept in the account's private space with its other preferences. A sender with no entry is shown and counted. Alerts about the account's own security are always shown, whatever an entry says.",
-          "record": {
-            "type": "object",
-            "properties": {
-              "sources": {
-                "type": "array",
-                "maxLength": 500,
-                "items": { "type": "ref", "ref": "#source" },
-                "description": "One entry per sender the account changed. Readers keep the first entry for a sender and ignore the rest."
-              },
-              "updatedAt": {
-                "type": "string",
-                "format": "datetime",
-                "description": "When the record was last written."
-              }
-            }
-          }
-        },
-        "source": {
-          "type": "object",
-          "required": ["source"],
-          "description": "The account's choice for one sender.",
-          "properties": {
-            "source": {
-              "type": "string",
-              "maxLength": 64,
-              "knownValues": ["people", "messages", "communities"],
-              "description": "The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name."
-            },
-            "show": {
-              "type": "boolean",
-              "description": "Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told."
-            },
-            "badge": {
-              "type": "boolean",
-              "description": "Whether the sender's notifications count on the badge. Absent means yes; listed notifications that do not count are still shown."
-            }
-          }
-        }
-      }
-    },
     "sh.unset.plugin.bookmark.add": {
       "lexicon": 1,
       "id": "sh.unset.plugin.bookmark.add",
-      "description": "A Core operation for plugins: save something to the member's bookmarks, marked as saved by this plugin. Give exactly one of `subject` or `href`. Saving what the member already keeps answers the same key and changes nothing.",
+      "description": "A Core operation for plugins: save something to the member's bookmarks. It answers the same whether or not the member had saved it already, and a plugin cannot list or remove bookmarks. What is saved stays the member's when the plugin is removed.",
       "defs": {
         "main": {
           "type": "procedure",
@@ -1813,98 +1677,22 @@
             "encoding": "application/json",
             "schema": {
               "type": "object",
+              "required": ["subject"],
               "properties": {
                 "subject": {
                   "type": "string",
-                  "format": "at-uri",
+                  "format": "uri",
                   "maxLength": 2048,
-                  "description": "at:// address of any record, written with the DID, such as a Bluesky post."
-                },
-                "href": {
-                  "type": "string",
-                  "maxLength": 200,
-                  "description": "A place in this plugin's own page, opened with it as its location hash, as sh.unset.plugin.notify's href. 1 to 200 of A-Z, a-z, 0-9 and -._~/?=&%."
+                  "description": "What to save: the at:// address of any record, written with the DID, such as a Bluesky post; the at:space address of a page or card in its owner's sh.unset.space.followers, friends or chosen; or an http(s) link."
                 }
               }
             }
           },
-          "output": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["key"],
-              "properties": {
-                "key": { "type": "string", "maxLength": 32, "description": "The bookmark's record key." }
-              }
-            }
-          },
+          "output": { "encoding": "application/json", "schema": { "type": "object", "properties": {} } },
           "errors": [
             { "name": "BookmarksFull", "description": "The member keeps as many bookmarks as Core allows." },
             { "name": "RateLimited", "description": "The plugin saved too many bookmarks for this member recently." }
           ]
-        }
-      }
-    },
-    "sh.unset.plugin.bookmark.list": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.bookmark.list",
-      "description": "A Core operation for plugins: list the member's bookmarks that this plugin saved, newest first. Bookmarks the member or another plugin saved are never listed.",
-      "defs": {
-        "main": {
-          "type": "query",
-          "parameters": {
-            "type": "params",
-            "properties": {
-              "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 50 },
-              "cursor": { "type": "string", "maxLength": 8, "description": "From the previous page's answer." }
-            }
-          },
-          "output": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["bookmarks"],
-              "properties": {
-                "bookmarks": { "type": "array", "maxLength": 100, "items": { "type": "ref", "ref": "#view" } },
-                "cursor": { "type": "string", "maxLength": 8, "description": "Left out on the last page." }
-              }
-            }
-          }
-        },
-        "view": {
-          "type": "object",
-          "description": "One bookmark: exactly one of `subject` or `href`.",
-          "required": ["key", "createdAt"],
-          "properties": {
-            "key": { "type": "string", "maxLength": 32 },
-            "subject": { "type": "string", "format": "at-uri", "maxLength": 2048 },
-            "href": { "type": "string", "maxLength": 200 },
-            "createdAt": { "type": "string", "format": "datetime" }
-          }
-        }
-      }
-    },
-    "sh.unset.plugin.bookmark.remove": {
-      "lexicon": 1,
-      "id": "sh.unset.plugin.bookmark.remove",
-      "description": "A Core operation for plugins: remove one of the member's bookmarks that this plugin saved. Any other key answers not found.",
-      "defs": {
-        "main": {
-          "type": "procedure",
-          "input": {
-            "encoding": "application/json",
-            "schema": {
-              "type": "object",
-              "required": ["key"],
-              "properties": {
-                "key": {
-                  "type": "string",
-                  "maxLength": 32,
-                  "description": "The bookmark's record key, as add or list gave it."
-                }
-              }
-            }
-          }
         }
       }
     },
@@ -2062,6 +1850,7 @@
               }
             }
           },
+          "output": { "encoding": "application/json", "schema": { "type": "object", "properties": {} } },
           "errors": [
             { "name": "RateLimited", "description": "The plugin sent this member too many notifications recently." }
           ]
@@ -2185,12 +1974,238 @@
               }
             }
           },
+          "output": { "encoding": "application/json", "schema": { "type": "object", "properties": {} } },
           "errors": [
             {
               "name": "TooLarge",
               "description": "The value, or the plugin's values for this member together, are over Core's limit."
             }
           ]
+        }
+      }
+    },
+    "sh.unset.preferences": {
+      "lexicon": 1,
+      "id": "sh.unset.preferences",
+      "defs": {
+        "main": {
+          "type": "record",
+          "key": "literal:self",
+          "description": "The account's choices that every app acting for it should honour. Kept in the account's private space. A section or field left out means its default. An app changes only the fields it means to, and keeps those it does not know.",
+          "record": {
+            "type": "object",
+            "properties": {
+              "appearance": { "type": "ref", "ref": "#appearance", "description": "How apps look to the account." },
+              "privacy": { "type": "ref", "ref": "#privacy", "description": "Who may ask and see what." },
+              "content": { "type": "ref", "ref": "#content", "description": "What apps show the account, and how." },
+              "search": { "type": "ref", "ref": "#search", "description": "Defaults for the account's searches." },
+              "notifications": {
+                "type": "ref",
+                "ref": "#notifications",
+                "description": "Which senders of notifications the account wants shown, and counted on the badge."
+              },
+              "updatedAt": {
+                "type": "string",
+                "format": "datetime",
+                "description": "When the record was last written."
+              }
+            }
+          }
+        },
+        "appearance": {
+          "type": "object",
+          "description": "How apps look to the account.",
+          "properties": {
+            "theme": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["system", "light", "dark"],
+              "description": "Light or dark. Absent, or an unknown value, means the system's."
+            },
+            "language": {
+              "type": "string",
+              "format": "language",
+              "description": "The language apps speak to the account. Absent means the system's."
+            }
+          }
+        },
+        "privacy": {
+          "type": "object",
+          "description": "Who may ask the account, and what others see of it.",
+          "properties": {
+            "friendRequests": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["anyone", "followers", "nobody"],
+              "description": "Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody."
+            },
+            "followerCount": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["public", "followers", "friends", "chosen", "only-me"],
+              "description": "Who apps may show the account's follower count to: everyone, its followers, its friends, the people it picked by hand from anyone on the network (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me."
+            },
+            "publicFollows": {
+              "type": "boolean",
+              "description": "Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space."
+            },
+            "publicFriends": {
+              "type": "boolean",
+              "description": "Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no."
+            }
+          }
+        },
+        "content": {
+          "type": "object",
+          "description": "What apps show the account, and how.",
+          "properties": {
+            "mutedWords": {
+              "type": "array",
+              "maxLength": 1000,
+              "items": { "type": "ref", "ref": "#mutedWord" },
+              "description": "Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord."
+            },
+            "externalContent": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["never", "click", "always"],
+              "description": "Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered."
+            },
+            "sensitivePictures": {
+              "type": "ref",
+              "ref": "#sensitivePictures",
+              "description": "What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label."
+            }
+          }
+        },
+        "search": {
+          "type": "object",
+          "description": "Defaults for the account's searches.",
+          "properties": {
+            "category": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": [
+                "web",
+                "images",
+                "videos",
+                "news",
+                "map",
+                "music",
+                "it",
+                "science",
+                "files",
+                "social media",
+                "other"
+              ],
+              "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
+            },
+            "language": {
+              "type": "string",
+              "maxLength": 35,
+              "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
+            },
+            "freshness": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["anytime", "day", "week", "month", "year"],
+              "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
+            },
+            "safeSearch": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 2,
+              "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
+            },
+            "enabledEngines": {
+              "type": "array",
+              "maxLength": 500,
+              "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in disabledEngines remains disabled."
+            },
+            "disabledEngines": {
+              "type": "array",
+              "maxLength": 500,
+              "items": { "type": "string", "minLength": 1, "maxLength": 100 },
+              "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in enabledEngines."
+            }
+          }
+        },
+        "notifications": {
+          "type": "object",
+          "description": "The account's choices about senders of notifications. A sender with no entry is shown and counted. Alerts about the account's own security are always shown, whatever an entry says.",
+          "properties": {
+            "sources": {
+              "type": "array",
+              "maxLength": 500,
+              "items": { "type": "ref", "ref": "#source" },
+              "description": "One entry per sender the account changed. Readers keep the first entry for a sender and ignore the rest."
+            }
+          }
+        },
+        "mutedWord": {
+          "type": "object",
+          "required": ["value"],
+          "description": "A word or phrase the account does not want to see.",
+          "properties": {
+            "value": { "type": "string", "maxLength": 10000, "maxGraphemes": 1000, "description": "The word itself." },
+            "expiresAt": {
+              "type": "string",
+              "format": "datetime",
+              "description": "When the mute ends. Absent means never."
+            }
+          }
+        },
+        "sensitivePictures": {
+          "type": "object",
+          "description": "The account's choice for each label a picture may carry.",
+          "properties": {
+            "nudity": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["show", "blur", "hide"],
+              "description": "For pictures labelled nudity. Absent, or an unknown value, means blur."
+            },
+            "sexual": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["show", "blur", "hide"],
+              "description": "For pictures labelled sexual. Absent, or an unknown value, means blur."
+            },
+            "porn": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["show", "blur", "hide"],
+              "description": "For pictures labelled porn. Absent, or an unknown value, means blur."
+            },
+            "graphicMedia": {
+              "type": "string",
+              "maxLength": 32,
+              "knownValues": ["show", "blur", "hide"],
+              "description": "For pictures labelled graphic-media. Absent, or an unknown value, means blur."
+            }
+          }
+        },
+        "source": {
+          "type": "object",
+          "required": ["source"],
+          "description": "The account's choice for one sender.",
+          "properties": {
+            "source": {
+              "type": "string",
+              "maxLength": 64,
+              "knownValues": ["people", "messages", "communities"],
+              "description": "The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name."
+            },
+            "show": {
+              "type": "boolean",
+              "description": "Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told."
+            },
+            "badge": {
+              "type": "boolean",
+              "description": "Whether the sender's notifications count on the badge. Absent means yes; listed notifications that do not count are still shown."
+            }
+          }
         }
       }
     },
@@ -2258,7 +2273,7 @@
             "sh.unset.card",
             "sh.unset.actor.page",
             "sh.unset.embed.image",
-            "sh.unset.actor.preferences",
+            "sh.unset.preferences",
             "sh.unset.graph.follow",
             "sh.unset.graph.friend",
             "sh.unset.graph.block",
@@ -2266,11 +2281,10 @@
             "sh.unset.graph.mute",
             "sh.unset.chat.keyBackup",
             "sh.unset.graph.delivery",
-            "sh.unset.bookmark",
-            "sh.unset.notification.settings",
+            "community.lexicon.bookmarks.bookmark",
             "sh.unset.fence"
           ],
-          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences, notification settings, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks, and the records that order its writes (sh.unset.fence)."
+          "description": "The account's private space, under the personal policy: only the account and the apps it allows read or write it. Drafts and \"Only me\" pages, preferences with the notification choices, and the account's own side of its relationships, its encrypted copy of its chat keys, its bookmarks (community.lexicon.bookmarks.bookmark), and the records that order its writes (sh.unset.fence)."
         }
       }
     }

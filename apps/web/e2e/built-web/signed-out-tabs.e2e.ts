@@ -21,7 +21,7 @@ let two: Page;
 test.beforeEach(async () => {
   members.saves.length = 0;
   members.failSignOut = false;
-  context = await browser.newContext({ ignoreHTTPSErrors: true });
+  context = await browser.newContext();
   [one, two] = [await context.newPage(), await context.newPage()];
   await signIn(one, ADA);
   await one.goto(`${ORIGIN}/settings/profile`);
@@ -143,7 +143,7 @@ test("a tab shown again once another account signed in opens that account's own 
 });
 
 test("another browser stays signed in", async () => {
-  const elsewhere = await browser.newContext({ ignoreHTTPSErrors: true });
+  const elsewhere = await browser.newContext();
   const other = await elsewhere.newPage();
   await signIn(other, ADA);
   await other.goto(`${ORIGIN}/settings/profile`);

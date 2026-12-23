@@ -12,7 +12,7 @@ export function plugin({ sessions, authorizer, probes }: HealthDeps) {
     "/health",
     {
       public: true,
-      // The origin gate (internal-api.ts) refuses a cookie without web's Origin on every route, this one too.
+      // The origin gate (app.ts) refuses a cookie without web's Origin on every route, this one too.
       response: { 200: HealthOk, 403: UNTRUSTED_ORIGIN, 503: HealthUnavailable, ...ALWAYS },
       detail: {
         summary: "Readiness: whether backend can serve requests now",

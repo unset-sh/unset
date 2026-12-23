@@ -7,6 +7,7 @@ import type { Logger } from "../../../shared/log/index.ts";
 import { TID } from "@atproto/common-web";
 import type { Client } from "@atproto/lex-client";
 import { blobCid, recordCid, sh } from "@unset-sh/lexicons";
+import { community } from "@unset-sh/lexicons/community";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { isRecordFile, parseImageRecord } from "../../../shared/records/image.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
@@ -37,7 +38,7 @@ import type { PdsResult } from "./pds-call.ts";
 import { opFailure } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall } from "./repo-record.ts";
-import { PRIVATE_SPACE } from "../oauth/scopes.ts";
+import { ASKS_FOR_PLUGIN_SPACES, PLUGIN_SPACE, PRIVATE_SPACE } from "../oauth/scopes.ts";
 import { type Fence, type FenceWrite, passFence, readFence } from "./space-fence.ts";
 import {
   allSpaces,
@@ -51,6 +52,7 @@ import {
   isNotFound,
   isRecordVersion,
   latestRev,
+  type ListedSpaceType,
   publicRecords,
   putMembers,
   putRecord,
@@ -80,6 +82,10 @@ export {
 /** A new record key (a TID), for writers outside this file that name their own records. */
 export const newRecordKey = (): string => TID.nextStr();
 
+/** The record key (a TID) of one moment and clock id, 0 to 1023: the same for the same two. */
+export const recordKeyAt = (microseconds: number, clockId: number): string =>
+  TID.fromTime(microseconds, clockId).toString();
+
 function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFailure {
   switch (result.kind) {
     case "transient":
@@ -94,7 +100,8 @@ function failureOf(result: Exclude<PdsResult<unknown>, { kind: "ok" }>): StoreFa
 }
 
 const NO_FENCE: Fence = { begun: false, newest: undefined };
-const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
+/** What a batch is refused with when another ended the fence it names. */
+export const REFUSED_FENCE = new Set(["RecordNotFound", "RecordAlreadyExists"]);
 /** What a save swaps on: the space's rev and its fence, as one string. */
 const headOf = (rev: string, { begun, newest = "" }: Fence): string => [rev, begun ? "begun" : "", newest].join(" ");
 function readHead(head: string): { readonly rev: string; readonly fence: Fence } {
@@ -599,6 +606,7 @@ export function createPublicRecords(pdsCall: PdsCall) {
         }
         return found;
       }),
+    /** Writes the record and answers its cid. */
     put: (did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       call(did, (client) => client.putRecord({ ...record, $type: collection } as PublicRecord, rkey, UNCHECKED)),
     remove: (did: Did, collection: string, rkey: string) =>
@@ -649,10 +657,10 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         async (_agent, client) => {
           const space = await findSpace(client, did);
           if (space === undefined) return [];
-          const found: { rkey: string; value: unknown }[] = [];
+          const found: { rkey: string; cid: string; value: unknown }[] = [];
           const pages = spaceRecords(client, space, collection);
           for await (const page of pages) {
-            for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
+            for (const { rkey, cid, value } of page) found.push({ rkey: rkey as string, cid: cid as string, value });
           }
           return found;
         },
@@ -664,7 +672,7 @@ export function createPrivateRecords(pdsCall: PdsCall) {
         did,
         async (_agent, client) => {
           const space = await ensureSpace(client, did);
-          await putRecord(client, space, { collection, rkey }, record);
+          return String(await putRecord(client, space, { collection, rkey }, record));
         },
         { idempotent: true },
       ).then((result) => done(result)),
@@ -676,6 +684,26 @@ export function createPrivateRecords(pdsCall: PdsCall) {
           const space = await findSpace(client, did);
           if (space === undefined) return;
           await deleteRecord(client, space, { collection, rkey });
+        },
+        { idempotent: true },
+      ).then((result) => done(result)),
+    /**
+     * Removes the record if it is still the version `cid`. Space deletes take no version (com.atproto.space.deleteRecord,
+     * @atproto/api 0.34.2), so it is read again just before. shortcut: another app's write landing between that read and
+     * the delete is not seen; upgrade when the space API takes a swap.
+     */
+    removeVersion: (did: Did, collection: string, rkey: string, cid: string) =>
+      pdsCall(
+        context(),
+        did,
+        async (_agent, client) => {
+          const space = await findSpace(client, did);
+          if (space === undefined) return "removed" as const;
+          const current = await recordIn(client, space, { collection, rkey });
+          if (current === null) return "removed" as const;
+          if (current.cid !== cid) return "changed" as const;
+          await deleteRecord(client, space, { collection, rkey });
+          return "removed" as const;
         },
         { idempotent: true },
       ).then((result) => done(result)),
@@ -748,15 +776,17 @@ function stepsOf(write: Upsert | Removal | undefined, there: boolean): readonly 
   return write !== undefined && there ? [write] : [];
 }
 
-/** Every sh.unset record type (packages/lexicons/lexicons/sh/unset, type "record"), listed so a bundled build cannot lose one. */
+/**
+ * Every record type unset writes in a member's spaces, listed so a bundled build cannot lose one: each of sh.unset
+ * (packages/lexicons/lexicons/sh/unset, type "record") and the community's bookmark.
+ */
 export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   // First, so a batch still on its way when the account is erased is refused and brings nothing back.
   sh.unset.fence.$type,
+  community.lexicon.bookmarks.bookmark.$type,
   sh.unset.actor.page.$type,
-  sh.unset.actor.preferences.$type,
   sh.unset.actor.profile.$type,
   sh.unset.actor.style.$type,
-  sh.unset.bookmark.$type,
   sh.unset.card.$type,
   sh.unset.chat.keyBackup.$type,
   sh.unset.community.joinForm.$type,
@@ -772,7 +802,17 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.graph.friendRequest.$type,
   sh.unset.graph.mute.$type,
   sh.unset.graph.notice.$type,
-  sh.unset.notification.settings.$type,
+  sh.unset.plugin.value.$type,
+  sh.unset.preferences.$type,
+];
+
+/**
+ * The spaces an erasure empties: the member's own of every type sign-in asks for. A grant that does not reach a type
+ * cannot list it, and unset never made one.
+ */
+export const ERASED_SPACES: readonly ListedSpaceType[] = [
+  ...(Object.keys(SPACE_POLICIES) as SpaceType[]),
+  ...(ASKS_FOR_PLUGIN_SPACES ? ([PLUGIN_SPACE] as const) : []),
 ];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */
@@ -938,7 +978,7 @@ async function clearInboxes(client: Client, did: Did, before: Set<string>): Prom
  * aborts, as when the sign-in lock is lost, or the time is up, no further call is sent, whichever step it had reached
  * (pds-call.ts `stop`); one already sent may still be carried out.
  */
-export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS) {
+export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP_MS, types = ERASED_SPACES) {
   /** Whose inboxes a member's earlier tries cleared. In memory: after a restart, or an hour, a try reads them again. */
   const earlier = new Map<Did, { readonly at: number; readonly cleared: Set<string> }>();
   return async (did: Did, stop?: AbortSignal): ReturnType<MemberRecordsPort> => {
@@ -968,7 +1008,7 @@ export function createMemberRecordsCleanup(pdsCall: PdsCall, timeoutMs = CLEANUP
             },
           );
         }
-        for (const type of Object.keys(SPACE_POLICIES) as SpaceType[]) {
+        for (const type of types) {
           for (const space of await allSpaces(client, did, type)) {
             for (const collection of UNSET_RECORD_COLLECTIONS) {
               await emptied(

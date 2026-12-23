@@ -176,7 +176,7 @@ describe("role passwords against Postgres", () => {
     const first = newPasswords(secrets);
     expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toEqual({
       ok: true,
-      roles: ["backend", "backend_auth", "door", "indexer"],
+      roles: ["backend", "backend_auth", "door", "indexer", "plugin_operator"],
     });
     for (const role of ROSTER) expect(await holds(role.name, first[role.name] as string)).toBe(true);
     const second = newPasswords(secrets);
@@ -185,6 +185,17 @@ describe("role passwords against Postgres", () => {
       expect(await holds(role.name, second[role.name] as string)).toBe(true);
       expect(await holds(role.name, first[role.name] as string)).toBe(false);
     }
+  });
+
+  test("a_role_whose_password_a_deployment_may_leave_out_is_skipped_without_its_file", async () => {
+    newPasswords(secrets);
+    rmSync(join(secrets, "pg_plugin_operator_password"));
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toEqual({
+      ok: true,
+      roles: ["backend", "backend_auth", "door", "indexer"],
+    });
+    rmSync(join(secrets, "pg_indexer_password"));
+    expect(await syncRolePasswords({ connection: asMigrator(), secretsDir: secrets })).toMatchObject({ ok: false });
   });
 
   test("the_server_stores_a_scram_verifier_never_the_password", async () => {

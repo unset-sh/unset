@@ -23,7 +23,8 @@ import {
   type InstallationStore,
   type RunCall,
 } from "../modules/plugins/broker.ts";
-import { memoryData, neverOff } from "../modules/plugins/test-ports.ts";
+import { createConsentUpkeep } from "../modules/plugins/consents.ts";
+import { memoryData, neverOff, putInstallation } from "../modules/plugins/test-ports.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { nothingHidden } from "../libs/postgres/test-choices.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -46,9 +47,7 @@ const AT = "2026-12-08T01:02:03.000Z";
 
 /** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
 const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
-  "sh.unset.plugin.bookmark.add": { href: "/a" },
-  "sh.unset.plugin.bookmark.list": {},
-  "sh.unset.plugin.bookmark.remove": { key: "a".repeat(32) },
+  "sh.unset.plugin.bookmark.add": { subject: "https://example.com/a" },
   "sh.unset.plugin.notify": { text: "Hello" },
   "sh.unset.plugin.profile.read": {},
   "sh.unset.plugin.settings.read": {},
@@ -62,16 +61,20 @@ const EVENTS = OPERATION_NAMES.filter(isEvent);
 let offeredBy = AUTHOR;
 /** The plugins Core offers. */
 let offered: readonly string[] = ["one", "two"];
+/** What each of them asks for. */
+let asked: readonly OperationName[] = OPERATION_NAMES;
+/** Settles every member's consent with what Core offers, as a deployment does; `unread` while a package cannot be read. */
+let settle: (unread?: "unread") => Promise<number>;
 
 const manifest = (name: string): Manifest => ({
   $type: "sh.unset.plugin.manifest",
   name,
   version: "1.0.0",
   author: offeredBy,
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: name,
   description: "A test plugin.",
-  operations: [...OPERATION_NAMES],
+  operations: [...asked],
   backend: "backend.js",
   ui: "ui.html",
   settings: [],
@@ -143,7 +146,9 @@ const post = async (path: string, body: unknown, bearer?: string) => {
 
 /** What `member`'s run of `name` answers: the plugin's own value, or why it did not run. */
 async function run(member: Did, name = "one"): Promise<unknown> {
-  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null }, tokens.get(member));
+  const { offered } = await plugins.list(member);
+  const opened = offered.find(({ manifest }) => manifest.name === name)?.opened ?? "none";
+  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null, opened }, tokens.get(member));
   return status === 200 && body.ok === true ? body.value : status === 200 ? "unavailable" : `${status} ${body.code}`;
 }
 
@@ -153,7 +158,7 @@ async function install(
   operations: readonly OperationName[],
   { name = "one", enabled = true, author = AUTHOR } = {},
 ): Promise<void> {
-  await store.save(asUser(member), name, { enabled, operations, author });
+  await putInstallation(store, asUser(member), name, { enabled, operations, author });
 }
 
 beforeAll(async () => {
@@ -185,6 +190,14 @@ beforeAll(async () => {
   };
   const lockPool = await postgres.connectAs(database, "backend");
   oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
+  const consents = createPluginInstallations(lockPool);
+  settle = (unread) =>
+    createConsentUpkeep(
+      async () =>
+        unread === undefined ? offered.map((name) => ({ author: offeredBy, name, operations: asked })) : null,
+      consents,
+      () => Promise.resolve(),
+    )();
   const stopping = (at: string) => {
     if (stopsAt === at) throw new Error(`stopped at ${at}`);
   };
@@ -207,7 +220,7 @@ beforeAll(async () => {
       ...store,
       save: async (...saved) => {
         stopping(saved[2].enabled ? "switching it on" : "switching it off");
-        await store.save(...saved);
+        return await store.save(...saved);
       },
       remove: async (...gone) => {
         stopping("the record");
@@ -241,10 +254,7 @@ beforeAll(async () => {
           return true;
         },
       }),
-      saveBookmark: async () => ({ key: "a".repeat(32) }),
-      listBookmarks: async () => [],
-      removeBookmark: async () => "removed",
-      clearBookmarkPlaces: async () => stopping("the bookmark places"),
+      saveBookmark: async () => "saved",
     },
     data: {
       ...stored,
@@ -302,15 +312,16 @@ beforeEach(async () => {
   beforeValues = async () => {};
   offeredBy = AUTHOR;
   offered = ["one", "two"];
+  asked = OPERATION_NAMES;
   decides = authorizer.up;
   plugin = async () => "ran";
   values.clear();
   for (const did of [ME, OTHER]) for (const name of ["one", "two"]) await store.remove(did, name);
 });
 
-test("the calls and the events are the nine operations a member can grant", () => {
+test("the calls and the events are the seven operations a member can grant", () => {
   expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
-  expect(GRANTS).toHaveLength(9);
+  expect(GRANTS).toHaveLength(7);
 });
 
 describe("an installed plugin", () => {
@@ -396,7 +407,7 @@ describe("an installed plugin", () => {
   describe("a removal that stops part-way", () => {
     const step = "sh.unset.plugin.settings.read";
     const event = EVENTS[0] as EventName;
-    test.each(["the stored values", "the bookmark places", "the record"] as const)(
+    test.each(["the stored values", "the record"] as const)(
       "at %s leaves the plugin able to do nothing, and removing again finishes",
       async (failing) => {
         await install(ME, [step, event]);
@@ -671,7 +682,7 @@ describe("a plugin offered by another author under the same name", () => {
   });
 
   test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
-    await store.save(asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    await putInstallation(store, asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
     values.set(`${ME}/one`, kept);
     plugin = readDiary;
     expect(await run(ME)).toBe("404 not_found");
@@ -738,7 +749,7 @@ describe("a member's run", () => {
     await install(ME, OPERATION_NAMES);
     expect(await run(ME)).toBe("ran");
     expect(await run(OTHER)).toBe("404 not_found");
-    expect((await post("/me/plugins/one/invoke", { input: null })).status).toBe(401);
+    expect((await post("/me/plugins/one/invoke", { input: null, opened: "1/p.0" })).status).toBe(401);
     await install(ME, OPERATION_NAMES, { enabled: false });
     expect(await run(ME)).toBe("404 not_found");
   });
@@ -813,7 +824,7 @@ describe("a member's run", () => {
 describe("what a member took back or removed", () => {
   const READ = "sh.unset.plugin.storage.read";
   const WRITE = "sh.unset.plugin.storage.write";
-  const LIST = "sh.unset.plugin.bookmark.list";
+  const ADD = "sh.unset.plugin.bookmark.add";
   const as = async (method: string, path: string, body?: unknown, api = app) => {
     const response = await api.handle(
       new Request(`http://backend${path}`, {
@@ -826,7 +837,7 @@ describe("what a member took back or removed", () => {
   };
   const agree = async (operations: readonly OperationName[]) =>
     (await as("PUT", "/me/plugins/one", { operations, author: AUTHOR })).status;
-  const may = (operation: typeof READ | typeof WRITE | typeof LIST) => {
+  const may = (operation: typeof READ | typeof WRITE | typeof ADD) => {
     plugin = (core) => callCore(core, operation, INPUTS[operation]);
     return run(ME);
   };
@@ -847,13 +858,13 @@ describe("what a member took back or removed", () => {
        CREATE TRIGGER fail_write AFTER UPDATE ON app.plugin_installation FOR EACH ROW EXECUTE FUNCTION public.fail_write()`,
     );
     try {
-      expect(await agree([READ, LIST])).toBe(500);
-      expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "ok", "denied"]);
+      expect(await agree([READ, ADD])).toBe(500);
+      expect([await may(READ), await may(WRITE), await may(ADD)]).toEqual(["ok", "ok", "denied"]);
     } finally {
       await postgres.sql(database, "DROP FUNCTION public.fail_write() CASCADE");
     }
-    expect(await agree([READ, LIST])).toBe(204);
-    expect([await may(READ), await may(WRITE), await may(LIST)]).toEqual(["ok", "denied", "ok"]);
+    expect(await agree([READ, ADD])).toBe(204);
+    expect([await may(READ), await may(WRITE), await may(ADD)]).toEqual(["ok", "denied", "ok"]);
   });
 
   describe("a removal that did not finish", () => {
@@ -921,6 +932,7 @@ describe("what a member took back or removed", () => {
     // Listed as installed, so the member sees there is something to remove.
     expect((await as("GET", "/me/plugins", undefined, withoutPlugins)).body).toEqual({
       data: [],
+      valuesStay: false,
       withdrawn: [{ name: "one", author: AUTHOR, enabled: true }],
     });
     const removal = await as("DELETE", "/me/plugins/one", undefined, withoutPlugins);
@@ -953,5 +965,46 @@ describe("what a member took back or removed", () => {
     expect(await may(READ)).toBe("404 not_found");
     expect((await as("DELETE", "/me/plugins/one")).status).toBe(204);
     expect((await listed()).withdrawn).toEqual([]);
+  });
+
+  test("a permission the plugin stopped asking for, and asks for again, is not held until it is given again", async () => {
+    expect(await agree([READ, WRITE])).toBe(204);
+    asked = [READ];
+    await settle();
+    asked = OPERATION_NAMES;
+    await settle();
+    expect([await may(WRITE), await may(READ)]).toEqual(["denied", "ok"]);
+    expect(await agree([READ, WRITE])).toBe(204);
+    expect(await may(WRITE)).toBe("ok");
+  });
+
+  test("a plugin that was gone from what Core offers, and is back, runs only once it is accepted again", async () => {
+    expect(await agree([READ])).toBe(204);
+    await install(ME, [READ], { name: "two" });
+    offered = ["two"];
+    await settle();
+    offered = ["one", "two"];
+    await settle();
+    expect(await may(READ)).toBe("404 not_found");
+    expect(await run(ME, "two")).toBe("ok");
+    const { data } = (await as("GET", "/me/plugins")).body as { data: { name: string; installation: object }[] };
+    expect(data.map(({ installation }) => installation)).toMatchObject([{ askAgain: true }, { askAgain: false }]);
+    values.set(`${ME}/one`, { diary: { text: "kept" } });
+    confirmation = "passkey_required";
+    expect(await agree([READ])).toBe(403);
+    confirmation = null;
+    expect(await agree([READ])).toBe(204);
+    expect(await may(READ)).toBe("ok");
+    // The same author's plugin: what it stored is still its own.
+    expect(values.get(`${ME}/one`)).toEqual({ diary: { text: "kept" } });
+  });
+
+  test("while a package cannot be read no consent lapses, and settling again changes nothing more", async () => {
+    expect(await agree([READ])).toBe(204);
+    offered = [];
+    expect(await settle("unread")).toBe(0);
+    offered = ["one", "two"];
+    expect(await settle()).toBe(0);
+    expect(await may(READ)).toBe("ok");
   });
 });

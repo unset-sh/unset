@@ -19,6 +19,7 @@ function app(stored: unknown) {
         return { ok: true };
       },
     },
+    (_did, work) => work(),
     () => "2026-12-02T00:00:00Z",
   );
   const api = internalApi(
@@ -38,7 +39,11 @@ describe("/me/preferences", () => {
   });
 
   test("a partial edit sets those fields and keeps the others", async () => {
-    const { api, stored } = app({ $type: "sh.unset.actor.preferences", theme: "light", follows: "anyone" });
+    const { api, stored } = app({
+      $type: "sh.unset.preferences",
+      appearance: { theme: "light" },
+      privacy: { friendRequests: "nobody" },
+    });
     const response = await api.handle(
       new Request("http://backend/me/preferences", {
         method: "PATCH",
@@ -48,7 +53,10 @@ describe("/me/preferences", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ followerCount: "chosen", publicFollows: true });
-    expect(stored()).toMatchObject({ theme: "light", followerCount: "chosen" });
+    expect(stored()).toMatchObject({
+      appearance: { theme: "light" },
+      privacy: { friendRequests: "nobody", followerCount: "chosen" },
+    });
   });
 
   test("the choice for each picture label is saved whole", async () => {
@@ -63,11 +71,11 @@ describe("/me/preferences", () => {
     );
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ sensitivePictures: choices });
-    expect(stored()).toMatchObject({ sensitivePictures: choices });
+    expect(stored()).toMatchObject({ content: { sensitivePictures: choices } });
   });
 
   test("a picture label edit changes only the labels it names", async () => {
-    const { api, stored } = app({ sensitivePictures: { nudity: "show", porn: "hide" } });
+    const { api, stored } = app({ content: { sensitivePictures: { nudity: "show", porn: "hide" } } });
     const response = await api.handle(
       new Request("http://backend/me/preferences", {
         method: "PATCH",
@@ -77,7 +85,7 @@ describe("/me/preferences", () => {
     );
     expect(response.status).toBe(200);
     // graphicMedia was never chosen, so it stays absent and follows the default.
-    expect(stored()).toHaveProperty("sensitivePictures", { nudity: "show", porn: "hide", sexual: "hide" });
+    expect(stored()).toHaveProperty("content.sensitivePictures", { nudity: "show", porn: "hide", sexual: "hide" });
   });
 
   test("a picture label choice outside show, blur and hide is refused", async () => {
@@ -113,7 +121,7 @@ describe("private search defaults", () => {
       body: JSON.stringify(body),
     });
   test("roundtrips weekly freshness and explicit Off while preserving unrelated fields across a privacy update", async () => {
-    const { api, stored } = app({ theme: "dark", publicFriends: true });
+    const { api, stored } = app({ appearance: { theme: "dark" }, privacy: { publicFriends: true } });
     expect(
       (
         await api.handle(
@@ -130,10 +138,10 @@ describe("private search defaults", () => {
       publicFriends: true,
       followerCount: "friends",
     });
-    expect(stored()).toMatchObject({ theme: "dark" });
+    expect(stored()).toMatchObject({ appearance: { theme: "dark" } });
   });
   test("saved source overrides roundtrip without provider access and reject overlapping edits", async () => {
-    const { api, stored } = app({ theme: "dark" });
+    const { api, stored } = app({ appearance: { theme: "dark" } });
     expect(
       (
         await api.handle(
@@ -168,7 +176,7 @@ describe("private search defaults", () => {
       expect((await api.handle(patch({ searchEnabledEngines: names }))).status).toBe(422);
   });
   test("invalid search settings are refused without replacing stored data", async () => {
-    const old = { searchSafeSearch: 2 };
+    const old = { search: { safeSearch: 2 } };
     const { api, stored } = app(old);
     for (const body of [
       { searchCategory: "maps" },
@@ -176,9 +184,20 @@ describe("private search defaults", () => {
       { searchFreshness: "fortnight" },
       { searchSafeSearch: 3 },
       { searchSafeSearch: "0" },
+      { reset: ["theme"] },
+      { searchSafeSearch: 0, reset: ["searchSafeSearch"] },
+      { was: { searchSafeSearch: 3 } },
     ])
       expect((await api.handle(patch(body))).status).toBe(422);
     expect(stored()).toEqual(old);
+  });
+  test("a stale save answers conflict, and a reset goes back to the default", async () => {
+    const { api, stored } = app({ search: { safeSearch: 2 } });
+    expect((await api.handle(patch({ searchSafeSearch: 0, was: { searchSafeSearch: 1 } }))).status).toBe(409);
+    expect(stored()).toEqual({ search: { safeSearch: 2 } });
+    const reset = await api.handle(patch({ reset: ["searchSafeSearch"], was: { searchSafeSearch: 2 } }));
+    expect(await reset.json()).toMatchObject({ searchSafeSearch: 1 });
+    expect(stored()).not.toHaveProperty("search");
   });
   test("anonymous and denied callers never reach private preference operations", async () => {
     let calls = 0;

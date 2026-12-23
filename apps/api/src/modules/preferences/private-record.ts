@@ -1,5 +1,6 @@
-// How a member's private choices are read and changed, whichever record holds them (preferences.ts, notification-settings):
-// a change is made over the record as it is stored now, and names only what it changes.
+// How the record of a member's private choices is read and changed, whichever section a save is about (preferences.ts,
+// notification-settings): over the record as it is stored now, naming only what it changes. Every writer runs this in
+// the record's one turn (wiring/preferences-record.ts), or two sections saved at once could lose one.
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 
@@ -23,8 +24,11 @@ export const fieldsOf = (stored: unknown): Readonly<Record<string, unknown>> =>
 
 export type RecordChange = {
   /** The record to write over `existing`; null when it already says so, "invalid" when it cannot be written,
-   * "conflict" when `existing` is not what the change was chosen over. */
-  readonly over: (existing: unknown) => Readonly<Record<string, unknown>> | null | "invalid" | "conflict";
+   * "conflict" when `existing` is not what the change was chosen over, "unreadable" when it says nothing of what is
+   * there, which counts as a server that did not answer. */
+  readonly over: (
+    existing: unknown,
+  ) => Readonly<Record<string, unknown>> | null | "invalid" | "conflict" | "unreadable";
   /** What `existing` says about the choices this changes: another value than at the first read is a conflict. */
   readonly touches: (existing: unknown) => unknown;
 };
@@ -49,6 +53,7 @@ export async function changeRecord(
     if (touched !== first) return { ok: false, reason: "conflict" };
     const record = change.over(loaded.value);
     if (record === "conflict") return { ok: false, reason: "conflict" };
+    if (record === "unreadable") return { ok: false, reason: "pds_unreachable" };
     if (record === "invalid") return { ok: false, reason: "invalid_request" };
     if (record === null) return { ok: true, record: loaded.value };
     const saved = await store.saveOver(did, record, loaded.cid);

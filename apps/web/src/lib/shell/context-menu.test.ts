@@ -1,6 +1,6 @@
 // The rules for when the site's right-click menu opens and what it offers for a link.
-import { describe, expect, test } from "vitest";
-import { type ContextProvider, collect, contextActions, linkGroup, opensMenu } from "./context-menu.ts";
+import { describe, expect, test, vi } from "vitest";
+import { type ContextProvider, collect, contextActions, linkGroup, opensMenu, sharedAddress } from "./context-menu.ts";
 
 describe("opensMenu", () => {
   test("a plain right-click or the keyboard's menu key opens our menu", () => {
@@ -37,6 +37,31 @@ describe("linkGroup", () => {
     const [group] = linkGroup({ href: "https://unset.sh/a b" }, (href) => opened.push(href));
     void group?.actions[0]?.onSelect();
     expect(opened).toEqual(["https://unset.sh/a%20b"]);
+  });
+});
+
+describe("copying an address", () => {
+  const OPENED = "https://unset.sh/@bea.test?bookmark=3lzy2ji4nxx2k#card-3lzz";
+
+  test("leaves out the member's bookmark key and the card it opened, and keeps every other address whole", () => {
+    expect(sharedAddress(OPENED)).toBe("https://unset.sh/@bea.test");
+    expect(sharedAddress("https://unset.sh/@bea.test?a=1&bookmark=k#card-x")).toBe("https://unset.sh/@bea.test?a=1");
+    for (const whole of ["https://unset.sh/@bea.test#about", "https://unset.sh/search?q=a+b&page=2"])
+      expect(sharedAddress(whole)).toBe(whole);
+  });
+
+  test("from a bookmark in the list copies the plain page, and still opens the bookmark", async () => {
+    const [copied, opened]: [string[], string[]] = [[], []];
+    vi.stubGlobal("navigator", { clipboard: { writeText: (text: string) => void copied.push(text) } });
+    vi.stubGlobal("location", { origin: "https://unset.sh" });
+    const [group] = linkGroup({ href: OPENED }, (href) => opened.push(href));
+    for (const action of group?.actions ?? []) await action.onSelect();
+    expect([opened, copied]).toEqual([[OPENED], ["https://unset.sh/@bea.test"]]);
+    copied.length = 0;
+    const other = "https://example.com/?bookmark=1#x";
+    await linkGroup({ href: other }, () => undefined)[0]?.actions[1]?.onSelect();
+    expect(copied).toEqual([other]);
+    vi.unstubAllGlobals();
   });
 });
 

@@ -9,16 +9,6 @@ export const CALLS = {
     input: lex.bookmark.add.$input.schema,
     output: lex.bookmark.add.$output.schema,
   },
-  "sh.unset.plugin.bookmark.list": {
-    grant: "bookmark_list",
-    input: lex.bookmark.list.$params,
-    output: lex.bookmark.list.$output.schema,
-  },
-  "sh.unset.plugin.bookmark.remove": {
-    grant: "bookmark_remove",
-    input: lex.bookmark.remove.$input.schema,
-    output: lex.bookmark.remove.$output.schema,
-  },
   "sh.unset.plugin.notify": { grant: "notify", input: lex.notify.$input.schema, output: lex.notify.$output.schema },
   "sh.unset.plugin.profile.read": {
     grant: "profile_read",
@@ -48,8 +38,6 @@ export const EVENTS = {
 
 export const GRANTS = [
   "bookmark_add",
-  "bookmark_list",
-  "bookmark_remove",
   "event_profile_changed",
   "notify",
   "profile_read",
@@ -62,14 +50,6 @@ export type OperationTypes = {
   "sh.unset.plugin.bookmark.add": {
     input: sh.unset.plugin.bookmark.add.$InputBody;
     output: sh.unset.plugin.bookmark.add.$OutputBody;
-  };
-  "sh.unset.plugin.bookmark.list": {
-    input: sh.unset.plugin.bookmark.list.$Params;
-    output: sh.unset.plugin.bookmark.list.$OutputBody;
-  };
-  "sh.unset.plugin.bookmark.remove": {
-    input: sh.unset.plugin.bookmark.remove.$InputBody;
-    output: sh.unset.plugin.bookmark.remove.$OutputBody;
   };
   "sh.unset.plugin.event.profileChanged": { input: sh.unset.plugin.event.profileChanged.Main; output: never };
   "sh.unset.plugin.notify": { input: sh.unset.plugin.notify.$InputBody; output: sh.unset.plugin.notify.$OutputBody };

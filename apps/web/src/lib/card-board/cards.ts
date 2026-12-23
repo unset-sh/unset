@@ -103,8 +103,15 @@ export type CardBody =
     }
   | { readonly kind: "embed"; readonly surface: FramedSurface; readonly uri: string; readonly title?: string };
 
-/** One card on a public page, with its place on the grid when it has one, and its record key when public (to bookmark it). */
-export type PublicCard = CardBody & { readonly layout?: CardLayout; readonly rkey?: string };
+/**
+ * One card on a page, with its place on the grid when it has one. To bookmark it: a public card's record key, or the
+ * address of one shared with followers, friends or chosen people.
+ */
+export type PublicCard = CardBody & {
+  readonly layout?: CardLayout;
+  readonly rkey?: string;
+  readonly address?: string;
+};
 
 /** The card of one kind. */
 export type CardOf<K extends CardKind> = Extract<PublicCard, { readonly kind: K }>;

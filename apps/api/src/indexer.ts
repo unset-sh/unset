@@ -20,6 +20,16 @@ const [pool, lockPool] = [poolOf(config.PG_POOL_MAX), poolOf(1)];
 
 // Above the channel's one-minute reopen wait: Tap gone for three minutes, or a write hung that long, reads as down.
 const pulse = heartbeat(3 * 60_000);
+const shutdown = new AbortController();
+const reader = createIndexReader({
+  log,
+  guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
+  pool,
+  lockPool,
+  url: new URL(config.TAP_URL),
+  password: config.TAP_ADMIN_PASSWORD.reveal(),
+  beat: pulse.beat,
+});
 const probe = Bun.serve({
   hostname: "127.0.0.1",
   port: config.PROBE_PORT,
@@ -31,17 +41,9 @@ const probe = Bun.serve({
         () => true,
         () => false,
       )),
+    undefined,
+    reader.counts,
   ),
-});
-const shutdown = new AbortController();
-const reader = createIndexReader({
-  log,
-  guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
-  pool,
-  lockPool,
-  url: new URL(config.TAP_URL),
-  password: config.TAP_ADMIN_PASSWORD.reveal(),
-  beat: pulse.beat,
 });
 const running = (async () => {
   try {

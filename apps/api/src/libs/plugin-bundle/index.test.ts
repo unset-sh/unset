@@ -128,3 +128,18 @@ test.each<[string, () => void]>([
   expect(entries).toEqual([]);
   expect(reported).toEqual(["plugin.approved_list_unreadable undefined"]);
 });
+
+test("a plugin on the list stays approved when its files are wrong, and an unreadable list tells nothing", async () => {
+  const approved = () => readPluginBundle(root, { error: () => {} }).catalog.approved();
+  expect(await approved()).toEqual([
+    {
+      author: "did:web:unset.sh",
+      name: "hello",
+      operations: (await offered(root)).entries[0]?.manifest.operations ?? null,
+    },
+  ]);
+  appendFileSync(join(root, "hello/backend.js"), "\n// changed");
+  expect(await approved()).toMatchObject([{ name: "hello", operations: null }]);
+  writeFileSync(join(root, "approved.json"), "{");
+  expect(await approved()).toBeNull();
+});

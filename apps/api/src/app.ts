@@ -138,7 +138,7 @@ export function internalApi(deps: InternalApiDeps, log?: Logger, uploadPlaces: U
     })
     // A cookie is a credential a browser attaches by itself, so a request carrying one must come from web's origin;
     // a bearer token is not, and web's server sends it with no Origin (spike (c)). Better Auth makes the
-    // same check on its own routes; this one covers every route mounted below it (internal-api.test.ts asks each).
+    // same check on its own routes; this one covers every route mounted below it (app.test.ts asks each).
     .onBeforeHandle(({ request, status }) => {
       if (request.headers.has("cookie") && request.headers.get("origin") !== given.webOrigin) {
         return status(403, problem(403, "untrusted_origin"));

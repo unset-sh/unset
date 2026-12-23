@@ -5,8 +5,6 @@ import { PUBLIC_RECORDS } from "./public-records.ts";
 
 /** Written in a space, never in a member's public repo. */
 const IN_A_SPACE = [
-  "sh.unset.actor.preferences",
-  "sh.unset.bookmark",
   "sh.unset.chat.keyBackup",
   "sh.unset.community.joinForm",
   "sh.unset.fence",
@@ -17,7 +15,8 @@ const IN_A_SPACE = [
   "sh.unset.graph.friendRequest",
   "sh.unset.graph.mute",
   "sh.unset.graph.notice",
-  "sh.unset.notification.settings",
+  "sh.unset.plugin.value",
+  "sh.unset.preferences",
 ];
 
 test("every sh.unset record type is either public or named here as one of a space", async () => {

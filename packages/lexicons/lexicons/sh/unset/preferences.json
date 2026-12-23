@@ -1,0 +1,260 @@
+{
+  "lexicon": 1,
+  "id": "sh.unset.preferences",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "description": "The account's choices that every app acting for it should honour. Kept in the account's private space. A section or field left out means its default. An app changes only the fields it means to, and keeps those it does not know.",
+      "record": {
+        "type": "object",
+        "properties": {
+          "appearance": {
+            "type": "ref",
+            "ref": "#appearance",
+            "description": "How apps look to the account."
+          },
+          "privacy": {
+            "type": "ref",
+            "ref": "#privacy",
+            "description": "Who may ask and see what."
+          },
+          "content": {
+            "type": "ref",
+            "ref": "#content",
+            "description": "What apps show the account, and how."
+          },
+          "search": {
+            "type": "ref",
+            "ref": "#search",
+            "description": "Defaults for the account's searches."
+          },
+          "notifications": {
+            "type": "ref",
+            "ref": "#notifications",
+            "description": "Which senders of notifications the account wants shown, and counted on the badge."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "datetime",
+            "description": "When the record was last written."
+          }
+        }
+      }
+    },
+    "appearance": {
+      "type": "object",
+      "description": "How apps look to the account.",
+      "properties": {
+        "theme": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["system", "light", "dark"],
+          "description": "Light or dark. Absent, or an unknown value, means the system's."
+        },
+        "language": {
+          "type": "string",
+          "format": "language",
+          "description": "The language apps speak to the account. Absent means the system's."
+        }
+      }
+    },
+    "privacy": {
+      "type": "object",
+      "description": "Who may ask the account, and what others see of it.",
+      "properties": {
+        "friendRequests": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["anyone", "followers", "nobody"],
+          "description": "Who may send a friend request, as chat.bsky.actor.declaration words who may start a chat. Absent means anyone; an unknown value means nobody."
+        },
+        "followerCount": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["public", "followers", "friends", "chosen", "only-me"],
+          "description": "Who apps may show the account's follower count to: everyone, its followers, its friends, the people it picked by hand from anyone on the network (sh.unset.space.chosen), or only the account. Absent, or an unknown value, means only-me."
+        },
+        "publicFollows": {
+          "type": "boolean",
+          "description": "Whether the account also puts a public copy of each follow in its repo, as app.bsky.graph.follow is, so other apps can show whom it follows. Absent means no: follows stay in the private space."
+        },
+        "publicFriends": {
+          "type": "boolean",
+          "description": "Whether the account also puts a public copy of each accepted friendship in its repo. Absent means no."
+        }
+      }
+    },
+    "content": {
+      "type": "object",
+      "description": "What apps show the account, and how.",
+      "properties": {
+        "mutedWords": {
+          "type": "array",
+          "maxLength": 1000,
+          "items": {
+            "type": "ref",
+            "ref": "#mutedWord"
+          },
+          "description": "Words hidden from what apps show the account, as app.bsky.actor.defs#mutedWord."
+        },
+        "externalContent": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["never", "click", "always"],
+          "description": "Whether apps load content served by other sites, such as pictures in search results or a video player from another site: never, only after the account asks for it each time, or always. Loading it tells that site the account's address. Absent, or an unknown value, means click. Content an app serves itself, including through its own proxy, is not covered."
+        },
+        "sensitivePictures": {
+          "type": "ref",
+          "ref": "#sensitivePictures",
+          "description": "What apps do with a picture carrying one of the self-labels other apps already know (com.atproto.label.defs#selfLabels): show it, blur it behind a button, or leave it out. Absent means blur for every label."
+        }
+      }
+    },
+    "search": {
+      "type": "object",
+      "description": "Defaults for the account's searches.",
+      "properties": {
+        "category": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": [
+            "web",
+            "images",
+            "videos",
+            "news",
+            "map",
+            "music",
+            "it",
+            "science",
+            "files",
+            "social media",
+            "other"
+          ],
+          "description": "The default search category. Absent or unknown means web. Availability depends on the configured search instance."
+        },
+        "language": {
+          "type": "string",
+          "maxLength": 35,
+          "description": "The default search language tag, or default to use the search instance language. Absent or malformed means default; an unavailable language requires the member to choose another."
+        },
+        "freshness": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["anytime", "day", "week", "month", "year"],
+          "description": "The default search time range. Absent or unknown means anytime. Engine support varies."
+        },
+        "safeSearch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Default search filtering: 0 off, 1 moderate, 2 strict. Absent means 1. Readers treat an invalid present value as 2 rather than weakening filtering. Explicit request options override this preference."
+        },
+        "enabledEngines": {
+          "type": "array",
+          "maxLength": 500,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": "Canonical search engine names enabled in addition to the search instance's defaults. Absent or empty adds no overrides. Only engines available from the instance may be selected. A name also listed in disabledEngines remains disabled."
+        },
+        "disabledEngines": {
+          "type": "array",
+          "maxLength": 500,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100
+          },
+          "description": "Canonical search engine names disabled from the search instance's defaults. Absent or empty adds no overrides. A disabled name takes precedence over the same name in enabledEngines."
+        }
+      }
+    },
+    "notifications": {
+      "type": "object",
+      "description": "The account's choices about senders of notifications. A sender with no entry is shown and counted. Alerts about the account's own security are always shown, whatever an entry says.",
+      "properties": {
+        "sources": {
+          "type": "array",
+          "maxLength": 500,
+          "items": {
+            "type": "ref",
+            "ref": "#source"
+          },
+          "description": "One entry per sender the account changed. Readers keep the first entry for a sender and ignore the rest."
+        }
+      }
+    },
+    "mutedWord": {
+      "type": "object",
+      "required": ["value"],
+      "description": "A word or phrase the account does not want to see.",
+      "properties": {
+        "value": {
+          "type": "string",
+          "maxLength": 10000,
+          "maxGraphemes": 1000,
+          "description": "The word itself."
+        },
+        "expiresAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the mute ends. Absent means never."
+        }
+      }
+    },
+    "sensitivePictures": {
+      "type": "object",
+      "description": "The account's choice for each label a picture may carry.",
+      "properties": {
+        "nudity": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled nudity. Absent, or an unknown value, means blur."
+        },
+        "sexual": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled sexual. Absent, or an unknown value, means blur."
+        },
+        "porn": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled porn. Absent, or an unknown value, means blur."
+        },
+        "graphicMedia": {
+          "type": "string",
+          "maxLength": 32,
+          "knownValues": ["show", "blur", "hide"],
+          "description": "For pictures labelled graphic-media. Absent, or an unknown value, means blur."
+        }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["source"],
+      "description": "The account's choice for one sender.",
+      "properties": {
+        "source": {
+          "type": "string",
+          "maxLength": 64,
+          "knownValues": ["people", "messages", "communities"],
+          "description": "The sender: `people` (follows and friendships), `messages`, `communities` (every community the account is in, unless it has its own entry), `community:<did>` for one community by its group DID, or `plugin:<name>` for a plugin the account installed, by its manifest name."
+        },
+        "show": {
+          "type": "boolean",
+          "description": "Whether the sender's notifications are kept and listed. Absent means yes. A sender that is not shown is never told."
+        },
+        "badge": {
+          "type": "boolean",
+          "description": "Whether the sender's notifications count on the badge. Absent means yes; listed notifications that do not count are still shown."
+        }
+      }
+    }
+  }
+}

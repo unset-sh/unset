@@ -159,6 +159,11 @@ of already or that was taken back (`notice-events`,
 [One event, one notice](../../../docs/protocol/notification-settings.md#one-event-one-notice)). Use this `deploy.sh` for going back too: that
 commit's own does not stop them.
 
+The manifest also names where the API's plugins come from and that an operator approves them (`unset.sh/plugin-source`).
+When that name differs, in either direction, both copies are gone before the script changes a Secret, a setting or the
+database, because the earlier copies may still read what goes. The site is then away until the new copies are ready,
+several minutes, and stays away if the deployment fails half-way: correct it and run it again.
+
 ### Keep room on the nodes
 
 Each node here has two disks: the system disk, which holds the unpacked images, and the volume disk, which holds a copy of
@@ -320,7 +325,7 @@ copies. Copies are no backup, and [there is none](#what-does-not-work-yet).
 
 | What you see                                                   | What to do                                                                                                                                                                                                                                                 |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                                                                 |
+| `deploy.sh` stops at `Job migrate failed`                      | The API and web still run the earlier version, unless the script said that it stopped the API. `deploy.sh` prints the Job's last lines. Correct the migration, and build and deploy again.                                                                 |
 | The migration reports `checksum_mismatch`                      | A migration this cluster has applied was edited afterwards. Put its text back and make the change in a new migration. If the order of the branch's own migrations changed, [start a new database](#start-a-new-database).                                  |
 | The API's health answer shows `queueAway: 1`                   | The queue Valkey does not answer. The API stays ready and serves pages. Picture uploads are refused, and so are new members' follows and friend requests; background jobs wait. Bring the queue back: the API connects again by itself, without a restart. |
 | The API is not ready, and the queue Valkey was just changed    | That Valkey is older than 9.2 and cannot count the limits. Deploy the version in `../../services/valkey/`.                                                                                                                                                 |
@@ -371,8 +376,8 @@ the API is not ready beside one that answers. Going back and forth between two c
 restore has not.
 
 An approval does not go back with the commit: a plugin whose older version is in the older image stays off until that
-version is approved again. A commit from before approvals does not ask for one: read
-[going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins) first.
+version is approved again. A commit from before approvals does not ask for one, so `deploy.sh` gives it no plugins at all:
+[going back to an earlier image with plugins](../../README.md#go-back-to-an-earlier-image-with-plugins).
 
 Of the commits that still run OpenFGA, `deploy.sh` takes one alone: see [Take OpenFGA away](#take-openfga-away). It
 refuses one that runs a plugin worker, before it changes anything. To go back to one, check it out and run its own `deploy.sh`,
@@ -424,6 +429,7 @@ other release with OpenFGA, and this one too if its settings do not say `AUTHZ_M
 make the Secrets again from `material`, start OpenFGA on its old database and bring back its API. This script stops the
 running API first, because the two take turns in different ways, so the site answers with errors until those scripts are done.
 It holds the deployment lock from before that until they are done, and has their `deploy.sh` run without taking its own.
+That release asks nobody which plugins are approved, so it is given none and offers none.
 [The staging page](../staging/README.md#take-openfga-away) says why `compare` and `openfga` stay forbidden, and which one
 question that release still puts to OpenFGA. A cluster first made without OpenFGA has no such database, so it cannot go back.
 

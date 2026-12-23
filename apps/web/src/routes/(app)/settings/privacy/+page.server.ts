@@ -101,6 +101,18 @@ function edited<T extends Record<string, string>>(form: FormData, fields: T): Pa
   ) as Partial<T>;
 }
 
+/**
+ * What the member was shown for the fields `edit` changes, so that the save stops at a choice made since then. The API
+ * checks each value.
+ */
+const shownFor = <T extends object>(form: FormData, edit: T): Partial<T> =>
+  Object.fromEntries(
+    Object.keys(edit).flatMap((name) => {
+      const was = single(form, `${name}Was`);
+      return was === null ? [] : [[name, was]];
+    }),
+  ) as Partial<T>;
+
 /** Adds or takes off one person picked; the page shows the outcome. */
 async function choose(locals: App.Locals, cookies: Cookies, did: string, on: boolean) {
   const saved = await services().accounts.setChosen(memberOf(locals).token, did, on, locals.deadline);
@@ -141,7 +153,11 @@ export const actions = {
       followerCount: followerCount as Preferences["followerCount"],
     });
     if (Object.keys(edit).length === 0) return { connectionsSaved: true };
-    const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
+    const saved = await services().accounts.setPreferences(
+      memberOf(locals).token,
+      { ...edit, was: shownFor(form, edit) },
+      locals.deadline,
+    );
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { connectionsError: shown(saved, cookies) });
     return { connectionsSaved: true };
   },
@@ -152,7 +168,11 @@ export const actions = {
     if (!EXTERNAL_CONTENT.has(externalContent ?? "")) return fail(400, { externalError: messageOf("profile.invalid") });
     const edit = edited(form, { externalContent: externalContent as Preferences["externalContent"] });
     if (Object.keys(edit).length === 0) return { externalSaved: true };
-    const saved = await services().accounts.setPreferences(memberOf(locals).token, edit, locals.deadline);
+    const saved = await services().accounts.setPreferences(
+      memberOf(locals).token,
+      { ...edit, was: shownFor(form, edit) },
+      locals.deadline,
+    );
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { externalError: shown(saved, cookies) });
     return { externalSaved: true };
   },
@@ -166,7 +186,7 @@ export const actions = {
     if (Object.keys(changed).length === 0) return { picturesSaved: true };
     const saved = await services().accounts.setPreferences(
       memberOf(locals).token,
-      { sensitivePictures: changed },
+      { sensitivePictures: changed, was: { sensitivePictures: shownFor(form, changed) } },
       locals.deadline,
     );
     if (!saved.ok) return fail(ERROR_CODES[saved.code].status, { picturesError: shown(saved, cookies) });
@@ -189,7 +209,8 @@ export const actions = {
       Object.entries(edited(form, boxes)).map(([name, on]) => [name, on === "true"]),
     ) as Partial<Pick<Preferences, "publicFollows" | "publicFriends">>;
     if (Object.keys(lists).length > 0) {
-      const listsSaved = await services().accounts.setPreferences(member.token, lists, locals.deadline);
+      const was = Object.fromEntries(Object.entries(lists).map(([name, on]) => [name, !on]));
+      const listsSaved = await services().accounts.setPreferences(member.token, { ...lists, was }, locals.deadline);
       if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
     }
     return {
