@@ -19,10 +19,14 @@ import type { createPageLease } from "../../shared/documents/page-lease.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
 
+type RowWrites = Omit<Narrowings, "of">;
+
 export type LevelTurnDeps = {
   readonly lease: Pick<ReturnType<typeof createPageLease>, "run">;
-  /** The changes on record, as they are written within a turn. */
-  readonly narrowings: Narrowings;
+  /** The changes on record. */
+  readonly narrowings: Pick<Narrowings, "of">;
+  /** One write to them within a turn, in one transaction with the look at its lease. */
+  readonly write: <T>(change: (own: RowWrites) => Promise<T>) => Promise<T>;
   /** Records a choice outside any turn, over version `over` only; null when another took its place, or not `inTime`. */
   readonly record: (
     did: Did,
@@ -66,7 +70,7 @@ type Turn = {
   opened: boolean;
 };
 
-/** Looked at right before each write to the page's row. */
+/** Asked right before each write to the page's row. */
 const mayWrite = (turn: Turn): void => {
   if (turn.ended || !turn.inTime()) throw new Error("page turn over");
 };
@@ -87,35 +91,36 @@ export function createLevelTurns(deps: LevelTurnDeps) {
     // ast-grep-ignore: no-silent-catch
     (turn.known === undefined || (await versionNow(did).catch(() => undefined)) === turn.known);
 
-  /** Within such a turn a write to the page's row is over the version it knows, and only while it may go on. */
+  /**
+   * Within such a turn a write to the page's row is over the version it knows, and only while it may go on. That is
+   * looked at in the write's own transaction, as the wait for a connection and for the lease can take seconds.
+   */
+  const inTurn = <T>(turn: Turn | undefined, change: (own: RowWrites) => Promise<T>): Promise<T> =>
+    deps.write((own) => {
+      if (turn !== undefined) mayWrite(turn);
+      return change(own);
+    });
+  const turnFor = (card: string) => (card === WHOLE_PAGE ? turns.getStore() : undefined);
   const narrowings: Narrowings = {
-    ...deps.narrowings,
+    of: deps.narrowings.of,
     begin: async (did, ask, over) => {
-      const turn = turns.getStore();
-      if (turn === undefined || ask.card !== WHOLE_PAGE) return deps.narrowings.begin(did, ask, over);
-      mayWrite(turn);
-      const row = await deps.narrowings.begin(did, ask, turn.known);
-      turn.known = row.version;
+      const turn = turnFor(ask.card);
+      const row = await inTurn(turn, (own) => own.begin(did, ask, turn === undefined ? over : turn.known));
+      if (turn !== undefined) turn.known = row.version;
       return row;
     },
     update: async (did, held, to) => {
-      const turn = turns.getStore();
-      if (turn !== undefined && held.card === WHOLE_PAGE) {
-        if (!owns(turn, held)) return null;
-        mayWrite(turn);
-      }
-      const row = await deps.narrowings.update(did, held, to);
-      if (turn !== undefined && row !== null && held.card === WHOLE_PAGE) turn.known = row.version;
+      const turn = turnFor(held.card);
+      if (turn !== undefined && !owns(turn, held)) return null;
+      const row = await inTurn(turn, (own) => own.update(did, held, to));
+      if (turn !== undefined && row !== null) turn.known = row.version;
       return row;
     },
     clear: async (did, held) => {
-      const turn = turns.getStore();
-      if (turn !== undefined && held.card === WHOLE_PAGE) {
-        if (!owns(turn, held)) return;
-        mayWrite(turn);
-      }
-      await deps.narrowings.clear(did, held);
-      if (turn !== undefined && held.card === WHOLE_PAGE) Object.assign(turn, { known: null, opened: true });
+      const turn = turnFor(held.card);
+      if (turn !== undefined && !owns(turn, held)) return;
+      await inTurn(turn, (own) => own.clear(did, held));
+      if (turn !== undefined) Object.assign(turn, { known: null, opened: true });
     },
   };
 
