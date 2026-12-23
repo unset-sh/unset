@@ -13,7 +13,7 @@ import {
   type ProfileVisibility,
   type ReadAt,
 } from "../shared/authz/index.ts";
-import type { CardRepo } from "../shared/documents/card-repo.ts";
+import type { CardRepo, SpaceCardRepo } from "../shared/documents/card-repo.ts";
 import { pictureFiles } from "../modules/page/card-visibility.ts";
 import { finishPage } from "../modules/page/finish-narrowings.ts";
 import { LATE_COPIES, type Narrowings } from "../shared/documents/narrowing.ts";
@@ -258,8 +258,9 @@ function memoryStore(gate: Faults, name: string) {
       if (closedTo) return { ok: false, failure: "scope_missing" };
       if (tooLarge.has(`${PAGE_COLLECTION}/self`)) return { ok: false, failure: "pds_unreachable" };
       const value = copy(`${PAGE_COLLECTION}/self`);
-      afterPage?.();
+      const change = afterPage;
       afterPage = undefined;
+      change?.();
       return { ok: true, value };
     },
     loadCard: async (_did, rkey) => {
@@ -429,13 +430,17 @@ function memoryStore(gate: Faults, name: string) {
   };
   // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
   const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
-  const inSpace: CardRepo = {
+  const inSpace: SpaceCardRepo = {
     ...repo,
+    revision: (did) => space.revision(did),
+    asOne: (reads) => space.asOne(reads),
     latestCommit: (did) => space.latestCommit(did),
     applyWrites: (...args) => space.applyWrites(...args),
   };
   return {
     repo: name === "closed" ? inSpace : repo,
+    /** The same, as the member's personal space is read. */
+    spaceRepo: inSpace,
     /** Calls to the PDS for this space, as its adapters make them. */
     call,
     records,
@@ -650,7 +655,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     );
   });
   /** `repo` as the page's own code reaches it: it may stop before a write, and only then asks whether it holds the lock. */
-  const guarded = (repo: CardRepo): CardRepo => {
+  const guarded = <R extends CardRepo>(repo: R): R => {
     const held = lease.guard(repo);
     return {
       ...held,
@@ -660,7 +665,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       },
     };
   };
-  const cardStores = { public: guarded(open.repo), private: guarded(closed.repo) };
+  const cardStores = { public: guarded(open.repo), private: guarded(closed.spaceRepo) };
   const audiences = {
     followers: guarded(spaces.followers.repo),
     friends: guarded(spaces.friends.repo),
@@ -4238,5 +4243,180 @@ describe("a card shown again while its deletion waits", () => {
     expect((await setCard(w, null, undefined, cid)).status).toBe(200);
     await settle(w);
     expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
+  });
+});
+
+describe("the member's own list while a card is between its two places", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER, level: "only-me" },
+  ];
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  /** The card's record and its page entry leave `from` once `to` has both, as a move writes them. */
+  const move = (rkey: string, from: Store, to: Store) => {
+    const entriesOf = (store: Store) => (store.records.get(PAGE)?.cards ?? []) as { uri: string }[];
+    const mine = (entry: { uri: string }) => entry.uri.endsWith(`/${rkey}`);
+    const path = `${CARD_COLLECTION}/${rkey}`;
+    const record = from.records.get(path);
+    if (record === undefined) throw new Error("no card to move");
+    to.records.set(path, record);
+    to.put(PAGE, {
+      ...to.records.get(PAGE),
+      $type: PAGE_COLLECTION,
+      cards: [...entriesOf(to), ...entriesOf(from).filter(mine)],
+    });
+    from.records.delete(path);
+    from.put(PAGE, { ...from.records.get(PAGE), cards: entriesOf(from).filter((entry) => !mine(entry)) });
+  };
+  const read = async (w: World) => {
+    const { status, body } = await w.ask("/me/page/documents");
+    return { status, code: body.code, cards: (body.cards as Shown[] | undefined)?.map((card) => card.rkey).toSorted() };
+  };
+  const BOTH = [OTHER, SECRET];
+
+  test.each([
+    ["to the public repo", OTHER, "closed", "open"],
+    ["to the member's space", SECRET, "open", "closed"],
+  ] as const)("has a card that moves %s while the list is read", async (_where, rkey, from, to) => {
+    const w = await world(CARDS);
+    // Just after the page it moves to is read, and before the card is looked for where it was.
+    w[to].afterNextPage(() => move(rkey, w[from], w[to]));
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: BOTH });
+    expect(w[to].records.has(`${CARD_COLLECTION}/${rkey}`)).toBe(true);
+  });
+
+  test("has every card when another one moves during each read", async () => {
+    const w = await world([...CARDS, { rkey: "third", text: "third", level: "only-me" }]);
+    w.open.afterNextPage(() => {
+      move(OTHER, w.closed, w.open);
+      w.open.afterNextPage(() => move("third", w.closed, w.open));
+    });
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [...BOTH, "third"] });
+  });
+
+  test("leaves out a card that was deleted while the list was read", async () => {
+    const w = await world(CARDS);
+    w.open.afterNextPage(() => {
+      w.closed.records.delete(`${CARD_COLLECTION}/${OTHER}`);
+      w.closed.put(PAGE, { ...w.closed.records.get(PAGE), cards: [] });
+    });
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [SECRET] });
+  });
+
+  test("is refused as busy while the space changes at every read, and given once it rests", async () => {
+    const w = await world(CARDS);
+    const change = () => {
+      w.closed.put(PAGE, { ...w.closed.records.get(PAGE) });
+      w.open.afterNextPage(change);
+    };
+    w.open.afterNextPage(change);
+    expect(await read(w)).toEqual({ status: 503, code: "busy", cards: undefined });
+    w.open.afterNextPage(() => undefined);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: BOTH });
+  });
+
+  test("is refused, not given without them, when the sign-in may not read the member's private cards", async () => {
+    const w = await world(CARDS);
+    w.closed.withoutPermission();
+    expect(await read(w)).toEqual({ status: 403, code: "scope_missing", cards: undefined });
+  });
+
+  test("leaves out a card its page names that is in neither place", async () => {
+    const w = await world(CARDS);
+    w.open.records.delete(`${CARD_COLLECTION}/${SECRET}`);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [OTHER] });
+  });
+
+  test("is refused as busy, never given short, when every read misses another card on the move", async () => {
+    const moving = Array.from({ length: 8 }, (_, at) => `moving${at}`);
+    const w = await world([...CARDS, ...moving.map((rkey) => ({ rkey, text: rkey, level: "only-me" }))]);
+    let reads = 0;
+    const next = () => {
+      const rkey = moving[reads];
+      reads += 1;
+      if (rkey === undefined) return;
+      move(rkey, w.closed, w.open);
+      w.open.afterNextPage(next);
+    };
+    w.open.afterNextPage(next);
+    expect(await read(w)).toEqual({ status: 503, code: "busy", cards: undefined });
+    expect(reads).toBeLessThan(moving.length);
+    w.open.afterNextPage(() => undefined);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [...moving, ...BOTH] });
+  });
+
+  test.each([
+    ["to the public repo", OTHER, "closed", "open"],
+    ["to the member's space", SECRET, "open", "closed"],
+  ] as const)(
+    "the member's view of their own page has a card that moves %s meanwhile",
+    async (_where, rkey, from, to) => {
+      const view = async (w: World) => {
+        const { status, body } = await w.ask(`/users/${w.owner}/profile`);
+        return { status, cards: (body.cards as Shown[]).map(textOf).toSorted(), leftOut: body.leftOut };
+      };
+      const w = await world(CARDS);
+      await w.index();
+      expect(await view(w)).toEqual({ status: 200, cards: BOTH, leftOut: undefined });
+      w[to].afterNextPage(() => move(rkey, w[from], w[to]));
+      // The index hears of the move only later, and is not asked.
+      for (const _again of [1, 2]) expect(await view(w)).toEqual({ status: 200, cards: BOTH, leftOut: undefined });
+      expect(w[to].records.has(`${CARD_COLLECTION}/${rkey}`)).toBe(true);
+    },
+  );
+
+  /** Every row of our own database, as one text for each table. */
+  const rows = async () => {
+    const tables = (await pool`SELECT format('%I.%I', schemaname, tablename) AS name FROM pg_tables
+      WHERE schemaname IN ('app', 'appview') AND has_table_privilege(format('%I.%I', schemaname, tablename), 'SELECT')
+      ORDER BY 1`) as { name: string }[];
+    const texts = await Promise.all(
+      tables.map(
+        async ({ name }) =>
+          [name, (await pool.unsafe(`SELECT t::text FROM ${name} t ORDER BY 1`)) as unknown[]] as const,
+      ),
+    );
+    return Object.fromEntries(texts) as Record<string, unknown[]>;
+  };
+
+  test("a view that misses the moving card is not kept: nothing is written, and the next one has it", async () => {
+    const w = await world([
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER, level: "signed-in" },
+    ]);
+    await w.index();
+    const before = await rows();
+    expect(before["appview.record"]?.length).toBeGreaterThan(0);
+    const path = `${CARD_COLLECTION}/${OTHER}`;
+    const record = w.closed.records.get(path);
+    if (record === undefined) throw new Error("no card to move");
+    // Gone from its place when this one view looks for it, and there again for the next.
+    w.closed.beforeNextRead(CARD_COLLECTION, async () => w.closed.records.delete(path));
+    expect(await w.seen("stranger")).toEqual([SECRET]);
+    expect(await rows()).toEqual(before);
+    w.closed.records.set(path, record);
+    expect(await w.seen("stranger")).toEqual(BOTH);
+    expect(await w.seen("visitor")).toEqual([SECRET]);
+    expect(await rows()).toEqual(before);
+  });
+
+  test("a save made from a list without the card neither removes nor changes it", async () => {
+    for (const level of [undefined, "only-me"]) {
+      const w = await world([
+        { rkey: SECRET, text: SECRET, ...(level === undefined ? {} : { level }) },
+        { rkey: OTHER, text: OTHER },
+      ]);
+      const before = await secretOf(w);
+      const other = (await w.own()).cards.find((card) => card.rkey === OTHER);
+      const saved = await w.ask("/me/page/documents", "PATCH", {
+        documents: [
+          { rkey: OTHER, cid: other?.cid, text: "new words", audience: "public", layout: { x: 0, y: 0, w: 2, h: 2 } },
+          { rkey: "", cid: "", text: "new card", audience: "public", layout: { x: 0, y: 4, w: 2, h: 2 } },
+        ],
+      });
+      expect(saved.body).toMatchObject({ saved: [{ rkey: OTHER }, {}], conflicts: [], refused: [], unsaved: [] });
+      expect(await secretOf(w)).toEqual(before as Shown);
+      expect((await texts(w)).toSorted()).toEqual(["new card", "new words", SECRET]);
+    }
   });
 });

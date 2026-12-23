@@ -5,6 +5,7 @@ import { presentCards, uniqueCards } from "../../shared/documents/public-page.ts
 import { Elysia } from "elysia";
 import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
+import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discoverability.ts";
@@ -45,6 +46,9 @@ export type ProfileDeps = {
   readonly publicProfiles: PublicProfilesPort;
   /** The private cards in a member's personal space, read with their own grant. */
   readonly privatePages: PrivatePagesPort;
+  /** The caller's own cards where they are kept, in their repo and in that space. */
+  readonly cards: CardRepo;
+  readonly privateCards: SpaceCardRepo;
   readonly narrowings: Pick<Narrowings, "of">;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
@@ -74,6 +78,8 @@ export function plugin({
   profiles,
   publicProfiles,
   privatePages,
+  cards,
+  privateCards,
   narrowings,
   discoverability,
   authorizer,
@@ -85,6 +91,8 @@ export function plugin({
   viewerPatienceMs = VIEWER_PATIENCE_MS,
 }: ProfileDeps) {
   const visible = createVisibleCards({
+    cards,
+    privateCards,
     privatePages,
     authorizer,
     publicPages,
@@ -292,7 +300,7 @@ export function plugin({
           const unpublished = result.noPage === true || visibility === "only-me" || visibility === "owner-only";
           const answer = {
             ...shown,
-            cards: presentCards(seen.cards, result.cards),
+            cards: presentCards(seen.cards, seen.open ?? result.cards),
             ...(seen.restricted ? { restricted: true as const } : {}),
             // A page kept from this reader is never offered to search, whatever its record says.
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),

@@ -52,7 +52,7 @@ export const ERROR_CODES = {
   "profile.conflict": { status: 409, public: true },
   "profile.forbidden": { status: 403, public: true },
   "profile.pds_unavailable": { status: 503, public: true },
-  /** The member signed in before the page could ask for pictures (POST /me/page/documents `scope_missing`). */
+  /** The member signed in before the page could ask for pictures, or may not read their private cards (/me/page/documents `scope_missing`). */
   "profile.sign_in_again": { status: 403, public: true },
   // Adding a picture (POST /me/images).
   "picture.off": { status: 403, public: true },

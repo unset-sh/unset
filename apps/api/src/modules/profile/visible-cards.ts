@@ -5,12 +5,25 @@ import type { PublicPages } from "../../shared/authz/public-page.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { type Audience, isAudience } from "../../shared/records/audience.ts";
 import { audienceIncludes } from "@unset-sh/authz/visibility";
-import { type CardRef, uniqueCards, type PublicCard } from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
+import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
+import { readOwnedStores, type StoreRead } from "../../shared/documents/owned-stores.ts";
+import { type GonePictures, withoutPicturesIn } from "../../shared/documents/card-pictures.ts";
+import {
+  type CardRef,
+  publicPage,
+  uniqueCards,
+  type PublicCard,
+  type PublicRecordRead,
+} from "../../shared/documents/public-page.ts";
 import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
 
 export type VisibleCardsDeps = {
+  /** The owner's own cards where they are kept, in their repo and in their personal space. */
+  readonly cards: CardRepo;
+  readonly privateCards: SpaceCardRepo;
   readonly privatePages: PrivatePagesPort;
   readonly authorizer: Pick<Authorizer, "may">;
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
@@ -29,7 +42,26 @@ const refusal = (decision: Decision): SeenCards | null => {
   return decision === "deny" ? restricted : { ok: false, reason: "authorization_unavailable" };
 };
 
+type Stored = Extract<StoreRead, { ok: true }>;
+
+/** The page in `store` as a reader would get it, without the cards it still names that are now in the `other` one. */
+const pageIn = (did: Did, store: Stored, other: Stored, gone?: GonePictures) => {
+  const read = (collection: string, rkey: string): Promise<PublicRecordRead> => {
+    const value = collection === PAGE_COLLECTION ? store.page : store.records.get(rkey)?.value;
+    return Promise.resolve(
+      value === undefined || value === null ? { ok: false, reason: "not_found" } : { ok: true, value },
+    );
+  };
+  return publicPage(
+    did,
+    withoutPicturesIn(gone, read),
+    ({ rkey }) => store.records.has(rkey) || !other.records.has(rkey),
+  );
+};
+
 export function createVisibleCards({
+  cards: repo,
+  privateCards: space,
   privatePages,
   authorizer,
   publicPages,
@@ -80,34 +112,57 @@ export function createVisibleCards({
     refusal(await publicPages.mayRead(principalOf(null), owner, "public")) ?? { ok: true, cards: page.cards };
 
   /**
+   * Every card of the owner's, for the owner. Read from both places it can be in, not from the index, which hears of a
+   * move only after it: a card that just left the space would be in neither.
+   */
+  const ownCards = async (owner: Did, gone?: GonePictures): Promise<SeenCards> => {
+    const read = await readOwnedStores({ public: repo, private: space }, owner, () => Promise.resolve());
+    if (typeof read === "string" || !read.public.ok || !read.private.ok)
+      return { ok: false, reason: "pds_unreachable" };
+    const [open, closed] = await Promise.all([
+      pageIn(owner, read.public, read.private),
+      pageIn(owner, read.private, read.public, gone),
+    ]);
+    if (!open.ok || !closed.ok) return { ok: false, reason: "pds_unreachable" };
+    const leftOut = (open.leftOut ?? 0) + (closed.leftOut ?? 0);
+    return {
+      ok: true,
+      cards: uniqueCards([...open.cards, ...closed.cards]),
+      open: open.cards,
+      ...(leftOut === 0 ? {} : { leftOut }),
+    };
+  };
+
+  /**
    * The cards `viewer` (null for a visitor) sees on `owner`'s main page. A member whose account is inactive sees what a
    * visitor does, also where the space's host would still let them in.
    */
   async function seen(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
-    if (viewer === null || viewer === owner) return seenBy(viewer, owner, page);
+    if (viewer === owner) return ownCards(owner, page.gonePictures);
+    if (viewer === null) return seenBy(null, owner, page);
     const reads = await publicPages.readsAs(viewer);
     if (reads !== "unknown") return seenBy(reads === "member" ? viewer : null, owner, page);
     const shown = await seenBy(viewer, owner, page);
     return shown.ok && !shown.restricted ? { ok: false, reason: "authorization_unavailable" } : shown;
   }
 
+  /** The same for anyone but the owner, once it is settled whether they read as a member. */
   async function seenBy(viewer: Did | null, owner: Did, page: OwnerPage): Promise<SeenCards> {
     const { visibility } = page;
-    const isOwner = viewer === owner;
     const principal = principalOf(viewer === null ? null : { did: viewer });
     // The owner's private cards and their copies can be left from a closed page whose record another app deleted.
-    if (page.noPage === true && !isOwner) return restricted;
+    if (page.noPage === true) return restricted;
     // Or wrote anew with no level: until it names one, everyone else sees what a visitor does.
-    if (page.noLevel === true && !isOwner) return publicCards(owner, page);
+    if (page.noLevel === true) return publicCards(owner, page);
     // Someone the owner blocked sees what a visitor sees. Blocks that cannot be read count as a block.
-    if (viewer !== null && !isOwner) {
+    if (viewer !== null) {
       const read = await graph.safety(owner, viewer).catch(() => null);
       if (read?.ok !== true || read.value.blocked)
         return visibility === "public" ? publicCards(owner, page) : restricted;
     }
     // Each stronger audience contains the lower audience's cards; membership is still decided by that
     // space, using the viewer's grant. Being a friend never requires creating a separate follow.
-    if (isAudience(visibility) && !isOwner) {
+    if (isAudience(visibility)) {
       if (viewer === null) return restricted;
       // A space can hold copies and members from before an erasure, so it is not asked while the page is closed.
       const refused = refusal(await publicPages.mayOpen(owner));
@@ -128,36 +183,31 @@ export function createVisibleCards({
     if (viewer === null) return visibility === "public" ? publicCards(owner, page) : restricted;
     // Any other page shows only where both its record and the authorizer let the viewer in, so whichever is behind
     // the other while a level changes never opens it; an unavailable decision shows nothing.
-    if (!isOwner) {
-      if (visibility !== "public" && visibility !== "signed-in") return restricted;
-      const refused = refusal(await publicPages.mayRead(principal, owner, visibility));
-      if (refused !== null) return refused;
-    }
-    const members = isOwner || (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
+    if (visibility !== "public" && visibility !== "signed-in") return restricted;
+    const refused = refusal(await publicPages.mayRead(principal, owner, visibility));
+    if (refused !== null) return refused;
+    const members = (await authorizer.may(principal, "read_signed_in", ownProfile(owner))) === "allow";
     // A public page's cards for followers, friends or the people chosen, read from those spaces as the viewer;
     // a space that does not admit them adds nothing. shortcut: three reads, side by side, on every signed-in visit; skip the
     // ones the owner holds no cards for once the page record says which audiences it uses.
-    const copies: { readonly audience: Audience; readonly card: PublicCard }[] = [];
-    if ((visibility === "public" || visibility === "signed-in") && !isOwner) {
-      const access = await graph.access(viewer, owner);
-      const pages = await Promise.all(
-        (["chosen", "friends", "followers"] as const).map(async (audience) => ({
-          audience,
-          read: await audienceRead(viewer, owner, audience, page, access),
-        })),
-      );
-      for (const { audience, read } of pages)
-        if (read.ok) copies.push(...read.cards.map((card) => ({ audience, card })));
-    }
+    const access = await graph.access(viewer, owner);
+    const pages = await Promise.all(
+      (["chosen", "friends", "followers"] as const).map(async (audience) => ({
+        audience,
+        read: await audienceRead(viewer, owner, audience, page, access),
+      })),
+    );
+    const copies: { readonly audience: Audience; readonly card: PublicCard }[] = pages.flatMap(({ audience, read }) =>
+      read.ok ? read.cards.map((card) => ({ audience, card })) : [],
+    );
     if (!members && copies.length === 0) return { ok: true, cards: page.cards };
-    // The owner sees every private card; a member, those marked for signed-in members within the page's level. Anyone
-    // else gets none of its cards, but the copies they were given are held to it.
+    // A member sees the private cards marked for signed-in members within the page's level. Anyone else gets none of its
+    // cards, but the copies they were given are held to it.
     const extra = await privatePages.read(
       owner,
-      (ref) => isOwner || (members && levelOf(page, ref) === "signed-in"),
+      (ref) => members && levelOf(page, ref) === "signed-in",
       page.gonePictures,
     );
-    if (!extra.ok && isOwner) return { ok: false, reason: "pds_unreachable" };
     // The copies are made from that page, so one it no longer lists for their readers was left behind by another app.
     // Only a page that could not be read at all says nothing about them.
     const listed = extra.listed && new Map(extra.listed.map((ref) => [ref.uri, levelOf(page, ref)]));
@@ -167,9 +217,7 @@ export function createVisibleCards({
         return listed === null || (level !== undefined && audienceIncludes(audience, level));
       })
       .map(({ card }) => card);
-    const cards = uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]);
-    const leftOut = isOwner ? (page.leftOut ?? 0) + (extra.ok ? (extra.leftOut ?? 0) : 0) : 0;
-    return { ok: true, cards, ...(leftOut === 0 ? {} : { leftOut }) };
+    return { ok: true, cards: uniqueCards([...page.cards, ...audienceCards, ...(extra.ok ? extra.cards : [])]) };
   }
 
   /**
