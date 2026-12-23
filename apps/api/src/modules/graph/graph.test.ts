@@ -362,6 +362,30 @@ describe("ending something with somebody whose server is slow", () => {
     expect(await ports.ended.between(A, B)).toMatchObject([{ action: "unfollow", state: "conflict" }]);
   });
 
+  test("a follow that is gone right before it is deleted is not deleted, and the rest is done", async () => {
+    const { ports, list } = await both();
+    const { own } = ports;
+    const deleted: string[] = [];
+    const graph = createGraph({
+      ...ports,
+      own: {
+        ...own,
+        put: async (did, collection, rkey, record) => {
+          const kept = await own.put(did, collection, rkey, record);
+          if (collection === "sh.unset.graph.delivery") await own.remove(A, "sh.unset.graph.follow", B);
+          return kept;
+        },
+        remove: (did, collection, rkey) => {
+          deleted.push(collection);
+          return own.remove(did, collection, rkey);
+        },
+      },
+    });
+    expect(await graph.end(A, B, "follow")).toEqual({ ok: true, value: { waiting: false } });
+    expect(deleted).not.toContain("sh.unset.graph.follow");
+    expect(list(B, "sh.unset.space.followers").has(A)).toBe(false);
+  });
+
   test("a follow another app makes while one made here is taken back is not deleted", async () => {
     const { ports } = world();
     const newer = { $type: "sh.unset.graph.follow", subject: B, createdAt: "2026-12-03T00:00:00.000Z" };

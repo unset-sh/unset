@@ -289,9 +289,12 @@ export function createFollows({
       // PDS 0.6.0, so one made between this read and the delete goes with it.
       const still = await own.get(me, FOLLOW, other);
       if (!still.ok) return fail(still.failure);
-      if (still.value !== null && !isSeen(still.value.value, seenOf(held.value.value))) return conflict();
-      const removed = await own.remove(me, FOLLOW, other);
-      if (!removed.ok) return fail(removed.failure);
+      // Gone by itself, it needs no delete, which could only take away a newer one.
+      if (still.value !== null) {
+        if (!isSeen(still.value.value, seenOf(held.value.value))) return conflict();
+        const removed = await own.remove(me, FOLLOW, other);
+        if (!removed.ok) return fail(removed.failure);
+      }
     }
     const withdrawn = await askElsewhere(
       () => foreign.remove(me, spaceOf(other, INBOX), FOLLOW_REQUEST, "self"),

@@ -707,7 +707,8 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   (`briefly` in `shared/change-time.ts`); the visit gives it longer. A server that is not ours is asked in a turn of its
   own (`modules/graph/own-part.ts`), once the lock was let go and taken anew. Until that visit a new follow of the same
   person can fail as if their server were away.
-- Right before it deletes a follow, an unfollow reads it once more and leaves a newer one alone.
+- Right before it deletes a follow, an unfollow reads it once more, leaves a newer one alone and deletes nothing when it
+  is gone.
 - An unfollow is finished once the other member's list no longer names the member. When their grant cannot see to that,
   the row is `settling` until their own visit has.
 - A notice that an inbox refuses for good, or whose server has not answered for a week, keeps nothing going: the list
