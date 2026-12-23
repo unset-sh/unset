@@ -7,7 +7,7 @@ import { PAGE_LIMIT } from "../../shared/notifications.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import { DismissBody, NotificationList, NotificationQuery, NotificationRefused, SeenBody } from "./model.ts";
-import type { NotificationsPort } from "./service.ts";
+import type { NotificationsPort } from "./contracts.ts";
 
 export type NotificationDeps = {
   readonly sessions: Pick<SessionsPort, "current">;

@@ -163,6 +163,16 @@ describe("the viewer's bookmarks of someone's page", () => {
     expect((await visit(ADA, `?bookmark=${KEY}`)).openedGone).toBe(gone);
   });
 
+  test("a saved card that is not on the page they see gives its address to nothing there", async () => {
+    saved(FRIENDS_CARD, CARD);
+    page(CARDS.slice(0, 1));
+    for (const query of ["", `?bookmark=${KEY}`]) {
+      const shown = await visit(ADA, query);
+      expect(Object.keys(shown.bookmarks ?? {})).toEqual([PAGE, CARD]);
+      expect(JSON.stringify(shown)).not.toContain("at:space/");
+    }
+  });
+
   test("opening a shared page asks whether it is still shared the same way", async () => {
     const address = `at:space/${BEA}/sh.unset.space.friends/self/${BEA}/sh.unset.actor.page/self`;
     saved(address);
