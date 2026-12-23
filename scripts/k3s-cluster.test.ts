@@ -36,7 +36,7 @@ case "$*" in
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
-  *"get nodes -o jsonpath"*) printf 10.0.0.1 ;;
+  *"get nodes -o jsonpath"*) [[ \${FAKE_NODES:-} != unread ]] || exit 1; printf %s "\${FAKE_NODES-10.0.0.1}" ;;
   *"create -f builder/builder.yaml"*) mkdir "$FAKE_LOG.builder" 2>/dev/null ;;
   *"get pod builder"*) ;;
   *"delete pod builder"*) rmdir "$FAKE_LOG.builder" ;;
@@ -219,6 +219,16 @@ test("of two builds at once, one builds and the other leaves its builder alone",
 
 test("nothing is built while the registry answers the network", async () => {
   expect((await run(script("images.sh"), { FAKE_PORT: "open" })).err).toContain("must be closed to the network");
+  expect(calls().some((call) => call.includes("builder.yaml"))).toBe(false);
+});
+
+test.each([
+  { how: "cannot be read", nodes: "unread" },
+  { how: "are none", nodes: "" },
+])("the exposure check fails, and nothing is built, when the nodes' addresses $how", async ({ nodes }) => {
+  for (const args of [[], ["registry"]])
+    expect((await run(script("exposure-test.sh", ...args), { FAKE_NODES: nodes })).code).not.toBe(0);
+  expect((await run(script("images.sh"), { FAKE_NODES: nodes })).code).not.toBe(0);
   expect(calls().some((call) => call.includes("builder.yaml"))).toBe(false);
 });
 
