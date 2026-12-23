@@ -106,6 +106,7 @@ describe("deleting the account", () => {
       "account.sign_in_again",
       "account.delete_failed",
       "account.records_failed",
+      "account.records_refused",
       "account.unavailable",
       "security.passkey_required",
     ] as const) {
@@ -113,7 +114,7 @@ describe("deleting the account", () => {
       const { outcome, dropped } = await run("alice.example.com");
       expect(isActionFailure(outcome) && outcome.data).toEqual({
         deleteError: messageOf(code),
-        signInAgain: code === "account.sign_in_again",
+        signInAgain: code === "account.sign_in_again" || code === "account.records_refused",
         // The page's script runs the passkey step on this one, then sends the form again.
         stepUp: code === "security.passkey_required",
       });

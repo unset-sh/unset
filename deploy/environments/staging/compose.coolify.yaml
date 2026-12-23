@@ -189,24 +189,6 @@ secrets:
   image_worker_tls_key:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/image-worker.key
     name: unset-staging_image_worker_tls_key
-  openfga_config:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-config.yaml
-    name: unset-staging_openfga_config
-  openfga_db_password:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-db-password
-    name: unset-staging_openfga_db_password
-  openfga_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-key
-    name: unset-staging_openfga_key
-  openfga_tls_ca:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga-ca.crt
-    name: unset-staging_openfga_tls_ca
-  openfga_tls_cert:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga.crt
-    name: unset-staging_openfga_tls_cert
-  openfga_tls_key:
-    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/openfga.key
-    name: unset-staging_openfga_tls_key
   ozone_admin_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-admin-password
     name: unset-staging_ozone_admin_password
@@ -354,12 +336,8 @@ services:
       migrate:
         condition: service_completed_successfully
         required: true
-      openfga:
-        condition: service_healthy
-        required: true
     environment:
       ATPROTO_OAUTH_KEYSET_FILE: /run/secrets/atproto_oauth_keyset
-      AUTHZ_MODE: ${AUTHZ_MODE:-postgres}
       BETTER_AUTH_SECRET_FILE: /run/secrets/better_auth_secret
       CHAT_DOOR_COUNT_URL: http://10.250.38.19:8090
       CHAT_DOOR_PUBLIC_KEY: ${CHAT_DOOR_PUBLIC_KEY:?Set the door Ed25519 public key}
@@ -380,11 +358,6 @@ services:
       INTERNAL_TLS_KEY_FILE: /run/secrets/api_tls_key
       LISTEN_PORT: "8080"
       MODERATION_SERVICE_DID: did:web:ozone.staging.unset.ac
-      NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
-      OPENFGA_KEY_FILE: /run/secrets/openfga_key
-      OPENFGA_MODEL_ID: ${OPENFGA_MODEL_ID:-}
-      OPENFGA_STORE_ID: ${OPENFGA_STORE_ID:-}
-      OPENFGA_URL: https://openfga:8080
       OZONE_DID: did:web:ozone.staging.unset.ac
       OZONE_URL: http://ozone:3000
       PG_AUTH_PASSWORD_FILE: /run/secrets/pg_backend_auth_password
@@ -452,10 +425,6 @@ services:
         target: /run/secrets/seal_keyring
       - source: atproto_oauth_keyset
         target: /run/secrets/atproto_oauth_keyset
-      - source: openfga_key
-        target: /run/secrets/openfga_key
-      - source: openfga_tls_ca
-        target: /run/secrets/openfga_tls_ca
       - source: api_tls_cert
         target: /run/secrets/api_tls_cert
       - source: api_tls_key
@@ -584,7 +553,7 @@ services:
       PORT: "2600"
       PROVISIONING_CLIENTS: https://staging.unset.sh/oauth-client-metadata.json
       PUBLIC_URL: https://groups.staging.unset.ac
-      RUST_LOG: info
+      RUST_LOG: warn
     image: ghcr.io/bluesky-social/group-host@sha256:9d16c0e1245e305000f61be137b8e4901bf24ce0079f7ecf930491494f2b5e5b
     logging:
       driver: journald
@@ -666,6 +635,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp:size=64m
     user: 65532:65532
@@ -762,153 +732,6 @@ services:
     tmpfs:
       - /tmp
     user: 65532:65532
-  openfga:
-    cap_drop:
-      - ALL
-    command:
-      - run
-      - --http-tls-enabled
-      - --http-tls-cert=/run/secrets/openfga_tls_cert
-      - --http-tls-key=/run/secrets/openfga_tls_key
-      - --grpc-addr=127.0.0.1:8081
-      - --metrics-enabled=true
-      - --metrics-addr=0.0.0.0:2112
-    cpus: 0.5
-    depends_on:
-      openfga-migrate:
-        condition: service_completed_successfully
-        required: true
-    environment:
-      OPENFGA_AUTHN_METHOD: preshared
-      OPENFGA_DATASTORE_ENGINE: postgres
-      OPENFGA_DATASTORE_MAX_OPEN_CONNS: "30"
-      OPENFGA_PLAYGROUND_ENABLED: "false"
-    healthcheck:
-      interval: 10s
-      retries: 6
-      test:
-        - CMD
-        - /usr/local/bin/grpc_health_probe
-        - -addr=127.0.0.1:8081
-      timeout: 5s
-    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-    logging:
-      driver: journald
-    mem_limit: 512m
-    networks:
-      data: null
-    pids_limit: 512
-    read_only: true
-    restart: unless-stopped
-    secrets:
-      - source: openfga_config
-        target: /etc/openfga/config.yaml
-      - source: openfga_tls_cert
-        target: /run/secrets/openfga_tls_cert
-      - source: openfga_tls_key
-        target: /run/secrets/openfga_tls_key
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    user: 65532:65532
-  openfga-migrate:
-    cap_drop:
-      - ALL
-    command: migrate
-    cpus: 0.5
-    depends_on:
-      postgres:
-        condition: service_healthy
-        required: true
-    environment:
-      OPENFGA_DATASTORE_ENGINE: postgres
-    image: openfga/openfga:v1.23.0@sha256:2a1b4ef95f2f27e6d420f11cf14390b4f537e699de8d18b6a07d8b355e11cf02
-    networks:
-      data: null
-    read_only: true
-    restart: "no"
-    secrets:
-      - source: openfga_config
-        target: /etc/openfga/config.yaml
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    user: 65532:65532
-  openfga-model:
-    cap_drop:
-      - ALL
-    command:
-      - src/openfga/write-model.ts
-    cpus: 0.5
-    environment:
-      FGA_KEY_FILE: /run/secrets/openfga_key
-      FGA_STORE_ID: ${OPENFGA_STORE_ID:-}
-      FGA_URL: https://openfga:8080
-      NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
-    healthcheck:
-      disable: true
-    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
-      API image digest (64 hex characters)}
-    networks:
-      data: null
-    platform: linux/amd64
-    profiles:
-      - bootstrap
-    read_only: true
-    restart: "no"
-    secrets:
-      - source: openfga_key
-        target: /run/secrets/openfga_key
-      - source: openfga_tls_ca
-        target: /run/secrets/openfga_tls_ca
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    user: 65532:65532
-    working_dir: /app/packages/authz
-  openfga-store:
-    cap_drop:
-      - ALL
-    command:
-      - /bootstrap/create-store.ts
-    cpus: 0.5
-    environment:
-      FGA_KEY_FILE: /run/secrets/openfga_key
-      FGA_STORE_ID: ${OPENFGA_STORE_ID:-}
-      FGA_URL: https://openfga:8080
-      NODE_EXTRA_CA_CERTS: /run/secrets/openfga_tls_ca
-    healthcheck:
-      disable: true
-    image: ghcr.io/unset-sh/staging/api@sha256:${API_IMAGE_DIGEST:?Set the reviewed
-      API image digest (64 hex characters)}
-    networks:
-      data: null
-    platform: linux/amd64
-    profiles:
-      - bootstrap
-    read_only: true
-    restart: "no"
-    secrets:
-      - source: openfga_key
-        target: /run/secrets/openfga_key
-      - source: openfga_tls_ca
-        target: /run/secrets/openfga_tls_ca
-    security_opt:
-      - no-new-privileges:true
-    tmpfs:
-      - /tmp
-    user: 65532:65532
-    volumes:
-      - bind:
-          create_host_path: false
-        read_only: true
-        source: ./deploy/services/openfga/create-store.ts
-        target: /bootstrap/create-store.ts
-        type: bind
-    working_dir: /app/packages/authz
   ozone:
     cap_drop:
       - ALL
@@ -929,6 +752,7 @@ services:
         ./service
     environment:
       LOG_ENABLED: "true"
+      LOG_LEVEL: warn
       OZONE_ADMIN_DIDS: ${OZONE_ADMIN_DIDS:-}
       OZONE_APPVIEW_DID: did:web:staging.unset.ac
       OZONE_APPVIEW_URL: http://pds:2583
@@ -978,6 +802,12 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 0.5
     environment:
       POSTGRES_DB: ozone
@@ -1471,6 +1301,12 @@ services:
       - FOWNER
     cap_drop:
       - ALL
+    command:
+      - postgres
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 0.5
     environment:
       POSTGRES_DB: plc
@@ -1614,6 +1450,7 @@ services:
         target: /run/secrets/api_server_ca
     security_opt:
       - no-new-privileges:true
+    stop_grace_period: 30s
     tmpfs:
       - /tmp
   plugin-store-account:
@@ -1699,6 +1536,12 @@ services:
       - shared_buffers=512MB
       - -c
       - log_min_duration_statement=500
+      - -c
+      - log_parameter_max_length=0
+      - -c
+      - log_error_verbosity=terse
+      - -c
+      - "log_line_prefix=%m [%p] %e "
     cpus: 2
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
@@ -1720,8 +1563,6 @@ services:
     secrets:
       - source: postgres_password
         target: /run/secrets/postgres_password
-      - source: openfga_db_password
-        target: /run/secrets/openfga_db_password
       - source: pg_migrator_password
         target: /run/secrets/pg_migrator_password
     security_opt:
@@ -1732,12 +1573,6 @@ services:
         target: /var/lib/postgresql
         type: volume
         volume: {}
-      - bind:
-          create_host_path: false
-        read_only: true
-        source: ./deploy/services/postgres/init/10-openfga.sh
-        target: /docker-entrypoint-initdb.d/10-openfga.sh
-        type: bind
       - bind:
           create_host_path: false
         read_only: true
@@ -2123,6 +1958,7 @@ services:
       TAP_COLLECTION_FILTERS: sh.unset.*
       TAP_DATABASE_URL: sqlite:///data/tap.db
       TAP_FULL_NETWORK: "true"
+      TAP_LOG_LEVEL: warn
       TAP_PLC_URL: https://plc.directory
       TAP_RELAY_URL: http://pds:2583
     healthcheck:

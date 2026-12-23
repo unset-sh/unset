@@ -28,7 +28,7 @@ import { personOf } from "../modules/search/people.ts";
 import { createPublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
 import { createLogger } from "../shared/log/index.ts";
-import { recordInBoth, repairLevel } from "./authz.ts";
+import { levelFacts } from "./authz.ts";
 import { memberSpaces } from "./graph.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePageJob } from "./page-job.ts";
@@ -54,13 +54,7 @@ export async function startSetupApp(
   /** Its sign-in may write the fence (page-cards.ts `wirePageLease`). */
   const sessionStore = { get: () => Promise.resolve(undefined) };
   const levels = createProfileLevels(pool);
-  const taken = {
-    recordProfileOwner: () => Promise.resolve(),
-    recordAccountOwner: () => Promise.resolve(),
-    recordProfileVisibility: () => Promise.resolve(),
-    forgetMember: () => Promise.resolve(),
-  };
-  const facts = recordInBoth(levels, taken);
+  const facts = levelFacts(levels);
   const pdsCall = callsTo(pds.url, members, log);
   const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, (_did, work) =>
     work(new AbortController().signal),
@@ -83,7 +77,6 @@ export async function startSetupApp(
     secret: new Secret("s".repeat(48)),
     webOrigin: WEB_ORIGIN,
     grant: grant as Grant,
-    facts,
     erase: () => Promise.reject(new Error("no account is deleted here")),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     deleting: (did) => erasedMembers.deleting(did),
@@ -128,11 +121,9 @@ export async function startSetupApp(
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "0".repeat(40) }),
       identity: { pdsOf: () => Promise.resolve(new URL(pds.url)) },
-      queued: {
-        facts,
-        repair: repairLevel(levels, taken, { may: () => Promise.resolve("allow"), ready: () => Promise.resolve(true) }),
-      },
+      facts,
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
     {
@@ -141,6 +132,7 @@ export async function startSetupApp(
         return { enqueue: (id) => job.run(id, signal) };
       },
       exhausted: () => Promise.resolve(0),
+      stopWork: () => Promise.resolve(),
       stop: () => Promise.resolve(),
     },
   );
@@ -162,7 +154,6 @@ export async function startSetupApp(
       settlePage: async (did) => void (await finishPage(did)),
       publishAudiences: copies.publish,
     },
-    syncPlugins: undefined,
     recordSignIn: () => Promise.resolve(),
   });
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
@@ -170,7 +161,7 @@ export async function startSetupApp(
     testDeps({
       sessions: { ...sessions, ...withFollowUps(sessions, followUps, log) },
       authorizer,
-      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000), recorded: authorizer }),
+      publicPages: createPublicPages({ authorizer, standings: createStandings(pool, 2_000) }),
       publicProfiles,
       members: createMembers(pool),
       narrowings,

@@ -64,6 +64,12 @@ const EVENTS = [
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
+  // Community grants of deleted accounts (wiring/group-grant-ends.ts): how many their communities' servers took back, and
+  // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
+  "community.grant_revoked",
+  "community.grant_unrevoked",
+  // The health answer could not count the grants kept past their time.
+  "community.overdue_unread",
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
@@ -75,7 +81,7 @@ const EVENTS = [
   "jobs.queue_back",
   "jobs.stop_cut",
   "jobs.off",
-  // Notification retention: the same startup/hourly housekeeping shape, aggregate count and duration only.
+  // Notification retention: the same housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
@@ -114,6 +120,9 @@ const EVENTS = [
   // A member's report that did not reach the moderation service: the failure's kind, and the transient code or the
   // XRPC error name and status as reason and status. No reporter, subject or text.
   "report.failed",
+  // A report that failed and whose claim could not be released (libs/valkey/report-once.ts): the same report, sent again
+  // within its window, is answered as sent and not forwarded. The error's class name as kind. No reporter or subject.
+  "report.claim_kept",
   // A community the member asked for that was not founded, or founded without unset's grant on it
   // (libs/atproto/group-host/provision.ts): the phase, the error's class name as kind, or the host's status. No DID.
   "community.found_failed",
@@ -124,20 +133,6 @@ const EVENTS = [
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
   "oauth.revoke_failed",
-  // A fact the API wrote to OpenFGA (libs/openfga): the fact's kind, and its op (record, retract or forget) as
-  // phase. No DID, plugin, level or store id.
-  "authz.fact_changed",
-  // Recording an owner fact failed. `kind` is the error class. No DID, URL or store id.
-  "openfga.fact_failed",
-  // OpenFGA and Postgres compared (wiring/authz.ts, AUTHZ_MODE=compare): decisions both answered, those only OpenFGA
-  // was asked, and each difference with the action as kind and the two answers, OpenFGA's first, as reason. Counts only.
-  "authz.compared",
-  "authz.compare_skipped",
-  "authz.differs",
-  // Decisions that differ only because the page's level was copied and its record has not confirmed it yet.
-  "authz.compare_unverified",
-  // Postgres would allow what OpenFGA just denied: the action as kind, at most once a minute each.
-  "authz.wider",
   // Members' page levels in Postgres at each daily page sweep (wiring/page-job.ts), by kind: verified, unverified or missing.
   "authz.levels",
   "authz.levels_uncounted",
@@ -157,16 +152,13 @@ const EVENTS = [
   "plugin.consents_not_settled",
   // The API could not queue an event about a member for their plugins (modules/plugins/events.ts raiseFor). No member.
   "plugin.event_raise_failed",
-  // A failed install whose earlier record or its tuples could not be put back (modules/plugins install). No member or
-  // plugin.
-  "plugin.install_rollback_failed",
   // Deleting an account stopped part-way (modules/account/erasure.ts): the step that did not finish as reason (chat,
   // rows, grant or facts) only. No DID, user id or localpart.
   "account.erase_incomplete",
   // Deleting an account where chat is not configured found a chat row that was not pending (modules/account/
   // erasure.ts): the row goes with the others, since no homeserver is reachable to hold anything. No field.
   "account.erase_chat_unconfigured",
-  // The hourly retry of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
+  // The retry, every five minutes, of erasures that stopped part-way (libs/auth/user-erasure.ts): how many it finished, and a
   // run or one erasure that failed (the step as reason, or the run's phase and reason). No DID or user id.
   "account.erasure_retried",
   "account.erasure_retry_failed",
@@ -191,6 +183,8 @@ const EVENTS = [
   // Better Auth (src/libs/auth/): a message from the library at warn or above (its level as kind, never the
   // message, which can carry request data).
   "auth.library",
+  // Whether an account is being deleted could not be read at its sign-in, which is refused until it can: by class only.
+  "auth.deletion_unread",
   // The MCP server (src/libs/auth/agents.ts) failed a request out of band: its error class as kind.
   "agents.mcp_failed",
   // The automatic text checks (shared/text-safety): a flag raised (kind address, term or classifier), a classifier
@@ -213,7 +207,6 @@ const EVENTS = [
   "sign_in.inbox_failed",
   "sign_in.account_check_failed",
   "sign_in.page_sync_failed",
-  "sign_in.plugin_sync_failed",
   "graph.untell_failed",
   "graph.pending_failed",
   "graph.requeue_failed",

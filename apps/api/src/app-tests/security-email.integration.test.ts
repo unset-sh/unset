@@ -5,12 +5,14 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createHash, createHmac, randomUUID } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import type { Did } from "../shared/identity/index.ts";
+import { confirmedBy, stepUpKey } from "../libs/auth/better-auth.ts";
 import { createCodeAttempts } from "../libs/auth/code-attempts.ts";
 import { createConfirmations } from "../libs/auth/confirmations.ts";
 import { createAuth, createAuthDatabase } from "../libs/auth/index.ts";
 import type { Grant } from "../libs/atproto/oauth/grant.ts";
 import { startFakeSmtp } from "../libs/mail/fake-smtp.ts";
 import { createSmtpMailer } from "../libs/mail/index.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
@@ -21,45 +23,56 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
 let postgres: TestPostgres;
 let database: string;
-let closeAuth: () => Promise<void>;
-let api: ReturnType<typeof internalApi>;
+const closers: (() => Promise<void>)[] = [];
+type Api = ReturnType<typeof internalApi>;
+/** Two processes on one database: a request goes to the first unless a test says otherwise. */
+let api: Api;
+let replica: Api;
 let userId: string;
 const smtp = startFakeSmtp();
 const admin = (sql: string) => postgres.sql(database, sql);
 
-beforeAll(async () => {
-  postgres = await startTestPostgres();
-  database = await postgres.migratedDatabase();
+async function startApi(): Promise<Api> {
   const authDatabase = createAuthDatabase({
     connection: await postgres.connectionAs(database, "backend_auth"),
     max: 4,
     connectTimeoutS: 5,
   });
-  closeAuth = authDatabase.close;
+  const locks = await postgres.connectAs(database, "backend");
+  closers.push(authDatabase.close, () => locks.close());
+  const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
   const auth = createAuth({
     database: authDatabase,
     secret: new Secret(SECRET),
     webOrigin: "http://127.0.0.1:5173",
     grant: {} as Grant,
-    facts: { recordProfileOwner: async () => undefined, recordAccountOwner: async () => undefined },
     erase: async () => undefined,
     returned: async () => undefined,
     deleting: async () => false,
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
-    log: createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined }),
+    log,
   });
   const mailer = createSmtpMailer({
     server: { host: "127.0.0.1", port: smtp.port, tls: "none" },
     from: "Unset <noreply@unset.example>",
     timeoutMs: 5_000,
   });
-  api = internalApi(
+  return internalApi(
     testDeps({
       sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" as const },
-      confirmations: createConfirmations(auth, mailer, createCodeAttempts(authDatabase), (_user, work) => work()),
+      confirmations: createConfirmations(auth, mailer, createCodeAttempts(authDatabase), (member, work) =>
+        withAdvisoryLock({ pool: locks, log }, LockNamespace.confirmationMethods, member, work),
+      ),
     }),
   );
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  api = await startApi();
+  replica = await startApi();
   await admin(
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${DID}', 's1.k1.x', 'k1', now())`,
   );
@@ -78,7 +91,7 @@ beforeEach(async () => {
 });
 
 afterAll(async () => {
-  await closeAuth?.();
+  for (const close of closers) await close();
   await postgres?.stop();
   smtp.stop();
 });
@@ -91,9 +104,9 @@ async function signIn(): Promise<string> {
   return token;
 }
 /** Asks as the member, from `browser` or else each time from a browser that signed in just now, so only the day's limit can refuse. */
-async function ask(method: string, path: string, body?: unknown, browser?: string) {
+async function ask(method: string, path: string, body?: unknown, browser?: string, to = api) {
   const token = browser ?? (await signIn());
-  const response = await api.handle(
+  const response = await to.handle(
     new Request(`http://backend${path}`, {
       method,
       headers: {
@@ -286,4 +299,194 @@ describe("a code to confirm with", () => {
     expect(await send(await signIn())).toEqual({ status: 429, code: "daily_limit" });
     expect(smtp.deliveries).toHaveLength(5);
   });
+});
+
+/** Up to fifteen requests each, one after another: past the default 5 s on a machine at many times its load. */
+const FORCED_MS = 30_000;
+
+/** The key no code of ours locks: a write the trigger below catches waits for it. */
+const HELD = 7_301;
+
+/**
+ * Two requests to two processes in a forced order: `first` runs until it makes the write `at` names, and waits there; `second` starts,
+ * and once it has answered or waits too, the write goes on, dated then, as from a process that stood still just before
+ * it (of two rows under one key Better Auth reads the one dated last). Answers both, and which of them answered first.
+ */
+async function overlapping(
+  at: { readonly table: "user" | "verification"; readonly when: string },
+  first: () => ReturnType<typeof ask>,
+  second: (to: Api) => ReturnType<typeof ask>,
+) {
+  await admin(`CREATE OR REPLACE FUNCTION public.hold_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+    PERFORM pg_advisory_xact_lock(${HELD});
+    ${at.table === "verification" ? `NEW."createdAt" := clock_timestamp();` : ""}
+    RETURN NEW; END $$`);
+  await admin(`CREATE TRIGGER hold_write BEFORE INSERT OR UPDATE ON auth."${at.table}"
+    FOR EACH ROW WHEN (${at.when}) EXECUTE FUNCTION public.hold_write()`);
+  const order: string[] = [];
+  const holder = await postgres.connectAs(database, "backend");
+  try {
+    const { one, two } = await holder.begin(async (tx) => {
+      const waiting = async (requests: number, answered: () => boolean) => {
+        while (
+          !answered() &&
+          (await tx<{ pid: number }[]>`SELECT pid FROM pg_locks WHERE NOT granted`).length < requests
+        );
+      };
+      await tx`SELECT pg_advisory_xact_lock(${HELD})`;
+      const one = first().finally(() => order.push("first"));
+      await waiting(1, () => order.length > 0);
+      const two = second(replica).finally(() => order.push("second"));
+      await waiting(2, () => order.length > 0);
+      return { one, two };
+    });
+    return { first: await one, second: await two, order };
+  } finally {
+    await holder.close();
+    await admin(`DROP TRIGGER hold_write ON auth."${at.table}"`);
+  }
+}
+
+describe("a code and a change of address at the same moment", () => {
+  const confirm = (browser: string, to?: Api) =>
+    ask("POST", "/me/confirmations", { method: "email", code: lastCode() }, browser, to);
+  /** A browser that confirmed with a passkey just now, so it may change the address. */
+  async function mayChange() {
+    const browser = await signIn();
+    const id = await admin(`SELECT id FROM auth."session" WHERE token = '${browser}'`);
+    await admin(`INSERT INTO auth.verification (identifier, value, "expiresAt")
+      VALUES ('${stepUpKey(id)}', '${confirmedBy(userId, "passkey")}', now() + interval '5 minutes')`);
+    return browser;
+  }
+  /** Each way the address changes, ready to run, beside a browser that holds a code sent to the address before. */
+  async function changing(how: "removed" | "replaced") {
+    await proven("old@x.example");
+    const [holder, changer] = [await signIn(), await mayChange()];
+    if (how === "removed") {
+      await ask("POST", "/me/confirmation-codes", undefined, holder);
+      return { holder, change: (to?: Api) => ask("DELETE", "/me/security-email", undefined, changer, to) };
+    }
+    expect(await ask("POST", "/me/security-email-registrations", { email: "new@x.example" }, changer)).toEqual({
+      status: 204,
+    });
+    const code = lastCode();
+    await ask("POST", "/me/confirmation-codes", undefined, holder);
+    return { holder, change: (to?: Api) => ask("PUT", "/me/security-email", { code }, changer, to) };
+  }
+
+  test.each([
+    ["removed", { status: 403, code: "method_missing" }],
+    ["replaced", { status: 400, code: "code_expired" }],
+  ] as const)(
+    "an address being %s confirms nothing more",
+    async (how, refused) => {
+      const { holder, change } = await changing(how);
+      const result = await overlapping({ table: "user", when: "true" }, change, (to) => confirm(holder, to));
+      expect(result).toEqual({ first: { status: 204 }, second: refused, order: ["first", "second"] });
+    },
+    FORCED_MS,
+  );
+
+  test.each(["removed", "replaced"] as const)(
+    "an address is %s only once a code already taken has confirmed",
+    async (how) => {
+      const { holder, change } = await changing(how);
+      const result = await overlapping(
+        { table: "verification", when: "NEW.identifier LIKE 'passkey-step-up:%'" },
+        () => confirm(holder),
+        change,
+      );
+      expect(result).toEqual({ first: { status: 204 }, second: { status: 204 }, order: ["first", "second"] });
+    },
+  );
+});
+
+describe("a wrong try and a new code at the same moment", () => {
+  const send = (browser: string, to?: Api) => ask("POST", "/me/confirmation-codes", undefined, browser, to);
+  const confirm = (browser: string, code: string, to?: Api) =>
+    ask("POST", "/me/confirmations", { method: "email", code }, browser, to);
+  /** A browser whose code went out over a minute ago and has `tries` wrong tries behind it, and that code. */
+  async function sent(tries: number) {
+    await proven("member@x.example");
+    const browser = await signIn();
+    await send(browser);
+    const code = lastCode();
+    for (let at = 0; at < tries; at += 1) await confirm(browser, wrong(code));
+    await admin(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '61 seconds'
+      WHERE identifier LIKE 'email-code:%'`);
+    return { browser, code };
+  }
+  const written = (tries: number) => ({
+    table: "verification" as const,
+    when: `NEW.identifier LIKE 'email-code:%' AND NEW.value LIKE '%"tries":${tries},%'`,
+  });
+  /** A code that is neither of the two. */
+  const neither = (...codes: string[]) => ["000000", "111111", "222222"].find((code) => !codes.includes(code)) ?? "";
+
+  test(
+    "the older code never comes back once the new one is sent",
+    async () => {
+      const { browser, code } = await sent(0);
+      const result = await overlapping(
+        written(1),
+        () => confirm(browser, wrong(code)),
+        (to) => send(browser, to),
+      );
+      expect([result.first, result.second]).toEqual([{ status: 400, code: "code_refused" }, { status: 204 }]);
+      expect(lastCode()).not.toBe(code);
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_refused" });
+      expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "a try that waits for the new code is counted against it",
+    async () => {
+      const { browser, code } = await sent(0);
+      const result = await overlapping(
+        written(0),
+        () => send(browser),
+        (to) => confirm(browser, code, to),
+      );
+      expect([result.first, result.second]).toEqual([{ status: 204 }, { status: 400, code: "code_refused" }]);
+      const guess = neither(code, lastCode());
+      for (let tries = 1; tries < 5; tries += 1)
+        expect(await confirm(browser, guess)).toEqual({ status: 400, code: "code_refused" });
+      expect(await confirm(browser, lastCode())).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "each code gets five wrong tries, however the last one and the new code meet",
+    async () => {
+      const { browser, code } = await sent(4);
+      await overlapping(
+        written(5),
+        () => confirm(browser, wrong(code)),
+        (to) => send(browser, to),
+      );
+      const guess = neither(code, lastCode());
+      await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'code-failures:%'`);
+      const answers: unknown[] = [];
+      for (let tries = 0; tries < 6; tries += 1) answers.push((await confirm(browser, guess)).code);
+      expect(answers).toEqual([...Array.from({ length: 5 }, () => "code_refused"), "code_expired"]);
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "wrong tries sent at once are five in all",
+    async () => {
+      const { browser, code } = await sent(0);
+      const answers = await Promise.all(
+        Array.from({ length: 8 }, (_, at) => confirm(browser, wrong(code), at % 2 === 0 ? api : replica)),
+      );
+      expect(answers.filter((answer) => answer.code === "code_refused")).toHaveLength(5);
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
 });

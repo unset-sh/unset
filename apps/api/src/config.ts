@@ -5,7 +5,6 @@ import { ASKS_FOR_PLUGIN_SPACES } from "./libs/atproto/oauth/scopes.ts";
 import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
-import { openFgaFields } from "./libs/openfga/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
@@ -152,18 +151,18 @@ const chatMediaHolds = (config: Readonly<Record<string, unknown>>): boolean => {
   return set.every((value) => (value === undefined) === (config.CHAT_SERVER_URL === undefined));
 };
 /**
- * The runner switches plugins on and needs everything else: without the key to their stored values, removing one could
- * not delete what it kept. Without the runner the rest may stay, each key whole and with the store: the values plugins
- * stored are still exported and erased through the same RustFS.
+ * The runner switches plugins on and needs the package store and the stored values, each with its key: without the
+ * latter, removing a plugin could not delete what it kept. Without the runner both may stay: what plugins stored is
+ * still exported and erased.
  */
 const pluginsHold = (config: Readonly<Record<string, unknown>>): boolean => {
-  const reader = [config.PLUGIN_STORE_ACCESS_KEY, config.PLUGIN_STORE_SECRET_KEY];
+  const store = [config.PLUGIN_STORE_ACCESS_KEY, config.PLUGIN_STORE_SECRET_KEY];
   const values = [config.PLUGIN_DATA_ACCESS_KEY, config.PLUGIN_DATA_SECRET_KEY];
-  const unset = (value: unknown) => value === undefined;
-  if (config.PLUGIN_RUNNER_URL !== undefined) return ![config.PLUGIN_STORE_URL, ...reader, ...values].some(unset);
-  return [reader, values].every(
-    (key) => key.every(unset) || (config.PLUGIN_STORE_URL !== undefined && !key.some(unset)),
-  );
+  const has = (keys: readonly unknown[]) => keys.every((key) => key !== undefined);
+  const none = (keys: readonly unknown[]) => keys.every((key) => key === undefined);
+  if (![store, values].every((keys) => has(keys) || none(keys))) return false;
+  if (config.PLUGIN_STORE_URL === undefined && (has(store) || has(values))) return false;
+  return config.PLUGIN_RUNNER_URL === undefined || (has(store) && has(values));
 };
 const pluginValuesHold = (config: Readonly<Record<string, unknown>>): boolean =>
   config.PLUGIN_VALUES !== "space" || (ASKS_FOR_PLUGIN_SPACES && config.VALKEY_URL !== undefined);
@@ -261,12 +260,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
   /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
   ...sealFields,
-  ...openFgaFields,
-  /**
-   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
-   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
-   */
-  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.
@@ -330,9 +323,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   MAIL_FROM: withRule(optionalStr({ pattern: MAIL_FROM }), mailHolds),
   /**
    * The plugin runner (apps/plugin-runner), the package store (RustFS bucket plugin-packages) with the API's read-only
-   * key, and the packages Core offers, each by the SHA-256 of its index. The runner needs the other three and the key
-   * below. To switch plugins off, unset PLUGIN_RUNNER_URL alone: without the keys, the account of a member with a
-   * plugin can be neither exported nor fully erased.
+   * key, and the packages Core offers, each by the SHA-256 of its index. The runner needs the store and the key below. To
+   * switch plugins off, unset PLUGIN_RUNNER_URL alone: without the keys, the account of a member with a plugin can be
+   * neither exported nor fully erased.
    */
   PLUGIN_RUNNER_URL: withRule(optionalUrl({ protocols: ["http:"] }), pluginsHold),
   PLUGIN_STORE_URL: withRule(optionalUrl({ protocols: ["http:", "https:"] }), pluginsHold),
@@ -340,7 +333,7 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PLUGIN_STORE_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
   /**
    * The API's key to plugins' stored values (RustFS bucket plugin-data, deploy/services/rustfs/plugin-data), at
-   * PLUGIN_STORE_URL. Both or neither; they stay set while plugins are switched off.
+   * PLUGIN_STORE_URL. Both or neither. They stay set while plugins are switched off.
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),

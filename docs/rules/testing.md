@@ -17,13 +17,13 @@ Simplicity wins ties. When two ways of testing give the same confidence, pick th
 
 Most tests by count are small unit tests, but every API route also gets a real integration test, and only a handful of journeys run end to end. Size follows Google's definitions: small runs in one process with no I/O or sleeps, medium may use services on localhost only, large runs the whole stack ([SWE at Google, ch. 11](https://abseil.io/resources/swe-book/html/ch11.html)).
 
-| Type                | What it proves                                                                                       | Size   | Tool           | Rough share of tests |
-| ------------------- | ---------------------------------------------------------------------------------------------------- | ------ | -------------- | -------------------- |
-| Static              | Types and lint, incl. no floating promises                                                           | none   | tsc, linter    | Every file           |
-| Unit                | Pure logic: mappers, validators, permission helpers, lexicon parsing                                 | Small  | bun test       | About 70%            |
-| Integration         | A route or XRPC method through the real handler, with real Postgres, Valkey, OpenFGA and a local PDS | Medium | bun test       | About 25%            |
-| Authorization model | Every OpenFGA relation, allowed and denied                                                           | Small  | fga model test | Every relation       |
-| End to end          | The few user journeys that define the product, in a browser                                          | Large  | Playwright     | About 5%, a handful  |
+| Type                | What it proves                                                                              | Size   | Tool        | Rough share of tests |
+| ------------------- | ------------------------------------------------------------------------------------------- | ------ | ----------- | -------------------- |
+| Static              | Types and lint, incl. no floating promises                                                  | none   | tsc, linter | Every file           |
+| Unit                | Pure logic: mappers, validators, permission helpers, lexicon parsing                        | Small  | bun test    | About 70%            |
+| Integration         | A route or XRPC method through the real handler, with real Postgres, Valkey and a local PDS | Medium | bun test    | About 25%            |
+| Authorization table | Every permission, allowed and denied, against real Postgres                                 | Medium | bun test    | Every permission     |
+| End to end          | The few user journeys that define the product, in a browser                                 | Large  | Playwright  | About 5%, a handful  |
 
 SvelteKit apps (today `apps/web`) run their unit and component tests with Vitest on Node, the runner SvelteKit sets up. Server code and packages use bun test.
 
@@ -33,20 +33,20 @@ The shares are a guide, not a quota. Google suggests 80/15/5 by count; Dodds put
 - **T2 Every entry point has an integration test.** Each HTTP route and XRPC method is called through the real Elysia app with `app.handle(new Request(...))` or Eden Treaty, not a mocked handler ([Elysia docs](https://elysiajs.com/patterns/unit-test)).
 - **T3 Avoid the ice cream cone and the hourglass.** Many end-to-end tests with few lower tests, or many unit and end-to-end tests with no integration layer, are both warning signs (SWE ch. 11).
 - **T4 Test behavior through public APIs.** One behavior per test, arranged as arrange, act, assert. Check resulting state, not which internal calls were made. No loops or branches in a test body; a little repetition is fine if it reads clearly ([SWE ch. 12](https://abseil.io/resources/swe-book/html/ch12.html)).
-- **T5 Real first, then fakes, mocks last.** Use the real Postgres, Valkey, OpenFGA and PDS in medium tests. Use a fake only for things outside the system, such as other people's PDSes or the PLC directory, and keep it next to the code it imitates. Mock only when nothing else works ([SWE ch. 13](https://abseil.io/resources/swe-book/html/ch13.html)).
+- **T5 Real first, then fakes, mocks last.** Use the real Postgres, Valkey and PDS in medium tests. Use a fake only for things outside the system, such as other people's PDSes or the PLC directory, and keep it next to the code it imitates. Mock only when nothing else works ([SWE ch. 13](https://abseil.io/resources/swe-book/html/ch13.html)).
 - **T6 Fakes get a contract test.** A fake of an outside service has a contract test that runs the same calls against the real service, on a schedule rather than every PR ([Fowler, Contract Test](https://martinfowler.com/bliki/ContractTest.html)). Lexicons are the app's own contracts: responses are validated against their lexicon in integration tests.
 
 ## Where tests live and how they are named
 
 Tests live next to the code they test, and the file name says what kind of test it is, so a person or an agent can tell from the path alone.
 
-| Kind                      | Where                                                 | File name                    | Runner         |
-| ------------------------- | ----------------------------------------------------- | ---------------------------- | -------------- |
-| Unit                      | Beside the source file, in the same package           | `thing.test.ts`              | bun test       |
-| Integration               | Beside the route or service it covers                 | `thing.integration.test.ts`  | bun test       |
-| Authorization model       | Beside the OpenFGA model                              | `model.fga` and `*.fga.yaml` | fga model test |
-| End to end                | `e2e/` inside each app, one file per journey          | `journey-name.e2e.ts`        | Playwright     |
-| Shared fixtures and fakes | One internal package, for example `packages/test-kit` | Named for what they build    | Imported       |
+| Kind                      | Where                                                 | File name                   | Runner     |
+| ------------------------- | ----------------------------------------------------- | --------------------------- | ---------- |
+| Unit                      | Beside the source file, in the same package           | `thing.test.ts`             | bun test   |
+| Integration               | Beside the route or service it covers                 | `thing.integration.test.ts` | bun test   |
+| Authorization table       | Beside the port it tests, `apps/api/src/shared/authz` | `test-permission-cases.ts`  | bun test   |
+| End to end                | `e2e/` inside each app, one file per journey          | `journey-name.e2e.ts`       | Playwright |
+| Shared fixtures and fakes | One internal package, for example `packages/test-kit` | Named for what they build   | Imported   |
 
 - **T7 One suffix per kind.** Bun picks up `*.test.ts`, `*_test.ts`, `*.spec.ts` and `*_spec.ts` by default ([Bun docs](https://bun.com/docs/test/discovery)). Use only `.test.ts` for Bun. Playwright files use `.e2e.ts` with a matching `testMatch` and live in each app's `e2e/` folder; Bun's default patterns don't match `.e2e.ts`, so neither runner picks up the other's files.
 - **T8 Names describe behavior.** The `describe` names the unit or route; each test name is a sentence about the behavior, such as `returns 403 when the viewer is not a member`. "A test's name should summarize the behavior it is testing" ([SWE ch. 12](https://abseil.io/resources/swe-book/html/ch12.html)).
@@ -60,8 +60,8 @@ This section states the target. What CI runs today, including that the browser t
 Every PR runs all five checks below, and a PR cannot merge unless all of them pass. Running end to end on every PR gives the author feedback directly, which Google prefers wherever the tests are hermetic enough ([SWE ch. 14](https://abseil.io/resources/swe-book/html/ch14.html)).
 
 1. **Static:** typecheck the whole monorepo and lint, including `@typescript-eslint/no-floating-promises` ([Playwright best practices](https://playwright.dev/docs/best-practices)).
-2. **Unit and integration:** `bun test` across all packages, with Postgres, Valkey and OpenFGA started as containers by the CI job. Run with `--randomize` so hidden order dependence shows up, and print the seed so a failure can be replayed with `--seed` ([Bun docs](https://bun.com/docs/test)). Bun's JUnit reporter feeds the CI report.
-3. **Authorization model:** `fga model test` on every `.fga.yaml`, through OpenFGA's model testing action ([OpenFGA docs](https://openfga.dev/docs/modeling/testing)).
+2. **Unit and integration:** `bun test` across all packages, with Postgres and Valkey started as containers by the CI job. Run with `--randomize` so hidden order dependence shows up, and print the seed so a failure can be replayed with `--seed` ([Bun docs](https://bun.com/docs/test)). Bun's JUnit reporter feeds the CI report.
+3. **Authorization table:** part of the API's row in step 2, against its Postgres.
 4. **End to end:** Playwright against the app built from the PR and a fresh local stack, on Chromium and Linux. `forbidOnly` is on in CI, so a stray `test.only` fails the run, and traces are kept on the first retry ([Playwright](https://playwright.dev/docs/best-practices)).
 5. **Coverage report:** posted on the PR, focused on changed lines (see Coverage).
 
@@ -75,7 +75,7 @@ Every PR runs all five checks below, and a PR cannot merge unless all of them pa
 Every test brings its own data and cleans up after itself, so tests pass in any order and in parallel. "A test should contain all of the information necessary to set up, execute, and tear down its environment" ([SWE ch. 11](https://abseil.io/resources/swe-book/html/ch11.html)).
 
 - **T14 Fresh database per test file.** Run migrations once into a template database, then give each test file its own copy. atproto's test fixtures work this way: each network runs "on a copy of a template database" ([atproto dev-env](https://github.com/bluesky-social/atproto/tree/main/packages/dev-env)). Never share a mutable database between files.
-- **T15 Isolate every other store too.** Each test file gets its own Valkey key prefix or logical database and its own OpenFGA store, and clears them in teardown. This follows the same rule as T14.
+- **T15 Isolate every other store too.** Each test file gets its own Valkey key prefix or logical database, and clears it in teardown. This follows the same rule as T14.
 - **T16 A local atproto network, never the real one.** Integration and end-to-end tests run their own PDS and PLC in the test environment, as atproto's `dev-env` does. Playwright's advice is the same: "Only test what you control" ([Playwright](https://playwright.dev/docs/best-practices)).
 - **T17 Factories, not big shared fixtures.** Build data with small factories that have sensible defaults, so each test states only the fields it cares about (SWE ch. 12). Seed through the app's own APIs where you can, because writing straight to tables skips the checks the real code does ([SWE ch. 14](https://abseil.io/resources/swe-book/html/ch14.html)).
 - **T18 No hidden time or randomness.** Inject the clock and ID generators. Never `sleep` to wait: poll for the state change with a timeout, or use Playwright's web-first assertions, which wait on their own (SWE ch. 14, Playwright).
@@ -86,12 +86,12 @@ Every test brings its own data and cleans up after itself, so tests pass in any 
 
 Access is denied unless a test proves it should be allowed, and every route has a test that tries the wrong user. OWASP's rules are to "deny access by default" and to validate permission "on every request", backed by unit and integration tests for the authorization logic ([OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)).
 
-- **T21 Test the OpenFGA model on its own** (OpenFGA and its model tests stay until N13, [what changes](../current-status.md#rules-that-are-changing)). Every relation in the model has at least one `check` that should be true and one that should be false, and every object type the app lists has a `list_objects` test. "Every OpenFGA model should be tested before deployment" ([OpenFGA docs](https://openfga.dev/docs/modeling/testing)).
+- **T21 Test the permission table on its own.** `apps/api/src/shared/authz/test-permission-cases.ts` writes out, for every permission, who is allowed and who is denied. `permissions.integration.test.ts` runs it on real Postgres. A new permission comes with at least one row that allows and one that denies.
 - **T22 A permission matrix per route.** For each route, one integration test runs the same request as each kind of actor: signed out, another user, member, owner and admin, and checks allow or deny for each. Write it as a table of cases with `test.each`, so adding a role is one line.
 - **T23 New routes can't skip the matrix.** One test lists every route the Elysia app registers and fails if any route has no entry in the matrix. This is our own guard, built on OWASP's "every request" rule.
 - **T24 Lists don't leak.** For every list or feed, a test seeds an item the viewer must not see and checks it never appears in the response.
 - **T25 atproto identity is tested hostile.** Expired, forged and wrong-audience tokens are rejected, and a user cannot write to a repo or record that belongs to another DID.
-- **T26 Bad input stops at the edge.** Records and requests that break their lexicon are rejected with a clear error before any database or OpenFGA call.
+- **T26 Bad input stops at the edge.** Records and requests that break their lexicon are rejected with a clear error before any database call.
 - **T27 Tests don't replace a review.** Automated tests catch common access-control mistakes, but a security review or penetration test is still needed before big releases (OWASP).
 
 ## Flaky-test policy
@@ -138,5 +138,4 @@ Pages read on 2026-12-14.
 - [Elysia docs: unit test](https://elysiajs.com/patterns/unit-test)
 - [Playwright: Best Practices](https://playwright.dev/docs/best-practices)
 - [atproto CONTRIBUTING](https://github.com/bluesky-social/atproto/blob/main/CONTRIBUTING.md) and [dev-env README](https://raw.githubusercontent.com/bluesky-social/atproto/main/packages/dev-env/README.md)
-- [OpenFGA: Testing Models](https://openfga.dev/docs/modeling/testing)
 - [OWASP Authorization Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)

@@ -26,6 +26,35 @@ test("an event about a member asks for one run for each enabled installation tha
   ]);
 });
 
+test("an event that could not be queued for one plugin is reported only once the others are queued", async () => {
+  const held: HeldInstallation = { enabled: true, operations: [PROFILE], version: "1" };
+  const slow = Promise.withResolvers<void>();
+  const queued: string[] = [];
+  const ports = {
+    installations: {
+      held: async () =>
+        new Map([
+          ["refused", held],
+          ["slow", held],
+        ]),
+    },
+    release: async () => "abc.2",
+    enqueue: async (id: string) => {
+      if (parseOccurrence(id)?.plugin === "refused") throw new Error("queue away");
+      await slow.promise;
+      queued.push(id);
+    },
+  };
+  let ended = false;
+  const raised = raiseFor(ports, ALICE, PROFILE, AT).finally(() => (ended = true));
+  raised.catch(() => undefined);
+  await Bun.sleep(20);
+  expect(ended).toBe(false);
+  slow.resolve();
+  expect(await raised.catch((error: unknown) => error)).toEqual(new Error("queue away"));
+  expect(queued.map((id) => parseOccurrence(id)?.plugin)).toEqual(["slow"]);
+});
+
 test.each([
   "",
   `${PROFILE}/${AT}/notes/7.5/abc.2`,

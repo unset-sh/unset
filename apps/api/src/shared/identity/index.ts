@@ -1,4 +1,5 @@
 // Identity: who an account is, in the app's own words. The lookups are libs/atproto/identity.ts.
+export { askedBy, type Asker, askerOf, withAsker, workingFor } from "./asker.ts";
 export {
   type AccountUser,
   type HandleNames,

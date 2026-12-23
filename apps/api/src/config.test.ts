@@ -52,30 +52,13 @@ describe("plugins", () => {
     backendConfig.rules.filter((rule) => KEYS.includes(rule.key)).every((rule) => rule.holds(config as never));
   const set = Object.fromEntries(KEYS.map((key) => [key, "set"]));
 
-  test("run with everything they need, the key to their stored values included, or not at all", () => {
+  test("run with everything they need, the key to their stored values included, and without the runner not at all", () => {
     expect(starts({})).toBe(true);
     expect(starts(set)).toBe(true);
-    for (const missing of KEYS.slice(1)) expect(starts({ ...set, [missing]: undefined })).toBe(false);
+    for (const missing of KEYS.filter((key) => key !== "PLUGIN_RUNNER_URL"))
+      expect(starts({ ...set, [missing]: undefined })).toBe(false);
     // Without the key to stored values, removing a plugin could not delete what it kept.
     expect(starts({ ...set, PLUGIN_DATA_ACCESS_KEY: undefined, PLUGIN_DATA_SECRET_KEY: undefined })).toBe(false);
-  });
-});
-
-describe("OpenFGA URL", () => {
-  const holds = (config: Record<string, unknown>) =>
-    backendConfig.rules.find((rule) => rule.key === "OPENFGA_URL")?.holds(config as never) ?? false;
-
-  test("dev_and_test_may_use_plain_http", () => {
-    for (const env of ["dev", "test"]) {
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(true);
-      expect(holds({ UNSET_ENV: env, OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    }
-  });
-
-  test("prod_refuses_plain_http", () => {
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "http://127.0.0.1:8080/" })).toBe(false);
-    expect(holds({ UNSET_ENV: "prod", OPENFGA_URL: "https://openfga.internal/" })).toBe(true);
-    expect(holds({ OPENFGA_URL: "http://openfga.internal/" })).toBe(false);
   });
 });
 
@@ -261,7 +244,7 @@ describe("the indexer", () => {
   test("logs in as `indexer` unless told otherwise, and holds nothing of the API's", () => {
     expect(indexerConfig.fields.PG_USER.default).toBe("indexer");
     const keys = Object.keys(indexerConfig.fields);
-    for (const key of ["PG_AUTH_PASSWORD", "OPENFGA_KEY", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
+    for (const key of ["PG_AUTH_PASSWORD", "BETTER_AUTH_SECRET", "SEAL_KEYRING", "VALKEY_PASSWORD"])
       expect(keys).not.toContain(key);
   });
 });

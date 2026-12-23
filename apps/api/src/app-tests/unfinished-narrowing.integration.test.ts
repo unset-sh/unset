@@ -1,9 +1,8 @@
 // A change to fewer people, stopped at every single write it makes. The member asks through their own routes, everyone
 // else looks through theirs, and the page job's pass runs in between, with the recorded changes and the index in
-// Postgres. The member's repo and spaces and OpenFGA stand in, naming records by their content as a PDS does. A write
+// Postgres. The member's repo and spaces and the authorizer stand in, naming records by their content as a PDS does. A write
 // is refused, or lands with its answer lost, or is the last thing the process does. After each, nobody sees more than
-// before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres, and
-// OpenFGA for the one race it is used in.
+// before, nothing the member wrote is gone, and the change ends clean or asks them. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { isDeepStrictEqual } from "node:util";
 import { recordCid } from "@unset-sh/lexicons";
@@ -33,7 +32,6 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import { ATPROTO_RESPONSE_MAX_BYTES } from "../libs/atproto/bounded-fetch.ts";
 import { online } from "../libs/atproto/identity.fake.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
-import { startTestOpenFga } from "../libs/openfga/test-store.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
@@ -119,7 +117,7 @@ afterAll(() => postgres?.stop());
 /** Where a process stops for a while: with a write still to make, or with it sent and not yet arrived. */
 type Place = "before a write" | "a write to the repo" | "a write to a space" | "a write to our own stores";
 
-/** Makes write number `at` fail, or wait, counting every write to Postgres, OpenFGA, the repo and each space. */
+/** Makes write number `at` fail, or wait, counting every write to Postgres, the repo and each space. */
 function faults() {
   let stop: { place: Place; left: number; reached: () => void; resumed: Promise<void> } | undefined;
   let count = 0;
@@ -575,7 +573,7 @@ type Levels = {
   readonly facts: { recordProfileVisibility(member: Did, level: ProfileVisibility): Promise<void> };
   readonly authorizer: Pick<Authorizer, "may">;
 };
-/** OpenFGA's part in short: everyone may view a page but one only for its owner. */
+/** The authorizer's part in short: everyone may view a page but one only for its owner. */
 function memoryLevels(): Levels {
   const levels = new Map<string, ProfileVisibility>();
   return {
@@ -806,7 +804,6 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       createPublicPages({
         authorizer,
         standings: createStandings(pool),
-        recorded: { may: async () => "unavailable" },
       }).mayOpen(member),
     stored.of,
   );
@@ -3436,12 +3433,10 @@ describe("when a member closes their page while the worker syncs it", () => {
   test.each(["the worker", "the member"])(
     "%s began first: the page is closed to everyone else at the end",
     async (first) => {
-      const { access } = await startTestOpenFga(fetch);
-      const w = await world([{ rkey: OTHER, text: OTHER }], access);
-      await access.facts.recordProfileOwner(w.owner);
-      await access.facts.recordProfileVisibility(w.owner, "public");
+      const levels = memoryLevels();
+      const w = await world([{ rkey: OTHER, text: OTHER }], levels);
       const may = (viewer: Did | null) =>
-        access.authorizer.may(principalOf(viewer === null ? null : { did: viewer }), "read", ownProfile(w.owner));
+        levels.authorizer.may(principalOf(viewer === null ? null : { did: viewer }), "read", ownProfile(w.owner));
       expect(await may(null)).toBe("allow");
 
       // The first is stopped with its write to the authorizer still to make: it has read the page by then.

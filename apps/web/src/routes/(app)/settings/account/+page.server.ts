@@ -100,7 +100,7 @@ export const actions = {
     const refused = (code: ErrorCode) =>
       fail(ERROR_CODES[code].status, {
         deleteError: messageOf(code),
-        signInAgain: code === "account.sign_in_again",
+        signInAgain: code === "account.sign_in_again" || code === "account.records_refused",
         stepUp: code === "security.passkey_required",
       });
     // Read again, so the confirmation is checked against the account this session belongs to.

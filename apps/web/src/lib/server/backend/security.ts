@@ -87,6 +87,7 @@ const ACCOUNT_DELETE = {
   // A step of the erasure did not finish; trying again is safe.
   failed: "account.delete_failed",
   records_failed: "account.records_failed",
+  records_refused: "account.records_refused",
   // Web sends only the one `records` value the route takes, so it never gets this.
   invalid_request: "account.unavailable",
 } as const satisfies Record<AccountDeleteCodes, ErrorCode>;
@@ -251,7 +252,7 @@ export function createSecurity(client: BackendClient) {
     /**
      * Deletes the member's unset.sh account and everything unset.sh keeps about them; their AT Protocol account stays on
      * their sign-in server. Refused with `account.sign_in_again` when the sign-in is more than a day old.
-     * With `records`, every record unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
+     * With `records`, what unset wrote on the member's PDS goes first; if that fails, nothing is deleted.
      * `finished: false`: the member is signed out everywhere and the rest is deleted without them.
      */
     deleteAccount: (token: string, deadline: AbortSignal, records: boolean) =>

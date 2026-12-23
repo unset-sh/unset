@@ -8,7 +8,6 @@ import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
-import { authzSeed } from "./libs/openfga/create.ts";
 import { isReady } from "./shared/http/health/service.ts";
 import { telemetryVariablesSet } from "./libs/auth/index.ts";
 import { backendConfig } from "./config.ts";
@@ -71,8 +70,6 @@ const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugi
 const clients = {
   db: stores.database,
   authDatabase: stores.authDatabase,
-  authorizer: stores.authorizer,
-  openfgaSeed: authzSeed(config),
   valkey: stores.valkeys,
 };
 
@@ -102,24 +99,30 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
+    await Promise.all([jobs?.stopWork(), housekeeping.stop(), stores.finishRenewals()]);
   },
-  stores.finishComparison,
+  // A request that finishes meanwhile can still ask for a job, so the queue is left last.
+  async () => {
+    await plugins.pluginEventsRaised();
+    await jobs?.stop();
+  },
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
-    const [jobsExhausted, pages, graphOldestS] = await Promise.all([
+    const [jobsExhausted, pages, graphOldestS, grantsOverdue] = await Promise.all([
       // Not asked during an outage: a silent queue would make every number late.
       away === false ? jobs?.exhausted() : undefined,
       // Postgres knows these, and they are what shows that an outage leaves work undone.
       pageJob.waiting(),
       graph.graphOldestS(),
+      housekeeping.grantsOverdue(),
     ]);
     return {
       ...(away === undefined ? {} : { queueAway: Number(away) }),
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
+      ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
     };
   },
 );

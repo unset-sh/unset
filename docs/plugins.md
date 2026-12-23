@@ -64,6 +64,8 @@ saved their profile, and nothing else is said: call `profile.read` for the new o
   was cut off or could not start, up to five starts in all, and then gives it up. The same event, with the same `at`,
   can also run again after a run that finished, when Core stopped before it had noted that. Make what your backend does safe
   to repeat: keep the last `at` you handled in storage, for example. Core does not repeat a run because your code threw.
+- **A notice without a `dedupeKey` is kept once for an event.** When the event runs again, its first notice, its second and
+  so on are answered as sent and not shown again, whatever their text.
 - **It is for the installation it was raised for.** When the member removed or switched off the plugin, or saved its
   permissions again, before the run started, the event runs nothing. The next event does.
 
@@ -285,7 +287,6 @@ agree, and when a new plugin's files are missing from the image.
 | `packages/plugin-contract`                                                                                        | Manifest rules, operations, limits and consent lines                                 |
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
-| `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
 | `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
 | `apps/api/src/modules/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |

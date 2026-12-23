@@ -1,7 +1,6 @@
 // Accounts and sign-in: Better Auth over its own database role, the member's AT Protocol grant, passkeys and
 // confirmations, account deletion and export, agents, and what a sign-in sets going for the member.
 import { isDevOrTest } from "@unset-sh/server-kit";
-import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
@@ -48,7 +47,7 @@ export function wireAuth(
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
   { runPageMutation, settlePage, publishAudiences }: PageWiring,
-  { plugins, storedValues, spaceValues }: PluginWiring,
+  { storedValues, spaceValues }: PluginWiring,
 ) {
   const {
     config,
@@ -63,7 +62,7 @@ export function wireAuth(
     identity,
     memberUser,
   } = stores;
-  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { client, sessionStore, signInLock, groupGrantEnds, publicGuard } = stores;
   const grant = createGrant({
     client,
     dropTokenSet: (did) => signInLock.tokenSets.del(did),
@@ -86,10 +85,7 @@ export function wireAuth(
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: createGroupGrantRevocation({
-          grants: groupGrants,
-          clientFor,
-        }),
+        endGroupGrants: (did, erasure) => groupGrantEnds.retire(did, erasure),
         facts,
         forgetCaches: identity.forget,
       },
@@ -103,7 +99,6 @@ export function wireAuth(
     secrets: config.BETTER_AUTH_SECRETS,
     webOrigin: config.WEB_ORIGIN,
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     deleting: (did) => erasedMembers.deleting(did),
@@ -141,7 +136,6 @@ export function wireAuth(
     memberLists,
     accountChecks: stores.accountChecks,
     page: { runPageMutation, settlePage, publishAudiences },
-    syncPlugins: plugins === undefined ? undefined : (did) => plugins.sync(did),
     recordSignIn: (viewer, userAgent) => notifications.recordSignIn(viewer, userAgent),
   });
   return {

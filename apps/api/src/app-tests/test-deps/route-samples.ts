@@ -115,6 +115,7 @@ const QUERIES: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   "GET /search/media": { path: `/image?url=https://example.com/a&h=${"a".repeat(64)}` },
   "GET /discoverable-profiles": { for: "ai-search" },
   "GET /me/agent-requests": { oauth_query: "client_id=x" },
+  "DELETE /me/account/deletion-request": { id: "2026-12-01T00:00:00.000Z 00000000-0000-4000-8000-000000000001" },
 };
 
 /** The path with its query, and the request options, of a valid request to `route` ("METHOD /path"). */

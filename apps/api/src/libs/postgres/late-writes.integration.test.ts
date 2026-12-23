@@ -349,7 +349,7 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.group_grant.group_did": "names a community, not a member",
     "app.notification.about": "written with the notification, which asks for both members",
     "app.oauth_session.did": "stored by a sign-in, whose lock keeps the erasure away",
-    "appview.page_change.did": "must be there for a level on its way to OpenFGA; the page job deletes it",
+    "appview.page_change.did": "a page to look at again; the page job deletes one written late when it is due",
   };
   expect(found.split("\n")).toEqual(
     [...new Set([...WRITES.map(({ into }) => into), ...Object.keys(otherwise)])].sort(),

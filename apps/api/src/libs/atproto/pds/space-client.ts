@@ -8,7 +8,7 @@ import { asSent, type Json, LISTED, RECORD } from "../as-sent.ts";
 import { type Allowance, charge, listingAllowance, type PageQuery, pagesOf } from "../listing.ts";
 import { PLUGIN_SPACE, PRIVATE_SPACE } from "../oauth/scopes.ts";
 import type { PdsContext } from "./pds-call.ts";
-import { isRefusal, notFound } from "./pds-errors.ts";
+import { isRefusal, notFound, opFailure } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 
 export type { Json };
@@ -67,6 +67,22 @@ export async function deleteRecord(client: Client, space: string, at: RecordKey)
   } catch (error) {
     if (!isNotFound(error)) throw error;
   }
+}
+
+/**
+ * Deletes everything the account wrote in `space`, at once. It asks for no more than `delete` on the collections there,
+ * and reads nothing. It is the account's own PDS that does it, whoever the space belongs to: @atproto/pds 0.6.0
+ * dist/api/com/atproto/space/clearRecords.js tells the owner's server afterwards, and answers only then. A server that
+ * keeps silent holds that answer for ten seconds, longer than we wait, so it is asked again: with nothing left to delete
+ * it tells nobody.
+ */
+export async function clearRecords(client: Client, space: string): Promise<void> {
+  const body = { space, repo: client.assertDid } as lexicons.com.atproto.space.clearRecords.$InputBody;
+  const clear = () => client.xrpc(spaces.clearRecords, { ...UNCHECKED, body });
+  await clear().catch((error: unknown) => {
+    if (opFailure(error).kind !== "unanswered") throw error;
+    return clear();
+  });
 }
 
 /** One batch, landed whole or not at all; answers what the PDS says of each write. It takes no swap (space-fence.ts). */
@@ -221,12 +237,6 @@ export async function createSpace(
   const body = made as unknown as lexicons.com.atproto.space.createSpace.$InputBody;
   const answer = await client.xrpc(spaces.createSpace, { ...UNCHECKED, body });
   return answer.body.space;
-}
-
-/** Replaces the policy of a space of the account's own. */
-export async function updateSpace(client: Client, space: string, policy: { readonly $type: string }): Promise<void> {
-  const body = { space, policy } as unknown as lexicons.com.atproto.space.updateSpace.$InputBody;
-  await client.xrpc(spaces.updateSpace, { ...UNCHECKED, body });
 }
 
 const isSpaceOf = (did: Did, type: ListedSpaceType, space: unknown): space is SpaceAddress => {

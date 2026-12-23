@@ -65,6 +65,8 @@ test("a visitor sees the community at its handle, its Public tab and nothing of 
     activity: null,
     activityProblem: false,
     members: null,
+    membersNext: null,
+    membersEarlier: false,
     editing: null,
     editProblem: null,
     problem: null,
@@ -164,6 +166,23 @@ test("a member in it sees where they stand and who else is in it", async () => {
   expect(accounts.communityStanding).toHaveBeenCalledWith("t", GROUP.did, "read", expect.anything());
 });
 
+test("a community of more than a hundred is listed a page at a time, and says where the next one starts", async () => {
+  const standing = { status: "member", tabs: ["public", "members", "admins"], admits: true, moreRequests: true };
+  accounts.communityStanding.mockResolvedValue({ ok: true, standing });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [], cursor: "next" });
+  expect(await visit("riders.c.unset.test", MEMBER)).toMatchObject({
+    standing: { moreRequests: true },
+    membersNext: "next",
+    membersEarlier: false,
+  });
+  accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
+  expect(await visit("riders.c.unset.test", MEMBER, "?members=next")).toMatchObject({
+    membersNext: null,
+    membersEarlier: true,
+  });
+  expect(accounts.communityMembers).toHaveBeenLastCalledWith("t", GROUP.did, "next", expect.anything());
+});
+
 test("a member's Activity tab reads the community's activity at the cursor given; others never ask for it", async () => {
   accounts.communityStanding.mockResolvedValue({
     ok: true,
@@ -171,10 +190,10 @@ test("a member's Activity tab reads the community's activity at the cursor given
   });
   accounts.communityMembers.mockResolvedValue({ ok: true, members: [] });
   const entries = [{ kind: "joined", did: MEMBER.did, at: "2026-12-01T00:00:00.000Z" }];
-  accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next" });
+  accounts.communityActivity.mockResolvedValue({ ok: true, entries, cursor: "next", limited: true });
   expect(await visit("riders.c.unset.test", MEMBER, "?tab=activity&cursor=c1")).toMatchObject({
     tab: "activity",
-    activity: { entries, cursor: "next" },
+    activity: { entries, cursor: "next", limited: true },
     cards: null,
   });
   expect(accounts.communityActivity).toHaveBeenCalledWith("t", GROUP.did, "c1", expect.anything());

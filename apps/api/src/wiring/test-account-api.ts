@@ -21,7 +21,14 @@ import { createLogger } from "../shared/log/index.ts";
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
 const sealer = createSealer(keyring);
-const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+/** What every copy logged, a line each. */
+export const logged: string[] = [];
+const log = createLogger({
+  service: "backend",
+  commit: "0".repeat(40),
+  env: "test",
+  write: (line) => void logged.push(line),
+});
 
 /** Who each system outside unset still knows. */
 export const outside = {
@@ -29,7 +36,7 @@ export const outside = {
   communities: new Set<Did>(),
   plugins: new Set<Did>(),
   pds: new Set<Did>(),
-  engine: new Set<Did>(),
+  permissions: new Set<Did>(),
 };
 
 export async function startAccountApi(postgres: TestPostgres, database: string, stopAfter?: ErasureStep) {
@@ -84,9 +91,7 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     },
   };
   const facts = {
-    recordProfileOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
-    recordAccountOwner: (did: Did) => Promise.resolve(void outside.engine.add(did)),
-    forgetMember: step("facts", (did: Did) => void outside.engine.delete(did)),
+    forgetMember: step("facts", (did: Did) => void outside.permissions.delete(did)),
   };
   const erased = createErasedMembers(backend, { pool: locks, log }, signInLock.exclusive);
   const rows = createMemberRows(backend);
@@ -116,7 +121,6 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
     secret: new Secret("s".repeat(48)),
     webOrigin: "https://web.test",
     grant,
-    facts,
     erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erased.returned(did, signedUp),
     deleting: (did) => erased.deleting(did),

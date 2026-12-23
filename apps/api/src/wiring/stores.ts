@@ -1,4 +1,4 @@
-// What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, OpenFGA, the two Valkeys,
+// What every area shares: the Postgres pools, the auth database, the AT Protocol runtime, who decides permissions, the two Valkeys,
 // unset's service identity and the public read of members' pages.
 import { exitOnConfigError } from "@unset-sh/server-kit";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
@@ -12,6 +12,8 @@ import { createValkeys } from "../libs/valkey/create.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createGroupGrantEnds } from "../libs/postgres/group-grant-ends.ts";
+import { endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
 import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
 import { createMembers } from "../libs/postgres/members.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
@@ -27,16 +29,13 @@ export async function wireStores({ config, log }: Base) {
   const { ready: _databaseReady, ...pools } = database;
   const { pool } = pools;
   const authDatabase = createAuthConnection(config);
-  const runtime = await createAtprotoRuntime(config, pools, log).catch(exitOnConfigError);
+  const memberUser = createMemberUser(authDatabase);
+  const runtime = await createAtprotoRuntime(config, pools, memberUser, log).catch(exitOnConfigError);
   const serviceIdentity = await loadServiceIdentity(config.WEB_ORIGIN, config.SERVICE_SIGNING_KEY).catch(
     exitOnConfigError,
   );
-  // Every decision on who may do what goes through `authorizer`; sign-in and each page change record what it reads.
-  const { authz, authorizer, publicPages, facts, queued, pluginProjection, finishComparison } = wireAuthz(
-    config,
-    log,
-    pool,
-  );
+  // Every decision on who may do what goes through `authorizer`; each page change records the level it reads.
+  const { authorizer, publicPages, facts } = wireAuthz(log, pool);
   const valkeys = createValkeys(config);
   const { cache: valkey, queue: queueValkey, queueOptions } = valkeys;
   // config.ts holds all three or none, and none only in dev and test.
@@ -62,13 +61,10 @@ export async function wireStores({ config, log }: Base) {
     serviceIdentity,
     publicGuard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: config.UNSET_COMMIT }),
     groupGrants: createGroupGrantStores<SavedSession>({ pool, sealer: runtime.sealer, log }),
-    authz,
+    groupGrantEnds: createGroupGrantEnds({ pool, sealer: runtime.sealer, log, keep: endedGrantOf }),
     authorizer,
     publicPages,
     facts,
-    queued,
-    pluginProjection,
-    finishComparison,
     valkeys,
     valkey,
     queueValkey,
@@ -78,7 +74,7 @@ export async function wireStores({ config, log }: Base) {
     accountChecks: createAccountChecks(pool),
     publicProfiles,
     members: createMembers(pool),
-    memberUser: createMemberUser(authDatabase),
+    memberUser,
     memberEmail: createMemberEmail(authDatabase),
     notificationStore: createNotificationStore(pool),
   };

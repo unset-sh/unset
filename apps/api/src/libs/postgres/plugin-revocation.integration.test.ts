@@ -1,6 +1,6 @@
 // A plugin's write against its removal and its member's erasure, across two API replicas on one Postgres: each has its
-// own pools, and only the database's locks and rows tell them of each other. The object store, OpenFGA's answers and the
-// member's bookmarks stand in, shared by both. Fails, never skips, without Postgres.
+// own pools, and only the database's locks and rows tell them of each other. The object store and the
+// member's bookmarks stand in, shared by both, and an authorizer that allows everything, so the record has to refuse. Fails, never skips, without Postgres.
 import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
@@ -50,8 +50,7 @@ afterAll(() => postgres.stop());
 const values = new Map<string, Readonly<Record<string, object>>>();
 const memory = memoryData(values);
 const stored = async () => (await memory.read(ALICE, "notes")).values;
-let projected: boolean;
-/** Awaited by OpenFGA's stand-in once it has read its answer, and by the store before it makes an object and before it writes. */
+/** Awaited by the authorizer before its answer arrives, and by the store before it makes an object and before it writes. */
 let answering: () => Promise<void>;
 let creating: () => Promise<void>;
 let writing: () => Promise<void>;
@@ -61,7 +60,6 @@ beforeEach(async () => {
   await postgres.empty(database);
   await signUpAs((sql) => postgres.sql(database, sql), asUser(ALICE));
   values.clear();
-  projected = true;
   answering = nothing;
   creating = nothing;
   writing = nothing;
@@ -91,18 +89,15 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     packages: { file: async () => "module" },
     store,
     switches: neverOff,
-    projection: { project: async (_did, _plugin, state) => void (projected = state !== null) },
     runner: {
       timeoutMs: 5_000,
       run: async (_plugin, _module, _input, call) => ({ ok: true, value: await plugin(call) }),
     },
     authorizer: {
       may: async () => {
-        const answer = projected ? "allow" : "deny";
         await answering();
-        return answer;
+        return "allow";
       },
-      ready: async () => true,
     },
     core: {
       readProfile: async () => null,

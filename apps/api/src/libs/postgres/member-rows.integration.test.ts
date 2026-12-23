@@ -55,6 +55,7 @@ async function seed(letter: string) {
       ('${member.did}', 'did:plc:${"g".repeat(24)}', 'remove_chosen', now()),
       ('did:plc:${"g".repeat(24)}', '${member.did}', 'block', now());
     INSERT INTO app.page_unpublished (did) VALUES ('${member.did}');
+    INSERT INTO appview.page_change (did, due_at) VALUES ('${member.did}', now() + interval '1 hour');
     INSERT INTO appview.account (did, handle, active, status) VALUES ('${member.did}', '${letter}.test', true, 'active');
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
       VALUES ('${member.did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}');
@@ -78,6 +79,7 @@ const countsOf = async (member: Awaited<ReturnType<typeof seed>>) =>
     (SELECT count(*) FROM app.page_narrowing WHERE did = '${member.did}'),
     (SELECT count(*) FROM app.access_ended WHERE '${member.did}' IN (actor, other)),
     (SELECT count(*) FROM app.page_unpublished WHERE did = '${member.did}'),
+    (SELECT count(*) FROM appview.page_change WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.account WHERE did = '${member.did}'),
     (SELECT count(*) FROM appview.record WHERE did = '${member.did}')`);
 
@@ -86,8 +88,8 @@ describe("member rows", () => {
     const [gone, kept] = [await seed("a"), await seed("b")];
     await eraseRows(backend, gone);
     await eraseRows(backend, gone);
-    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
-    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(gone)).toBe("0|0|0|0|0|0|0|0|0|0|0|0|0|0|0|0");
+    expect(await countsOf(kept)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
     expect(await admin(`SELECT did FROM app.erased_member`)).toBe(gone.did);
   });
 
@@ -98,7 +100,7 @@ describe("member rows", () => {
     // Nor for an erasure they asked for since: it is another one.
     await admin(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${back.did}', now())`);
     await expect(createMemberRows(backend).forget({ ...back, erasure })).rejects.toThrow("not on record");
-    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1");
+    expect(await countsOf(back)).toBe("1|1|2|1|1|1|1|1|1|1|2|2|1|1|1|1");
   });
 
   test("other members' notifications naming the member by DID or handle go; others' and their own stay", async () => {

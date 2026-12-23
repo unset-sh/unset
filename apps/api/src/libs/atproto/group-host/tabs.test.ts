@@ -4,7 +4,8 @@ import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import { PAGE_COLLECTION } from "../../../shared/documents/visibility.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import type { ServiceIdentity } from "../service-identity.ts";
-import { createCommunityTabs, GET_SPACE_BLOB, LIST_RECORDS, tabSpace } from "./tabs.ts";
+import { LIST_RECORDS } from "./space-index.ts";
+import { createCommunityTabs, GET_SPACE_BLOB, tabSpace } from "./tabs.ts";
 
 const HOST = "did:web:groups.unset.test";
 const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
@@ -103,6 +104,21 @@ describe("a community's tabs", () => {
       ok: false,
       failure: "host_unreachable",
     });
+  });
+
+  test.each([
+    ["a later page of its first list", (query: URLSearchParams) => query.has("cursor")],
+    ["a list after its first", (query: URLSearchParams) => query.get("collection") === CARD_COLLECTION],
+  ])("a space that goes at %s fails the tab, and is not an empty one", async (_when, gone) => {
+    const { read } = tabs((query) =>
+      gone(query)
+        ? Response.json({ error: "NotFound" }, { status: 400 })
+        : Response.json({
+            records: [inSpace("public", GROUP, PAGE_COLLECTION, "self", page)],
+            ...(gone(new URLSearchParams("cursor=next")) ? { cursor: "next" } : {}),
+          }),
+    );
+    expect(await read(GROUP, { tab: "public" })).toEqual({ ok: false, failure: "failed" });
   });
 
   test("Members asks a member signed in before unset read tab pictures to sign in again", async () => {

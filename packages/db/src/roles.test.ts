@@ -53,26 +53,19 @@ describe("role passwords", () => {
     expect(hmac(serverKey).toString("base64")).toBe("6rriTRBi23WpRR/wtup+mMhUZUn/dB5nLTJRsjl95G4=");
   });
 
-  test("init_scripts_match_the_rfc_verifier", () => {
-    // The Postgres init image does not run this module. Both init scripts repeat scramVerifier(); this checks they
-    // still emit the RFC 7677 vector above, which is the string PostgreSQL stores as-is.
+  test("the_init_script_matches_the_rfc_verifier", () => {
+    // The Postgres init image does not run this module. The init script repeats scramVerifier(); this checks it
+    // still emits the RFC 7677 vector above, which is the string PostgreSQL stores as-is.
     const root = join(import.meta.dirname, "../../..");
-    const scripts = [
-      "deploy/services/postgres/init/10-openfga.sh",
-      "deploy/environments/staging/postgres/init-app.sh",
-    ].map((path) => readFileSync(join(root, path), "utf8"));
-    const blocks = scripts.map((text) => {
-      expect(text).not.toContain("pg_read_file");
-      expect(text).not.toContain("PASSWORD :'pw'");
-      expect(text).toContain("PASSWORD '${verifier}'");
-      const begin = text.indexOf("# scram-verifier-begin\n");
-      const end = text.indexOf("# scram-verifier-end\n");
-      expect(begin).toBeGreaterThanOrEqual(0);
-      expect(end).toBeGreaterThan(begin);
-      return text.slice(begin, end);
-    });
-    expect(blocks[0]).toBe(blocks[1]);
-    const block = blocks[0] ?? "";
+    const text = readFileSync(join(root, "deploy/environments/staging/postgres/init-app.sh"), "utf8");
+    expect(text).not.toContain("pg_read_file");
+    expect(text).not.toContain("PASSWORD :'pw'");
+    expect(text).toContain("PASSWORD '${verifier}'");
+    const begin = text.indexOf("# scram-verifier-begin\n");
+    const end = text.indexOf("# scram-verifier-end\n");
+    expect(begin).toBeGreaterThanOrEqual(0);
+    expect(end).toBeGreaterThan(begin);
+    const block = text.slice(begin, end);
     const salt = "W22ZaJ0SNY7soEsUEjb6gQ==";
     const file = join(dir, "rfc-pencil");
     writeFileSync(file, "pencil\n\n");

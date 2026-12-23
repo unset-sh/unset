@@ -19,7 +19,7 @@ import type { Actions, PageServerLoad } from "./$types";
 type Standing = Extract<Awaited<ReturnType<Accounts["communityStanding"]>>, { ok: true }>["standing"];
 /** Where the viewer stands, and for one who admits people, who waits. */
 const standingOf = ({ requests, ...standing }: Standing) => ({
-  ...only(standing, "status", "tabs", "joinPolicy", "memberCount", "admits"),
+  ...only(standing, "status", "tabs", "joinPolicy", "memberCount", "admits", "moreRequests"),
   ...(requests === undefined
     ? {}
     : { requests: requests.map((each) => only(each, "did", "handle", "lastHandle", "message")) }),
@@ -47,13 +47,16 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
   const tab = tabOf(url, shown);
   const editing = url.searchParams.has("edit") && member !== undefined && isMember && tab !== "activity";
   const cursor = url.searchParams.get("cursor") ?? undefined;
+  const membersFrom = url.searchParams.get("members") ?? undefined;
   const [cards, members, owned, activity] = await Promise.all([
     tab === "public"
       ? accounts.communityTab(did, { tab: "public" }, locals.deadline)
       : tab !== "activity" && member !== undefined && isMember
         ? accounts.communityTab(did, { tab, token: member.token }, locals.deadline)
         : null,
-    member !== undefined && isMember ? accounts.communityMembers(member.token, did, locals.deadline) : null,
+    member !== undefined && isMember
+      ? accounts.communityMembers(member.token, did, membersFrom, locals.deadline)
+      : null,
     editing ? accounts.communityTabCards(member.token, did, tab, locals.deadline) : null,
     tab === "activity" && member !== undefined && isMember
       ? accounts.communityActivity(member.token, did, cursor, locals.deadline)
@@ -72,10 +75,14 @@ export const load: PageServerLoad = async ({ params, url, locals, setHeaders, co
       ? {
           entries: activity.entries.map((entry) => only(entry, "kind", "did", "handle", "lastHandle", "at", "message")),
           cursor: activity.cursor ?? null,
+          limited: activity.limited === true,
         }
       : null,
     activityProblem: activity !== null && !activity.ok,
     members: members?.ok ? members.members.map((each) => only(each, "did", "handle", "lastHandle", "roles")) : null,
+    /** Where the next hundred members start, and whether others come before these. */
+    membersNext: members?.ok ? (members.cursor ?? null) : null,
+    membersEarlier: membersFrom !== undefined,
     /** The tab's cards with their keys, while an admin edits it (?edit); null otherwise. */
     editing: owned?.ok ? owned.cards : null,
     editProblem: owned != null && !owned.ok ? messageOf(refusalCode(owned, cookies)) : null,

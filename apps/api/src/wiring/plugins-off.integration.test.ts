@@ -181,7 +181,6 @@ function api(settings: Readonly<Record<string, unknown>>) {
     facts: { forgetMember: async () => undefined },
     memberUser: createMemberUser(authDatabase),
     pdsCall: async () => ({ kind: "failed" }),
-    pluginProjection: { project: async () => undefined },
   } as never;
   const wired = wirePlugins(
     stores,

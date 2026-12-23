@@ -38,7 +38,6 @@ export async function startTestMembers(
     secret: new Secret(SECRET),
     webOrigin,
     grant: {} as Grant,
-    facts: { recordProfileOwner: () => Promise.resolve(), recordAccountOwner: () => Promise.resolve() },
     erase: () => Promise.resolve(),
     returned: () => Promise.resolve(),
     deleting: () => Promise.resolve(false),

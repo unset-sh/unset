@@ -23,7 +23,7 @@ import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Jobs } from "../libs/valkey/jobs.ts";
-import { recordInBoth, repairLevel } from "./authz.ts";
+import { levelFacts } from "./authz.ts";
 import { wireGraphJob } from "./graph-job.ts";
 import { wirePageJob } from "./page-job.ts";
 import { memberGrants, silent } from "./test-member-grants.ts";
@@ -86,6 +86,7 @@ const json = (body: unknown) => Response.json(body);
 const atOnce: Jobs = {
   start: ({ run }) => ({ enqueue: (id) => run(id, new AbortController().signal) }),
   exhausted: () => Promise.resolve(0),
+  stopWork: () => Promise.resolve(),
   stop: () => Promise.resolve(),
 };
 
@@ -176,12 +177,6 @@ async function narrowing({ pool }: SignedIn) {
 async function runPageJob({ identity, ...stores }: SignedIn) {
   const { pool } = stores;
   const levels = createProfileLevels(pool);
-  const taken = {
-    recordProfileOwner: () => Promise.resolve(),
-    recordAccountOwner: () => Promise.resolve(),
-    recordProfileVisibility: () => Promise.resolve(),
-    forgetMember: () => Promise.resolve(),
-  };
   const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
   const job = wirePageJob(
     {
@@ -197,11 +192,9 @@ async function runPageJob({ identity, ...stores }: SignedIn) {
         },
       ),
       identity,
-      queued: {
-        facts: recordInBoth(levels, taken),
-        repair: repairLevel(levels, taken, { may: () => Promise.resolve("allow"), ready: () => Promise.resolve(true) }),
-      },
+      facts: levelFacts(levels),
       accountChecks: createAccountChecks(pool),
+      memberUser: () => Promise.resolve(null),
     },
     { libraryImages: { read: none, readAvatar: none }, privateImages: { read: none } },
     atOnce,
@@ -312,6 +305,7 @@ async function runGraphJob({ pool, identity, pdsCall }: SignedIn) {
         },
       }),
       hold: (_who, work) => work(() => Promise.resolve(true)),
+      memberUser: () => Promise.resolve(null),
       pdsOf: (who) => identity.pdsOf(who),
     },
     atOnce,

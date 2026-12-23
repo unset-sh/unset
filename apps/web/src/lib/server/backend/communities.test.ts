@@ -18,11 +18,12 @@ const entry = { kind: "joined", did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", at: "20
 
 describe("a community's activity", () => {
   test("asks at the cursor given, as the member, and hands back the next one", async () => {
-    const { sent, communities } = recording(() => Response.json({ data: [entry], cursor: "next" }));
+    const { sent, communities } = recording(() => Response.json({ data: [entry], cursor: "next", limited: true }));
     expect(await communities.communityActivity(TOKEN, "riders.c.unset.test", "c1", deadline())).toEqual({
       ok: true,
       entries: [entry],
       cursor: "next",
+      limited: true,
     });
     const url = new URL(sent[0]?.url ?? "");
     expect(url.pathname).toBe("/communities/riders.c.unset.test/activity");

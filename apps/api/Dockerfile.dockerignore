@@ -30,7 +30,6 @@
 !apps/api/tsconfig.json
 !apps/api/src/
 !packages/authz/src/
-!packages/authz/model/
 !packages/card-grid/src/
 !packages/db/src/
 !packages/db/migrations/
@@ -58,6 +57,7 @@ apps/api/src/**/test-*.ts
 apps/api/src/**/test-deps/**
 # Run by hand: it starts a test database (docs/testing.md).
 apps/api/src/wiring/access-removal.check.ts
+apps/api/src/wiring/community-rights.check.ts
 apps/api/src/wiring/pds-away.check.ts
 apps/api/src/libs/atproto/space-fence.check.ts
 apps/api/src/libs/atproto/space-grant.check.ts

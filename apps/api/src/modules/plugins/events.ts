@@ -39,9 +39,9 @@ export function parseOccurrence(id: string): Occurrence | null {
 
 /**
  * Asks for a run for each of the member's enabled installations that holds `event`, which happened at `at`, unless the
- * plugin is offered no more or switched off. Throws when
- * the store cannot answer or the queue did not take one. Whether each run may go ahead is decided when it starts
- * (Plugins.runEvent).
+ * plugin is offered no more or is off. Throws when the store cannot answer, or when a run could not be asked for, but
+ * then only once the others are queued or refused, so nothing goes on after it. Whether each run may go ahead is decided
+ * when it starts (Plugins.runEvent).
  */
 export async function raiseFor(
   ports: {
@@ -57,10 +57,12 @@ export async function raiseFor(
   const holding = [...(await ports.installations.held(did))].filter(
     ([, state]) => state.enabled && state.operations.includes(event),
   );
-  await Promise.all(
+  const asked = await Promise.allSettled(
     holding.map(async ([plugin, { version }]) => {
       const release = await ports.release(plugin);
       if (release !== null) await ports.enqueue(occurrenceId({ did, plugin, event, at, version, release }));
     }),
   );
+  const refused = asked.find((each) => each.status === "rejected");
+  if (refused !== undefined) throw refused.reason;
 }

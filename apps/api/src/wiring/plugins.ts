@@ -54,7 +54,6 @@ export function wirePlugins(
     queueValkey,
     authorizer,
     publicPages,
-    pluginProjection,
     publicProfiles,
     identity,
   } = stores;
@@ -118,7 +117,6 @@ export function wirePlugins(
           log,
           store: pluginInstallations,
           switches: createPluginSwitch(pool),
-          projection: pluginProjection,
           runner: createPluginRunner({
             url: config.PLUGIN_RUNNER_URL,
             timeoutMs: PLUGIN_RUN_TIMEOUT_MS,
@@ -136,7 +134,6 @@ export function wirePlugins(
           serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
-          onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
           handleOf: async (author) => {
             const did = parseDid(author);
             if (did === null) return null;
@@ -190,11 +187,11 @@ export function wirePlugins(
             },
           },
         });
-  const raise =
+  const events =
     plugins === undefined || jobs === undefined
       ? undefined
       : wirePluginEvents({ log, installations: pluginInstallations, plugins }, jobs);
-  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => raise?.(did, event, at);
+  const raisePluginEvent = (did: Did, event: EventName, at: Date): void => events?.raise(did, event, at);
   return {
     plugins,
     /** Settles members' consents with the plugins Core offers; undefined where none are named. */
@@ -209,6 +206,8 @@ export function wirePlugins(
     /** What plugins stored in members' own data servers; undefined while sign-in does not ask for those spaces. */
     spaceValues,
     raisePluginEvent,
+    /** Resolves once the events raised so far are in the queue or given up. */
+    pluginEventsRaised: async () => events?.raised(),
     routes: {
       spaceValues,
       valuesStay: config.PLUGIN_VALUES === "space",
@@ -244,7 +243,7 @@ export function wirePlugins(
         async (did) => {
           if (communityMembership === undefined) return [];
           const listed = await communityMembership.communitiesOf(did);
-          return listed.ok ? listed.value : null;
+          return listed.ok ? listed.value.communities : null;
         },
       ),
     },

@@ -61,19 +61,19 @@ a missing service, retry or accept a snapshot to turn red into green (T28).
 
 ## Architecture every change preserves
 
-- "Until N13" marks a rule that binds today and ends with that [refactor row](docs/current-status.md#rules-that-are-changing).
+- "Until N17" marks a rule that binds today and ends with that [refactor row](docs/current-status.md#rules-that-are-changing).
 - Shared code lives once in `packages/` ([how](docs/adding-a-feature.md#code-two-workspaces-need)). Until N17, API domains
   own product rules, modules validate and call ports, adapters alone import outside libraries, a composition root wires.
 - Web routes decode and present; only the web backend adapter calls the API. Server-only code never reaches browsers.
-- Authentication establishes identity; `may()` authorizes, from Postgres; OpenFGA keeps a copy to go back to (until N13); fail closed on auth errors.
+- Authentication establishes identity; `may()` authorizes, from Postgres; fail closed on auth errors.
   A hidden button is not permission.
-- Name each fact's source of truth, writers and privacy class. PDS records are authoritative; AppView and OpenFGA
-  (until N13) hold projections. A database transaction does not make cross-system writes atomic.
+- Name each fact's source of truth, writers and privacy class. PDS records are authoritative; The AppView
+  is a projection. A database transaction does not make cross-system writes atomic.
 - AT Protocol uses Lexicon and XRPC. Reuse an approved lexicon before defining one ([which](packages/lexicons/AGENTS.md)).
   Chat runs on Matrix behind the chat door on its own origin, with separate sessions and device-held keys;
   attachments live in RustFS ([open decision](deploy/services/rustfs/AGENTS.md)).
 - New background work is a [BullMQ job in the API](apps/api/docs/libs.md#background-jobs-libsvalkeyjobsts), with bounded retries, idempotency and
-  timeouts. Plugin events (N15), Tap (N34) and hourly housekeeping (N29) keep their own loops; expiry holds while they are paused.
+  timeouts. Plugin events (N15) and Tap (N34) keep their own loops; expiry holds while they are paused.
 
 ## Runtime, privacy and operations
 
