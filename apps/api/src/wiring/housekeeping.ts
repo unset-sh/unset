@@ -107,6 +107,8 @@ export function wireHousekeeping(
         sweep: settleConsents,
         log,
         events: { done: "plugin.consents_settled", failed: "plugin.consents_not_settled" },
+        // It asks members' data servers too.
+        timeoutMs: 60_000,
         job: { jobs, name: "plugin-consents", cron: HOURLY },
       }),
     );
