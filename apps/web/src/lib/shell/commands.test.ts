@@ -67,11 +67,11 @@ describe("palette prefixes", () => {
       .map((command) => command.label);
 
   test("a_prefix_alone_lists_its_whole_group", () => {
-    expect(matches(">")).toEqual(["System theme", "Light theme", "Dark theme", "Sign out"]);
+    expect(matches(">")).toEqual(["System theme", "Light theme", "Dark theme", "Sign out of every tab"]);
   });
 
   test("words_after_a_prefix_narrow_within_that_group", () => {
-    expect(matches("> sign")).toEqual(["Sign out"]);
+    expect(matches("> sign")).toEqual(["Sign out of every tab"]);
   });
 
   test("slash_is_not_a_page_prefix", () => {

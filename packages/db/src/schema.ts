@@ -270,6 +270,26 @@ export const pageNarrowing = app.table(
 );
 
 /**
+ * Who may work on one thing now, for work that calls other servers (apps/api work-lease.ts). `namespace` says what kind
+ * of work and `key` on what, usually a member's DID. A holder has it until `expires_at`, by this database's clock.
+ * `generation` comes from one sequence for the whole table, so it never repeats, also after a row was deleted.
+ */
+export const workLease = app.table(
+  "work_lease",
+  {
+    namespace: integer().notNull(),
+    key: text().notNull(),
+    holder: uuid().notNull(),
+    generation: bigint({ mode: "bigint" }).notNull().generatedAlwaysAsIdentity(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  },
+  (table) => [
+    primaryKey({ name: "work_lease_key", columns: [table.namespace, table.key] }),
+    index("work_lease_expires").on(table.expiresAt),
+  ],
+);
+
+/**
  * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
  */
@@ -415,6 +435,42 @@ export const pluginInstallation = app.table(
     primaryKey({ columns: [table.did, table.plugin] }),
     check("plugin_installation_plugin", sql`${table.plugin} ~ '^[a-z][a-z0-9-]{1,39}$'`),
     check("plugin_installation_operations", sql`jsonb_typeof(${table.operations}) = 'array'`),
+  ],
+);
+
+/**
+ * Every time a plugin was approved, which is switching it on, or switched off for everyone (ADR 0014): the row with the
+ * highest `change` is how it stands, and the rows together are the audit. `package` is the id of the one package that may
+ * run, in every image; null while off. No row: nobody approved it here. An operator adds rows
+ * (src/plugin-switch-cli.ts); no runtime role may, and none is changed or deleted. The key makes `change` count one by
+ * one, so of two operators at once one is refused, never lost.
+ */
+export const pluginSwitch = app.table(
+  "plugin_switch",
+  {
+    author: text().notNull(),
+    plugin: text().notNull(),
+    change: integer().notNull(),
+    off: boolean().notNull(),
+    package: text(),
+    reason: text().notNull(),
+    operator: text().notNull(),
+    dbUser: text("db_user")
+      .notNull()
+      .default(sql`session_user`),
+    at: timestamp({ withTimezone: true, mode: "date" }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.author, table.plugin, table.change] }),
+    check("plugin_switch_author", sql`${table.author} ~ '^did:' AND length(${table.author}) <= 2048`),
+    check("plugin_switch_plugin", sql`${table.plugin} ~ '^[a-z][a-z0-9-]{1,39}$'`),
+    check("plugin_switch_change", sql`${table.change} > 0`),
+    check(
+      "plugin_switch_package",
+      sql`${table.off} = (${table.package} IS NULL) AND ${table.package} ~ '^[0-9a-f]{64}$'`,
+    ),
+    check("plugin_switch_reason", sql`length(${table.reason}) BETWEEN 1 AND 500`),
+    check("plugin_switch_operator", sql`length(${table.operator}) BETWEEN 1 AND 100`),
   ],
 );
 
@@ -726,6 +782,39 @@ export const appviewAccount = appview.table(
       .where(sql`${table.checkDueAt} IS NOT NULL`),
   ],
 );
+
+/** Whose turn it is to write what a channel sends: the newest. A write of an earlier turn is refused (apps/api appview-ingest.ts). */
+export const appviewReaderTurn = appview.table("reader_turn", {
+  channel: text().primaryKey(),
+  turn: bigint({ mode: "bigint" }).notNull(),
+});
+
+/**
+ * How far the pass that has every account compared with its PDS has come (apps/api index-comparison.ts), so that one cut
+ * off is gone on with. No row once it went through.
+ */
+export const appviewComparison = appview.table("comparison", {
+  pass: text().primaryKey(),
+  did: did().notNull(),
+});
+
+/**
+ * Members who deleted their account, for what Tap keeps of their repo (apps/api left-repos.ts). `backend` writes the row
+ * with the deletion. While they are gone it is due when `removed_at` is null or Tap has sent something of the repo
+ * since. Once they are back Tap is told to follow the repo, at `added_at`, and the row goes when it does. `left_at`
+ * tells one deletion from the next. A member of whom the index misses a record has a row too, as if they were back.
+ */
+export const appviewLeftRepo = appview.table("left_repo", {
+  did: did().primaryKey(),
+  seenAt: timestamp("seen_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  removedAt: timestamp("removed_at", { withTimezone: true, mode: "date" }),
+  leftAt: timestamp("left_at", { withTimezone: true, mode: "date" })
+    .notNull()
+    .default(sql`now()`),
+  addedAt: timestamp("added_at", { withTimezone: true, mode: "date" }),
+});
 
 export const appviewPageChange = appview.table("page_change", {
   did: did().primaryKey(),

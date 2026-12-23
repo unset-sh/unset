@@ -95,6 +95,11 @@ The CID cannot do this: it is a hash of the record, so a card moved between the 
 entry that names no audience counts as shown to the member alone. A move, a surface or a delete carries no new words and
 needs none.
 
+The CID does not show a move either: a card's place is on the page. An entry that changes a stored card's layout
+therefore says in `from` where its editor may find the card: where it opened it, and where a save of its own with no
+answer yet may have put it. A card found anywhere else is a conflict, and nothing of that entry is written. An entry
+without `from`, from an editor opened before this, places the card wherever it is.
+
 Each store's commit is built on the page that comparison read, so a level another app gives a card in between is a
 conflict. When the save itself moves a card into the space first, it reads both pages again and compares every entry
 again. The page's own level is in the repo's page record, which a commit to the space cannot name: another app may change
@@ -159,7 +164,7 @@ sequenceDiagram
     participant R as Public repo
     participant W as Page job
     M->>A: Show this card to me only
-    A->>P: Take the page's lock, record the change (moving)
+    A->>P: Take the page's lease, record the change (moving)
     Note over A,P: From here nobody else is shown the card
     A->>S: Withdraw the audiences' copies
     A->>S: Write the private card and its page entry
@@ -172,7 +177,7 @@ sequenceDiagram
     else a write failed or its answer was lost
         A->>P: Queue the page
         A-->>M: 200, unfinished: moving
-        W->>P: Take the lock, read the change
+        W->>P: Take the lease, read the change
         W->>S: Repeat what is missing
         W->>R: Delete the public card if it still matches
         W->>P: Mark the change settling
@@ -180,6 +185,9 @@ sequenceDiagram
     W->>R: Look for the card once more
     W->>P: Mark it finished, with the repo's revision
 ```
+
+For the whole page the record comes before the lease when another change has it (`level-turns.ts`), so closing a page
+never waits for an opening under way, and that opening stops.
 
 The record hides the card before the first write that can fail, so a failure delays the clean-up and never the privacy.
 It moves through these states:
@@ -215,7 +223,12 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - The copy left behind is deleted only while moving it again would make exactly the private copy
   (`card-visibility.ts` `sameCard`). Otherwise both stay, nobody else sees either, and the editor shows the member both.
 - `PATCH /me/page` and the card's own route answer 200 with `unfinished: "moving"` when the change is recorded but a
-  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`).
+  later step failed: it is in effect, and the page job finishes it (`finish-narrowings.ts`). A request works on a page for
+  at most five minutes. The cards it has not moved by then are left to the job in the same way, counted in `unmoved`.
+- The cards of a page closed to fewer people leave the repo in one commit, so other apps stop finding them at the same
+  moment. The space holds every private copy before that commit, so whatever stops it, each card is in one of the two
+  (`card-visibility.ts` `closeTogether`). A card with the member's own pictures, one with two versions and one with a
+  change of its own go one by one, and so does every card of a page opened to more people.
 - Both answer 200 with `late: true` when a change to more people is in effect but the copies for followers, friends or
   close friends could not be published. They are [owed](#copies-the-audiences-are-owed) by then, so the page job
   publishes them and nobody has to save again.
@@ -252,6 +265,9 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   gone (`modules/profile/visible-cards.ts` `narrowedSince`). If so, the page is read once more; a second change, or no
   answer, is 503. A finished row stays for this too. When a row goes because the page or card is open to everyone again,
   the member's `REOPENED` row gets a new version, so a close and a reopening in between are seen as well.
+- The account's standing and its profile, page and look are one query to the index (`libs/postgres/appview-index.ts`
+  `open`). Unfinished changes are read before it, so a record that is open again never comes without its change. The
+  cards are asked after it: one kept for fewer people leaves the list before anything of it is read.
 - That last question also covers someone who was let in by something that has ended since: ending it gives the page a new
   version, which stays ([what a member ended](libs.md#what-a-member-ended)). The owner's PDS asks its member list only
   when it gives out a space credential, and `libs/atproto/space-reader.ts` keeps one for a single request.
@@ -266,19 +282,25 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
   judged by, so when another app closes the page or a card in between, the PDS refuses it and the member is asked to
   reload.
 
-One process at a time changes a member's page, under a Postgres lock (`page-lease.ts`). Each write asks first whether
-the lock is still held, and so does each request it sends that writes, one sent again included (`pds-call.ts`
-`underLease`). A public write also names the repo head it was built from, and every move changes that head, so
-the public repo refuses a write from a process that lost the lock. A space has no such check. So each batch to the
+One process at a time changes a member's page, under a lease in Postgres (`page-lease.ts`,
+[decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). A write outside a lease is refused. Each write
+asks first whether the lease is still held, and each request that writes asks again as it leaves, after any token renewal
+and when it is sent a second time (`write-check.ts`). A page that stays busy for five seconds answers 503 `busy` with
+`Retry-After`. A public write also names the repo head it was built from, and every move changes that head, so
+the public repo refuses a write from a process that lost the lease. A space has no such check. So each batch to the
 personal space or an audience's that changes the page there, its cards or their pictures also ends a fence record and
 makes the next (`libs/atproto/pds/space-fence.ts`,
 [decision 0024](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)).
 A delete, an edit or a layout that arrives after a later batch is refused whole, and the caller reads the page again.
 Before a card's other copy goes, the page of the copy that stays is written, which ends the fence every older batch was
 built on.
+A change to one card that is answered `busy` has begun nothing, so a card the member wanted to close stays as visible as
+it was. Only the whole page's level holds before its turn (`level-turns.ts`).
 
-Two kinds of writer end no fence: an API or worker image from before it, and a member whose sign-in is older than the
-permission to write it (each such batch logs `pds.space_unfenced`). What they send late can still land. After taking the
+A member whose sign-in is older than the permission to write the fence ends none (each such batch logs
+`pds.space_unfenced`). Their turn therefore also takes the page's lock, which a sleeping process keeps, before it reads
+anything, and a turn that can write the fence waits until nobody holds it (`libs/postgres/page-turns.ts`). Every other
+batch goes with the fence or not at all. An API image from before the fence takes neither. After taking the
 public copy away, the move therefore looks for the private card once more and puts it back if it is gone. The first
 publish to an audience starts with an empty page, so that taking copies away always meets something to end
 (`modules/page/audience-copies.ts`). The member's editor reads the page, its cards and their pictures by name, so the fence never
@@ -288,7 +310,10 @@ These rules cover what unset shows. The member's own PDS answers anyone directly
 another app may keep what it has already read.
 
 The behaviour is tested by interrupting each step in
-[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts). To count
+[`unfinished-narrowing.integration.test.ts`](../src/app-tests/unfinished-narrowing.integration.test.ts), and on a real PDS
+in [`card-move.check.ts`](../src/wiring/card-move.check.ts). One case stays open there: when a card is opened to
+everyone, a change another app makes to the private copy in the one trip between the last look and its deletion is lost,
+as a space takes no swap. To count
 cards stored twice, without printing content or changing anything, run `bun run duplicates:count <did>` or
 `bun run duplicates:count --all` in `apps/api`.
 
@@ -363,6 +388,12 @@ CID of that record (`key@rev@cid`): the index does not say how far it is in a re
 the picture only when it names that version. `publishPage` leaves a picture that is still being deleted out of the audiences' copies, by the
 same rule as a read (`withoutGone`). The avatar's file is given only if no deletion began, and the account still stands,
 by the time it was read (`modules/image` `memberAvatar`).
+
+### Cards a page left out
+
+A card the page lists that is missing, or that cannot be made out, is not shown. `GET /users/:actor/profile` tells only
+the page's owner how many (`leftOut`), and web says so on their own page. Anyone else gets the answer they would get
+without those cards.
 
 ## Pictures and uploads
 
@@ -608,16 +639,19 @@ erasure lock, so it never races a retry that rechecks and erases an abandoned si
 
 A sign-in deletes the DID's `app.erased_member` and `app.erasure_pending` rows (`atproto-plugin.ts` `atprotoCallback`)
 only after it has recorded the member's facts, so people search lists them again; a failure there fails the sign-in and
-leaves both rows. A member's own deletion holds the account's OAuth sign-in lock until the user is gone
+leaves both rows. A member's own deletion holds the account's sign-in turn until the user is gone
 (`libs/auth/accounts.ts`), clearing the records on their PDS included, so a sign-in beside it waits and then makes a new
 account, and a second deletion of the same account finds no session and clears nothing. A sign-in that waits longer than
 its lock allows fails and can be tried again. A deletion whose process died or lost the lock may have begun under a minute ago, so a
 sign-in on the old user within that minute leaves both rows, and the retry still erases the member about 15 minutes
 later. A sign-up after the old user is gone forgets the erasure at once.
-Storing a grant does not touch either row. A retry holds the account's OAuth sign-in lock, then the per-DID erasure lock;
-a sign-in holds the same sign-in lock from its callback to its session, so the two never interleave. Both locks stay held
-until the retry's work ends, and each erasure step starts only within the erasure's deadline. A lock that goes with its
-connection ends that deadline, so an erasure stops before its next step and leaves the user for the next try. It does so
+Storing a grant does not touch either row. A retry holds the account's sign-in turn, then the per-DID erasure lock;
+a sign-in holds the same turn from its callback to its session, so the two never interleave, also when the retry's
+process sleeps in between. An erasure is named by when it was asked for: a try clears rows and records its end only while the
+one it began with is on record, and it ends the grants that were stored when it began. Each erasure step starts only within the erasure's deadline, and asks first whether the
+turn is still held; without it the erasure stops there and leaves the user for the next try. The member's rows go
+only while that erasure is on record, which a sign-in ends, and only once no community grant is left: one stored after
+the grants were revoked stops the try, and the next one revokes it (`member-rows.ts`). The erasure stops without the turn
 after its last step too: a sign-in may ride on the user by then, and its grant would stay behind without a session. The retry rechecks
 under the lock: a user created after the erasure began, or an abandoned sign-up that has since signed in or agreed, means
 the member is back and both rows go; no user at all means the erasure finished and the DID stays in
@@ -664,14 +698,19 @@ queues, so a new one needs its line here first.
 | `app.chat_session_end`                                                      | Not exported (a session that no longer exists)                                                                                | Kept until the chat door has ended the session                         | 30 days at most                                                                                                   | Set by P05    |
 | `app.group_grant`                                                           | Communities                                                                                                                   | Revoked at each host, then deleted                                     | Until deletion                                                                                                    | Set by P05    |
 | `app.plugin_installation` and plugin data                                   | Plugins                                                                                                                       | Deleted (`forgetPlugins`)                                              | Until the plugin is removed                                                                                       | Set by P05    |
+| `app.plugin_switch`                                                         | Not exported (which packages may run; the plugin author's DID and the operator's name)                                        | Kept, also when the author's own account goes: the record of approvals | Kept: the newest row decides, the older ones say who approved what                                                | Set by P05    |
 | `app.profile_level`                                                         | Not exported (follows the page record)                                                                                        | Deleted with the rows; closed again at the next sign-in                | Until deletion                                                                                                    | Set by P05    |
 | `app.page_narrowing`                                                        | Not exported (work queue; the PDS holds the level and the card)                                                               | Deleted                                                                | Unfinished: until done. Finished: the repo revision, until opened again                                           |
+| `app.work_lease`                                                            | Not exported (a lock on running work, usually named by a DID)                                                                 | Not deleted: sooner than an hour would break the leases' order         | Deleted by an hourly job once unused for an hour                                                                  | Set by P05    |
 | `app.page_unpublished`                                                      | Not exported (work queue)                                                                                                     | Deleted                                                                | Until the publication is done, minutes as a rule                                                                  | Set by P05    |
 | `app.graph_due`, `appview.page_change`                                      | Not exported (work queues)                                                                                                    | Deleted; a `page_change` not due yet when it is due                    | Cleared with the work, an inbox `place` (names nobody) included; a page nobody can read stays until it can        | Set by P05    |
 | `app.access_ended`                                                          | What the member asked for, not what others ended with them, nor a list being checked                                          | Deleted, for both people                                               | Until the records on the data servers say the same                                                                | Set by P05    |
 | `app.erasure_pending`                                                       | Not exported                                                                                                                  | Written: the DID, until the retry confirms the erasure finished        | Deleted when the erasure is done or at the next sign-in                                                           | Set by P05    |
 | `app.erased_member`                                                         | Not exported                                                                                                                  | Written: the DID alone                                                 | Deleted at the next sign-in                                                                                       | Set by P05    |
 | `appview.record`, `appview.account`                                         | Not exported (the PDS holds the records)                                                                                      | Deleted; the indexer skips the DID                                     | Deleted with the account at its host                                                                              | Set by P05    |
+| `appview.left_repo`                                                         | Not exported (that Tap was told to forget the account)                                                                        | Written: the DID, with the deletion or when a record is missing        | Deleted once the member is back and Tap was seen to read their repo again, ten minutes at least                   | Set by P05    |
+| `appview.comparison`                                                        | Not exported (the DID at which the comparison of everyone was cut off)                                                        | Kept until the next comparison of everyone goes on from there          | Deleted once a comparison of everyone went through                                                                | Set by P05    |
+| `appview.reader_turn`                                                       | Not exported (one number for the whole service; names no member)                                                              | Not applicable                                                         | Kept: one row                                                                                                     | Set by P05    |
 | `door.browser`, `chat_setup`, `passkey`, `retired_passkey`, `prf_salt`      | Not exported                                                                                                                  | `eraseAtDoor`                                                          | Until deletion                                                                                                    | Set by P05    |
 | `door.push`, `retired_challenge`, `passkey_challenge`                       | Not exported                                                                                                                  | Cascaded with `door.browser`                                           | With the browser's chat session                                                                                   | Set by P05    |
 | `door.jti`                                                                  | Not exported (a used ticket; names no member)                                                                                 | Not applicable                                                         | A minute past the ticket's expiry, at the next ticket                                                             | Set by P05    |
@@ -684,8 +723,9 @@ queues, so a new one needs its line here first.
 | Valkey `notification-settings:`                                             | Not exported (a copy; the space holds the settings)                                                                           | Expires on its own                                                     | An hour                                                                                                           | Not backed up |
 | Valkey `picture-check:`                                                     | Not exported (a moderation verdict, clear or refused, by hash of the record and picture; names no member)                     | Not applicable                                                         | Five minutes                                                                                                      | Not backed up |
 | Valkey `report:`                                                            | Not exported (a keyed hash; names no one)                                                                                     | Expires on its own                                                     | 7 days                                                                                                            | Not backed up |
-| Jobs `oauth-state`                                                          | Not exported (names no member)                                                                                                | Not applicable                                                         | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                 | Not backed up |
+| Jobs `oauth-state`, `work-lease`                                            | Not exported (names no member)                                                                                                | Not applicable                                                         | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                 | Not backed up |
 | Jobs `page`, `graph`, `plugin-leftovers`                                    | Not exported (a DID with work to do)                                                                                          | Expires on its own                                                     | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                 | Not backed up |
+| Jobs `index-compare`                                                        | Not exported (a DID whose public records are to be compared with its PDS)                                                     | Expires on its own; one still waiting finds no records and asks nobody | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                 | Not backed up |
 | Jobs `plugin-event`                                                         | Not exported (the event, its time, the plugin, the installation's version and the DID)                                        | Expires on its own; one still waiting runs nothing                     | Waiting: until it ran, no limit. Ended: 15 minutes once done, a day once given up                                 | Not backed up |
 | Member's PDS (repo and spaces)                                              | Their own space records; the repo is the PDS's own copy                                                                       | Not deleted: the member's                                              | Theirs to keep                                                                                                    | Theirs        |
 | `evidence.package`                                                          | Not exported (sealed, by decision)                                                                                            | Outside deletion, by decision                                          | 21 days after police notification, or on dismissal; a warning after 7 days unreviewed                             | Set by P05    |

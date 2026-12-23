@@ -15,6 +15,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "http.misdirected": "That request reached the wrong address.",
   "http.rate_limited": "Too many tries. Wait a moment and try again.",
   "http.deadline": "That took too long. Try again.",
+  "http.outcome_unknown": "That took too long, so we can't tell yet whether it went through. Reload the page to see.",
   "csrf.denied": "The form expired or came from another site. Reload the page and try again.",
   "login.attempt_missing": "Open the sign-in page again, with cookies allowed, and try once more.",
   "internal.error": "Something went wrong on our side.",
@@ -61,6 +62,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
+  "page.busy": "Another change to this page is still being saved, so yours was not. Try again in a few seconds.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
   "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",
@@ -148,6 +150,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "devices.unavailable": "Your devices could not be read or signed out right now. Try again.",
   "plugins.not_found": "That plugin is not installed, or is no longer offered.",
   "plugins.not_requested": "That plugin did not ask for that permission.",
+  "plugins.switched_off":
+    "That plugin is switched off for everyone right now, so it can't be added or given more permissions.",
   "plugins.author_changed": "That plugin now comes from another author. Check what it may do, then add it again.",
   "plugins.removal_unfinished":
     "Removing this plugin has not finished, so your permissions were not saved and it stays off. Remove it again, or choose to add it again.",

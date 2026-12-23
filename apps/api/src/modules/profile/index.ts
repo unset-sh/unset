@@ -56,7 +56,7 @@ export type ProfileDeps = {
    * Whether the owner blocked the viewer (read from the owner's private space with the owner's grant), and the viewer's
    * own side of a follow or friendship, which a follower or friend page also asks for.
    */
-  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "closed">;
+  readonly graph: Pick<GraphPort, "safety" | "side" | "sync" | "access">;
   readonly trust: Pick<TrustPort, "newcomer">;
   /** VIEWER_PATIENCE_MS unless a test is in a hurry. */
   readonly viewerPatienceMs?: number;
@@ -223,7 +223,7 @@ export function plugin({
             "(app data, `GET /me/discoverability`); only a public page whose member opted in has either. " +
             "A page or card the member closes for the caller meanwhile is not in the answer; when that cannot be told, or " +
             "the page changed twice, it is pds_unreachable. " +
-            "`style` is the member's `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
+            "`style` is their page's look, else their earlier `sh.unset.actor.style/self` (index first, then their PDS), given whatever the " +
             "page's visibility; one that cannot be read is the default look and never fails the page.",
           tags: ["profile"],
         },
@@ -297,6 +297,7 @@ export function plugin({
             // A page kept from this reader is never offered to search, whatever its record says.
             ...(seen.restricted ? { search: { ...searchPresence("only-me", DISCOVERABILITY_OFF) } } : {}),
             ...(unpublished ? { unpublished: true as const } : {}),
+            ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
           };
           if (isOwner || seen.restricted) return answer;
           const narrowed = await visible.narrowedSince(owner, result);

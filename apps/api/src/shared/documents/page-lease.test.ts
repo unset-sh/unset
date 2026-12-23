@@ -68,7 +68,7 @@ describe("the page lease", () => {
       lock.dropSilently();
       expect(await repo.applyWrites(A, [], "head")).toEqual({ ok: false, failure: "pds_unreachable" });
       expect(await repo.uploadPicture(A, new Uint8Array())).toEqual({ ok: false, failure: "pds_unreachable" });
-      await expect(record("recorded late")).rejects.toThrow("page lock lost");
+      await expect(record("recorded late")).rejects.toThrow("page lease lost");
     });
     expect(writes).toEqual(["recorded"]);
   });
@@ -94,19 +94,47 @@ describe("the page lease", () => {
     await lease.run(A, async () => {
       await record("recorded");
       lock.drop();
-      await expect(record("recorded late")).rejects.toThrow("page lock lost");
+      await expect(record("recorded late")).rejects.toThrow("page lease lost");
     });
     expect(writes).toEqual(["recorded"]);
   });
 
-  test("outside a lease, and in a lease another call lost, writes go through", async () => {
+  test("outside a lease nothing is written, also after one that another call lost", async () => {
     const lock = lockThatDrops();
     const lease = createPageLease(lock.hold);
     const writes: string[] = [];
     const repo = lease.guard(recordingRepo(writes));
+    const record = lease.only(async (what: string) => writes.push(what));
+    const refused = { ok: false, failure: "pds_unreachable" } as const;
+    expect([lease.held(), await lease.stillHeld()]).toEqual([false, false]);
+    expect(await repo.applyWrites(A, [], "head")).toEqual(refused);
+    expect(await repo.uploadPicture(A, new Uint8Array())).toEqual(refused);
+    await expect(record("recorded")).rejects.toThrow("page lease lost");
     await lease.run(A, async () => lock.drop());
-    await repo.applyWrites(A, [], "head");
+    expect(await repo.applyWrites(A, [], "head")).toEqual(refused);
     await lease.run(A, async () => repo.applyWrites(A, [], "head"));
-    expect([lease.held(), writes]).toEqual([true, ["written", "written"]]);
+    expect(writes).toEqual(["written"]);
+  });
+
+  test("what a turn found of the member's spaces goes with it", async () => {
+    const lease = createPageLease(lockThatDrops().hold);
+    expect(lease.spaces()).toBeUndefined();
+    await lease.run(A, async () => {
+      lease.spaces()?.set("private", "at:space/a");
+      expect([...(lease.spaces() ?? [])]).toEqual([["private", "at:space/a"]]);
+    });
+    await lease.run(A, async () => expect(lease.spaces()?.size).toBe(0));
+  });
+
+  test("a change within a lease uses it, lost or not, and takes one only outside", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    expect(await lease.within(A, async () => lease.held())).toBe(true);
+    await lease.run(A, async () => {
+      expect(await lease.within(A, async () => lease.held())).toBe(true);
+      lock.drop();
+      expect(await lease.within(A, async () => lease.held())).toBe(false);
+    });
+    expect(lock.names).toEqual([A, A]);
   });
 });

@@ -25,6 +25,18 @@ test("an installed plugin that asks for a permission the member has not allowed 
   expect(screen.getByRole("checkbox", { name: "Send you notices" })).not.toBeChecked();
 });
 
+test("a plugin switched off for everyone says so; it cannot be added, and an installed one can be removed", () => {
+  const off = { ...plugin, switchedOff: true, openable: false };
+  const { unmount } = render(Page, { props: { data: { plugins: [off] } as never, params: {}, form: null } });
+  expect(screen.getByText(/Hello is switched off for everyone right now/)).toHaveTextContent("or remove it");
+  expect(screen.getByRole("button", { name: "Remove Hello" })).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Save permissions" })).toBeEnabled();
+  unmount();
+  const absent = { ...off, installation: undefined };
+  render(Page, { props: { data: { plugins: [absent] } as never, params: {}, form: null } });
+  expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+});
+
 test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
   const withdrawn = [{ name: "notes", author: "did:web:unset.sh", enabled: true }];
   render(Page, { props: { data: { plugins: [], withdrawn } as never, params: {}, form: null } });

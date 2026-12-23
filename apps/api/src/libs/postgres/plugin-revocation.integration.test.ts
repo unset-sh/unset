@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Manifest } from "@unset-sh/plugin-contract";
 import type { Did } from "../../shared/identity/index.ts";
 import { createPlugins, type PluginData, type RunCall } from "../../modules/plugins/broker.ts";
-import { memoryData } from "../../modules/plugins/test-ports.ts";
+import { memoryData, neverOff } from "../../modules/plugins/test-ports.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createErasedMembers } from "./erased-members.ts";
 import { LockNamespace, withAdvisoryLock } from "./lock.ts";
@@ -73,6 +73,9 @@ const data: PluginData = {
   },
 };
 
+/** What the last run was told by Core, whether or not its caller was given an answer. */
+let workedOut: unknown;
+
 /** One API replica, whose plugin does `plugin` with its way to call Core. */
 const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
   const { main, locks, installs } = pools[index] as (typeof pools)[number];
@@ -81,9 +84,13 @@ const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = asy
     catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
     packages: { file: async () => "module" },
     store,
+    switches: neverOff,
     runner: {
       timeoutMs: 5_000,
-      run: async (_plugin, _module, _input, call) => ({ ok: true, value: await plugin(call) }),
+      run: async (_plugin, _module, _input, call) => {
+        workedOut = await plugin(call);
+        return { ok: true, value: workedOut };
+      },
     },
     authorizer: {
       may: async () => {
@@ -150,7 +157,8 @@ test("a write allowed before the plugin was removed elsewhere stores nothing aft
   await checked.reached;
   expect(await replica(1).plugins.remove(ALICE, "notes")).toBe("removed");
   checked.open();
-  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(await run).toBeNull();
+  expect(workedOut).toEqual({ ok: false, error: "denied" });
   expect(await stored()).toEqual({});
 });
 
@@ -164,7 +172,8 @@ test("a removal waits for a write already being made, then deletes it", async ()
   const removal = replica(1).plugins.remove(ALICE, "notes");
   await someoneWaits();
   written.open();
-  expect(await run).toEqual({ ok: true, value: { ok: true, value: {} } });
+  expect(await run).toBeNull();
+  expect(workedOut).toEqual({ ok: true, value: {} });
   expect(await removal).toBe("removed");
   expect(await stored()).toEqual({});
 });
@@ -188,13 +197,14 @@ test.each([
     await sent.reached;
     await postgres.sql(
       database,
-      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted",
+      "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     );
     const other = replica(1);
     expect(await other.plugins.remove(ALICE, "notes")).toBe("removed");
     await install(other.store);
     sent.open();
-    expect(await writes).toEqual(typeof refused === "string" ? refused : { ok: true, value: refused });
+    expect(await writes).toEqual(typeof refused === "string" ? refused : null);
+    if (typeof refused !== "string") expect(workedOut).toEqual(refused);
     expect(await stored()).toEqual({});
   },
 );
@@ -212,7 +222,8 @@ test("a run going when its member's erasure begins elsewhere can call nothing mo
   await other.erased.begin(ALICE);
   expect(await other.plugins.invoke(ALICE, "notes", null)).toBeNull();
   started.open();
-  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(await run).toBeNull();
+  expect(workedOut).toEqual({ ok: false, error: "denied" });
   expect(await stored()).toEqual({});
 });
 
@@ -227,7 +238,8 @@ test("a write allowed before its member's erasure began stores nothing once the 
   await other.erased.begin(ALICE);
   await other.plugins.forget(ALICE);
   checked.open();
-  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(await run).toBeNull();
+  expect(workedOut).toEqual({ ok: false, error: "denied" });
   expect(await stored()).toEqual({});
 });
 

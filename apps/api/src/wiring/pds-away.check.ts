@@ -84,15 +84,13 @@ const pdsCall = (async (_context, did, op) => {
 let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
-let pageLockPool: Pool;
-let pageJobLockPool: Pool;
+let lockPool: Pool;
 let indexer: Pool;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
-  pageLockPool = await postgres.connectAs(database, "backend");
-  pageJobLockPool = await postgres.connectAs(database, "backend");
+  lockPool = await postgres.connectAs(database, "backend");
   indexer = await postgres.connectAs(database, "indexer");
 }, 60_000);
 afterAll(() => postgres?.stop());
@@ -143,7 +141,7 @@ async function world() {
   const index = async () => {
     const now = await repo.latestCommit(owner);
     if (!now.ok) throw new Error(now.failure);
-    const writer = createIndexWriter(indexer);
+    const writer = await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true));
     const page = await repo.loadPage(owner);
     if (!page.ok) throw new Error(page.failure);
     const event = { id: 1, type: "record", did: owner, rev: now.rev ?? "" } as const;
@@ -170,7 +168,9 @@ async function world() {
       });
     }
   };
-  await createIndexWriter(indexer).apply({
+  await (
+    await createIndexWriter(indexer).takeTurn(() => Promise.resolve(true))
+  ).apply({
     id: 1,
     type: "identity",
     did: owner,
@@ -192,9 +192,15 @@ async function world() {
   function resolved(actor: string) {
     return Promise.resolve({ did: actor, handle: { status: "unknown" }, pds: new URL(PDS) });
   }
+  const stores = {
+    pool,
+    lockPool,
+    memberServerLockPool: lockPool,
+    sessionStore: { get: () => Promise.resolve(undefined) },
+  };
   /** One process's own wiring of members' pages. */
   const processOf = (more: object) =>
-    wirePageCards({ log: silent, pool, pageLockPool, pdsCall, facts, ...more } as never, images as never);
+    wirePageCards({ log: silent, ...stores, pdsCall, facts, ...more } as never, images as never);
   const recorded = processOf({}).narrowings;
   const publicProfiles = createPublicProfiles({
     ...(reads as object),
@@ -215,8 +221,7 @@ async function world() {
     // `satisfies` refuses a name the job does not take, which `as never` alone would let pass as a store it never gets.
     {
       log: silent,
-      pool,
-      pageJobLockPool,
+      ...stores,
       pdsCall,
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity,
@@ -245,7 +250,7 @@ async function world() {
       dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run },
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
       pageChanges: { enqueue: api.pageChanges.enqueue },
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },

@@ -63,12 +63,30 @@ All names above have the `sh.unset.` prefix. The [source Lexicons](../../package
 2. Accept only a real request authored by that peer and addressed to the owner. Refuse self-requests and blocked peers. Synchronize existing notices before accepting a new request.
 3. Ordinary acceptance echoes the request identity. If both people have pending requests, explicit acceptance chooses the lexicographically smaller ID as the canonical friendship ID. Crossing requests alone do not grant access.
 4. `peerRequestId` on a notice targets the recipient's exact original pending request when it differs from the canonical ID. Store that peer identity on the accepting person's friend record and durable delivery. An unrelated ID cannot accept or end a newer attempt. An answer retains the original incoming ID; `delivery.responseTo` preserves it across recovery.
-5. Save the delivery intent before applying acceptance or withdrawal. Retry the same notice key and payload. Recovery repairs the private answer, friend state, and native membership before completing delivery. Repeating an already completed answer does not create another notice.
-6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal. In unset an ending holds for both people, and in the lists both publish, before any of these writes: it is recorded in `app.access_ended` first and finished by the graph job ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). A new friendship requires a new request identity.
+5. Save the delivery intent before applying acceptance or withdrawal. Retry the same notice key and payload. Recovery repairs the private answer, friend state, and native membership before completing delivery. Repeating an already completed answer does not create another notice. A notice can still be lost, with a data server that was moved for example: while a request waits, the asker's visit, and asking again, also read the other person's own friend record where unset holds their grant, and an acceptance there completes the friendship. Each visit also compares the member's friends list with their friend records. A friend who is missing is put back, unless either person ended the friendship, blocked the other or is erased; someone on the list without an accepted record is taken off. So the friend record decides, not the list: an app that ends a friendship has to end that record, as taking the person off the list alone does not last.
+6. Ending writes an `ended` tombstone and removes local friends-content membership before attempting remote delivery. Cancel queued acceptance for that attempt. An unreachable recipient does not prevent local withdrawal. In unset an ending holds for both people, and in the lists both publish, before any of these writes: it is recorded in `app.access_ended` first and finished by the graph job ([0025](../decisions/0025-ended-access-holds-before-the-records-say-so.md)). A new friendship requires a new request identity. When the other person had accepted, a request of theirs that crossed this one is marked as answered with a no, so that nobody can accept it later.
 7. Apply ending notices before acceptances in a synchronization batch. A tombstoned attempt cannot be restored by delayed acceptance. The API displays `ended` as no friendship. An ending the owner holds no friend record for writes none, unless it ends an acceptance still in their deliveries: the notice may have been read before the owner's records went, by an erasure for example. The request it ends is neither shown nor accepted while the notice lies beside it, and no request is shown while its sender's notices cannot be read. An `ended` record keeps `peerRequestId`, so a notice that ended a crossed request is recognised again when removing the membership failed.
 8. Legacy records without IDs use timestamp ordering only against other unversioned records. Unversioned notices cannot mutate identified attempts. New writers always issue IDs; legacy peers do not provide the same stale-message guarantees.
 
 The delivery record is a write journal as well as an outbox. A failed response after persisting intent can still finish during recovery. Unknown delivery kinds are retained and ignored for forward compatibility. Completed deliveries are removed; ended records remain as tombstones. When withdrawal delivery completes, the sender removes its old request if it still belongs to the current attempt. Old queued endings do not remove a newer request or revoke newer local membership.
+
+## Lifting a block
+
+Lifting a block removes the block and lets the person write to the inbox again. It does nothing else. No follower, friend
+or request from before the block comes back, and neither does a follow or request made **while** blocked: the person has to
+follow or ask anew. Nobody follows, or asks to be friends with, someone they blocked.
+
+The person is not told of the block, so their own side keeps looking as it did: a request looks like one nobody has
+answered yet, and a follow looks made. They ask anew by withdrawing the request first, or by unfollowing.
+
+The block is finished before it is lifted, whoever made it. If another app wrote it, or finishing it stopped half-way, the
+friendship, the member's own follow and the places on their lists end first. The block stays when that fails.
+
+In the records, unset leaves a `graph.answer` for them that is `denied` and says `until` when everything they asked is
+answered, also what arrives later, because the asker's app sends a waiting request again on each visit. It names the
+waiting request in `requestId` too, as a clock that is ahead dates it later than that. If their server was away at the
+unblock, the first request read with a date still ahead is taken for the old one, and named then. **Known limit:** when
+that date has passed before anyone reads the request, it is shown as a new one. It lets nobody in by itself.
 
 ## Synchronization and operation
 
@@ -80,11 +98,11 @@ Anyone can write to an inbox, from as many accounts as they like, so no number o
 - **The graph job** goes on where its last run stopped, 30 seconds later, until every writer is read. It keeps the place in `app.graph_due`, so a restart goes on from there too. The place names no writer.
 - **A writer who cannot be read**, who left more than their share, or whose notices cannot be applied, is never taken for one who left nothing. The job reads the inbox again within the hour, and nobody else's requests wait for it.
 
-The member's lock is free while other people's hosts are read. Opening someone's profile reads what they left the same way, waits 3 seconds for their host at most, and takes the lock only to apply it to the member's records as they are by then. The steps a member takes themselves (follow, ask, answer, end, block, unblock) still call the other account's host under the lock, as does applying an ended follow.
+The member's lock is free while other people's hosts are read, also while those the member waits on are asked whether they accepted. Opening someone's profile reads what they left the same way, waits 3 seconds for their host at most, and takes the lock only to apply it to the member's records as they are by then. The steps a member takes themselves (follow, ask, answer, end, block, unblock) still call the other account's host under the lock, as does applying an ended follow.
 
 **Known limit: 10,000 followers.** A member's follower list is read whole, and one of more than 10,000 is unavailable rather than cut short. For that member, "someone stopped following" notices then fail the inbox read they are in, a friend request when only followers may ask fails, and so does the repair of a block that stopped half-way. Following, removing a follower and blocking go on working. From 5,000 on, each read logs `graph.list_long` with the size in whole thousands and no account. When that line appears, plan reading these lists in parts.
 
-Requests and the graph job share a per-account PostgreSQL advisory lock, each with a separate pool to avoid starving OAuth refresh locks. This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity after a database lock connection is lost. Compatible apps must preserve idempotency and identity checks. Shutdown gives a visit under way five seconds; one that is cut off is made again.
+Requests and the graph job share a per-account lock in PostgreSQL ([0026](../decisions/0026-long-work-holds-a-lease.md)). This serializes Unset replicas; it is not a transaction across PDS hosts, does not fence external applications, and does not guarantee exclusivity once the lock's connection is gone. Compatible apps must preserve idempotency and identity checks. Shutdown gives a visit under way five seconds; one that is cut off is made again.
 
 New private delivery and public declaration permissions require renewed OAuth consent. Missing declaration-publication scope is tolerated for existing grants; such an account is not newly advertised until consent permits publication. Missing required delivery permissions produce an error rather than silently dropping withdrawal. Do not roll the job out without testing consent upgrade on the target host.
 
@@ -92,7 +110,7 @@ Remote convergence is eventual, not instantaneous. If Bob's PDS/app is offline o
 
 ## Compatibility checks
 
-The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
+The reusable [JSON fixtures](../../apps/api/src/modules/graph/fixtures/friendship-v1.json) cover matching acceptance, unrelated and unversioned notices, matching withdrawal, and delayed acceptance after ending. `bun run check:relationships` runs crossed requests, repeated actions, a block during an acceptance, a replayed grant, a lifted block, a lost notice and the public lists through the API with two PDS of its own. The [domain tests](../../apps/api/src/modules/graph/graph.test.ts) additionally cover discovery outside Unset, duplicate retries, failed local writes, restarts, crossed requests, re-friending, blocking, and stale queued deliveries.
 
 Run the focused tests with the repository's pinned Bun:
 

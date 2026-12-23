@@ -3,26 +3,38 @@
 // memory, or a real one with SPACES_PDS set (libs/atproto/accounts.check.ts). Fails, never skips, without PGHOST,
 // PGUSER, VALKEY_URL and VALKEY_PASSWORD.
 import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { recordCid } from "@unset-sh/lexicons";
 import type { Connection } from "@unset-sh/server-kit";
+import { internalApi } from "../app.ts";
+import { testDeps } from "../app-tests/test-deps/index.ts";
 import type { CardRepo } from "../shared/documents/card-repo.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
-import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
+import { type Narrowing, WHOLE_PAGE } from "../shared/documents/narrowing.ts";
+import type { LevelTimes } from "../modules/page/level-turns.ts";
+import { PAGE_COLLECTION, readVisibility } from "../shared/documents/visibility.ts";
+import { principalOf } from "../shared/authz/index.ts";
+import { createPublicPages } from "../shared/authz/public-page.ts";
+import { handle } from "../libs/tap/consume.ts";
+import { createIndexComparison } from "./index-comparison.ts";
 import { AUDIENCE_SPACES } from "../shared/records/audience.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { callsTo, type PdsMember, startTestPds, type TestPds } from "../libs/atproto/test-pds.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
-import { createProfileLevels } from "../libs/postgres/authorizer.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../libs/postgres/authorizer.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
+import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
+import { wirePageCards } from "./page-cards.ts";
 import type { PageAppOptions } from "./test-page-app.ts";
 import { startProcess, until } from "./test-process.ts";
 import { wipeQueue } from "../libs/valkey/test-wipe.ts";
@@ -117,6 +129,11 @@ async function member() {
     const saved = await store.applyWrites(did, writes, head.cid);
     if (!saved.ok) throw new Error(saved.failure);
   };
+  const pageNow = async () => {
+    const loaded = await stores.open.loadPage(did);
+    if (!loaded.ok) throw new Error(loaded.failure);
+    return loaded;
+  };
   const page = (more: object) => ({ $type: PAGE_COLLECTION, createdAt: NOW, ...more });
   await batch(stores.open, [
     { op: "create", collection: PAGE_COLLECTION, rkey: "self", record: page({ visibility: "public" }) },
@@ -130,6 +147,11 @@ async function member() {
       record: page({ cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${KEY}`, visibility: "friends" }] }),
     },
   ]);
+  const words = async (store: CardRepo) => {
+    const listed = await store.listRecords(did, CARD_COLLECTION);
+    if (!listed.ok) throw new Error(listed.failure);
+    return listed.records.map(({ value }) => (value as ReturnType<typeof card>).content.text);
+  };
   const owe = async () => {
     await createPageUnpublished(pool).expect(did);
     await createPageChanges(pool).enqueue(did);
@@ -149,17 +171,29 @@ async function member() {
           record: page({ visibility, cards: [{ uri: `at://${did}/${CARD_COLLECTION}/${OPEN_KEY}` }] }),
         },
       ]),
+    /** Has the page say `visibility` and nothing else new, as another app may write it. */
+    nowSays: async (visibility: unknown) => {
+      const { value } = await pageNow();
+      const { visibility: _was, ...rest } = value as Record<string, unknown>;
+      const record = visibility === undefined ? rest : { ...rest, visibility };
+      await batch(stores.open, [{ op: "update", collection: PAGE_COLLECTION, rkey: "self", record }]);
+    },
+    /** The revision the public repo is at. */
+    rev: async () => {
+      const head = await stores.open.latestCommit(did);
+      if (!head.ok || head.rev === undefined) throw new Error("no revision");
+      return head.rev;
+    },
+    /** The words of each card in the public repo, and in the member's private space. */
+    publicHas: () => words(stores.open),
+    privateHas: () => words(stores.closed),
     /** The member's new words, saved as far as that. */
     save: async (text: string) => {
       await batch(stores.closed, [{ op: "update", collection: CARD_COLLECTION, rkey: KEY, record: card(text) }]);
       await owe();
     },
     /** What the friends' space holds: each card's words. */
-    friendsHave: async () => {
-      const listed = await stores.friends.listRecords(did, CARD_COLLECTION);
-      if (!listed.ok) throw new Error(listed.failure);
-      return listed.records.map(({ value }) => (value as ReturnType<typeof card>).content.text);
-    },
+    friendsHave: () => words(stores.friends),
   };
 }
 type Member = Awaited<ReturnType<typeof member>>;
@@ -183,6 +217,168 @@ test("a change whose process died before it told the queue is finished by the ne
   await alice.owe();
   start("next");
   await settles(alice, "first");
+}, 60_000);
+
+/** What a process with the connections `on` changes pages with. */
+function pageCardsOn(on: Pool, call: ReturnType<typeof callsTo>, levelTimes?: LevelTimes) {
+  const none = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  return wirePageCards(
+    {
+      log,
+      pool: on,
+      lockPool: on,
+      memberServerLockPool: on,
+      sessionStore: { get: () => Promise.resolve(undefined) },
+      pdsCall: call,
+      facts: {
+        readingNow: () => createProfileLevels(pool).readingNow(),
+        recordProfileVisibility: () => Promise.resolve(),
+      },
+      levelTimes,
+    } as unknown as Parameters<typeof wirePageCards>[0],
+    { libraryImages: { read: none }, privateImages: { read: none } } as unknown as Parameters<typeof wirePageCards>[1],
+  );
+}
+
+test.each([
+  ["made it the member's to answer", true],
+  ["left it as it was", false],
+])(
+  "a process that slept past its turn does not end a change, when the next one %s",
+  async (_what, changes) => {
+    const { did } = await member();
+    const call = callsTo(pds.url, members, log);
+    const slow = pageCardsOn(pool, call);
+    const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
+    const ask = { card: "card", level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
+    await slow.pageLease.run(did, async () => {
+      const begun = await slow.narrowings.begin(did, ask);
+      const read = await slow.narrowings.update(did, begun, { state: "settling" });
+      if (read === null) throw new Error("not recorded");
+      await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+      const left = await next.pageLease.run(did, async () =>
+        changes ? next.narrowings.update(did, read, { state: "conflict" }) : read,
+      );
+      await expect(slow.narrowings.update(did, read, { state: "finished" })).rejects.toThrow("lease.lost");
+      await expect(slow.narrowings.clear(did, read)).rejects.toThrow("lease.lost");
+      expect(await next.narrowings.of(did)).toEqual([left as NonNullable<typeof left>]);
+    });
+  },
+  30_000,
+);
+
+test.each(["clear", "update"] as const)(
+  "a %s of the page's own change that waits for the lease until its time is over changes nothing",
+  async (step) => {
+    const { did } = await member();
+    const times = { turnMs: 700, waitMs: 5_000, answerMs: 8_000 };
+    const { levelTurns, narrowings } = pageCardsOn(pool, callsTo(pds.url, members, log), times);
+    let held: Narrowing | undefined;
+    const change = async () => {
+      const ask = { card: WHOLE_PAGE, level: "only-me", ownLevel: null, withPage: false, sourceCid: null } as const;
+      held = await narrowings.begin(did, ask);
+      const [locked, over] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const other = pool.begin(async (tx) => {
+        await tx`SELECT 1 FROM app.work_lease WHERE key = ${did} FOR UPDATE`;
+        locked.resolve();
+        await over.promise;
+      });
+      await locked.promise;
+      setTimeout(over.resolve, 900);
+      try {
+        if (step === "clear") await narrowings.clear(did, held);
+        else await narrowings.update(did, held, { level: "public" });
+      } finally {
+        await other;
+      }
+    };
+    expect(await levelTurns.choose(did, "public", change, () => Promise.resolve())).toEqual({ kind: "stopped" });
+    expect(held).toBeDefined();
+    expect(await narrowings.of(did)).toEqual([held as Narrowing]);
+  },
+  30_000,
+);
+
+/** A member's request, in this process, to close a public page of three cards; its turn ends when the first has moved. */
+async function closingThatEnds(queued: boolean) {
+  const alice = await member();
+  const { did } = alice;
+  const call = callsTo(pds.url, members, log);
+  const repo = createCardRepo(call);
+  const head = await repo.latestCommit(did);
+  if (!head.ok) throw new Error(head.failure);
+  const keys = ["3jzfcijpj2z2c", "3jzfcijpj2z2d", "3jzfcijpj2z2e"];
+  const cards = keys.map((rkey) => ({ uri: `at://${did}/${CARD_COLLECTION}/${rkey}` }));
+  const made = await repo.applyWrites(
+    did,
+    [
+      ...keys.map((rkey) => ({ op: "create", collection: CARD_COLLECTION, rkey, record: card(rkey) }) as const),
+      {
+        op: "update",
+        collection: PAGE_COLLECTION,
+        rkey: "self",
+        record: { $type: PAGE_COLLECTION, createdAt: NOW, visibility: "public", cards },
+      },
+    ],
+    head.cid,
+  );
+  if (!made.ok) throw new Error(made.failure);
+  const api = pageCardsOn(pool, call);
+  let moves = 0;
+  const app = internalApi(
+    testDeps({
+      sessions: { current: async () => ({ did, expiresAt: new Date() }) },
+      authorizer: { may: async () => "allow" },
+      narrowings: api.narrowings,
+      shownLevel: async () => "public",
+      pages: api.pages,
+      cards: {
+        ...api.pageCards.public,
+        applyWrites: async (...asked) => {
+          if (asked[1].some((write) => write.op === "delete") && (moves += 1) === 1)
+            await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
+          return api.pageCards.public.applyWrites(...asked);
+        },
+      },
+      privateCards: api.pageCards.private,
+      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
+      pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
+    }),
+  );
+  const answer = await app.handle(
+    new Request("http://backend/me/page", {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ visibility: "only-me" }),
+    }),
+  );
+  return {
+    alice,
+    answer: { status: answer.status, body: await answer.json() },
+    inPublic: async () => {
+      const listed = await repo.listRecords(did, CARD_COLLECTION);
+      if (!listed.ok) throw new Error(listed.failure);
+      return listed.records.length;
+    },
+  };
+}
+
+test("a closing whose turn ended says it goes on, is queued by then, and the job finishes it by itself", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(true);
+  expect(answer).toEqual({ status: 200, body: { visibility: "only-me", unfinished: "moving", unmoved: 3 } });
+  expect(await queued(alice)).toBe(true);
+  expect(await inPublic()).toBe(3);
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
+}, 60_000);
+
+test("the job finds such a closing by its own time too, when nothing queued it", async () => {
+  const { alice, answer, inPublic } = await closingThatEnds(false);
+  expect(answer.body).toMatchObject({ unfinished: "moving" });
+  expect(await queued(alice)).toBe(false);
+  await sql("UPDATE app.page_narrowing SET due_at = due_at - interval '30 seconds'");
+  start("job");
+  await until(async () => (await inPublic()) === 0 && !(await queued(alice)));
 }, 60_000);
 
 test("a publication that nothing queued is found and finished", async () => {
@@ -316,7 +512,7 @@ test("two copies of the API do each page once at a time, and every page", async 
   for (const copy of copies) expect(copy.logged("page.sync_failed")).toEqual([]);
 }, 120_000);
 
-test("a process that slept past its lock and lost its page to another changes nothing when it wakes", async () => {
+test("a process that slept past its lease and lost its page to another changes nothing when it wakes", async () => {
   const alice = await member();
   await alice.owe();
   const slow = start("slow");
@@ -326,8 +522,7 @@ test("a process that slept past its lock and lost its page to another changes no
   await slow.prompt(alice.did);
   await held.reached;
   slow.pause();
-  // The network drops its connections, so Postgres gives the page's lock to whoever asks.
-  await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name LIKE 'slow%'");
+  // Nobody renews its lease now, which ends within 15 seconds.
   await alice.save("third");
   start("quick");
   await settles(alice, "third");
@@ -397,7 +592,7 @@ test("an outage of Postgres is over once it is over: the job goes on, and nothin
 
 test("an account that was hidden and is reported active again is shown once its own PDS says so", async () => {
   const alice = await member();
-  const indexer = createIndexWriter(indexerPool);
+  const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
   const says = (active: boolean, status: string) =>
     indexer.apply({ id: 1, type: "identity", did: alice.did, handle: "alice.test", active, status });
   const standing = () => createAppviewIndex(pool).standing(alice.did);
@@ -418,7 +613,7 @@ test("a member erased while a try reads their page is not opened, published or r
   const held = pds.holdNext("before", "com.atproto.repo.getRecord");
   const app = start("only");
   await held.reached;
-  await createMemberRows(pool).forget({ did: alice.did, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(pool, { did: alice.did });
   await createProfileLevels(pool).forgetMember(alice.did);
   held.release();
   await until(() => app.logged("page.sync_failed").length + app.logged("page.sync_done").length > 0);
@@ -505,6 +700,355 @@ test.each(["public", "owner-only"])(
   },
   60_000,
 );
+
+/** Tells the index what the member's repo has now, as Tap does, and answers the revision. `rev`: as of an earlier one. */
+async function tapReports(who: Member, visibility: unknown, rev?: string) {
+  const of = rev ?? (await who.rev());
+  const value = { $type: PAGE_COLLECTION, createdAt: NOW, ...(visibility === undefined ? {} : { visibility }) };
+  const indexer = await createIndexWriter(indexerPool).takeTurn(async () => true);
+  const write = { action: "update", cid: await recordCid(value), value } as const;
+  await indexer.apply({
+    id: 1,
+    type: "record",
+    did: who.did,
+    collection: PAGE_COLLECTION,
+    rkey: "self",
+    rev: of,
+    write,
+  });
+  return of;
+}
+/** Their level is recorded once from the PDS. */
+async function confirmed(who: Member, app: ReturnType<typeof start>) {
+  await createPageChanges(pool).enqueue(who.did);
+  await app.prompt(who.did);
+  await until(async () => !(await queued(who)));
+}
+
+/** What a visitor who is not signed in may do with the page as the index has it, as whoever shows it asks. */
+async function visitorSees({ did }: Member) {
+  const page = await createAppviewIndex(pool).read(did, PAGE_COLLECTION, "self");
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 5_000 });
+  const pages = createPublicPages({ authorizer, standings: createStandings(pool, 5_000) });
+  // Whoever shows it holds it to the stricter of the two.
+  const says = readVisibility(page.state === "found" ? page.value : null);
+  return says === "public" ? pages.mayRead(principalOf(null), did, says) : "deny";
+}
+/** A page that is public here and on its PDS, with everyone's look at the start of a process over. */
+async function publicPage(visibility: string | undefined = "public") {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  if (visibility === undefined) await alice.nowSays(undefined);
+  await tapReports(alice, visibility);
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+  return alice;
+}
+/** Later than every revision there is. */
+const LATER = "3zzzzzzzzzz2z";
+
+test.each([
+  { from: "public", to: "owner-only", held: "owner-only" },
+  { from: "owner-only", to: "public", held: "public" },
+  { from: "public", to: { everyone: true }, held: "owner-only" },
+])(
+  "a page another app takes from $from to $to is held to $held once Tap reports it",
+  async ({ from, to, held }) => {
+    const alice = await member();
+    await alice.saysInPublic(from);
+    await signedOut(alice);
+    const app = start("only");
+    await confirmed(alice, app);
+    expect(await level(alice)).toBe(`${from} true`);
+    await alice.nowSays(to);
+    await tapReports(alice, to);
+    await until(async () => !(await queued(alice)));
+    expect(await level(alice)).toBe(`${held} true`);
+  },
+  60_000,
+);
+
+test("what Tap reports late, from before the level that was read, opens nothing", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const early = await alice.rev();
+  await alice.nowSays("owner-only");
+  await signedOut(alice);
+  const app = start("only");
+  await confirmed(alice, app);
+  expect(await level(alice)).toBe("owner-only true");
+  await tapReports(alice, "public", early);
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+}, 60_000);
+
+test.each(["public", undefined])(
+  "a page of level %p whose new visibility Tap's reader cannot keep is closed at once, with its PDS away too",
+  async (before) => {
+    const alice = await publicPage(before);
+    const bad = { everyone: true };
+    await alice.nowSays(bad);
+    pds.setDown(true);
+    const record = { $type: PAGE_COLLECTION, createdAt: NOW, visibility: bad, note: "a\0b" };
+    const cid = await recordCid({ $type: PAGE_COLLECTION, createdAt: NOW });
+    const event = { live: true, did: alice.did, rev: LATER, collection: PAGE_COLLECTION };
+    const store = await createIndexWriter(indexerPool).takeTurn(async () => true);
+    const raw = JSON.stringify({
+      id: 9,
+      type: "record",
+      record: { ...event, rkey: "self", action: "update", cid, record },
+    });
+    expect(await handle(raw, store, () => {})).toBe('{"type":"ack","id":9}');
+    expect(await visitorSees(alice)).toBe("deny");
+    start("only");
+    await until(async () => (await level(alice)) === "owner-only true");
+    pds.setDown(false);
+    await makeDue();
+    await until(async () => !(await queued(alice)));
+    expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+  },
+  90_000,
+);
+
+test("a page closed in a repo that was put back is not opened by a later revision from before that", async () => {
+  const alice = await publicPage();
+  await alice.nowSays("owner-only");
+  const app = start("only");
+  await confirmed(alice, app);
+  await tapReports(alice, "owner-only");
+  await until(async () => !(await queued(alice)));
+  await tapReports(alice, "public", LATER);
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["owner-only true", "deny"]);
+}, 60_000);
+
+test.each(["in", "out"])(
+  "a page closed in a repo that was put back is closed here, though the index has a later public one, its member signed %s",
+  async (signed) => {
+    const alice = await publicPage();
+    if (signed === "out") await signedOut(alice);
+    await tapReports(alice, "public", LATER);
+    await alice.nowSays("owner-only");
+    // Tap reports it, of a revision before the one the index has.
+    await tapReports(alice, "owner-only");
+    const app = start("only", { indexCompared: true });
+    await until(() => app.logged("authz.levels").length > 0);
+    await until(async () => !(await queued(alice)));
+    expect(await level(alice)).toBe("public true");
+    const compare = createIndexComparison({
+      log,
+      writer: createIndexWriter(indexerPool),
+      left: createLeftRepos(indexerPool),
+      publicRepos: { fetch: (input, init) => fetch(input, init), pdsOf: async () => new URL(pds.url) },
+      doubt: createPageChanges(pool).doubt,
+    });
+    await compare(alice.did, new AbortController().signal);
+    await until(async () => (await level(alice)) === "owner-only true");
+    expect(await visitorSees(alice)).toBe("deny");
+  },
+  60_000,
+);
+
+test("a page the index never had, closed while Tap was away, is closed by the daily look", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+  await alice.nowSays("owner-only");
+  start("only", { indexCompared: true });
+  await until(async () => (await level(alice)) === "owner-only true");
+  expect(await visitorSees(alice)).toBe("deny");
+}, 60_000);
+
+test("with its PDS away a page is closed as Tap reports it, and its card moves once the PDS is back", async () => {
+  const alice = await publicPage();
+  await alice.nowSays("owner-only");
+  await tapReports(alice, "owner-only");
+  pds.setDown(true);
+  const second = start("second");
+  await until(async () => (await level(alice)) === "owner-only true");
+  await until(() => second.logged("page.sync_failed").length > 0);
+  expect(second.logged("page.sync_failed")[0]).toMatchObject({ reason: "unread" });
+  pds.setDown(false);
+  await makeDue();
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+}, 90_000);
+
+test("with its PDS away a page Tap reports as open to more stays as it was", async () => {
+  const alice = await member();
+  await alice.saysInPublic("signed-in");
+  const first = start("before");
+  await confirmed(alice, first);
+  await first.kill();
+  await alice.nowSays("public");
+  await tapReports(alice, "public");
+  pds.setDown(true);
+  const app = start("only");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["signed-in true", "deny"]);
+  pds.setDown(false);
+  await makeDue();
+  await until(async () => !(await queued(alice)));
+  expect([await level(alice), await visitorSees(alice)]).toEqual(["public true", "allow"]);
+}, 90_000);
+
+test("a card is opened by what the page says now, not by an earlier page Tap reports", async () => {
+  const alice = await member();
+  await alice.saysInPublic("owner-only");
+  const app = start("only");
+  await confirmed(alice, app);
+  expect(await alice.publicHas()).toEqual([]);
+  await alice.nowSays("public");
+  const opened = await alice.rev();
+  await alice.nowSays("owner-only");
+  await tapReports(alice, "public", opened);
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+  await tapReports(alice, "owner-only");
+  await until(async () => !(await queued(alice)));
+  expect(await level(alice)).toBe("owner-only true");
+}, 60_000);
+
+test("a member's own unfinished change to fewer people holds against a wider page Tap reports", async () => {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  const app = start("only");
+  await confirmed(alice, app);
+  await createPageNarrowings(pool).begin(alice.did, {
+    card: "",
+    level: "only-me",
+    ownLevel: null,
+    withPage: false,
+    sourceCid: null,
+  });
+  await alice.nowSays("public");
+  // The change cannot be written, so the level is recorded beside it.
+  pds.refuse("com.atproto.repo.applyWrites", "InvalidRequest");
+  await tapReports(alice, "public");
+  await until(() => app.logged("page.sync_failed").length > 0);
+  expect(await level(alice)).toBe("owner-only true");
+}, 60_000);
+
+const PRIVATE = "sh.unset.space.private";
+/** A public page with a card in the public repo, which another app then takes to its owner alone. */
+async function closedElsewhere() {
+  const alice = await member();
+  await alice.saysInPublic("public");
+  await confirmed(alice, start("before"));
+  for (const end of ends.splice(0)) await end();
+  await alice.nowSays("owner-only");
+  return alice;
+}
+/** The card is where the page puts it, once, and nothing is left to do. */
+async function movedAway(alice: Member) {
+  await until(async () => !(await queued(alice)));
+  expect(await alice.publicHas()).toEqual([]);
+  expect((await alice.privateHas()).toSorted()).toEqual(["first", "open"]);
+  expect(await level(alice)).toBe("owner-only true");
+  expect(await sql(`SELECT DISTINCT state FROM app.page_narrowing WHERE did = '${alice.did}'`)).toBe("finished");
+}
+
+test.each([
+  { when: "before", what: PRIVATE, step: "the new copy and its place on the page are written" },
+  { when: "after", what: PRIVATE, step: "they are written" },
+  { when: "before", what: "repo", step: "the old copy is deleted" },
+  { when: "after", what: "repo", step: "it is deleted" },
+] as const)(
+  "a card's move that Tap's report began, killed $when $step, is finished by the next process",
+  async ({ when, what }) => {
+    const alice = await closedElsewhere();
+    await tapReports(alice, "owner-only");
+    const held = pds.holdNext(when, what);
+    const first = start("first");
+    await held.reached;
+    await first.kill();
+    held.release();
+    // Whatever was left, the page is closed.
+    expect(await level(alice)).toBe("owner-only true");
+    start("second");
+    await makeDue();
+    await movedAway(alice);
+  },
+  90_000,
+);
+
+test.each([
+  { what: PRIVATE, step: "new copy was written" },
+  { what: "repo", step: "old copy was deleted" },
+])(
+  "a card's move whose answer is lost once its $step is finished, with one copy of the card",
+  async ({ what }) => {
+    const alice = await closedElsewhere();
+    await tapReports(alice, "owner-only");
+    const held = pds.holdNext("after", what, true);
+    const app = start("only");
+    await held.reached;
+    held.release();
+    await until(async () => app.logged("page.sync_failed").length > 0 || !(await queued(alice)));
+    await makeDue();
+    await movedAway(alice);
+  },
+  90_000,
+);
+
+test("a card its PDS refuses to move stays closed to others past every retry, is reported, and moves once it may", async () => {
+  const alice = await closedElsewhere();
+  pds.refuse("com.atproto.space.applyWrites", "InvalidRequest");
+  await tapReports(alice, "owner-only");
+  const app = start("only");
+  for (let tries = 1; tries <= 9; tries += 1) {
+    await until(() => app.logged("page.sync_failed").length >= tries);
+    await makeDue();
+    await app.prompt(alice.did);
+  }
+  expect(app.logged("page.stuck")[0]).toMatchObject({ reason: "cards", attempt: 8 });
+  expect(await queued(alice)).toBe(true);
+  expect([await alice.publicHas(), await level(alice)]).toEqual([["open"], "owner-only true"]);
+  pds.allow("com.atproto.space.applyWrites");
+  await makeDue();
+  await movedAway(alice);
+}, 120_000);
+
+test("a card's move whose member's grant ends in the middle waits for their sign-in, closed to others", async () => {
+  const alice = await closedElsewhere();
+  await tapReports(alice, "owner-only");
+  const held = pds.holdNext("before", "repo");
+  const first = start("first");
+  await held.reached;
+  await first.kill();
+  held.release();
+  const grant = [...members];
+  await signedOut(alice);
+  const away = start("away");
+  await makeDue();
+  await until(() => away.logged("page.sync_waits").length > 0);
+  expect(await level(alice)).toBe("owner-only true");
+  expect(await queued(alice)).toBe(true);
+  await away.kill();
+  members = grant;
+  await signedIn.signIn(alice.did);
+  start("back");
+  await makeDue();
+  await movedAway(alice);
+}, 90_000);
+
+test("a page that comes to name no level opens no card", async () => {
+  const alice = await closedElsewhere();
+  await tapReports(alice, "owner-only");
+  const app = start("only");
+  await movedAway(alice);
+  await alice.nowSays(undefined);
+  await tapReports(alice, undefined);
+  await until(async () => !(await queued(alice)));
+  expect(app.logged("page.sync_failed")).toEqual([]);
+  expect(await alice.publicHas()).toEqual([]);
+  expect((await alice.privateHas()).toSorted()).toEqual(["first", "open"]);
+}, 60_000);
 
 test("what only a member's grant can finish waits for their sign-in, and calls for nobody meanwhile", async () => {
   const alice = await member();

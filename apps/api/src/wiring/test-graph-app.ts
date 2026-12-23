@@ -7,7 +7,7 @@ import type { Did } from "../shared/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import type { ValkeyOptions } from "../libs/valkey/client.ts";
 import { createJobs } from "../libs/valkey/jobs.ts";
@@ -27,7 +27,7 @@ export type GraphAppOptions = {
   readonly notified: boolean;
   /** What one member asks of this process, as over HTTP, instead of it having the graph job. */
   readonly ask?: {
-    readonly step: "ask" | "choose" | "unblock" | "answer";
+    readonly step: "ask" | "choose" | "answer";
     readonly me: Did;
     readonly other: Did;
   };
@@ -84,12 +84,10 @@ if (import.meta.main) {
     const { step, me, other } = options.ask;
     const graph = createGraph({
       ...ports,
-      serialize: (did, work) =>
-        withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true }),
+      serialize: (did, work) => lockOn({ pool: locks, log }, LockNamespace.graph)(did, work),
     });
     if (step === "ask") await graph.ask(me, other, "follow");
     if (step === "choose") await graph.choose(me, other, true);
-    if (step === "unblock") await graph.unblock(me, other);
     if (step === "answer") await graph.answer(me, other, true);
     process.exit(0);
   }
@@ -101,8 +99,7 @@ if (import.meta.main) {
       graphDue: createGraphDue(pool),
       notified: options.notified,
       ports: () => ports,
-      hold: (did, work, onLost) =>
-        withAdvisoryLock({ pool: locks, log }, LockNamespace.graph, did, work, { keepAlive: true, onLost }),
+      hold: lockOn({ pool: locks, log }, LockNamespace.graph),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
     jobs,

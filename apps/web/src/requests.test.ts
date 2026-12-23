@@ -214,6 +214,9 @@ describe("deadlines and callers who leave", () => {
     const answer = await web.call(`/login/again?member=${didOf("anna")}`, form(tokenOf("anna"), "next=%2Fhome"));
     await until(() => seen.hungUp === 1, "the sign-out was asked and given up on");
     expect(answer.status).toBe(503);
+    // The API may have done it all the same, so it is not called failed.
+    expect(answer.body).toContain("whether it went through");
+    expect(answer.body).not.toContain("Try again.");
     expect(sessionCookies(answer)).toEqual([]);
   }, 15_000);
 

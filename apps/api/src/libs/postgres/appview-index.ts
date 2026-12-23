@@ -26,6 +26,12 @@ export type IndexRead =
  */
 export type Standing = "erased" | "inactive" | "active" | "unrecorded" | "unavailable";
 
+const standingIn = ({ erased, active }: { readonly erased: boolean; readonly active: boolean | null }): Standing => {
+  if (erased) return "erased";
+  if (active === null) return "unrecorded";
+  return active ? "active" : "inactive";
+};
+
 export function createAppviewIndex(pool: Pool) {
   const db = createDb(pool);
   /** What the index says of each of the DID's records `rkeys` in `collection`, in that order, from one query. */
@@ -53,6 +59,47 @@ export function createAppviewIndex(pool: Pool) {
   return {
     readAll,
 
+    /**
+     * The DID's standing and its record under `rkey` in each of `collections`, in that order, from one query: what a
+     * page is made of but for its cards, which are asked for once it is known which of them the reader may have.
+     */
+    async open(
+      did: string,
+      rkey: string,
+      collections: readonly string[],
+    ): Promise<{ readonly standing: Standing; readonly records: readonly IndexRead[] }> {
+      try {
+        const rows = await db.execute<{
+          erased: boolean;
+          active: boolean | null;
+          found: boolean;
+          value: unknown;
+          cid: string;
+          rev: string;
+        }>(sql`
+          SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
+              OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
+            (SELECT active FROM appview.account WHERE did = ${did}) AS active,
+            r.did IS NOT NULL AS found, r.value, r.cid, r.rev
+          FROM unnest(${sql.param(collections)}::text[]) WITH ORDINALITY AS asked (collection, place)
+            LEFT JOIN appview.record r ON r.did = ${did} AND r.collection = asked.collection AND r.rkey = ${rkey}
+          ORDER BY asked.place`);
+        const [first] = rows;
+        if (first === undefined || rows.length !== collections.length) throw new Error("the index answered too little");
+        const standing = standingIn(first);
+        const hidden = standing === "erased" || standing === "inactive";
+        return {
+          standing,
+          records: rows.map((row): IndexRead => {
+            if (hidden) return { state: "hidden" };
+            return row.found ? { state: "found", value: row.value, cid: row.cid, rev: row.rev } : { state: "missing" };
+          }),
+        };
+      } catch {
+        return { standing: "unavailable", records: collections.map(() => ({ state: "unavailable" })) };
+      }
+    },
+
     async read(did: string, collection: string, rkey: string): Promise<IndexRead> {
       const [found] = await readAll(did, collection, [rkey]);
       return found ?? { state: "unavailable" };
@@ -67,10 +114,7 @@ export function createAppviewIndex(pool: Pool) {
           SELECT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${did})
               OR EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did}) AS erased,
             (SELECT active FROM appview.account WHERE did = ${did}) AS active`);
-        if (row === undefined) return "unavailable";
-        if (row.erased) return "erased";
-        if (row.active === null) return "unrecorded";
-        return row.active ? "active" : "inactive";
+        return row === undefined ? "unavailable" : standingIn(row);
       } catch {
         return "unavailable";
       }
@@ -99,7 +143,10 @@ export function createAppviewIndex(pool: Pool) {
       const contains = escaped === null ? null : `%${escaped}%`;
       const prefix = escaped === null ? null : `${escaped}%`;
       return await db.execute<PersonCandidate>(sql`
-        SELECT p.did, p.value FROM appview.record p
+        SELECT p.did, p.value,
+          (${contains}::text IS NOT NULL AND (p.value->>'displayName' ILIKE ${contains}) IS NOT TRUE
+            AND (p.value->>'description' ILIKE ${contains}) IS NOT TRUE) AS "byHandle"
+        FROM appview.record p
         LEFT JOIN appview.account a ON a.did = p.did
         LEFT JOIN appview.record g ON g.did = p.did AND g.collection = 'sh.unset.actor.page' AND g.rkey = 'self'
         WHERE p.collection = 'sh.unset.actor.profile' AND p.rkey = 'self' AND a.active IS NOT FALSE

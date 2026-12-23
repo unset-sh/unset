@@ -141,6 +141,10 @@ const staleIndex: AppviewIndex = {
       ? { state: "found", cid: CID, rev: REV, value: PUBLISHED[collection as keyof typeof PUBLISHED] }
       : { state: "missing" },
   readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => staleIndex.read(did, collection, rkey))),
+  open: async (did, rkey, collections) => ({
+    standing: "active",
+    records: await Promise.all(collections.map((collection) => staleIndex.read(did, collection, rkey))),
+  }),
   standing: async () => "active",
   people: async () => [],
 };
@@ -156,6 +160,7 @@ function member(credentials: Credentials = "gone") {
     narrowings,
     withdraw: async () => true,
     now: () => NOW,
+    held: () => true,
   };
   const pages = createProfileVisibility({
     store: theirs.repo,

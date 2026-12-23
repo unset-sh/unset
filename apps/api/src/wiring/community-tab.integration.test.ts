@@ -12,9 +12,10 @@ import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { wirePageLease } from "./page-cards.ts";
+import { wireTabLease } from "./communities.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 
@@ -24,23 +25,20 @@ const BEA = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 let postgres: TestPostgres;
-/** Two owners of the locks, each with a connection pool of its own, as two processes of the API have. */
+/** Two holders of locks, each with a connection pool of its own, as two processes of the API have. */
 let leases: ReturnType<typeof createPageLease>[];
-/** Cuts the connections the turns are held by; Postgres then gives a turn to whoever asks next. */
+/** Ends the turns, as when their holder lost its connection; whoever asks next has one. */
 let cutTurns: () => Promise<unknown>;
+/** Ends every lease, as a sleep of their holder would. */
+let sleepOutLeases: () => Promise<unknown>;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
-  cutTurns = () =>
-    postgres.sql(
-      database,
-      `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2
-        AND classid = ${LockNamespace.pageAudience}
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-    );
-  leases = await Promise.all(
-    [0, 1].map(async () => wirePageLease({ log: silent, pageLockPool: await postgres.connectAs(database, "backend") })),
-  );
+  sleepOutLeases = () => postgres.sql(database, END_LEASES);
+  cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience));
+  // One after the other: the first gives the role its password for this run.
+  const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
+  leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool }));
 }, 60_000);
 afterAll(() => postgres?.stop());
 
@@ -60,6 +58,8 @@ function groupHost(
   host: {
     readonly empty?: true;
     readonly answer?: (nsid: string, token: number) => Promise<Response | undefined>;
+    /** The answer to a commit that landed, in place of the host's own. */
+    readonly answered?: () => Response | undefined;
     readonly renewing?: () => Promise<unknown>;
   } = {},
 ) {
@@ -91,7 +91,7 @@ function groupHost(
         return { uri, cid };
       }),
     );
-    return Response.json({ results });
+    return host.answered?.() ?? Response.json({ results });
   };
   const tabStores = leases.map((lease) =>
     createTabStore({
@@ -116,7 +116,12 @@ function groupHost(
       return (card as { content: { text: string } }).content.text;
     });
   };
-  /** `admin` saves `document` on `tab` with the locks of pool `at`. */
+  /** What another app that acts for the group stores at `path` on `tab`. */
+  const elsewhere = async (tab: "public" | "members", path: string, value: Record<string, unknown>) =>
+    void records.set(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`, { value, cid: await recordCid(value) });
+  const stored = (tab: "public" | "members", path: string) =>
+    records.get(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`)?.value;
+  /** `admin` saves `document` on `tab` with the leases of pool `at`. */
   const save = async (admin: Did, at: 0 | 1, tab: "public" | "members", document: object) => {
     const api = internalApi(
       testDeps({
@@ -141,7 +146,7 @@ function groupHost(
       stopped?: string;
     };
   };
-  return { save, shown, asked };
+  return { save, shown, asked, elsewhere, stored };
 }
 
 const newCard = (key: string, text: string) => ({ rkey: "", cid: "", key, text });
@@ -158,6 +163,26 @@ test("each admin's new card is on the tab's page, though both were saved at once
   expect(shown("members")).toEqual(["Members'"]);
 });
 
+test("a save that arrives late, its process having slept, leaves a newer one on the tab's page", async () => {
+  const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const { save, shown } = groupHost({
+    answer: async (nsid, token) => {
+      if (nsid !== "applyWrites" || token !== 1) return undefined;
+      left.resolve();
+      await arrives.promise;
+      return undefined;
+    },
+  });
+  const late = save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Ada's"));
+  await left.promise;
+  await sleepOutLeases();
+  const newer = save(BEA, 1, "public", newCard("3jzfcijpj2z2b", "Bea's"));
+  await Promise.race([newer, Bun.sleep(1_500)]);
+  arrives.resolve();
+  expect((await Promise.all([late, newer])).map(({ saved }) => saved.length)).toEqual([1, 1]);
+  expect(shown("public").toSorted()).toEqual(["Ada's", "Bea's"]);
+});
+
 test("one of two admins who edit the same card at once saves it, and the other is told of the conflict", async () => {
   const { save, shown } = groupHost();
   const [card] = (await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "First"))).saved;
@@ -171,6 +196,63 @@ test("one of two admins who edit the same card at once saves it, and the other i
   expect(lost).toMatchObject({ saved: [], conflicts: [{ rkey: card?.rkey, index: 0 }] });
   expect(shown("public")).toEqual([words]);
 });
+
+test("a card another app changed since the editor opened it is a conflict, and its new words stay", async () => {
+  const { save, shown, elsewhere, stored } = groupHost();
+  const [card] = (await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "First"))).saved;
+  const path = `sh.unset.card/${card?.rkey}`;
+  const before = stored("public", path) as { content: object };
+  await elsewhere("public", path, { ...before, content: { ...before.content, text: "Another app's" } });
+  const answer = await save(ADA, 0, "public", { rkey: card?.rkey, cid: card?.cid, text: "Over it" });
+  expect(answer).toMatchObject({ saved: [], conflicts: [{ rkey: card?.rkey, index: 0 }] });
+  expect(shown("public")).toEqual(["Another app's"]);
+});
+
+test("a save keeps what another app wrote beside it: fields it does not know, and a broken entry", async () => {
+  const { save, elsewhere, stored } = groupHost();
+  const [card] = (await save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "First"))).saved;
+  const path = `sh.unset.card/${card?.rkey}`;
+  const theirs = { ...(stored("public", path) as object), theirs: { kept: true } };
+  await elsewhere("public", path, theirs);
+  const broken = { uri: 7, theirs: "entry" };
+  const page = stored("public", "sh.unset.actor.page/self") as { cards: object[] };
+  await elsewhere("public", "sh.unset.actor.page/self", { ...page, theirs: "page", cards: [...page.cards, broken] });
+  const edit = { rkey: card?.rkey, cid: await recordCid(theirs), text: "Second" };
+  expect(await save(ADA, 0, "public", edit)).toMatchObject({ saved: [{ rkey: card?.rkey }] });
+  expect(stored("public", path)).toMatchObject({ theirs: { kept: true }, content: { text: "Second" } });
+  await save(BEA, 1, "public", newCard("3jzfcijpj2z2b", "Third"));
+  expect(stored("public", "sh.unset.actor.page/self")).toMatchObject({
+    theirs: "page",
+    cards: [page.cards[0], broken, {}],
+  });
+});
+
+test.each([
+  { lands: true, name: "landed" },
+  { lands: false, name: "did not land" },
+])(
+  "a save whose answer is lost and that $name is not called saved, and sent again makes no second card",
+  async ({ lands }) => {
+    let lost = true;
+    const host = groupHost({
+      answer: async (nsid) => {
+        if (nsid !== "applyWrites" || !lost || lands) return undefined;
+        return new Response("", { status: 503 });
+      },
+      answered: () => (lost && lands ? new Response("", { status: 503 }) : undefined),
+    });
+    const card = newCard("3jzfcijpj2z2a", "Ada's");
+    expect(await host.save(ADA, 0, "public", card)).toMatchObject({
+      saved: [],
+      conflicts: [{ rkey: "", index: 0 }],
+    });
+    expect(host.shown("public")).toEqual(lands ? ["Ada's"] : []);
+    lost = false;
+    const again = await host.save(ADA, 0, "public", card);
+    expect(again.saved).toHaveLength(lands ? 0 : 1);
+    expect(host.shown("public")).toEqual(["Ada's"]);
+  },
+);
 
 const refused = () => Response.json({ error: "InsufficientScope" }, { status: 403 });
 

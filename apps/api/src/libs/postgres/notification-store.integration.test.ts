@@ -322,7 +322,12 @@ describe("notification store", () => {
       });
       await switched.promise;
       const sending = insert();
-      while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+      while (
+        (await admin(
+          "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+        )) === "0"
+      )
+        await Bun.sleep(5);
       finish.resolve();
       await removal;
       expect(await sending).toBe("denied");
@@ -352,12 +357,21 @@ describe("notification store", () => {
         const permission = { did: DID, plugin: "hello", operation: NOTIFY, version };
         const kept = createNotificationStore(slow).insertPermitted(me.userId, notice, permission, under);
         await written.promise;
-        const erased = createMemberRows(backend).forget({ did: DID, userId: me.userId, sessionIds: [] });
-        while ((await admin("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") await Bun.sleep(5);
+        const erasure = await admin(
+          `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${DID}', now()) RETURNING since::text`,
+        );
+        const erased = createMemberRows(backend).forget({ did: DID, userId: me.userId, sessionIds: [], erasure });
+        while (
+          (await admin(
+            "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+          )) === "0"
+        )
+          await Bun.sleep(5);
         go.resolve();
         expect(await kept).toBe("inserted");
         await erased;
         await admin(`DELETE FROM app.erased_member WHERE did = '${DID}'`);
+        await admin("DELETE FROM app.erasure_pending");
         expect(await admin(`SELECT count(*) FROM app.notification WHERE user_id = '${me.userId}'`)).toBe("0");
       },
     );

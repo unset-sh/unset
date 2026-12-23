@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { sh } from "@unset-sh/lexicons";
 import { MAX_MESSAGE_BYTES, parseEvent } from "./event.ts";
 
 const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
@@ -99,6 +100,21 @@ describe("a Tap message", () => {
     );
   });
 
+  test("a valid record of a type meant for a space is refused like one with no lexicon", () => {
+    const block = {
+      $type: "sh.unset.graph.block",
+      subject: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb",
+      createdAt: "2026-12-01T00:00:00.000Z",
+    };
+    expect(sh.unset.graph.block.$safeParse(block).success).toBe(true);
+    expect(parseEvent(record({ collection: block.$type, action: "create", cid: CID, record: block }))).toEqual({
+      ok: false,
+      id: 7,
+      reason: "lexicon",
+      instead: dropped(block.$type),
+    });
+  });
+
   test("a main page that fails its lexicon is still stored as the repo holds it, so its visibility applies", () => {
     const page = { $type: "sh.unset.actor.page", visibility: "only-me", title: 123 };
     const event = record({ collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID, record: page });
@@ -145,6 +161,25 @@ describe("a Tap message", () => {
         rkey: "self",
         write: { action: "update", cid: CID, value: { note: 'a "quoted" ]} \\', ...page } },
       },
+    });
+  });
+
+  test.each([
+    ["is no text, beside text nobody can store", { visibility: { everyone: true }, note: "a\0b" }, { visibility: "" }],
+    ["is text nobody can store", { visibility: "only-me\0" }, { visibility: "" }],
+    ["is null, beside text nobody can store", { visibility: null, note: "a\0b" }, { visibility: "" }],
+    ["is no text, beside what is nested too deep", { visibility: [[1]], deep: "DEEP" }, { visibility: "" }],
+    ["is not there", { note: "a\0b" }, {}],
+  ])("a page whose visibility %s is not kept as one that names none", (_what, fields, kept) => {
+    const page = { $type: "sh.unset.actor.page" };
+    const event = { collection: "sh.unset.actor.page", rkey: "self", action: "update", cid: CID };
+    const raw = record({ ...event, record: { ...page, ...fields } });
+    const read = parseEvent(raw.replace('"DEEP"', `${"[".repeat(200)}${"]".repeat(200)}`));
+    expect(read).toMatchObject({ ok: false, instead: { rkey: "self" } });
+    expect("instead" in read && read.instead?.type === "record" && read.instead.write).toEqual({
+      action: "update",
+      cid: CID,
+      value: { ...page, ...kept },
     });
   });
 

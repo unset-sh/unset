@@ -9,7 +9,19 @@ const EVENTS = [
   "index.event_refused",
   "index.store_failed",
   "index.channel_open",
+  "index.channel_silent",
   "index.channel_closed",
+  // This process reads Tap's channel from now on, or no longer does (wiring/index-reader.ts).
+  "index.reader_on",
+  "index.reader_off",
+  "index.reader_failed",
+  // The index compared with a member's PDS: how many rows were wrong, or why it could not be compared.
+  "index.corrected",
+  "index.compare_failed",
+  "index.records_missing",
+  "index.repos_added",
+  "index.repos_failed",
+  "index.repos_removed",
   // Background graph reconciliation: counts and the number of a try only, never account IDs or private record contents.
   "graph.look_failed",
   "graph.sync_done",
@@ -54,6 +66,11 @@ const EVENTS = [
   // with the namespace as kind, never the key, which is usually a DID).
   "lock.hold_exceeded",
   "lock.lost",
+  // A lease (libs/postgres/work-lease.ts) that ended while its work still ran: the namespace as kind, and as reason
+  // `lost`, or `over` when its total time passed. Never the key.
+  "lease.lost",
+  // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
+  "lease.sweep_done",
   // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
   // damaged); the row is deleted. The kind is `state` or `session`, never the key.
   "oauth.unseal_failed",
@@ -62,8 +79,8 @@ const EVENTS = [
   // Expired sign-in state deleted by its job (wiring/housekeeping.ts): count and duration only.
   "oauth.state_sweep_done",
   // Background jobs (libs/valkey/jobs.ts), by the job's name: a run that will be tried again or a queue command that
-  // failed (the part as phase, the error's class as kind), a job out of attempts, the queue out of reach and back, and
-  // a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
+  // failed (the part as phase, the error's class as kind, and what ended the run as reason: stopping, timeout, lost,
+  // queue or error), a job out of attempts, the queue out of reach and back, and a stop that did not wait for the last run. `off` is a dev or test API without a queue. Never an identifier.
   "jobs.failed",
   "jobs.exhausted",
   "jobs.queue_away",
@@ -130,6 +147,7 @@ const EVENTS = [
   "plugin.call",
   // A plugin package's manifest that Core refused (modules/plugins parseManifest): which field, as reason. No name.
   "plugin.package_refused",
+  "plugin.approved_list_unreadable",
   // A member's event for one of their plugins (modules/plugins/plugin-events.ts): the plugin's run failed (its error as
   // reason), and a job whose id names no event this build knows. No member or plugin.
   "plugin.event_failed",

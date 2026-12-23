@@ -5,6 +5,7 @@ import { authSecretsFile } from "./libs/auth/secrets.ts";
 import { ed25519KeyFile } from "./libs/chat-server/index.ts";
 import { LOCAL_PLC_ORIGIN } from "./libs/egress/index.ts";
 import { indexerPoolFields, poolFields, postgresFields, postgresFieldsAs } from "./libs/postgres/config.ts";
+import { KNOWS_DELETED_RECORDS } from "./libs/postgres/deleted-records.ts";
 import { sealFields } from "@unset-sh/seal";
 import {
   type Config,
@@ -13,6 +14,7 @@ import {
   int,
   isDevOrTest,
   list,
+  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
@@ -244,6 +246,33 @@ const chatFields = {
   CHAT_MEDIA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), chatMediaHolds),
 };
 
+/** Tap's admin password. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+const tapPassword = (config: Readonly<Record<string, unknown>>): boolean =>
+  /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal());
+
+/** Reading Tap's channel in the API: its address and password together or neither, and never without a login to write. */
+const tapHolds = (config: Readonly<Record<string, unknown>>): boolean =>
+  (config.TAP_URL === undefined) === (config.TAP_ADMIN_PASSWORD === undefined) &&
+  (config.TAP_URL === undefined || config.PG_INDEXER_PASSWORD !== undefined);
+
+/**
+ * The index of public records in the API (wiring/public-index.ts). With PG_INDEXER_PASSWORD alone it compares the index
+ * with members' PDSes, whoever reads Tap's channel. With all three it reads the channel too, in place of the process
+ * src/indexer.ts. That is refused as long as the index does not know what was deleted (libs/postgres/deleted-records.ts).
+ */
+const publicIndexFields = {
+  TAP_URL: withRule(
+    optionalUrl({ protocols: ["http:", "https:"] }),
+    (config) => tapHolds(config) && (config.TAP_URL === undefined || KNOWS_DELETED_RECORDS),
+  ),
+  TAP_ADMIN_PASSWORD: withRule(
+    { ...optionalSecretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" },
+    (config) => tapHolds(config) && (config.TAP_ADMIN_PASSWORD === undefined || tapPassword(config)),
+  ),
+  PG_INDEXER_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "indexer" }),
+  PG_INDEXER_PASSWORD: withRule(optionalSecretFile({ minBytes: 16 }), tapHolds),
+};
+
 export const backendConfig = defineEntrypointConfig("backend", {
   ...postgresFields,
   ...poolFields,
@@ -251,8 +280,9 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "backend_auth" }),
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
-  /** The advisory lock's own pool (lock.ts), so waiting on a lock never takes a connection from queries. */
-  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
+  /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
+  LOCK_POOL_MAX: int({ min: 1, max: 20, default: 3 }),
+  ...publicIndexFields,
   ...sealFields,
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
@@ -330,6 +360,12 @@ export const backendConfig = defineEntrypointConfig("backend", {
    */
   PLUGIN_DATA_ACCESS_KEY: withRule(optionalSecretFile({ minBytes: 3 }), pluginsHold),
   PLUGIN_DATA_SECRET_KEY: withRule(optionalSecretFile({ minBytes: 8 }), pluginsHold),
+  /**
+   * Where the plugins Core offers come from: `store` reads PLUGIN_PACKAGES from the package store; `bundle` reads the
+   * approved packages in the image (packages/plugins/approved.json), each only while the database holds its id as the
+   * approved one, and PLUGIN_PACKAGES is not used. `store` goes with the package store, once the plugin release passed.
+   */
+  PLUGIN_SOURCE: oneOf(["store", "bundle"], { default: "store" }),
   PLUGIN_PACKAGES: list(str({ pattern: /^[0-9a-f]{64}$/ }), { default: [] }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
@@ -358,10 +394,7 @@ export type BackendConfig = Config<typeof backendConfig.fields>;
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
-  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
-    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
-  ),
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, tapPassword),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

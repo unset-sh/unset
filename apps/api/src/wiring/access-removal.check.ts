@@ -16,9 +16,12 @@ import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { WEB_ORIGIN } from "../app-tests/test-deps/index.ts";
 import { removalApi } from "./test-removal-api.ts";
+import { keptLoopbackFetch } from "../libs/egress/test-loopback.ts";
 import { type LettingIn, realPorts, startTwoPds, unguarded } from "./test-real-pds.ts";
 
 const FOLLOWERS = "sh.unset.space.followers";
+const CHOSEN = "sh.unset.space.chosen";
+type List = typeof FOLLOWERS | typeof CHOSEN;
 const PICTURE = { rkey: "3n3pfgfshrz2d", cid: "bafkreigh2akiscaildcqabsyg3dfr6chu3fgpregiymsck7e7aqa4s52zy" };
 const CREATED = "2026-12-01T12:00:00.000Z";
 
@@ -36,7 +39,7 @@ beforeAll(async () => {
   pool = await postgres.connectAs(database, "backend");
   lockPools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
   sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
-  servers = await startTwoPds();
+  servers = await startTwoPds(keptLoopbackFetch);
 }, 120_000);
 afterAll(async () => {
   await servers?.stop();
@@ -63,7 +66,7 @@ async function pair() {
     INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
       ('${owner}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Owner"}'),
       ('${owner}', '${PAGE_COLLECTION}', '${MAIN_PAGE}', 'bafy', '3n3pfgfshrz2d', '${JSON.stringify(page)}')`);
-  const real = realPorts(placed, servers.directory, pool);
+  const real = realPorts(placed, servers.directory, pool, keptLoopbackFetch);
   const { foreign, members } = real.ports;
   expect((await members.ensure(owner, FOLLOWERS)).ok).toBe(true);
   for (const did of [owner, reader]) expect((await members.ensure(did, "sh.unset.space.inbox")).ok).toBe(true);
@@ -94,24 +97,30 @@ async function pair() {
     reader,
     copy,
     pdsCall: real.pdsCall,
+    newReader: real.newReader,
     ports: real.ports,
     follow: (api: Copy) => api.send(reader, "PUT", `/users/${owner}/follow`),
     unfollow: (api: Copy) => api.send(reader, "DELETE", `/users/${owner}/follow`),
     removeFollower: (api: Copy) => api.send(owner, "DELETE", `/me/followers/${reader}`),
     block: (api: Copy, on: boolean) => api.send(owner, on ? "PUT" : "DELETE", `/users/${reader}/block`),
     /** Whether the owner's own space host has the reader on the list. */
-    listed: async () => {
-      const list = await members.list(owner, FOLLOWERS);
+    listed: async (audience: List = FOLLOWERS) => {
+      const list = await members.list(owner, audience);
       if (!list.ok) throw new Error(list.failure);
       return list.value.includes(reader);
     },
     /** What another app that has the reader's grant is given by the space host, which knows nothing of unset. */
-    elsewhere: async () => (await real.newReader().read(reader, space, owner, PAGE_COLLECTION, MAIN_PAGE)).ok,
-    /** Holds the write that puts the reader on the owner's followers list. */
-    holdAdding: () =>
+    elsewhere: async (audience: List = FOLLOWERS) => {
+      const read = await real.newReader().read(reader, spaceOf(owner, audience), owner, PAGE_COLLECTION, MAIN_PAGE);
+      // Only a refusal counts as kept out: a host that did not answer says nothing.
+      if (!read.ok && read.reason !== "forbidden") throw new Error(`the space host's answer: ${read.reason}`);
+      return read.ok;
+    },
+    /** Holds the write that puts the reader on one of the owner's lists. */
+    holdAdding: (audience: List = FOLLOWERS) =>
       servers.owner.gate.holdNext(
         (method, body) =>
-          method === "com.atproto.memberspace.putMembers" && body.includes(FOLLOWERS) && body.includes(reader),
+          method === "com.atproto.memberspace.putMembers" && body.includes(audience) && body.includes(reader),
       ),
     visits: async (api: Copy) => {
       for (const did of [owner, reader, owner, reader]) await api.graph.reconcile(did);
@@ -154,23 +163,25 @@ describe.each([
     expect(await rows(two.owner)).toBe(0);
   }, 60_000);
 
-  test("an unblock that lost its lock while it waits, and the owner blocks again", async () => {
+  test("a choice that lost its lock while it waits, and the owner blocks that person", async () => {
     const two = await pair();
     const [one, other] = [two.copy(0, guard), two.copy(1)];
-    expect((await two.block(other, true)).status).toBe(200);
-    expect((await two.follow(other)).status).toBe(200);
-    const held = two.holdAdding();
-    const lifting = two.block(one, false);
+    expect((await two.ports.members.ensure(two.owner, CHOSEN)).ok).toBe(true);
+    const page = { $type: PAGE_COLLECTION, createdAt: CREATED, visibility: "chosen", cards: [] };
+    const kept = await two.ports.foreign.put(two.owner, spaceOf(two.owner, CHOSEN), PAGE_COLLECTION, MAIN_PAGE, page);
+    expect(kept.ok).toBe(true);
+    const held = two.holdAdding(CHOSEN);
+    const choosing = one.send(two.owner, "PUT", `/me/chosen/${two.reader}`);
     await held.reached;
     await sql(
       "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
     );
     expect((await two.block(other, true)).status).toBe(200);
     held.release();
-    await lifting;
-    expect(await two.listed()).toBe(left.listed);
+    await choosing;
+    expect(await two.listed(CHOSEN)).toBe(left.listed);
     // The block itself hides the page; what the list still gives is what any other app gets.
-    expect(await two.elsewhere()).toBe(left.listed);
+    expect(await two.elsewhere(CHOSEN)).toBe(left.listed);
     expect(await other.shown()).toEqual([]);
   }, 60_000);
 });
@@ -297,6 +308,44 @@ describe("a process killed between the write to the list and its check", () => {
       shown: ["followers"],
       rows: 0,
     });
+  }, 60_000);
+});
+
+describe("someone another app takes off the list, of which unset hears nothing", () => {
+  /** Holds the read of the card, by which time the reader's credential for the space is given. */
+  const holdCard = () => {
+    let reads = 0;
+    return servers.owner.gate.holdNext((method) => method === "com.atproto.space.getRecord" && (reads += 1) === 2);
+  };
+  const takenOff = async (two: Awaited<ReturnType<typeof pair>>) => {
+    expect((await two.ports.members.remove(two.owner, FOLLOWERS, [two.reader])).ok).toBe(true);
+    expect(await two.listed()).toBe(false);
+  };
+
+  test("is still shown the page they were being answered, and nothing with the next request", async () => {
+    const two = await pair();
+    const api = two.copy(0);
+    expect((await two.follow(api)).status).toBe(200);
+    const held = holdCard();
+    const answering = api.shown();
+    await held.reached;
+    await takenOff(two);
+    held.release();
+    expect(await answering).toEqual(["followers"]);
+    expect(await api.shown()).toEqual([]);
+    expect(await api.picture()).toBe(404);
+  }, 60_000);
+
+  test("goes on reading with a credential kept from before, which is why unset keeps none", async () => {
+    const two = await pair();
+    expect((await two.follow(two.copy(0))).status).toBe(200);
+    const kept = two.newReader();
+    const read = (reader: typeof kept) =>
+      reader.read(two.reader, spaceOf(two.owner, FOLLOWERS), two.owner, PAGE_COLLECTION, MAIN_PAGE);
+    expect((await read(kept)).ok).toBe(true);
+    await takenOff(two);
+    expect((await read(kept)).ok).toBe(true);
+    expect(await read(two.newReader())).toEqual({ ok: false, reason: "forbidden" });
   }, 60_000);
 });
 

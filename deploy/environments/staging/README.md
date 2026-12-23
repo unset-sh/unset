@@ -410,9 +410,9 @@ plc.directory, which it reaches through it:
 - A deletion dropped that way never arrives: the record stays in our index
   ([indigo#1561](https://github.com/bluesky-social/indigo/issues/1561)).
 
-Nothing of ours notices this yet. The check that N34 brings must compare two things for each account: Tap's revision
-(`/info/<did>`) with the PDS's (`com.atproto.sync.getLatestCommit`), which shows changes that have not arrived, and the
-list of records with ours, since after the next change the revisions agree and a dropped deletion still remains.
+The API can find both: with `PG_INDEXER_PASSWORD_FILE` it compares the index with the members' data servers at each start
+and daily, removes what was deleted and has Tap read a repo again of which something is missing
+([libs](../../../apps/api/docs/libs.md)). These Compose files do not set it, so here nothing does yet.
 
 Complete these prerequisites:
 
@@ -528,7 +528,34 @@ it the `backend` role runs out of connections during a rolling restart.
 2. Only when an older image has run since that migration, as after a rollback: stop the older API in the same way
    (`service=api`), then run the reset below. Both must be gone first, or they change levels behind it. The reset runs
    before this deployment's migrations and works on every schema since `20261222090629_permission_facts`.
-3. Deploy. Migrations run first, then the new API starts. It looks at every signed-in member once, whatever the worker left.
+3. Deploy. Migrations run first, then the new API starts. It looks at once at every page whose level is not
+   confirmed or that the index does not have, and compares the others with their PDS.
+
+**Stop every old API copy before the new one starts when the two take turns at a member's data in different ways.** The
+API's name for its way is `unset.sh/member-locks` in [kubernetes.yaml](../../services/unset/kubernetes.yaml); compare it
+between the running commit and the next (`git diff <running> <next> -- deploy/services/unset/kubernetes.yaml`). It is
+new with migration `20261223000500_work_lease`, and an API from before that has none. Two copies that differ do not see
+each other's turns ([0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)), so both could change one page or
+spend one refresh token at once. Coolify does not stop them for you, as the K3s environment's `deploy.sh` does. The site
+answers with errors in between. Do it after step 1 above:
+
+1. Stop and remove the old API and check that none is left:
+
+   ```sh
+   docker stop $(docker ps -q --filter label=com.docker.compose.service=api)
+   docker rm $(docker ps -aq --filter label=com.docker.compose.service=api)
+   docker ps -a --filter label=com.docker.compose.service=api
+   ```
+
+2. Deploy. Migrations run first, then the new API starts alone.
+
+**`page-look` in that name** means the API saves a member's look in their page
+([0032](../../../docs/decisions/0032-a-look-is-part-of-its-page.md)). An older copy left running saves it in a record of
+its own, which nobody reads once the page has one, so that save is lost. Going back needs an image that reads both
+places: an older one shows the default look for every look saved since.
+
+Going back to an older image is the same, the other way round: stop the newer API first. Updates that keep the name need
+none of this.
 
 **Going back to an image that has a graph worker:** stop the newer API first, then deploy the older Compose file, which
 starts the worker again. It goes on from the same rows, places and counts of failures. Two things wait for the next
@@ -639,8 +666,12 @@ anything.
 
    ```sh
    dc stop api
-   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts
+   dc run --rm --no-deps api src/libs/openfga/compare-cli.ts && echo "Equal: go on" || echo "Stop: do not switch"
    ```
+
+   Do not leave this out. It runs the API's own image and settings, needs no shell in the image, and prints `{"missing":{},"extra":{}}` when both hold the
+   same. After `Stop`, go on only when step 4 explains every row it counts; with `erasuresPending` or an error nothing was
+   compared, so start the API again and repeat this step. To put the switch off, run `dc start api web indexer`.
 
    OpenFGA's store belongs to one database. If Postgres was replaced or restored from a backup since, the store still
    allows what the other database did, and this comparison counts it.
@@ -866,20 +897,22 @@ background jobs wait. The log has `jobs.queue_away` (warn) once the connection c
 It puts `jobsExhausted` there too: background jobs that used up their attempts in the last 24 hours, at most 100 of
 each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
 such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
-`jobs.failed` lines, and look for a later success, which does not lower the number.
+`jobs.failed` lines, and look for a later success, which does not lower the number. One with `reason` `stopping` is a
+run a stopped process gave up; the queue has it done again.
 
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the
 cause is gone, most often a PDS that does not answer. Each further try logs `page.stuck` (error) with a `reason` and
 nobody's name. A page is left out once a try found that it only waits for its member to sign in, and so is one whose
-member is being deleted. While such a page is tried again, every six hours at most, it can show here for seconds.
+member is being deleted. The page of a member who is signed in nowhere is left out too once it was closed because
+nobody could read it for a day; its tries go on and still log `page.stuck`. While such a page is tried again, every six hours at most, it can show here for seconds.
 
 **The numbers to act on are `pagesOldestS` and `graphOldestS`:** for how many seconds the page, and the member whose
 follows and friendships are due, that waited longest have been waiting. Both are 0 when nothing waits, and grow when each
 try fails and also when nobody tries, because the looks at the table fail or the queue is stuck. Act when either passes
 3600, an hour. `page.look_failed` and `graph.look_failed` in the log say that the looks fail. Otherwise the member's PDS,
 or that of someone they wrote to, does not answer: one that is gone for good keeps the number up until its account is
-deleted or moves. To find the pages, on the VM:
+deleted or moves, or its member is signed in nowhere and the page was closed. To find the pages, on the VM:
 
 ```sh
 dc exec postgres psql -U postgres -d unset -c \

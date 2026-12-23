@@ -308,8 +308,9 @@ restores. Client options: [Bun's Redis guide](https://bun.com/docs/runtime/redis
 ## Background jobs (`libs/valkey/jobs.ts`)
 
 Jobs run inside the API on [BullMQ](https://docs.bullmq.io/), in the queue Valkey. `jobs.ts` owns the connections,
-retries and shutdown; what a job does stays with its feature. One deletes expired sign-in state
-(`wiring/housekeeping.ts`), another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and a third runs plugins for
+retries and shutdown; what a job does stays with its feature. Two delete old rows at start and hourly
+(`wiring/housekeeping.ts`): expired sign-in state, and rows of `app.work_lease` unused for an hour, at most 20,000 in a
+run. Another finishes and repairs members' pages (`wiring/page-job.ts`, [below](#page-work)), and one runs plugins for
 their member's events ([below](#plugin-events)).
 
 Postgres holds what must happen. The queue only says "look now", so losing it costs time, never work. Plugin events are
@@ -368,16 +369,22 @@ Every unset.sh session rides on its DID's token set and is deleted with it (migr
 - a last browser signing out at the same moment could count no sessions and then revoke the set the new sign-in had
   just stored.
 
-So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's own OAuth lock, the one the
-library takes around every token read, from first use until the scope ends. Inside a scope, the library's lock calls
-for that account reuse what the scope holds, so one scope uses one lock and one lock-pool client however often the
-library asks (a second client from the same bounded pool could wait on itself). A delete inside a sign-in waits for the
+So a sign-in (`during`) and a last-browser sign-out (`exclusive`) each hold the account's turn from first use until the
+scope ends (`createSignInTurn`). It is two things: a lock that stays held while its process sleeps, which sign-ins and
+whatever ends a grant exclude each other by, and inside it the lease the library takes around every token read, which
+keeps renewals out. Inside a scope, the library's lock calls for that account reuse what the scope holds, so one scope
+takes its turn once however often the library asks. A delete inside a sign-in waits for the
 scope to end and is dropped when a store follows it, so the old set is replaced in place. An `exclusive` scope deletes at
-once, and its lock stays held until its work ends rather than lapsing with the lock's usual idle timeout. An account's
+once; its lease is renewed for up to five minutes. An account's
 deletion holds an `exclusive` scope too, until its user is gone (`libs/auth/accounts.ts`), and stops before its next step
 when `lost` says the lock went.
 
-Holding the lock is not enough on its own. It goes with its Postgres connection, and the work under it may run on; and
+A renewal holds the lease alone, so it uses no connection while the member's server answers ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)).
+Right before a refresh token is sent, it asks whether it still has the lease (`renewals.ts`): a server that sees a token twice
+ends the whole grant.
+
+Holding it is not enough on its own. A lease ends when its process sleeps, a lock when its connection goes, and the work
+under either may run on; and
 every other use of a token set, a restore or one call to the member's PDS (an `attempt`), has let go of it before it
 deletes a set that failed. By then another replica may have finished a sign-in. So each scope remembers the versions it
 read or wrote, by their ciphertext, and names them in everything it stores or deletes:
@@ -433,22 +440,22 @@ answer a read with the result of another that is under way, and so hand an older
 
 A grant that is really dead still ends: its own session, or the restore from the new set, is refused, and the set goes.
 A failure of the database is never a reason to delete: the stores and the lock turn an error they do not know into
-`store.unavailable` or `lock.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
+`store.unavailable` or `lease.unavailable`, because the library reads a bare `TypeError` as credentials it cannot use. A
 stored key that does not load counts as such a failure too.
 
 ### How long a renewal may take
 
 A refresh token works once. From the moment it is sent until the new set is stored, stopping loses the login: when the
 library cannot store the new set, it revokes it and deletes the old one. So the store keeps offering the new set to a
-failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lock:
+failing Postgres, for example while it restarts. The limits fit together like this, counted from taking the lease:
 
 | When                     | What                                             | Limit                                                    |
 | ------------------------ | ------------------------------------------------ | -------------------------------------------------------- |
 | before the token is sent | look up the member's server                      | the library's 10 s; nothing is lost                      |
 | the token is sent        | wait for the server's answer                     | 10 s                                                     |
-| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lock, but at least 4 s        |
+| the answer is there      | store the new set, in tries of 2 s               | until 9 s after taking the lease, but at least 4 s       |
 | storing gave up          | revoke the new set, delete the old one           | 2 s for the revoke                                       |
-| meanwhile                | another replica waits for the lock               | 10 s, then its caller hears "try again"                  |
+| meanwhile                | another replica waits for the lease              | 10 s, then its caller hears "try again"                  |
 | at SIGTERM               | send no more refresh tokens, wait for those sent | 20 s for the whole stop; the container is killed at 30 s |
 
 With a server that answers within five seconds, the other replica always gets its turn. A slower one can make it give up,
@@ -525,7 +532,7 @@ flowchart TD
   L[Look: every 5 s and at start] -- unfinished narrowings, owed publications --> P
   P -- pages that are due --> L
   L --> Q
-  Q --> T[A try: count it and set the next one, take the page's lock, do the work]
+  Q --> T[A try: count it and set the next one, take the page's lease, do the work]
   T -- all done, and nobody asked since --> X[Delete the row]
   T -- anything left, or the process died --> P
 ```
@@ -541,12 +548,13 @@ flowchart TD
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`
-  without the page, until something asks for it, it is tried again or the member signs in.
+  without the page, until something asks for it, it is tried again or the member signs in. Neither counts their page
+  once it was closed because nobody could read it for a day: nobody is shown it, and a PDS may be gone for good.
 - **A member being erased** gets no new row, and a row they have waits. Whether they still may be worked for
-  (`libs/postgres/eligibility.ts`) is asked again, with the lock, just before each request that writes to their PDS, one sent
+  (`libs/postgres/eligibility.ts`) is asked again, with the lease, just before each request that writes to their PDS, one sent
   again included (`pds-call.ts` `underLease`). Once shutdown begins, no further write starts either.
-- **The page's lock is held throughout** (`shared/documents/page-lease.ts`), with two connections of its own per API copy,
-  so page jobs never take a request's. A process that lost the lock is refused by the
+- **The page's lease is held throughout** (`shared/documents/page-lease.ts`), for five minutes at most. A try waits 20 seconds
+  for it, longer than a killed process's lease lasts. A process that lost the lease is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
 - **What one try does** (`modules/page/page-job.ts` `syncPage`): it finishes unfinished changes, records the level
   the page record holds, moves the cards
@@ -554,14 +562,20 @@ flowchart TD
   copies when a card moved or a publication is owed.
 - **The page record is read from the public repo** when the member's grant does not read it. A page nobody can read keeps
   its level for a day from the first try that failed (`unread_since`). Then it is closed to everyone but its owner
-  (`page.closed_unread`) until it can be read.
+  (`page.closed_unread`) until it can be read. When the index has it for fewer people than the recorded level, it is
+  held to that from the first such try on. The index never opens a page: what Tap delivered can be late, cut down to what
+  can be stored, or from a repo that was put back since.
 - **A level is recorded in one statement** (`libs/postgres/authorizer.ts`), and the later read of the page record wins. A
   level whose own record has not confirmed it opens the page to nobody else.
 - **A look that fails** is logged as `page.look_failed` and is not counted in `jobsExhausted`: the next one is five
   seconds away.
-- **Everyone is looked at once a day** (03:30 UTC) and at each start: every signed-in member's page is queued, so
-  anything lost outside these rules is repaired within a day. So is each page whose level its own record has not
-  confirmed, signed in or not: Postgres keeps it closed to others until it was read. The same run logs `authz.levels`.
+- **What the index cannot vouch for is looked at once a day** (03:30 UTC) and at each start: a page the index does not
+  have, one whose host does not serve the account, and one whose level its own record has not confirmed, which Postgres
+  keeps closed to others until it was read. A change to any other page is found by the comparison of the index with each
+  PDS, once a day and whenever Tap was away (`wiring/index-comparison.ts`). When that cannot read a member's
+  repo, or finds it at an earlier revision than the page the index has, it queues their page here. An API that reads no Tap has no
+  comparison and looks at every signed-in member's page. The same run logs `authz.levels`; its `unindexed` is how many
+  members' pages the index does not have.
 - **An account reported active again** is asked about at its own PDS every ten seconds (`modules/account/account-checks.ts`).
 
 [`page-job.integration.test.ts`](../src/wiring/page-job.integration.test.ts) kills, pauses and doubles the process, empties
@@ -600,7 +614,8 @@ flowchart TD
   without the member.
 - **Everyone is looked at** at each start and once a day (04:00 UTC), or every ten minutes when space hosts cannot tell
   of changes (`SPACE_NOTIFY_KEY` is not set). This finds what no callback told of.
-- **The member's lock** is the requests' own, on two connections kept for the job. Before each request that writes and each notice the
+- **The member's lock** is the requests' own, held on a connection of the job's pool for as long as the visit takes
+  ([decision 0026](../../../docs/decisions/0026-long-work-holds-a-lease.md)). Before each request that writes and each notice the
   visit asks whether it still holds it, whether the process is stopping, and whether either member is being erased. If one
   says so it writes nothing more, and the next visit starts from the records as they are then.
 
@@ -719,7 +734,7 @@ work](#page-work)). There is no outbox or event bus. A new queue follows the sam
 
 ## AppView indexer (`libs/tap`)
 
-This process stays until N34 ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
+The process stays until N34 has landed ([what changes](../../../docs/current-status.md#rules-that-are-changing)).
 
 `src/indexer.ts` runs from the API image as its own service, with its own configuration (`indexerConfig`) and
 Postgres role `indexer`. It reads Tap's channel (Bluesky's `indigo/cmd/tap`: it follows members' repos, checks
@@ -731,12 +746,41 @@ signatures and structure, backfills a repo when it is added and resends each eve
   fact goes into `appview` that a member's repo does not hold.
 - Role `indexer` sees schema `appview` and, in `app`, only the DID column of `app.erased_member`, so an erased member's
   records are not stored again.
+- Only the types in `libs/tap/public-records.ts` are held: those a member writes to their public repo for anyone. A
+  type meant for a space, such as a block, is refused if someone publishes it, and a comparison removes a copy from
+  before.
 - An event is acknowledged only once stored. One the index can never hold (over 1.5 MiB, failing its `sh.unset.*`
-  lexicon, or a collection with none) is acknowledged and logged by reason, never by content. A record refused by its
+  lexicon, a collection that is not public, or text Postgres cannot hold) is refused before it is stored, acknowledged,
+  and logged by reason, never by content. A record refused by its
   lexicon still deletes its earlier copy; a refused main page is stored as written, since a missing page reads as
   public and its `visibility` must apply.
-- Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once, and several
-  indexers may share the channel.
+- An event the database refuses, for any reason, is never acknowledged. Tap sends it again and holds back what comes
+  after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
+  SQLSTATE). Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
+  and again for as long as the event fails, however often Tap sends it.
+- Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
+  transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
+  (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next
+  write to its PDS, in any app. The index stores nothing of it, and Tap is told again at the next look.
+- Once the member is back, and their row in `app.erased_member` gone, Tap is told to remove the repo and to follow it from
+  the start. Tap may carry out a removal long after the reader gave up on its answer, so the reader goes on asking Tap
+  about the repo (`/info/<did>`) and adds it again if it is gone. It stops ten minutes after the repo was added, and not
+  before Tap has read it whole and something of it has come in. A removal Tap carries out later than that is not noticed:
+  Tap then follows the repo again only at the member's next write. One account Tap refuses or does not answer for holds up
+  nobody else, and a round of asking ends after ten seconds; the next goes on from there.
+- Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
+- One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
+  reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not
+  acknowledged comes again. Each reader begins a new turn (`appview.reader_turn`), and each write locks and checks that
+  row in its own transaction, as a lease does for its work. So the next reader begins only once a write in hand has
+  landed, and a write of an earlier turn that comes later is refused. A turn is begun only from the one read while the
+  lock was still held, so a process that lost the lock meanwhile cannot end the turn of the one that has it now. A
+  process that is frozen but still connected keeps the lock until it is killed.
+- A connection is given up when Tap does not open it, or does not answer a ping, within 30 seconds: a frozen Tap keeps
+  its connections open. The health check fails 3 minutes after Tap last answered or an event was last stored.
+- Nothing more is stored from a connection once it ended, since Tap sends what was not acknowledged again, in order. A
+  stop, or a new connection, first waits for the event in hand. While 100 messages wait for the store, the rest stay with
+  Tap.
 - An account its host reports inactive is hidden at once: page, bare page, pictures, avatar, search, plugins and agents
   answer as for an unknown account, except to its own member. An event that says it is active again does not show it;
   the page job first asks its PDS (`com.atproto.sync.getRepoStatus`, `libs/postgres/account-checks.ts`), and the
@@ -746,6 +790,37 @@ signatures and structure, backfills a repo when it is added and resends each eve
 - A main page (`sh.unset.actor.page`, `self`) whose `visibility` changed is queued in `appview.page_change`, in the
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
+
+### The index in the API
+
+`wiring/public-index.ts` has two parts, both off by default.
+
+- **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. Without it nothing makes good what
+  Tap never reported, and such a record or deletion waits for the account's next write or for ever.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
+  with `TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
+  (`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
+
+- It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
+  Each copy of the API uses two of that role's ten connections, and a third to read.
+- Where it reads, the health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
+  index has.
+- A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
+  some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
+  05:00 UTC. Where the API reads, also when it begins to and once Tap was silent for a minute, and one account after Tap
+  read its whole repo again. It removes and corrects rows no
+  newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo
+  from the start (`index.records_missing`), by way of `appview.left_repo`. Types of which the index has nothing of an
+  account, and accounts it has nothing of, are not looked at. A PDS that does not answer, or a repo written to three times while it is read,
+  leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
+  another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
+  record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the
+  reason `unclear_end`. The job's time limit ends the requests, the search for the PDS and the correction, which takes
+  100 rows in each transaction and waits for no connection or lock past it. An entry without its record makes the whole
+  answer no answer (`unavailable`). A row that is right moves to the revision it was read at, so a late older write does
+  not replace it. Tap is asked for what is missing before anything is removed, as an account without a row is not looked
+  at again. A run over everyone that is cut off notes how far it came (`appview.comparison`), and the next goes on there.
 
 ## Chat media bucket (`libs/media-bucket`)
 
@@ -759,5 +834,5 @@ This stays until N29 ([what changes](../../../docs/current-status.md#rules-that-
 
 The notification sweep, the expired-session sweep, evidence retention, the erasure retry, the abandoned sign-up sweep and
 the sweep of agents' expired tokens run at API startup and hourly on a timer in each API process. Reads enforce each expiry
-without them. Expired OAuth state is a [background job](#background-jobs-libsvalkeyjobsts), and so is any new background
-work.
+without them. Expired OAuth state and old lease rows are [background jobs](#background-jobs-libsvalkeyjobsts), and so is any
+new background work.

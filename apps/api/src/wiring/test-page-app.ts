@@ -25,6 +25,8 @@ export type PageAppOptions = {
   readonly copy: string;
   /** How far this process's clock is wrong. */
   readonly clockMs?: number;
+  /** The index is compared with every PDS each day, by some copy. */
+  readonly indexCompared?: boolean;
 };
 
 if (import.meta.main) {
@@ -37,7 +39,7 @@ if (import.meta.main) {
     write: (line) => process.stdout.write(line),
   });
   const pool = createPool({ connection: options.postgres, service: options.copy, max: 4, connectTimeoutS: 5 });
-  const pageJobLockPool = createPool({
+  const lockPool = createPool({
     connection: options.postgres,
     service: `${options.copy}-lock`,
     max: 2,
@@ -57,7 +59,9 @@ if (import.meta.main) {
     {
       log,
       pool,
-      pageJobLockPool,
+      lockPool,
+      memberServerLockPool: lockPool,
+      sessionStore: { get: () => Promise.resolve(undefined) },
       pdsCall: callsTo(options.pds, options.members, log),
       guard: createNetGuard({ internalHosts: [], allowLoopback: true, commit: "a".repeat(40) }),
       identity: { pdsOf: () => Promise.resolve(new URL(options.pds)) },
@@ -66,6 +70,7 @@ if (import.meta.main) {
     },
     { libraryImages: notFound, privateImages: notFound },
     jobs,
+    options.indexCompared,
   );
   process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
   for await (const line of console) await prompt(line as Did);

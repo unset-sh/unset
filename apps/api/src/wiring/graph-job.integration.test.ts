@@ -13,9 +13,11 @@ import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { memberSpaces } from "./graph.ts";
@@ -246,16 +248,6 @@ test.each([
     kept: ["chosen"],
   },
   {
-    letIn: "an unblock",
-    before: async () => {
-      await graph.block(B, A);
-      await graph.ask(A, B, "follow");
-    },
-    ask: { step: "unblock", me: B, other: A } as const,
-    end: () => graph.end(A, B, "follow"),
-    kept: ["followers"],
-  },
-  {
     letIn: "an accepted friend request",
     before: () => graph.ask(A, B, "friend"),
     ask: { step: "answer", me: B, other: A } as const,
@@ -276,8 +268,8 @@ test.each([
       held.release();
       await until(() => lists(B).length > 0);
       expect(lists(B)).toEqual([...kept]);
-      const closed = await graph.closed(A, B);
-      expect(closed.ok ? [...closed.value].map(String) : closed).toEqual(ending ? [...kept] : []);
+      const access = await graph.access(A, B);
+      expect(access.ok ? [...access.value.closed].map(String) : access).toEqual(ending ? [...kept] : []);
       const job = start("job");
       // Finishing the acceptance adds her once more, and that is checked as well; a day passes each time.
       await until(async () => {
@@ -459,11 +451,14 @@ test("a host that stays away wears nothing out, and the ending is delivered once
   }, 60_000);
   expect(await queued(A)).toBe(true);
   hosts.setDown(false);
-  await makeDue();
-  await until(() => endings() > 0);
+  // A try that began while the host was away may still end, and put the next one off.
+  await until(async () => {
+    await makeDue();
+    return endings() > 0;
+  }, 60_000);
   await makeDue();
   await delivered();
-}, 120_000);
+}, 180_000);
 
 test.each([-3, 3])(
   "a process whose clock is %i days off visits again when Postgres says so",
@@ -504,7 +499,7 @@ test("a member erased during a visit has nothing more sent or written for them, 
   const app = start("only");
   await held.reached;
   await beginErasure(A);
-  await createMemberRows(pool).forget({ did: A, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(pool, { did: A });
   const [before, left] = [hosts.writes().length, [...hosts.world.own.keys()].filter((at) => at.startsWith(A))];
   held.release();
   // The visit goes on with what it had read, and then everyone is looked at by another process.
@@ -564,7 +559,7 @@ test("a visit whose lock went to another while its process slept writes nothing 
   const held = hosts.holdNext("before", "own.put");
   await held.reached;
   slow.pause();
-  await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name LIKE 'slow%'");
+  await sql(endHolders(LockNamespace.graph));
   expect((await graph.block(A, B)).ok).toBe(true);
   await due.changed(A);
   const quick = start("quick");
@@ -667,7 +662,15 @@ test.each(
       notified: true,
       ports: (lease) => ({
         ...hosts.world.ports,
-        members: { ...hosts.world.ports.members, add: memberSpaces(underLease(pdsCall, lease), log).members.add },
+        members: {
+          ...hosts.world.ports.members,
+          add: async (...asked) => {
+            const added = await memberSpaces(underLease(pdsCall, lease), log).members.add(...asked);
+            // The list is read back from the world, which has to have what this PDS took.
+            if (added.ok) await hosts.world.ports.members.add(...asked);
+            return added;
+          },
+        },
       }),
       hold: (_did, work) => work(async () => held),
       pdsOf: async () => new URL("https://pds.example"),

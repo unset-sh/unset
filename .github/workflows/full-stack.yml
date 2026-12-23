@@ -2,9 +2,10 @@ name: full-stack
 
 # The browser suites (chat, no-js with axe, iphone, pixel) and the real-PDS checks against the whole chatbrowser stack
 # (deploy/environments/chatbrowser), on the images the image-staging-*.yml runs pushed for this commit (built here
-# when dispatched on another branch, which has none), and the Synapse black-box suites, which ci.yml runs only when a
-# change selects chat, the communities check on a group host of its own, and what a member's spaces, sign-in and ended
-# access rest on, on a PDS of its own. Alex chose to run it on every push to
+# when dispatched on another branch, which has none), the browser tests of web alone (apps/web/e2e/built-web), and the
+# Synapse black-box suites, which ci.yml runs only when a change selects chat, the communities check on a group host of
+# its own, and what a member's spaces, sign-in and ended access rest on, on a PDS of its own. Alex chose to run it on
+# every push to
 # staging and nightly, never on a pull request or in the merge queue. It uses no secret: up.sh makes throwaway local
 # ones on the runner, which are never uploaded. The job summary counts each Playwright project's tests, and
 # non-chat-browser says whether the projects other than chat passed. The run still fails when anything does, chat
@@ -76,6 +77,10 @@ jobs:
         id: projects
         if: ${{ !cancelled() }}
         run: bun scripts/playwright-summary.ts "$RUNNER_TEMP/playwright.json" >> "$GITHUB_STEP_SUMMARY"
+      - name: Browser tests of the built web alone (two tabs, two accounts)
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: bun run prerequisites && bun run build && bun run e2e:built-web
       - name: Real-PDS checks (space copy, spaces, PDS contract, new card race)
         if: ${{ !cancelled() }}
         working-directory: deploy/environments/chatbrowser
@@ -100,6 +105,7 @@ jobs:
             .agents/artifacts/private-chat/browser/results
             .agents/artifacts/phone/results
             .agents/artifacts/no-js/results
+            .agents/artifacts/built-web/results
             ${{ runner.temp }}/chatbrowser.log
           retention-days: 7
           if-no-files-found: ignore
@@ -247,6 +253,22 @@ jobs:
           PGUSER: postgres
           PGPASSWORD: local-only
         run: bun run check:removals
+      - name: Friend requests, blocks and lost notices
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:relationships
+      - name: Who may see what on a page
+        if: ${{ !cancelled() && steps.postgres.outcome == 'success' }}
+        timeout-minutes: 10
+        env:
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: local-only
+        run: bun run check:audiences
       - name: Stop Postgres and remove its volumes
         if: always()
         run: docker compose -p unset-members down -v

@@ -4,7 +4,7 @@ import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit
 import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
 import { connectionOf } from "./libs/postgres/config.ts";
-import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
+import { LockNamespace, REQUEST_QUEUE_MS, withAdvisoryLock } from "./libs/postgres/lock.ts";
 import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
@@ -27,6 +27,7 @@ import { wirePageCards } from "./wiring/page-cards.ts";
 import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
+import { wirePublicIndex } from "./wiring/public-index.ts";
 import { wireSearch } from "./wiring/search.ts";
 import { wireStores } from "./wiring/stores.ts";
 import { wireUploads } from "./wiring/uploads.ts";
@@ -56,15 +57,19 @@ const bookmarks = createBookmarks({
     ? {}
     : { pluginLimit: createNoticeLimit(stores.queueValkey, PLUGIN_BOOKMARKS_PER_HOUR, "plugin-bookmarks") }),
   serialize: (did, work) =>
-    withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
+    withAdvisoryLock({ pool: stores.memberServerLockPool, log }, LockNamespace.bookmarks, did, work, {
+      keepAlive: true,
+      queueMs: REQUEST_QUEUE_MS,
+    }),
 });
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
-const pageJob = wirePageJob(stores, images, jobs);
+const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
+const publicIndex = wirePublicIndex(stores, jobs);
 const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, plugins, jobs);
 
 const clients = {
@@ -99,7 +104,12 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([jobs?.stopWork(), housekeeping.stop(), stores.finishRenewals()]);
+    await Promise.all([
+      // The comparison is a job and uses the index's connections, so its work ends first.
+      Promise.resolve(jobs?.stopWork()).then(() => publicIndex?.stop()),
+      housekeeping.stop(),
+      stores.finishRenewals(),
+    ]);
   },
   // A request that finishes meanwhile can still ask for a job, so the queue is left last.
   async () => {
@@ -121,6 +131,7 @@ serve(
       ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
+      ...publicIndex?.counts(),
     };
   },
 );

@@ -22,6 +22,10 @@ const indexOf = (records: Record<string, unknown>, standing: Standing): AppviewI
   return {
     read,
     readAll: (did, collection, rkeys) => Promise.all(rkeys.map((rkey) => read(did, collection, rkey))),
+    // Through `read` as it is then, so a test that says how a record reads says it here too.
+    async open(did, rkey, collections) {
+      return { standing, records: await Promise.all(collections.map((each) => this.read(did, each, rkey))) };
+    },
     standing: async () => standing,
     people: async () => [],
   };
@@ -198,6 +202,19 @@ describe("the member's look", () => {
       collection === "sh.unset.actor.style" ? record({ typography: "editorial" }) : missing(),
     ).read(DID);
     expect(read).toMatchObject({ ok: true, style: { accent: "default", typography: "editorial" } });
+  });
+
+  test("is the page's own when it carries one, and the page is asked for once", async () => {
+    const asked: string[] = [];
+    const own = { cards: [], style: { accent: "blue" } };
+    const read = await reader({ "sh.unset.actor.style": { accent: "rose" } }, (collection) => {
+      asked.push(collection);
+      return collection === "sh.unset.actor.page"
+        ? Response.json({ uri: `at://${DID}/${collection}/self`, value: own })
+        : missing();
+    }).read(DID);
+    expect(read).toMatchObject({ ok: true, style: { accent: "blue", typography: "default" } });
+    expect(asked.filter((collection) => collection === "sh.unset.actor.page")).toHaveLength(1);
   });
 
   test("is the default look when it cannot be read, and the page still answers", async () => {

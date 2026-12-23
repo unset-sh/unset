@@ -15,6 +15,7 @@ const PROFILE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
   scope_missing: "login.scope_insufficient",
+  busy: "page.busy",
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
   text_invalid: "profile.invalid",
@@ -44,9 +45,11 @@ const PAGE = {
   conflict: "privacy.conflict",
   record_invalid: "profile.invalid",
   invalid_request: "profile.invalid",
+  busy: "page.busy",
   pds_unreachable: "privacy.unavailable",
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
+  outcome_unknown: "http.outcome_unknown",
 } as const satisfies Record<PageCodes, ErrorCode>;
 const PREFERENCES = {
   session_ended: "login.session_ended",
@@ -104,7 +107,7 @@ export function createProfile(client: BackendClient) {
             token === undefined ? { query, fetch: { signal: deadline } } : { query, ...as(token, deadline) },
           );
         if (result.error) return mapped(result.error, PUBLIC_PROFILE);
-        const { cards, restricted, unpublished, search, style, ...profile } = result.data;
+        const { cards, restricted, unpublished, leftOut, search, style, ...profile } = result.data;
         if (!cards.every((card) => card.kind !== "text" || card.text.trim() !== "")) {
           throw new AppError("service.unavailable");
         }
@@ -116,6 +119,7 @@ export function createProfile(client: BackendClient) {
           style,
           ...(restricted === true ? { restricted } : {}),
           ...(unpublished === true ? { unpublished } : {}),
+          ...(leftOut === undefined ? {} : { leftOut }),
         };
       }),
 

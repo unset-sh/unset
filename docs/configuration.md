@@ -15,7 +15,7 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `PROBE_PORT`                                          | api, chat-door, image-worker | 8081, 8092, 8091      | The health listener                                                               |
 | `PG_AUTH_USER`                                        | api                          | `backend_auth`        | Postgres role for Better Auth's tables                                            |
 | `PG_AUTH_POOL_MAX`                                    | api                          | 5                     | Connections for that role                                                         |
-| `LOCK_POOL_MAX`                                       | api                          | 4                     | Connections for OAuth locks and a few others (`create.ts`)                        |
+| `LOCK_POOL_MAX`                                       | api                          | 3                     | Connections that leases are asked for on, in short queries (`create.ts`)          |
 | `MAIL_SMTP_URL`, `MAIL_FROM`                          | api                          | none                  | Both or neither. With neither, no mail is sent                                    |
 | `IDENTITY_CACHE_TTL_S`                                | api                          | 300                   | How old a DID document or handle may be, below the ten minutes OAuth recommends   |
 | `IDENTITY_ABSENT_TTL_S`                               | api                          | 60                    | How long "no such account or handle" is remembered                                |
@@ -23,7 +23,9 @@ These are the settings that nothing else documents. Ranges are in `config.ts`. T
 | `IDENTITY_DNS_TIMEOUT_MS`, `IDENTITY_HTTP_TIMEOUT_MS` | api                          | 3000, 5000            | Handle and DID lookups                                                            |
 | `IMAGE_WORKER_TIMEOUT_MS`                             | api                          | 30000                 | One conversion by the image worker                                                |
 | `CHAT_PAGE_DIR`                                       | chat-door                    | `/app/apps/chat/dist` | The built chat page. In production it must hold `index.html`                      |
-| `TAP_ADMIN_PASSWORD`                                  | indexer                      | none, required        | Secret, 64 hex characters. Tap's admin password                                   |
+| `TAP_ADMIN_PASSWORD`                                  | indexer, api                 | none                  | Secret, 64 hex characters. Tap's admin password. The indexer needs it             |
+| `PG_INDEXER_PASSWORD`                                 | api                          | none                  | Secret. With it the API compares the index with the data servers                  |
+| `TAP_URL`                                             | api                          | none                  | With both above, the API reads Tap's channel. Refused at start for now            |
 | `LISTEN_PORT`                                         | plugin-runner                | 8080                  | Where the API reaches the runner                                                  |
 
 There is no `.env.example`. `deploy/environments/staging/staging.env.example` lists only the image digests.

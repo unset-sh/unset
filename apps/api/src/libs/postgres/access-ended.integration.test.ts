@@ -4,10 +4,10 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
 import { createAccessEnded } from "./access-ended.ts";
 import { createErasedMembers } from "./erased-members.ts";
-import { createMemberRows } from "./member-rows.ts";
 import type { Pool } from "./pool.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { eraseRows } from "./test-erasure.ts";
 
 const ACTOR = `did:plc:${"a".repeat(24)}` as Did;
 const OTHER = `did:plc:${"b".repeat(24)}` as Did;
@@ -23,7 +23,7 @@ const ask = () => ({
   actions: ["remove_chosen"] as const,
   askedAt: new Date().toISOString(),
 });
-const erase = (did: Did) => createMemberRows(pool).forget({ userId: crypto.randomUUID(), did, sessionIds: [] });
+const erase = (did: Did) => eraseRows(pool, { did });
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
@@ -66,7 +66,11 @@ test.each([ACTOR, OTHER])(
     const asking = createAccessEnded(slow).begin(ask());
     await wrote.promise;
     const erasing = erase(did);
-    while ((await sql("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") {
+    while (
+      (await sql(
+        "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()",
+      )) === "0"
+    ) {
       if ((await sql(`SELECT count(*) FROM app.erased_member`)) === "1") break;
       await Bun.sleep(5);
     }

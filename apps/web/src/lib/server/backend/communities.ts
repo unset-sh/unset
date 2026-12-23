@@ -1,9 +1,8 @@
 import type { RoleTab } from "../../community-tabs.ts";
 import type { CommunityTab } from "../../community-tabs.ts";
-import { isOwnedKind } from "../../card-board/cards.ts";
 import { AppError, type ErrorCode } from "../../errors/index.ts";
 import type { DocumentDraft, JoinForm, JoinPolicy } from "../accounts/index.ts";
-import { documentBody } from "./cards.ts";
+import { documentBody, mustBeEditable } from "./cards.ts";
 import type { Api, BackendClient } from "./client.ts";
 import { answer, call, codeOf, type CodesOf, mapped } from "./responses.ts";
 
@@ -56,6 +55,7 @@ const TAB_EDIT = {
   join_closed: "community.unreachable",
   last_admin: "community.unreachable",
   invalid_request: "community.card_invalid",
+  busy: "page.busy",
   failed: "community.unreachable",
   host_unreachable: "community.unreachable",
   communities_unavailable: "community.unreachable",
@@ -212,8 +212,7 @@ export function createCommunities(client: BackendClient) {
         const result = await api.communities({ actor }).tabs({ tab }).documents.get(as(token, deadline));
         if (result.error) return mapped(result.error, TAB_EDIT);
         const { cards } = result.data;
-        if (!cards.every((card) => isOwnedKind(card.kind) && card.rkey !== "" && card.cid !== ""))
-          throw new AppError("service.unavailable");
+        mustBeEditable(cards);
         return { ok: true as const, cards };
       }),
 

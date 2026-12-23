@@ -1,5 +1,5 @@
 ---
-version: 2026-12-14
+version: 2026-12-22
 ---
 
 # Who we are
@@ -141,6 +141,7 @@ You can download your messages from the chat page (Download my messages). Your b
 | People you removed or blocked, while your server is away           | Until your sign-in server has them, or you delete your unset.sh account          |
 | Someone being added to your followers, friends or people you chose | Until your sign-in server's list is checked, or you delete your unset.sh account |
 | Search and AI choices                                              | Until you turn them all off or delete your account                               |
+| A note that work on your account is under way                      | 1 to 2 hours                                                                     |
 | Rate-limit counters                                                | A day at most, under a keyed hash that changes every day and names no one        |
 
 Server logs and request logs hold no IP address or account identifier, and are kept about 30 days. When a page fails in your browser, your browser tells our server which page it was and what kind of error it hit, and we log that; it carries no error text, web address or account identifier. We do not record your clicks. If we ever count how the site is used, it will be only as totals, or with your opt-in. We keep encrypted backups of our servers for about 5 weeks, so anything deleted is gone from them within that time.
@@ -172,3 +173,4 @@ Privacy: {{privacyContact}}. Support: {{supportContact}}. See also [our domains]
 - 2026-12-14: Added the agents you allow and your access to communities to what we hold and how long we keep it. Not reviewed by a lawyer.
 - 2026-12-14: Downloading everything unset.sh keeps about you now asks you to confirm it's you each time. Not reviewed by a lawyer.
 - 2026-12-14: Added the error reports your browser sends when a page fails. Not reviewed by a lawyer.
+- 2026-12-22: Added the short-lived note that work on your account is under way, such as saving your page. Not reviewed by a lawyer.

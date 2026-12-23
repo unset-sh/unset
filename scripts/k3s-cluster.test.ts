@@ -17,17 +17,21 @@ import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname;
 const K3S = "deploy/environments/k3s-staging";
+const API = "deploy/services/unset/kubernetes.yaml";
 const made: string[] = [];
 let repo = "";
 let log = "";
 
 // Answers as the cluster FAKE_UID names. A pod or lock that exists cannot be created again. It stops a deployment at
-// the first thing applied, and writes down what that was.
+// the first thing applied, and writes down what that was; with FAKE_JOBS it lets one run to its end. FAKE_LOCKS is what
+// the running API is marked with.
 const KUBECTL = `#!/usr/bin/env bash
 echo "$*" | tr '\\n' ' ' >> "$FAKE_LOG"; echo >> "$FAKE_LOG"
 case "$*" in
   *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
-  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG" ;;
+  *"kustomize "*) for last; do :; done; [[ $last == */edge ]] || sed -nE 's/.*newName: ([^,]*), digest: "(.*)" .*/image: \\1@\\2/p' "$last/kustomization.yaml" | tee -a "$FAKE_LOG"; [[ $last == */edge ]] || grep -E "PG_DATABASE|PLUGIN_PACKAGES" "$last/kustomization.yaml" >> "$FAKE_LOG"; [[ $last == */edge ]] || grep -hE "member-locks|phase: app" "$last/../../../../services/unset/kubernetes.yaml" || true ;;
+  *"get deployment/"*"spec.replicas"*) printf 2 ;;
+  *"get deployment/api --ignore-not-found"*) [[ \${FAKE_LOCKS:-} != unread ]] || exit 1; printf %s "\${FAKE_LOCKS:-}" ;;
   # As kubectl: an absent object is an error, unless --ignore-not-found makes it an empty answer.
   *"get configmap $FAKE_UNREAD"*) echo "Unable to connect to the server" >&2; exit 1 ;;
   *"get configmap ids"*) if [[ -n \${FAKE_IDS:-} ]]; then echo "$FAKE_IDS"; elif [[ $* != *--ignore-not-found* ]]; then exit 1; fi ;;
@@ -38,9 +42,10 @@ case "$*" in
   *"exec -i builder"*) cat > /dev/null; sleep "\${FAKE_BUILD_S:-0}" ;;
   *"exec builder -- cat"*) printf '{"containerimage.digest":"sha256:%064d"}' "$(($(wc -l < "$FAKE_LOG")))" ;;
   *"apply --server-side"*) for last; do :; done; echo "applied: $(cat "$last")" >> "$FAKE_LOG"; exit "\${FAKE_APPLY:-1}" ;;
-  *"create configmap deploy-lock"*) exit "\${FAKE_LOCK:-1}" ;;
+  *"create configmap deploy-lock"*) [[ -n \${FAKE_JOBS:-} ]] || exit "\${FAKE_LOCK:-1}" ;;
   # OpenFGA on the cluster until it is deleted, and an earlier API copy until it was seen FAKE_DRAIN times.
   *"get deployment/openfga"*) if [[ -n \${FAKE_OPENFGA:-} ]] && ! grep -q "delete deployment/openfga" "$FAKE_LOG"; then echo deployment.apps/openfga; fi ;;
+  *"get pods -l app=api --field-selector"*) ;;
   *"get pods -l app=api"*)
     image=$(sed -n 's/^image: \\(.*unset.api@.*\\)/\\1/p' "$FAKE_LOG" | tail -1)
     if (($(grep -c "get pods -l app=api" "$FAKE_LOG") <= \${FAKE_DRAIN:-1})); then image=localhost:30500/unset/api@sha256:old; fi
@@ -49,6 +54,12 @@ case "$*" in
   # The settings change to FAKE_MEANWHILE just before this run holds the lock, as by a deployment that ends then.
   *"get configmap api-old"*) if [[ -n \${FAKE_MEANWHILE:-} ]] && grep -q "create configmap deploy-lock" "$FAKE_LOG"; then echo "$FAKE_MEANWHILE"; else echo "$FAKE_SETTINGS"; fi ;;
   *"get namespace unset"*) if [[ -n \${FAKE_NAMESPACE:-} ]]; then echo namespace/unset; fi ;;
+  # How the comparison ends (FAKE_COMPARED), and the numbers it waits for: FAKE_WAITING's words in turn, then the last again.
+  *"get deployment/api -o json"*) echo '{"spec":{"template":{"metadata":{"labels":{"app":"api"}},"spec":{"topologySpreadConstraints":[],"containers":[{"name":"api","image":"i","args":["src/main.ts"],"livenessProbe":{},"env":[{"name":"X","value":"1"}]}]}}}}' ;;
+  *"psql "*) n=$(grep -c "psql " "$FAKE_LOG"); set -- $FAKE_WAITING; ((n <= $#)) || n=$#; echo "\${!n}" | tr , ' ' ;;
+  *"create -f -"*) echo "created: $(tr -d ' \n' )" >> "$FAKE_LOG" ;;
+  *"get job authz-compare"*) if [[ $FAKE_COMPARED == '{"missing":{},"extra":{}}' ]]; then printf 1; elif [[ $FAKE_COMPARED != {* ]]; then printf Failed; fi ;;
+  *"logs "*"job-name=authz-compare"*) echo "$FAKE_COMPARED" ;;
   *"get job "*) printf 1 ;;
   *"logs job/"*) echo "PDS_LEXICON_AUTHORITY_DID=did:plc:x"; printf '%064d\\n' 1 ;;
   *"get secret material -o json"*) echo "\${FAKE_MATERIAL:-}" ;;
@@ -84,12 +95,10 @@ beforeEach(() => {
   repo = mkdtempSync(join(tmpdir(), "k3s-"));
   made.push(repo);
   log = join(repo, "calls");
-  cpSync(join(root, K3S), join(repo, K3S), {
-    recursive: true,
-    filter: (path) => !path.includes("/local"),
-  });
-  mkdirSync(join(repo, "packages/lexicons/lexicons"), { recursive: true });
-  writeFileSync(join(repo, "packages/lexicons/lexicons/x.json"), "{}");
+  cpSync(join(root, K3S), join(repo, K3S), { recursive: true, filter: (path) => !path.includes("/local") });
+  cpSync(join(root, API), join(repo, API));
+  mkdirSync(join(repo, "packages/lexicons/lexicons/sh/unset"), { recursive: true });
+  writeFileSync(join(repo, "packages/lexicons/lexicons/sh/unset/x.json"), "{}");
   mkdirSync(join(repo, "bin"));
   writeFileSync(join(repo, "bin/kubectl"), KUBECTL);
   // The registry's check opens connections; its answer is this test's to give.
@@ -130,7 +139,15 @@ async function run(command: string[], env: Record<string, string> = {}, cwd = re
 }
 const script = (name: string, ...args: string[]) => ["bash", join(repo, K3S, name), ...args];
 
-const SCRIPTS = ["images.sh", "deploy.sh", "secrets.sh", "network-test.sh", "exposure-test.sh", "postgres-log-test.sh"];
+const SCRIPTS = [
+  "images.sh",
+  "deploy.sh",
+  "compare-openfga.sh",
+  "secrets.sh",
+  "network-test.sh",
+  "exposure-test.sh",
+  "postgres-log-test.sh",
+];
 const smoke = () => {
   mkdirSync(join(repo, "apps/web/e2e"), { recursive: true });
   for (const each of ["k3s-staging", "no-js"])
@@ -261,6 +278,48 @@ test("deploy.sh takes the database and the plugin package the cluster names, and
   expect(calls().some((call) => call.startsWith("applied: "))).toBe(true);
 });
 
+/** Deploys the API as this repository marks it, or as `mark` makes it, beside a running one marked `live`. */
+async function deployBeside(live: string, mark = (manifest: string) => manifest) {
+  writeFileSync(join(repo, K3S, "secrets.sh"), "");
+  chmodSync(join(repo, K3S, "secrets.sh"), 0o755);
+  writeFileSync(join(repo, API), mark(readFileSync(join(root, API), "utf8")));
+  release(commit(), digests());
+  return run(script("deploy.sh"), { FAKE_APPLY: "0", FAKE_JOBS: "1", FAKE_LOCKS: live });
+}
+const at = (words: string) => calls().findIndex((call) => call.includes(words));
+const unmarked = (manifest: string) => manifest.replace(/^.*member-locks: .*\n/m, "");
+
+test.each([
+  { how: "a release that takes leases, over one from before them", live: "", mark: undefined },
+  { how: "a release that saves a member's look in their page", live: "leases", mark: undefined },
+  { how: "a rollback to one from before them", live: "leases", mark: unmarked },
+])("deploy.sh stops every running API before it starts $how", async ({ live, mark }) => {
+  const { code, out, err } = await deployBeside(live, mark);
+  expect({ code, err }).toEqual({ code: 0, err: "" });
+  expect(out).toContain("Stopping the running API");
+  const order = [
+    "delete job migrate",
+    "delete deployment/api --ignore-not-found --cascade=foreground --wait",
+    "-l unset.sh/phase=app ",
+    "rollout status deployment/api",
+  ].map(at);
+  expect(order).not.toContain(-1);
+  expect(order).toEqual(order.toSorted((a, b) => a - b));
+});
+
+test("deploy.sh replaces the API's copies one after the other when both take the same locks", async () => {
+  expect(await deployBeside("leases-page-look")).toMatchObject({ code: 0, err: "" });
+  expect(at("delete deployment/api")).toBe(-1);
+  expect(at("-l unset.sh/phase=app ")).toBeGreaterThan(-1);
+});
+
+test("deploy.sh starts no new API when it cannot read what the running one takes", async () => {
+  const { code, err } = await deployBeside("unread");
+  expect(code).not.toBe(0);
+  expect(err).toContain("Could not read which locks");
+  expect([at("delete deployment/api"), at("-l unset.sh/phase=app ")]).toEqual([-1, -1]);
+});
+
 test("deploy.sh changes nothing when it cannot read ids", async () => {
   release(git("rev-parse", "HEAD"), digests());
   const { code, err } = await run(script("deploy.sh"), { FAKE_UNREAD: "ids" });
@@ -306,17 +365,31 @@ test("deploy.sh changes nothing for a commit that still runs a plugin worker, wh
 });
 
 describe("going back to a release with OpenFGA", () => {
-  /** Commits a release that sets `mode`, whose own deploy.sh says it ran, and has today's name `named` as the one to go back to. */
-  const earlier = (mode: string, named?: string) => {
+  /** Takes the lock and gives it back as the one release with OpenFGA does, and says what it ran as in between. */
+  const OWN_DEPLOY = `#!/usr/bin/env bash
+set -euo pipefail
+k() { kubectl -n unset "$@"; }
+locked=""
+trap 'if [[ -n $locked ]]; then k delete configmap deploy-lock >/dev/null; fi' EXIT
+k create configmap deploy-lock --from-literal=deploying="$1" >/dev/null || {
+  echo "Another deployment runs" >&2
+  exit 1
+}
+locked=yes
+k apply -f its-own
+echo "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"
+`;
+  /** Commits a release from before leases that sets `mode`, whose own deploy.sh says it ran, and has today's name `named` as the one to go back to. */
+  const earlier = (mode: string, named?: string, ownDeploy = OWN_DEPLOY) => {
     const today = readFileSync(deploySh(), "utf8");
     const settings = join(repo, K3S, "app/api.env");
     const kept = readFileSync(settings, "utf8");
     writeFileSync(settings, `${kept}${mode}\n`);
-    writeFileSync(
-      deploySh(),
-      '#!/usr/bin/env bash\necho "its own deploy.sh: $1, $(cat "$(dirname "$0")/local/cluster" | head -1)"\n',
-    );
+    writeFileSync(deploySh(), ownDeploy);
+    const api = readFileSync(join(repo, API), "utf8");
+    writeFileSync(join(repo, API), unmarked(api));
     const commit_ = commit();
+    writeFileSync(join(repo, API), api);
     writeFileSync(settings, kept);
     writeFileSync(deploySh(), today.replace(/^openfga_release=.*$/m, `openfga_release=${named ?? commit_}`));
     commit();
@@ -327,11 +400,43 @@ describe("going back to a release with OpenFGA", () => {
 
   test("is done by that release's own scripts, and leaves no checkout behind", async () => {
     const back = earlier("AUTHZ_MODE=postgres");
-    const { code, out } = await run(script("deploy.sh", back));
+    const { code, out } = await run(script("deploy.sh", back), {
+      FAKE_LOCKS: "leases",
+      FAKE_LOCK: "0",
+      FAKE_NAMESPACE: "yes",
+    });
+    // Those scripts would replace the API's copies one by one, beside ones whose locks they do not see. One lock is held
+    // from before the running API is stopped until they are done, so nobody starts it again meanwhile.
+    expect(changes().map((call) => / (?:create|delete|apply) .*/.exec(call)?.[0].split(" --")[0]?.trim())).toEqual([
+      "create configmap deploy-lock",
+      "delete deployment/api",
+      "apply -f its-own",
+      "delete configmap deploy-lock",
+    ]);
     expect(out).toContain(`its own deploy.sh: ${back}, CONTEXT=ours`);
     expect(code).toBe(0);
     expect(git("worktree", "list").split("\n")).toHaveLength(1);
     expect(existsSync(join(repo, K3S, "local/cluster"))).toBe(true);
+  });
+
+  test("stops nothing while another deployment runs", async () => {
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres")), {
+      FAKE_LOCKS: "leases",
+      FAKE_LOCK: "1",
+      FAKE_NAMESPACE: "yes",
+    });
+    expect(code).not.toBe(0);
+    expect(err).toContain("Another deployment runs");
+    expect(changes()).toHaveLength(1);
+    expect(changes()[0]).toContain("create configmap deploy-lock");
+  });
+
+  test("stops nothing when that release takes its lock in another way", async () => {
+    const other = OWN_DEPLOY.replace("k create configmap deploy-lock", "k create configmap other-lock");
+    const { code, err } = await run(script("deploy.sh", earlier("AUTHZ_MODE=postgres", undefined, other)));
+    expect(code).not.toBe(0);
+    expect(err).toContain("in a way this one does not know");
+    expect(changes()).toEqual([]);
   });
 
   test.each(["AUTHZ_MODE=openfga", "AUTHZ_MODE=compare", "", "AUTHZ_MODE=postgres\nAUTHZ_MODE=openfga"])(
@@ -356,6 +461,80 @@ describe("going back to a release with OpenFGA", () => {
     expect(code).not.toBe(0);
     expect(err).toContain("the only such release to go back to is 0000");
     expect([out, ...changes()].join("")).toBe("");
+  });
+});
+
+describe("comparing OpenFGA with Postgres before it leaves", () => {
+  const EQUAL = '{"missing":{},"extra":{}}';
+  const compare = (env: Record<string, string> = {}) =>
+    run(script("compare-openfga.sh"), {
+      FAKE_OPENFGA: "yes",
+      FAKE_LOCK: "0",
+      FAKE_COMPARED: EQUAL,
+      FAKE_WAITING: "0,0,0",
+      POLL_S: "0",
+      ...env,
+    });
+  const order = (...what: RegExp[]) => what.map((each) => calls().findIndex((call) => each.test(call)));
+  const startedAgain = () => {
+    for (const each of ["api", "web", "indexer"])
+      expect(calls().findLast((call) => call.includes(`scale deployment/${each} `))).toContain("--replicas=2");
+    expect(calls().findLast((call) => call.includes("deploy-lock"))).toContain("delete configmap deploy-lock");
+  };
+
+  test("asks once nothing changes any more, with the API's own settings, and starts everything again", async () => {
+    const { code, err, out } = await compare({ FAKE_WAITING: "3,0,0 1,0,0 0,0,0" });
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(out).toContain("hold the same");
+    const steps = order(
+      /create configmap deploy-lock/,
+      /scale deployment\/web .*=0/,
+      /psql /,
+      /scale deployment\/api .*=0/,
+      /^created: /,
+      /scale deployment\/api .*=2/,
+    );
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual(steps.toSorted((a, b) => a - b));
+    const job = calls().find((call) => call.startsWith("created: ")) ?? "";
+    expect(job).toContain('"args":["src/libs/openfga/compare-cli.ts"]');
+    expect(job).toContain('"env":[{"name":"X","value":"1"}]');
+    expect(job).not.toContain("livenessProbe");
+    startedAgain();
+  });
+
+  test.each([
+    ['{"missing":{"owner":1},"extra":{}}', "Do not switch"],
+    ['{"missing":{},"extra":{"granted_storage_read":1}}', "Do not switch"],
+    ['{"erasuresPending":1}', "Do not switch"],
+    ["connection refused", "Could not compare"],
+  ])("stops the switch when the comparison says %j", async (FAKE_COMPARED, says) => {
+    const { code, err } = await compare({ FAKE_COMPARED });
+    expect(code).not.toBe(0);
+    expect(err).toContain(says);
+    expect(err).toContain(FAKE_COMPARED);
+    // One answer is enough: the site doesn't stay away while the Job tries again.
+    expect(calls().findLast((call) => call.includes("job authz-compare"))).toContain("delete job authz-compare");
+    startedAgain();
+  });
+
+  test("restarts the API once every deletion's second look is due, and never compares while one is pending", async () => {
+    expect((await compare({ FAKE_WAITING: "0,2,1 0,2,2 0,0,0" })).code).toBe(0);
+    expect(calls().filter((call) => call.includes("rollout restart deployment/api"))).toHaveLength(1);
+    rmSync(log);
+    const { code, err } = await compare({ FAKE_WAITING: "0,1,0", WAIT_S: "0" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("still pending");
+    expect(calls().some((call) => call.startsWith("created: "))).toBe(false);
+    startedAgain();
+  });
+
+  test("changes nothing without OpenFGA, or while a deployment runs", async () => {
+    expect((await compare({ FAKE_OPENFGA: "" })).err).toContain("no OpenFGA");
+    expect(changes()).toEqual([]);
+    expect((await compare({ FAKE_LOCK: "1" })).err).toContain("Another deployment runs");
+    expect(calls().some((call) => / scale |delete configmap/.test(call))).toBe(false);
   });
 });
 

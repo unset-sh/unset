@@ -220,13 +220,53 @@ it, nothing is requested from that site.
   only if the plugin offered is still by that author, checked under the install lock. An installation that names no
   author, from before Core kept one, counts as another author's: it is off, and adding it deletes what it kept.
 - **Taking back and removing.** A permission the member takes back is gone once Postgres has the change, which is
-  one write and is all or nothing. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
+  one write and is all or nothing. A run that waits for its place then does not start, and what one under way works out
+  reaches nobody, as after a removal. Removing answers 204 only once the plugin and what it stored are gone, and 404 when it
   was not installed. A removal that cannot finish answers 503 and leaves the plugin off; Settings then says so and offers
   to try again. Saving permissions does not turn it on (`removal_unfinished`): the member has to choose to add it again,
   and what it kept is deleted first. An API running without plugins cannot reach the stored values, so there a removal
   always ends that way. Settings also lists an installed plugin Core no longer offers, with only its Remove button.
 - **Stored values.** The API starts with plugins only when it also has its key to their stored values
   (`PLUGIN_DATA_ACCESS_KEY_FILE`, `PLUGIN_DATA_SECRET_KEY_FILE`): without it, nothing could be deleted.
+
+## Approving a plugin, and switching it off for everyone
+
+Two commands, run with the migrator's credentials as the migrations are:
+
+- `bun packages/db/src/plugin-switch-cli.ts on <author DID> <plugin> <package id> --by <operator> --reason <text>` approves
+  that one package. The id is the `hash` in `packages/plugins/approved.json`. The command refuses an author, plugin and id that are not
+  together in that file of the image it runs in, so run it from the image whose plugin you approve.
+- `bun packages/db/src/plugin-switch-cli.ts off <author DID> <plugin> --by <operator> --reason <text>` switches the plugin
+  off everywhere, whatever its package. It needs no list.
+
+Each is a row of `app.plugin_switch` with who, why, when and the database login, and the rows are the audit: the API's own
+login can only read them. The last row counts. Every API process compares the package in its own image with the approved id
+at each check, so nothing is restarted, and approving a correction stops the version before it in every image. With
+`PLUGIN_SOURCE=bundle` a plugin nobody approved is off. With the package store it runs, as `PLUGIN_PACKAGES` names it.
+
+A new version therefore needs its own approval once it is deployed; until then it is off. An API built before this rule
+does not read the approval: see [going back](../deploy/README.md#go-back-to-an-earlier-image-with-plugins).
+
+While a plugin is off, or another package is the approved one:
+
+- No run starts, no page opens and no option is saved. The plugin is listed as switched off and cannot be added or
+  given more.
+- A run under way has its next call refused and is then stopped. One that calls nothing more ends by itself, within the
+  run limit. Either way its result is dropped. A call Core had already allowed when the switch was made may still finish.
+- An event waiting in the queue is not run, nor is it once the plugin is on again; a run under way does not go on either.
+- Members can still take back permissions, export what it stored and remove it.
+
+While the switch cannot be read, calls answer `unavailable`.
+
+## Approved packages in the image
+
+The API's image also carries the plugins in `packages/plugins`, as listed in `packages/plugins/approved.json`: folder,
+author, name, version and package id. With `PLUGIN_SOURCE=bundle` the API offers those instead of the package store's; the
+K3s staging sets it, the Compose staging does not. The package store stays until the plugin release has passed, and is then
+removed. A package that differs from its line in the list in any byte, or that the list does not name,
+is not offered, and the API logs `plugin.package_refused`; the others stay. After changing a plugin, print its new id with
+`publish.ts <folder> --print` and put it in the list: `apps/api/src/libs/plugin-bundle/index.test.ts` fails until the two
+agree, and when a new plugin's files are missing from the image.
 
 ## Where the plugin code lives
 
@@ -242,6 +282,8 @@ it, nothing is requested from that site.
 | `apps/api/src/modules/plugins/plugin-events.ts`, `apps/api/src/wiring/plugin-events.ts`                           | The background job that runs plugins for an event                                    |
 | `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
+| `apps/api/src/libs/plugin-bundle`                                                                                 | Reads the approved packages in the image (`PLUGIN_SOURCE=bundle`)                    |
+| `apps/api/src/libs/postgres/plugin-switch.ts`, `packages/db/src/plugin-switch-cli.ts`                             | Whether a plugin is switched off for everyone, and the command that does it          |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
 | `apps/api/src/libs/postgres/plugin-installations.ts`                                                              | Members' installations and grants                                                    |
 | `apps/web/src/routes/(app)/plugins`                                                                               | The page that shows an installed plugin's UI                                         |

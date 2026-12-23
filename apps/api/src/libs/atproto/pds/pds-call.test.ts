@@ -234,8 +234,8 @@ describe("pdsCall", () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
         const error = new Error("lock");
-        error.name = "LockError";
-        Object.assign(error, { code: "lock.timeout" });
+        error.name = "LeaseError";
+        Object.assign(error, { code: "lease.busy" });
         throw error;
       },
     });

@@ -1,0 +1,434 @@
+// Who reads Tap's channel when several processes could: one at a time, over the real lock in Postgres, with the next
+// one taking over. Tap stands in. Fails, never skips, without Postgres.
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { createNetGuard } from "../libs/egress/index.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { type FakeTap, fakeTap } from "../libs/tap/tap.fake.ts";
+import type { Did } from "../shared/identity/index.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { createIndexReader, type IndexReaderOptions } from "./index-reader.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
+const CID = "bafyreifrkdbnkvfjujntdaeigolnrjj3srrs53tfixjhmacclps72qlov4";
+const REV = "3n3pfgfshrz2d";
+const KEYS = ["3n3nteahpxc2a", "3n3nteahpxc2b"] as const;
+const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", text: "hi" } };
+const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+let tap: FakeTap;
+const ends: (() => Promise<unknown>)[] = [];
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "indexer", 2);
+}, 60_000);
+afterAll(() => postgres?.stop());
+beforeEach(async () => {
+  await postgres.sql(
+    database,
+    "DELETE FROM appview.record; DELETE FROM appview.left_repo; DELETE FROM app.erased_member",
+  );
+  tap = fakeTap();
+});
+afterEach(async () => {
+  for (const end of ends.splice(0)) await end();
+  await tap.stop();
+});
+
+const until = async (done: () => boolean | Promise<boolean>) => {
+  const deadline = performance.now() + 10_000;
+  while (!(await done())) {
+    if (performance.now() > deadline) throw new Error("it did not happen within 10 s");
+    await Bun.sleep(10);
+  }
+};
+const stored = () => postgres.sql(database, "SELECT string_agg(rkey, ',' ORDER BY rkey) FROM appview.record");
+
+/** A process that could read, with a lock connection of its own. */
+async function start(options: Partial<IndexReaderOptions> = {}) {
+  const lockPool = await postgres.connectAs(database, "indexer", 1);
+  const reader = createIndexReader({
+    log: silent,
+    guard: createNetGuard({ internalHosts: [], allowLoopback: false, commit: "a".repeat(40) }),
+    pool,
+    lockPool,
+    url: tap.url,
+    password: "",
+    waitMs: 200,
+    returnWatchedMs: 100,
+    ...options,
+  });
+  const stopping = new AbortController();
+  const running = reader.run(stopping.signal);
+  const stop = () => {
+    stopping.abort();
+    return running;
+  };
+  // The role has ten connections.
+  ends.push(() => stop().then(() => lockPool.close()));
+  return { reader, stop };
+}
+const cutLocks = () =>
+  postgres.sql(
+    database,
+    `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND objsubid = 2
+      AND classid = ${LockNamespace.indexReader}
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
+  );
+
+test("one process reads; when it stops, the next takes over and misses nothing", async () => {
+  const beats: string[] = [];
+  const first = await start();
+  await until(() => first.reader.reading() && tap.open() === 1);
+  const silence: number[] = [];
+  const second = await start({
+    beat: () => void beats.push("second"),
+    log: { ...silent, info: (event) => void (event === "index.reader_on" && silence.push(second.reader.silentS())) },
+  });
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0 && beats.length > 1);
+  // The second has waited for over a second, which is not Tap's silence once it reads.
+  await Bun.sleep(1_100);
+  expect([first.reader.reading(), second.reader.reading(), tap.connections()]).toEqual([true, false, 1]);
+  await first.stop();
+  tap.write(DID, KEYS[1], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  expect([first.reader.reading(), second.reader.reading(), tap.connections()]).toEqual([false, true, 2]);
+  expect(silence).toEqual([0]);
+  expect(await stored()).toBe(KEYS.join(","));
+});
+
+test("a process whose lock is lost stores nothing more, and what it had in hand comes to the next reader", async () => {
+  const log: string[] = [];
+  const first = await start({ log: { ...silent, info: (event) => void log.push(event) } });
+  await until(() => tap.open() === 1);
+  // The index is locked, so the write in hand waits while the lock goes.
+  const owner = await postgres.connectAs(database, "indexer", 1);
+  const [locked, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const holding = owner.begin(async (tx) => {
+    await tx`INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES (${DID}, 'sh.unset.card', ${KEYS[0]}, ${CID}, ${REV}, '{}'::jsonb)`;
+    locked.resolve();
+    await release.promise;
+    throw new Error("undone");
+  });
+  await locked.promise;
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  tap.write(DID, KEYS[1], REV, CARD, CID);
+  await Bun.sleep(100);
+  await cutLocks();
+  await until(() => first.reader.reading());
+  release.resolve();
+  await holding.catch(() => undefined);
+  await owner.close();
+  await until(() => tap.waiting() === 0);
+  expect(await stored()).toBe(KEYS.join(","));
+  expect(log.filter((event) => event.startsWith("index.reader"))).toEqual([
+    "index.reader_on",
+    "index.reader_off",
+    "index.reader_on",
+  ]);
+  expect(tap.open()).toBe(1);
+});
+
+test("a stop while another process reads does not wait for its turn", async () => {
+  const first = await start();
+  await until(() => first.reader.reading());
+  const second = await start({ waitMs: 60_000 });
+  await Bun.sleep(50);
+  const from = performance.now();
+  await second.stop();
+  expect(performance.now() - from).toBeLessThan(1_000);
+  expect(first.reader.reading()).toBe(true);
+});
+
+test("everyone is to be compared when it begins to read, not after a short drop; one account once its repo was read again", async () => {
+  const asked: string[] = [];
+  await start({
+    onReturn: () => void asked.push("everyone"),
+    onReread: (did) => void asked.push(did),
+    rereadQuietMs: 1_000,
+  });
+  await until(() => tap.open() === 1);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  tap.drop();
+  await until(() => tap.connections() === 2);
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  tap.write(DID, KEYS[1], REV, CARD, CID, false);
+  await until(() => asked.length === 2);
+  await Bun.sleep(1_300);
+  expect(asked).toEqual(["everyone", DID]);
+});
+
+/** Keeps the one connection of `of`, or the card `rkey`, busy until `release`. */
+async function hold(of: Pool, rkey?: string) {
+  const [busy, free] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const holding = of
+    .begin(async (tx) => {
+      if (rkey === undefined) await tx`SELECT 1`;
+      else
+        await tx`INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES (${DID}, 'sh.unset.card', ${rkey}, ${CID}, ${REV}, '{}'::jsonb)`;
+      busy.resolve();
+      await free.promise;
+      throw new Error("undone");
+    })
+    // It is undone on purpose. ast-grep-ignore: no-silent-catch
+    .catch(() => undefined);
+  await busy.promise;
+  return () => (free.resolve(), holding);
+}
+
+test("a write that has not begun when the lock is lost is refused once another process reads", async () => {
+  const own = await postgres.connectAs(database, "indexer", 1);
+  const lines: [string, unknown][] = [];
+  const first = await start({ pool: own, log: { ...silent, warn: (...line) => void lines.push(line as never) } });
+  await until(() => first.reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  const release = await hold(own);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await Bun.sleep(100);
+  await cutLocks();
+  await until(() => second.reader.reading() && tap.open() === 2);
+  await until(async () => tap.waiting() === 0);
+  // What the second stored was deleted since, as a later event would have it.
+  await postgres.sql(database, "DELETE FROM appview.record");
+  await release();
+  await until(() => lines.some(([event]) => event === "index.store_failed"));
+  await Bun.sleep(100);
+  expect(await stored()).not.toBe(KEYS[0]);
+  await first.stop();
+  await own.close();
+});
+
+test("a process that begins its turn only after it lost the lock takes nothing from the one that reads now", async () => {
+  const own = await postgres.connectAs(database, "indexer", 1);
+  const lines: [string, unknown][] = [];
+  const release = await hold(own);
+  const late = await start({ pool: own, log: { ...silent, warn: (...line) => void lines.push(line as never) } });
+  // It has the lock, and its turn waits for the one connection.
+  await until(() => late.reader.reading());
+  await Bun.sleep(100);
+  await cutLocks();
+  const now = await start({ waitMs: 60_000 });
+  await until(() => now.reader.reading() && tap.open() === 1);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  await release();
+  await until(() => lines.some(([event]) => event === "index.reader_failed"));
+  tap.write(DID, KEYS[1], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  expect([now.reader.reading(), now.reader.failing(), tap.connections()]).toEqual([true, 0, 1]);
+  expect(await stored()).toBe(KEYS.join(","));
+  await late.stop();
+  await own.close();
+});
+
+test("another process begins to read only once the write in hand of the one before has landed", async () => {
+  const first = await start();
+  await until(() => first.reader.reading() && tap.open() === 1);
+  const second = await start({ waitMs: 60_000 });
+  const owner = await postgres.connectAs(database, "indexer", 1);
+  const release = await hold(owner, KEYS[0]);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  const waiting =
+    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) WHERE NOT granted AND datname = current_database()";
+  await until(async () => (await postgres.sql(database, waiting)) !== "0");
+  await cutLocks();
+  await until(() => second.reader.reading());
+  await Bun.sleep(300);
+  expect(tap.connections()).toBe(1);
+  await release();
+  await until(() => tap.connections() > 1 && tap.waiting() === 0);
+  expect(await stored()).toBe(KEYS[0]);
+  await owner.close();
+});
+
+test("an event that cannot be stored is counted until it is, holds nobody else up, and has its account compared", async () => {
+  const compared: string[] = [];
+  const { reader } = await start({ rereadQuietMs: 100, onReread: (did) => void compared.push(did) });
+  await until(() => tap.open() === 1);
+  await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
+  try {
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    tap.write("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", KEYS[1], REV, CARD, CID);
+    await until(async () => (await stored()) === KEYS[1]);
+    await until(() => compared.length > 0);
+    expect([reader.failing(), tap.waiting(), compared]).toEqual([1, 1, [DID]]);
+  } finally {
+    await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
+  }
+  tap.drop();
+  await until(() => tap.waiting() === 0);
+  expect(reader.failing()).toBe(0);
+  expect(await stored()).toBe(KEYS.join(","));
+});
+
+test("an account is compared though its event is sent again without a pause and fails each time", async () => {
+  const compared: string[] = [];
+  await start({ rereadQuietMs: 500, onReread: (did) => void compared.push(did) });
+  await until(() => tap.open() === 1);
+  await postgres.sql(database, `ALTER TABLE appview.record ADD CONSTRAINT mistake CHECK (rkey <> '${KEYS[0]}')`);
+  const again = setInterval(tap.resend, 50);
+  try {
+    tap.write(DID, KEYS[0], REV, CARD, CID);
+    // And again while it goes on: a page may have been made private behind it since.
+    await until(() => compared.length > 1);
+    expect(new Set(compared)).toEqual(new Set([DID]));
+  } finally {
+    clearInterval(again);
+    await postgres.sql(database, "ALTER TABLE appview.record DROP CONSTRAINT mistake");
+  }
+});
+
+const erase = (did: string) => postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
+const comeBack = (did: string) => postgres.sql(database, `DELETE FROM app.erased_member WHERE did = '${did}'`);
+const kept = () => postgres.sql(database, "SELECT count(*) FROM appview.left_repo");
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+
+test("Tap forgets the repo of an erased member, and forgets it again when it sends something of them", async () => {
+  await start({ leftEveryMs: 50 });
+  await until(() => tap.open() === 1);
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`]);
+  tap.write(DID, KEYS[0], REV, CARD, CID);
+  tap.write(OTHER, KEYS[1], REV, CARD, CID);
+  await until(() => tap.told.length === 2);
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`]);
+  expect(await stored()).toBe(KEYS[1]);
+});
+
+test("a member who comes back while nothing reads is followed from the start by the next reader", async () => {
+  const first = await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await first.stop();
+  await comeBack(DID);
+  await start({ leftEveryMs: 50 });
+  await until(async () => (await kept()) === "0");
+  await Bun.sleep(200);
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`, `add ${DID}`]);
+});
+
+test("a Tap that fails is told again until it takes it, and the channel is read meanwhile", async () => {
+  const log: string[] = [];
+  const note = (event: string) => void log.push(event);
+  await start({ leftEveryMs: 50, log: { ...silent, info: note, warn: note } });
+  tap.refuse(true);
+  await erase(DID);
+  await until(() => log.includes("index.repos_failed"));
+  tap.write(OTHER, KEYS[0], REV, CARD, CID);
+  await until(() => tap.waiting() === 0);
+  tap.refuse(false);
+  await until(() => tap.told.length === 1);
+  tap.refuse(true);
+  await comeBack(DID);
+  await Bun.sleep(200);
+  expect(await kept()).toBe("1");
+  tap.refuse(false);
+  await until(async () => (await kept()) === "0");
+  expect(tap.told).toEqual([`remove ${DID}`, `remove ${DID}`, `add ${DID}`]);
+});
+
+test("a member who deleted their account and is back before anyone looked is followed from the start", async () => {
+  await postgres.sql(
+    database,
+    `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+    VALUES ('${DID}', 'sh.unset.card', '${KEYS[0]}', '${CID}', '${REV}', '{}')`,
+  );
+  const backend = await postgres.connectAs(database, "backend", 1);
+  try {
+    await eraseRows(backend, { did: DID as Did });
+    await comeBack(DID);
+    await start({ leftEveryMs: 50 });
+    await until(async () => tap.told.length > 0 && (await kept()) === "0");
+    expect(tap.told).toEqual([`remove ${DID}`, `add ${DID}`]);
+  } finally {
+    await backend.close();
+  }
+});
+
+test("a removal that happens in Tap only after the member was added again is made good", async () => {
+  const added = () => tap.told.filter((what) => what.startsWith("add")).length;
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => added() === 1);
+  tap.removeLate(DID);
+  await until(() => added() === 2);
+  tap.reading(true);
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(async () => (await stored()) === KEYS[0]);
+  await Bun.sleep(200);
+  // Something of it came in, but Tap has not read it to its end.
+  expect(await kept()).toBe("1");
+  tap.reading(false);
+  await until(async () => (await kept()) === "0");
+  expect(added()).toBe(2);
+});
+
+test("a member who is back is waited for until something of their repo has come in", async () => {
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  await Bun.sleep(200);
+  expect(await kept()).toBe("1");
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(async () => (await kept()) === "0");
+});
+
+test("removals that keep failing hold up nobody who is back", async () => {
+  await start({ leftEveryMs: 50 });
+  tap.refuse(OTHER);
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await erase(OTHER);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  expect(tap.told).not.toContain(`remove ${OTHER}`);
+  tap.refuse(false);
+  await until(() => tap.told.includes(`remove ${OTHER}`));
+});
+
+test("a removal that happens after all of a returned member's records came in is made good as well", async () => {
+  tap.holds(DID, 1);
+  await start({ leftEveryMs: 50, returnWatchedMs: 1_000 });
+  await erase(DID);
+  await until(() => tap.told.length === 1);
+  await comeBack(DID);
+  await until(() => tap.told.includes(`add ${DID}`));
+  tap.write(DID, KEYS[0], REV, CARD, CID, false);
+  await until(() => tap.waiting() === 0);
+  await Bun.sleep(200);
+  tap.removeLate(DID);
+  await until(() => tap.told.filter((what) => what === `add ${DID}`).length === 2);
+});
+
+test.each([
+  ["fails", (did: string) => tap.refuse(did)],
+  ["never comes", (did: string) => tap.silentAbout(did)],
+])("one member whose answer always %s keeps no other from being settled, nor a removal", async (_what, spoil) => {
+  const [LAST, GONE] = ["did:plc:cccccccccccccccccccccccc", "did:plc:dddddddddddddddddddddddd"];
+  for (const did of [DID, OTHER, LAST])
+    await postgres.sql(database, `INSERT INTO appview.left_repo (did, added_at) VALUES ('${did}', now())`);
+  for (const did of [OTHER, LAST]) tap.follow(did);
+  spoil(DID);
+  await start({ leftEveryMs: 50, returnCheckMs: 200 });
+  await until(async () => (await kept()) === "1");
+  expect(await postgres.sql(database, "SELECT did FROM appview.left_repo")).toBe(DID);
+  await erase(GONE);
+  await until(() => tap.told.includes(`remove ${GONE}`));
+});

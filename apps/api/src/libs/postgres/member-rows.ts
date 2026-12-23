@@ -5,9 +5,10 @@
 // index's copy of their public records are keyed by DID. The DID alone is then kept in app.erased_member, so no read
 // serves their page or pictures and people search stops listing them, until they sign in again. A table added later that names a member is added here
 // (member-rows.integration.test.ts lists the tables it covers against the catalog).
-import type { ErasedMember, MemberRows } from "../../modules/account/erasure.ts";
+import type { MemberRows } from "../../modules/account/erasure.ts";
 import { compile, createDb } from "@unset-sh/db";
 import { holdingAccounts } from "./access-ended.ts";
+import { repoLeft } from "./left-repos.ts";
 import type { Pool } from "./pool.ts";
 
 /** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
@@ -25,8 +26,13 @@ const GRAPH_REASONS = [
 export function createMemberRows(pool: Pool): MemberRows {
   const db = createDb(pool);
   return {
-    async forget(member: ErasedMember) {
+    async forget(member) {
       await pool.begin(async (tx) => {
+        // A sign-in takes the erasure off the record (erased-members.ts `returned`), and waits here for one under way.
+        const onRecord = await tx<unknown[]>`
+          SELECT 1 FROM app.erasure_pending
+           WHERE did = ${member.did} AND since = ${member.erasure}::timestamptz FOR SHARE`;
+        if (onRecord.length === 0) throw new Error("erasure: not on record");
         // A notice being written for or about them, and what is being recorded between them and someone else, lands first
         // and goes with the rest (notification-store.ts, access-ended.ts).
         await compile(tx, db.execute(holdingAccounts([member.did])));
@@ -41,7 +47,10 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM app.member_trust WHERE did = ${member.did}`;
         await tx`DELETE FROM app.plugin_installation WHERE did = ${member.did}`;
         await tx`DELETE FROM app.profile_level WHERE did = ${member.did}`;
-        await tx`DELETE FROM app.group_grant WHERE member_did = ${member.did}`;
+        // The erasure revoked the grants it began with and deleted each (group-host/revoke.ts). One that is here was stored
+        // since: deleted now it would stay valid at its host, so nothing goes, and the next try revokes it first.
+        const late = await tx<unknown[]>`SELECT 1 FROM app.group_grant WHERE member_did = ${member.did} LIMIT 1`;
+        if (late.length > 0) throw new Error("erasure: a community grant was stored since");
         await tx`DELETE FROM app.notification
           WHERE reason = ANY(${GRAPH_REASONS}::text[])
             AND (about = ${member.did}
@@ -53,6 +62,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;
         await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
         await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
+        await compile(tx, db.execute(repoLeft(member.did)));
       });
     },
   };

@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ConfigError, loadConfig } from "@unset-sh/server-kit";
+import { ConfigError, loadConfig, Secret } from "@unset-sh/server-kit";
 import { backendConfig, indexerConfig, oauthRedirectUri } from "./config.ts";
 
 const TLS = ["INTERNAL_TLS_CERT", "INTERNAL_TLS_KEY", "INTERNAL_TLS_CLIENT_CA"] as const;
@@ -235,6 +235,35 @@ describe("text classifier", () => {
       "TEXT_CLASSIFIER_URL",
       "TEXT_CLASSIFIER_LABELS",
     ]);
+  });
+});
+
+describe("the API as the reader of Tap's channel", () => {
+  const KEYS = ["TAP_URL", "TAP_ADMIN_PASSWORD", "PG_INDEXER_PASSWORD"] as const;
+  const refusedKeys = (config: Record<string, unknown>) =>
+    backendConfig.rules
+      .filter((rule) => (KEYS as readonly string[]).includes(rule.key) && !rule.holds(config as never))
+      .map((rule) => rule.key);
+  const settings = {
+    TAP_URL: "http://tap:2480",
+    TAP_ADMIN_PASSWORD: new Secret("0a".repeat(32)),
+    PG_INDEXER_PASSWORD: new Secret("p".repeat(16)),
+  };
+
+  test("is off unless told otherwise, and needs all of its settings", () => {
+    expect(refusedKeys({})).toEqual([]);
+    const { TAP_URL: _url, ...noAddress } = settings;
+    const { TAP_ADMIN_PASSWORD: _password, ...noPassword } = settings;
+    const { PG_INDEXER_PASSWORD: _login, ...noLogin } = settings;
+    for (const part of [noAddress, noPassword, noLogin]) expect(refusedKeys(part)).toEqual([...KEYS]);
+  });
+
+  test("the login of the index alone is enough to compare it with members' PDSes", () => {
+    expect(refusedKeys({ PG_INDEXER_PASSWORD: settings.PG_INDEXER_PASSWORD })).toEqual([]);
+  });
+
+  test("is refused while the index cannot tell that a record was deleted", () => {
+    expect(refusedKeys(settings)).toEqual(["TAP_URL"]);
   });
 });
 
