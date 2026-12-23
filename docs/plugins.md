@@ -241,7 +241,9 @@ it, nothing is requested from that site.
 
 `PLUGIN_VALUES=space` keeps what plugins store with the member instead of in unset's bucket. It is off, and the API
 refuses to start with it, because sign-in does not ask for the permission yet (`PLUGIN_SPACES_SCOPE` in
-`apps/api/src/libs/atproto/oauth/scopes.ts`). Values already in the bucket are not moved. With it on:
+`apps/api/src/libs/atproto/oauth/scopes.ts`). Values already in the bucket are not moved, and
+plugins no longer see them; while the API has its key to the bucket they stay in the member's export, and go when the
+member removes the plugin or their account ends. With it on:
 
 - Each plugin of each author has one personal space, `sh.unset.space.plugin`, whose key is `<name>:<author DID>`. A value
   is a record of `sh.unset.plugin.value` under `k.<key>`; the member's options are under `settings`.

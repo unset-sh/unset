@@ -70,7 +70,7 @@ let database: string;
 let sessions: Awaited<ReturnType<typeof startTestMembers>>;
 let servers: Awaited<ReturnType<typeof startTwoPds>>;
 let runner: TestRunner;
-let bucket: ReturnType<typeof emptyBucket>;
+let bucket: ReturnType<typeof startBucket>;
 let placed: readonly [Placed, Placed];
 const tokens = new Map<Did, string>();
 const folders: string[] = [];
@@ -79,15 +79,29 @@ const copies: { readonly stop: () => Promise<void> }[] = [];
 let taken: (() => Promise<void>) | undefined;
 let jobsDone = 0;
 
-/** unset's own bucket, which held no value of anyone: every read finds nothing, and there is nothing to delete. */
-const emptyBucket = () =>
-  Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response(null, { status: 404 }) });
+/** What unset's own bucket still holds from before values were kept with the member, by path. */
+const leftInBucket = new Map<string, string>();
+/** The object's name has the DID encoded (libs/plugin-data), so a request's path has it encoded twice. */
+const bucketPath = (did: Did) => `/plugin-data/hello/${encodeURIComponent(did)}.json`;
+const startBucket = () =>
+  Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    fetch: ({ url: asked, method }) => {
+      const path = decodeURIComponent(new URL(asked).pathname);
+      if (method === "DELETE") return new Response(null, { status: leftInBucket.delete(path) ? 204 : 404 });
+      const found = method === "GET" ? leftInBucket.get(path) : undefined;
+      return found === undefined
+        ? new Response(null, { status: method === "GET" ? 404 : 500 })
+        : new Response(found, { headers: { etag: '"left"' } });
+    },
+  });
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   sessions = await startTestMembers(postgres, database, WEB_ORIGIN);
-  bucket = emptyBucket();
+  bucket = startBucket();
   [servers, runner] = await Promise.all([startTwoPds(), startTestRunner()]);
   placed = [await servers.owner.newMember(), await servers.reader.newMember()];
   for (const [at, { did }] of placed.entries()) {
@@ -220,7 +234,11 @@ async function copyOfApi(approvedPlugins = APPROVED_PLUGINS) {
     },
     /** What the member's data export holds of plugins. */
     exported: async (did: Did) => ({
-      installed: (await plugins.storedValues.held(did)).map(({ name, installed }) => [name, installed?.enabled]),
+      installed: (await plugins.storedValues.held(did)).map((held) => [
+        held.name,
+        held.installed?.enabled,
+        held.values,
+      ]),
       spaces: await pluginSpacesOf((who) => plugins.spaceValues?.kept(who) ?? Promise.reject(new Error("off")), did),
     }),
   };
@@ -286,6 +304,11 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   expect(await greet(asAdaElsewhere)).toMatchObject(greeted(2));
   expect(await greet(asBo)).toMatchObject(greeted(1, "Bo"));
 
+  // A value left in unset's bucket from before is not moved and the plugin does not see it, but the export has it.
+  for (const did of [ada, bo]) leftInBucket.set(bucketPath(did), JSON.stringify({ greetings: { times: 40 } }));
+  expect(await greet(asBo)).toMatchObject(greeted(2, "Bo"));
+  expect((await one.exported(ada)).installed).toEqual([["hello", true, { greetings: { times: 40 } }]]);
+
   // An event reaches it through the queue, and its option decides what it does.
   await one.profileSaved(ada);
   await until(() => jobsDone === 1);
@@ -311,6 +334,8 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   };
   await stale(async () => {
     expect((await asAda("DELETE", "/me/plugins/hello")).status).toBe(204);
+    // What was left in unset's bucket goes with the plugin, and only that member's.
+    expect([...leftInBucket.keys()]).toEqual([bucketPath(bo)]);
     expect(await asAda("PUT", "/me/plugins/hello", install)).toMatchObject({ code: "values_kept" });
     expect((await asAda("PUT", "/me/plugins/hello", { ...install, kept: "use" })).status).toBe(204);
   });
@@ -355,7 +380,7 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   // What it stored is in the export while it is off, and as it was: the run that was cut off counted nothing.
   const values = { collection: "sh.unset.plugin.value", rkey: "k.greetings", value: { times: 3 } };
   const held = await one.exported(ada);
-  expect(held.installed).toEqual([["hello", true]]);
+  expect(held.installed).toEqual([["hello", true, {}]]);
   expect(held.spaces).toMatchObject([{ space: `sh.unset.space.plugin/${KEY}`, available: true }]);
   expect(held.spaces[0]).toHaveProperty("records", expect.arrayContaining([values]));
 
@@ -378,7 +403,7 @@ test("Hello is approved, added, used, told, switched off, exported, removed and 
   expect(await stored(asAda)).toEqual([]);
   expect((await one.exported(ada)).spaces).toEqual([]);
   expect(await stored(asBo)).toEqual([KEY]);
-  expect(await greet(asBo)).toMatchObject(greeted(2, "Bo"));
+  expect(await greet(asBo)).toMatchObject(greeted(3, "Bo"));
 
   // Added again it starts from nothing.
   expect((await asAda("PUT", "/me/plugins/hello", install)).status).toBe(204);

@@ -237,6 +237,7 @@ const usersOf = (did: Did) =>
 const PLACES = [
   ["in the catalogue", () => ({ ...OFF, PLUGIN_PACKAGES: [packageOf("notes")] })],
   ["no longer in the catalogue", () => OFF],
+  ["in unset's bucket, with values kept in members' spaces since,", () => ({ ...OFF, PLUGIN_VALUES: "space" })],
 ] as const;
 
 test.each(PLACES)("an export holds what a plugin %s stored", async (_where, settings) => {
