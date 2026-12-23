@@ -119,6 +119,30 @@ describe("a network failure", () => {
   });
 });
 
+describe("what a server sends besides the body, without end,", () => {
+  const CHUNKED = "HTTP/1.1 200 OK\r\ntransfer-encoding: chunked\r\n\r\n";
+  const LETTERS = "a".repeat(64 * 1024);
+  const HINT = "HTTP/1.1 103 Early Hints\r\nlink: </a>\r\n\r\n";
+  test.each([
+    ["in a header", "HTTP/1.1 200 OK\r\nx: ", LETTERS, "egress.connect"],
+    ["in a chunk's extension", `${CHUNKED}1;`, LETTERS, "egress.connect"],
+    ["after the last chunk", `${CHUNKED}1\r\na\r\n0\r\nx: `, LETTERS, "answered"],
+    // Bun 1.5.0 takes any amount (src/http/lib.rs, `max_interim_len`), so only the time bounds these.
+    ["as answers before the answer", HINT, HINT.repeat(1000), "egress.timeout"],
+  ])("%s ends no later than the deadline, and with the connection", async (_where, first, more, outcome) => {
+    const { port, closed } = await rawServer((socket) => {
+      const send = () => {
+        while (!socket.destroyed && socket.write(more));
+        if (!socket.destroyed) socket.once("drain", send);
+      };
+      socket.write(first);
+      send();
+    });
+    expect(await ask(port, { timeoutMs: 300, maxBytes: 1024 }).outcome).toBe(outcome);
+    await closed;
+  });
+});
+
 describe("a deadline or a caller that leaves", () => {
   /** Settles only when the guard ends it: a request that outlived its deadline would fail the test's own limit. */
   const both = [
