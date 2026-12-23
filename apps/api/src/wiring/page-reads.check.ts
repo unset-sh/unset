@@ -452,21 +452,26 @@ test("what each page reads", async () => {
   await host.stop();
 
   for (const row of rows) process.stdout.write(`${JSON.stringify(row)}\n`);
+  // How long an answer takes must not tell a stranger that there are cards kept from them.
+  const callsOf = (what: string) => rows.find((each) => each.what === what)?.calls;
+  expect(callsOf("member page with no card for followers, stranger")).toEqual(
+    callsOf("member page, signed-in stranger"),
+  );
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
     ["member page, visitor", 0, 0, 2, 6],
     ["member page, signed-in stranger", 7, 0, 2, 11],
-    ["member page, follower", 11, 0, 2, 11],
+    ["member page, follower", 13, 0, 2, 11],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
     ["member page, its owner", 8, 0, 2, 3],
     ["the editor's list of cards, its owner", 8, 0, 0, 4],
     ["public picture, visitor", 2, 0, 3, 5],
     ["public picture, follower", 2, 0, 3, 7],
-    ["followers' picture, follower", 14, 0, 3, 12],
+    ["followers' picture, follower", 16, 0, 3, 12],
     ["what web asks beside a member's page, follower", 11, 0, 0, 8],
-    ["member page with no card for followers, stranger", 4, 0, 2, 10],
-    ["member page with no card for followers, follower", 4, 0, 2, 10],
+    ["member page with no card for followers, stranger", 7, 0, 2, 11],
+    ["member page with no card for followers, follower", 9, 0, 2, 11],
     ["page for followers, follower", 11, 0, 1, 8],
     ["member page not in the index, visitor", 13, 0, 2, 6],
     ["public picture not in the index, visitor", 15, 0, 3, 5],

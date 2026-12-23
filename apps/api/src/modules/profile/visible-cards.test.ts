@@ -39,9 +39,13 @@ function world(
     cardAway?: boolean;
     /** What the authorizer answers about reading what is for signed-in members; as `signedIn` unless given. */
     members?: Decision;
+    /** No space lets the viewer in, whatever their own side says. */
+    refused?: boolean;
   } = {},
 ) {
   const reads: string[] = [];
+  /** Every question asked of a member's server, in order. */
+  const asked: string[] = [];
   const authorizer: Pick<Authorizer, "may"> = {
     may: async (_principal, action) =>
       (action === "read" ? options.page : options.members) ?? (options.signedIn ? "allow" : "deny"),
@@ -67,6 +71,7 @@ function world(
     },
     privatePages: {
       read: async (_owner, keep) => {
+        asked.push("private page");
         if (options.listed === null) return { ok: false, listed: null };
         const page = (options.listed ?? FOR_FEWER).map(([visibility, card]) => ({
           card,
@@ -80,26 +85,39 @@ function world(
       },
     },
     graph: {
-      blocked: async () => ({ ok: true, value: options.blocked ?? false }),
-      side: async (_viewer, _owner, kind) =>
-        options.unavailable
+      blocked: async () => {
+        asked.push("block");
+        return { ok: true, value: options.blocked ?? false };
+      },
+      side: async (_viewer, _owner, kind) => {
+        asked.push(`own ${kind}`);
+        return options.unavailable
           ? { ok: false, failure: "pds_unreachable" }
-          : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" },
-      sync: async () => ({ ok: true, value: undefined }),
-      access: async () => ({
-        ok: true,
-        value: {
-          closed: new Set(),
-          sides: options.unavailable
-            ? { ok: false, failure: "pds_unreachable" }
-            : { ok: true, value: { follow: options.follow ?? "none", friend: options.friend ?? "none" } },
-        },
-      }),
+          : { ok: true, value: (kind === "follow" ? options.follow : options.friend) ?? "none" };
+      },
+      sync: async () => {
+        asked.push("notices");
+        return { ok: true, value: undefined };
+      },
+      access: async () => {
+        asked.push("own sides");
+        return {
+          ok: true,
+          value: {
+            closed: new Set(),
+            sides: options.unavailable
+              ? { ok: false, failure: "pds_unreachable" }
+              : { ok: true, value: { follow: options.follow ?? "none", friend: options.friend ?? "none" } },
+          },
+        };
+      },
     },
     narrowings: { of: async () => [] },
     audiencePages: {
       read: async (_viewer, _owner, audience) => {
         reads.push(audience);
+        asked.push(`space for ${audience}`);
+        if (options.refused) return { ok: false, reason: "forbidden" };
         if (options.unavailable) return { ok: false, reason: "unavailable" };
         if (audience === "chosen")
           return options.close ? { ok: true, cards: [FOLLOWER, FRIEND, CLOSE] } : { ok: false, reason: "forbidden" };
@@ -111,6 +129,7 @@ function world(
   const visible = createVisibleCards(deps);
   return {
     reads,
+    asked,
     deps,
     visible,
     seen: (visibility: Visibility = "public", viewer: Did | null = VIEWER) =>
@@ -156,7 +175,31 @@ describe("cumulative audience reads", () => {
       expect(await w.seen(visibility)).toMatchObject({ ok: true, cards: [], restricted: true });
   });
 
-  test("only an audience whose copy could still add a card the owner's page names is asked", async () => {
+  const HIDDEN = [
+    ["followers", FOLLOWER],
+    ["friends", FRIEND],
+    ["chosen", CLOSE],
+    ["only-me", OWN],
+  ] as const;
+
+  test.each([
+    { who: "a stranger", sides: {}, notTheirs: HIDDEN },
+    { who: "one who only says they are a friend", sides: { friend: "accepted", refused: true }, notTheirs: HIDDEN },
+    { who: "one who waits to be a friend", sides: { friend: "pending" }, notTheirs: HIDDEN },
+    { who: "a follower", sides: { follow: "accepted" }, notTheirs: HIDDEN.slice(1) },
+  ] as const)("$who is asked about the same with cards kept from them and without", async ({ sides, notTheirs }) => {
+    const view = async (listed: readonly (readonly [Visibility, PublicCard])[]) => {
+      const w = world({ page: "allow", members: "allow", ...sides, listed: [["signed-in", SIGNED], ...listed] });
+      return { seen: await w.seen(), asked: w.asked };
+    };
+    const without = await view([]);
+    expect(without.seen).toEqual({ ok: true, cards: [PUBLIC, SIGNED] });
+    expect(without.asked).toContain("space for chosen");
+    for (const card of notTheirs) expect(await view([card])).toEqual(without);
+    expect(await view(notTheirs)).toEqual(without);
+  });
+
+  test("the followers' copy is read only for a card nothing else gave", async () => {
     const asked = async (options: Parameters<typeof world>[0]) => {
       const w = world({ page: "allow", members: "allow", ...options });
       const seen = await w.seen();
@@ -166,32 +209,35 @@ describe("cumulative audience reads", () => {
       ["signed-in", SIGNED],
       ["followers", FOLLOWER],
     ] as const;
-    const both = { listed: forFollowers, follow: "accepted", close: true } as const;
-    // Nothing for fewer people than those signed in: nobody's place is asked for.
     expect(await asked({ listed: [["signed-in", SIGNED]], follow: "accepted" })).toEqual({
-      asked: [],
+      asked: ["chosen"],
       cards: [PUBLIC, SIGNED],
     });
-    // Someone who follows nobody here may still be chosen, which only that space knows.
-    expect(await asked({ listed: forFollowers })).toEqual({ asked: ["chosen"], cards: [PUBLIC, SIGNED] });
-    expect(await asked(both)).toEqual({ asked: ["followers"], cards: [PUBLIC, FOLLOWER, SIGNED] });
-    // A card for friends is in no follower's copy.
-    expect(await asked({ ...both, listed: [...forFollowers, ["friends", FRIEND]] })).toEqual({
+    expect(await asked({ listed: forFollowers, follow: "accepted" })).toEqual({
       asked: ["chosen", "followers"],
-      cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED],
+      cards: [PUBLIC, FOLLOWER, SIGNED],
+    });
+    expect(await asked({ listed: forFollowers, follow: "accepted", friend: "accepted" })).toEqual({
+      asked: ["chosen", "friends"],
+      cards: [PUBLIC, FOLLOWER, SIGNED],
     });
   });
 
-  test("a card missing from the copy a viewer is let in to is looked for in the others", async () => {
+  test("a card missing from a friend's copy is looked for in the followers'", async () => {
     for (const read of [
       { ok: true, cards: [] },
       { ok: false, reason: "forbidden" },
       { ok: false, reason: "unavailable" },
     ] as const) {
-      const w = world({ page: "allow", follow: "accepted", close: true, listed: [["followers", FOLLOWER]] });
+      const w = world({
+        page: "allow",
+        follow: "accepted",
+        friend: "accepted",
+        listed: [["followers", FOLLOWER]],
+      });
       const others = { ...w.deps.audiencePages };
       w.deps.audiencePages.read = (viewer, owner, audience, keep) =>
-        audience === "followers" ? Promise.resolve(read) : others.read(viewer, owner, audience, keep);
+        audience === "friends" ? Promise.resolve(read) : others.read(viewer, owner, audience, keep);
       expect(await w.seen()).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER] });
     }
   });

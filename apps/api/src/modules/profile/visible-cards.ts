@@ -38,14 +38,6 @@ type Access = Awaited<ReturnType<GraphPort["access"]>>;
 /** A friend's copy holds what followers get too, and that of the people chosen holds both. */
 const STRONGEST_FIRST = ["chosen", "friends", "followers"] as const satisfies readonly Audience[];
 
-/** The audience `access` says the viewer is in by their own side; its space still decides. */
-const ownAudience = (access: Access): Audience | undefined => {
-  if (!access.ok || !access.value.sides.ok) return undefined;
-  const { closed, sides } = access.value;
-  if (sides.value.friend === "accepted" && !closed.has("friends")) return "friends";
-  return sides.value.follow === "accepted" && !closed.has("followers") ? "followers" : undefined;
-};
-
 const restricted = { ok: true as const, cards: [], restricted: true as const };
 
 /** What a reader gets instead of the page, unless the decision allows it. */
@@ -145,49 +137,44 @@ export function createVisibleCards({
     };
   };
 
-  type Copies = { readonly audience: Audience; readonly read: Awaited<ReturnType<AudiencePagesPort["read"]>> };
-
   /**
-   * What the audiences' copies add for `viewer` to the cards in `shown`. `listed` is what the owner's own page names, and
-   * a copy counts only for a card it names for that audience: one left behind by another app is not shown. So only an
-   * audience whose copy could still add a named card is asked, first the one the viewer's own side says they are in and
-   * then, for what that did not give, the others. When the owner's page could not be read (null), all are.
+   * What the audiences' copies add for `viewer` to the cards in `shown`. `listed` is what the owner's own page names, or
+   * null when it could not be read; a copy counts only for a card it names for that audience, so one left behind by
+   * another app is not shown. How long this takes must not say that there are cards the viewer may not see. So the people
+   * chosen are asked every time, as only their space knows who is in it, and the friends whenever the viewer's own side
+   * says they are one, which anybody can write. Only the followers' copy is left alone when no named card it could hold is
+   * missing: anyone may follow, so its cards are no secret from someone who does.
    */
   async function copiesFor(
     viewer: Did,
     owner: Did,
     page: OwnerPage,
+    access: Access,
     listed: ReadonlyMap<string, Visibility> | null,
     shown: readonly PublicCard[],
   ): Promise<readonly PublicCard[]> {
     const held = new Set(shown.map((card) => card.sourceUri));
-    const lacks = (audience: Audience, but?: Audience) =>
-      listed === null ||
-      [...listed].some(
-        ([uri, level]) =>
-          !held.has(uri) && audienceIncludes(audience, level) && (but === undefined || !audienceIncludes(but, level)),
-      );
-    if (!STRONGEST_FIRST.some((audience) => lacks(audience))) return [];
-    const access = await graph.access(viewer, owner);
-    const ask = (audiences: readonly Audience[]): Promise<Copies[]> =>
+    const lacksForFollowers = () =>
+      listed === null || [...listed].some(([uri, level]) => !held.has(uri) && audienceIncludes("followers", level));
+    const copies = new Map<Audience, readonly PublicCard[]>();
+    const ask = (audiences: readonly Audience[]) =>
       Promise.all(
-        audiences.map(async (audience) => ({
-          audience,
-          read: await audienceRead(viewer, owner, audience, page, access),
-        })),
+        audiences.map(async (audience) => {
+          const read = await audienceRead(viewer, owner, audience, page, access);
+          if (!read.ok) return;
+          for (const card of read.cards) held.add(card.sourceUri);
+          copies.set(audience, read.cards);
+        }),
       );
-    const own = listed === null ? undefined : ownAudience(access);
-    const first = STRONGEST_FIRST.filter((audience) => lacks(audience, audience === own ? undefined : own));
-    const copies = await ask(first);
-    for (const { read } of copies) if (read.ok) for (const card of read.cards) held.add(card.sourceUri);
-    copies.push(...(await ask(STRONGEST_FIRST.filter((audience) => !first.includes(audience) && lacks(audience)))));
+    // A friend's copy holds what followers get, so the followers' is asked after it, for what it did not give.
+    const mayBeFriend = access.ok && access.value.sides.ok && access.value.sides.value.friend !== "none";
+    const atOnce = listed === null || (!mayBeFriend && lacksForFollowers());
+    await ask(atOnce ? STRONGEST_FIRST : ["chosen", "friends"]);
+    if (!atOnce && lacksForFollowers()) await ask(["followers"]);
     return STRONGEST_FIRST.flatMap((audience) =>
-      copies.flatMap(({ audience: from, read }) => {
-        if (from !== audience || !read.ok) return [];
-        return read.cards.filter((card) => {
-          const level = listed?.get(card.sourceUri ?? "");
-          return listed === null || (level !== undefined && audienceIncludes(audience, level));
-        });
+      (copies.get(audience) ?? []).filter((card) => {
+        const level = listed?.get(card.sourceUri ?? "");
+        return listed === null || (level !== undefined && audienceIncludes(audience, level));
       }),
     );
   }
@@ -238,15 +225,14 @@ export function createVisibleCards({
     // A member sees the private cards marked for signed-in members within the page's level. Anyone else gets none of its
     // cards, but the copies they were given are held to it.
     const members = mayReadMembers === "allow";
-    const extra = await privatePages.read(
-      owner,
-      (ref) => members && levelOf(page, ref) === "signed-in",
-      page.gonePictures,
-    );
+    const [extra, access] = await Promise.all([
+      privatePages.read(owner, (ref) => members && levelOf(page, ref) === "signed-in", page.gonePictures),
+      graph.access(viewer, owner),
+    ]);
     const own = members && extra.ok ? extra.cards : [];
     // Only a page that could not be read at all says nothing about the copies made from it.
     const listed = extra.listed && new Map(extra.listed.map((ref) => [ref.uri, levelOf(page, ref)]));
-    const copies = await copiesFor(viewer, owner, page, listed, [...page.cards, ...own]);
+    const copies = await copiesFor(viewer, owner, page, access, listed, [...page.cards, ...own]);
     return { ok: true, cards: uniqueCards([...page.cards, ...copies, ...own]) };
   }
 
