@@ -17,7 +17,7 @@ const EVENTS = [
   // The page job asking the PDS of accounts reported active again (modules/account/account-checks.ts). Counts only.
   "account.checked",
   "account.check_failed",
-  // One try of the page job (server/jobs/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
+  // One try of the page job (modules/page/page-job.ts), by its number as attempt and how it ended as reason: cards, unread,
   // closed or unsettled. `stuck` from the eighth on: the page stays queued, and someone has to look. `look_failed`: the
   // pages that are due could not be read; the next look is seconds away. No DID.
   "page.look_failed",
@@ -29,7 +29,7 @@ const EVENTS = [
   "page.closed_unread",
   // Queuing a page whose cards a level change left in the wrong place for the page job failed (wiring/pages.ts). No DID.
   "page.retry_unqueued",
-  // The page job's move of a page's cards threw or lost the page lock (server/jobs/page-job.ts syncPage). No DID.
+  // The page job's move of a page's cards threw or lost the page lock (modules/page/page-job.ts syncPage). No DID.
   "page.rehome_failed",
   // The HTTP server kit: one line per response, a failed listen, and the shutdown drain.
   "http.request",
@@ -115,7 +115,7 @@ const EVENTS = [
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
-  // A profile saved without the generated avatar (domains/profile/generated-avatar.ts): the reason word only, such as
+  // A profile saved without the generated avatar (modules/profile/generated-avatar.ts): the reason word only, such as
   // scope_missing or draw_failed. No DID.
   "profile.avatar_skipped",
   "page.audience_unpublished",
@@ -193,7 +193,7 @@ const EVENTS = [
   // The known-abuse list file: loaded (entry count), or a reload that failed and kept the last lists (error class).
   "text_check.lists_loaded",
   "text_check.lists_kept",
-  // A new picture matched the known-abuse list (domains/image/safety.ts): whether its evidence was kept (phase) and
+  // A new picture matched the known-abuse list (modules/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.

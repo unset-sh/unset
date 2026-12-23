@@ -1,6 +1,6 @@
 // The audiences' copies of a page change after the page, in other places than Postgres, so a save can end between the
 // two. A publication is therefore recorded as owed before the copies or the page change, and only one that finished ends
-// it. While it is owed the page's job publishes the page again (domains/page/finish-narrowings.ts), without the member.
+// it. While it is owed the page's job publishes the page again (modules/page/finish-narrowings.ts), without the member.
 import type { Did } from "../../shared/identity/index.ts";
 
 export type Unpublished = {

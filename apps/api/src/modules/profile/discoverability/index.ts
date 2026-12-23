@@ -1,11 +1,11 @@
 // The member's "Search and AI" choices, and the listing web builds robots.txt and the sitemap from. A page is
 // listed when the member's own repo says it is public and a visitor may read it.
 import { Elysia } from "elysia";
-import { authz } from "../../shared/http/route-guards.ts";
-import type { Authorizer } from "../../shared/authz/index.ts";
-import type { Discoverability } from "../../domains/profile/discoverability.ts";
-import { ALWAYS, fieldProblem, UNTRUSTED_ORIGIN } from "../../shared/http/problem.ts";
-import type { SessionsPort } from "../session/contracts.ts";
+import { authz } from "../../../shared/http/route-guards.ts";
+import type { Authorizer } from "../../../shared/authz/index.ts";
+import type { Discoverability } from "./discoverability.ts";
+import { ALWAYS, fieldProblem, UNTRUSTED_ORIGIN } from "../../../shared/http/problem.ts";
+import type { SessionsPort } from "../../session/contracts.ts";
 import { DiscoverabilityBody, DiscoverabilityRefused, EditRefused, ListingBody, ListingQuery } from "./model.ts";
 import type { DiscoverabilityPort } from "./contracts.ts";
 

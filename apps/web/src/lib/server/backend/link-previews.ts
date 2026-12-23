@@ -1,4 +1,4 @@
-// An article page's preview, read by backend for a card (apps/api modules/link-previews).
+// An article page's preview, read by backend for a card (apps/api modules/page/link-previews).
 import type { ErrorCode } from "../../errors/index.ts";
 import type { Accounts } from "../accounts/index.ts";
 import type { Api, BackendClient } from "./client.ts";

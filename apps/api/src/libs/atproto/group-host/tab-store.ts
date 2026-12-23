@@ -7,8 +7,8 @@
 import { recordCid } from "@unset-sh/lexicons";
 import type { CardRepo, ListedRecord } from "../../../shared/documents/card-repo.ts";
 import type { Did } from "../../../shared/identity/index.ts";
-import { JOIN_FORM_COLLECTION } from "../../../domains/communities/join-form.ts";
-import { EDITOR_ROLE, readersOf } from "../../../domains/communities/tabs.ts";
+import { JOIN_FORM_COLLECTION } from "../../../modules/communities/join-form.ts";
+import { EDITOR_ROLE, readersOf } from "../../../modules/communities/tabs.ts";
 import { IMAGE_COLLECTION } from "../../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../../shared/documents/public-page.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
@@ -28,7 +28,7 @@ type Tab = CommunityTab["tab"];
 
 /**
  * Who reads a tab and who writes it as the group: anyone on Public, else the tab's role and every role above it
- * (domains/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
+ * (modules/communities/tabs.ts). The editor role writes the page, its cards and their pictures, and on Public the
  * join form. The permission names the group itself; the host checks the editor holds what it gives
  * (group_spaces.rs `escalates`).
  */

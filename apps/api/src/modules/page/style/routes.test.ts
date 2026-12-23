@@ -1,9 +1,9 @@
 // GET and PATCH /me/style: the caller's own look, from their repo; a partial edit keeps the rest.
 import { describe, expect, test } from "bun:test";
-import type { Did } from "../../shared/identity/index.ts";
-import { createStyles, DEFAULT_STYLE } from "../../shared/documents/style.ts";
-import { internalApi } from "../../app.ts";
-import { testDeps, WEB_ORIGIN } from "../../app-tests/test-deps/index.ts";
+import type { Did } from "../../../shared/identity/index.ts";
+import { createStyles, DEFAULT_STYLE } from "../../../shared/documents/style.ts";
+import { internalApi } from "../../../app.ts";
+import { testDeps, WEB_ORIGIN } from "../../../app-tests/test-deps/index.ts";
 import type { StylesPort } from "./contracts.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

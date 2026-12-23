@@ -4,7 +4,7 @@
 // `com.atproto.label.queryLabels`, so the check holds no moderator credential. Ozone takes exact URIs only (a wildcard
 // is refused), and a takedown writes `!takedown` or `!suspend` on its subject.
 import type { Fetch } from "../egress/index.ts";
-import type { PictureCheck } from "../../domains/image/upload.ts";
+import type { PictureCheck } from "../../modules/image/upload.ts";
 
 /** Labels that keep a picture from being added or served: takedowns, hide, and adult or graphic content. */
 export const BLOCKING: ReadonlySet<string> = new Set([

@@ -1,4 +1,4 @@
-// What the profile routes call: the profile operations (src/domains/profile/operations.ts `createProfiles`), for the
+// What the profile routes call: the profile operations (src/modules/profile/operations.ts `createProfiles`), for the
 // caller's own DID only. No Elysia here: the controller (./index.ts) turns each outcome into an HTTP answer.
 import type { GonePictures } from "../../shared/documents/card-pictures.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";

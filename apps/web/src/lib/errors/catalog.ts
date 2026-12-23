@@ -51,7 +51,7 @@ export const ERROR_CODES = {
   "picture.animated": { status: 422, public: true },
   "picture.unreadable": { status: 422, public: true },
   "picture.too_detailed": { status: 422, public: true },
-  /** The picture check (backend domains/image/upload.ts PictureCheck) refused it. */
+  /** The picture check (backend modules/image/upload.ts PictureCheck) refused it. */
   "picture.refused": { status: 422, public: true },
   "picture.too_many": { status: 429, public: true },
   "picture.new_member_limit": { status: 429, public: true },

@@ -1,12 +1,12 @@
 // The discoverability routes' request and response schemas.
 import { t } from "elysia";
-import { DISCOVERABILITY_LIMITS } from "../../domains/profile/discoverability.ts";
-import { FieldProblem, Problem } from "../../shared/http/problem.ts";
-import { closed } from "../../shared/http/schema.ts";
+import { DISCOVERABILITY_LIMITS } from "./discoverability.ts";
+import { FieldProblem, Problem } from "../../../shared/http/problem.ts";
+import { closed } from "../../../shared/http/schema.ts";
 
 /**
  * The member's choices. A text that is absent has none. The domain counts code points and trims
- * (domains/profile/discoverability.ts); a schema maxLength counts UTF-16 code units, so it is set at four times the
+ * (modules/profile/discoverability/discoverability.ts); a schema maxLength counts UTF-16 code units, so it is set at four times the
  * domain's limit, room for surrounding spaces and characters outside the Basic Multilingual Plane, and only bounds the
  * request.
  */
@@ -31,7 +31,7 @@ export const EditRefused = t.Union([
 export const ListingQuery = closed({ for: t.UnionEnum(["search-engines", "ai-search"]) });
 /**
  * The members whose public page may be listed, each by DID and, when it verifies both ways, the handle the page is
- * addressed by. Capped (domains/profile/discoverability.ts LISTING_CAPS), so there is never a next page.
+ * addressed by. Capped (modules/profile/discoverability/discoverability.ts LISTING_CAPS), so there is never a next page.
  */
 export const ListingBody = closed({
   data: t.Array(

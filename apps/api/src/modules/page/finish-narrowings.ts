@@ -9,7 +9,7 @@ import { heldFor, LATE_COPIES, type Narrowing, pictureFile, WHOLE_PAGE } from ".
 import { type PictureDeletion, tryPicture } from "./picture-deletion.ts";
 import { narrows, type Visibility } from "../../shared/documents/visibility.ts";
 
-/** The page's own level, kept in line with the authorizer (domains/profile/operations.ts `createProfileVisibility`). */
+/** The page's own level, kept in line with the authorizer (modules/profile/operations.ts `createProfileVisibility`). */
 type PageLevel = {
   /** `stored`: the level the page's record says. */
   get(did: Did): Promise<{ readonly ok: true; readonly stored: Visibility } | { readonly ok: false }>;
@@ -24,7 +24,7 @@ export type PageFinish = {
   readonly pages: PageLevel;
   /** Brings the audiences' spaces in line with the member's private page; false when some are not. */
   readonly publish: (did: Did) => Promise<boolean>;
-  /** Whether an earlier save or try still owes the audiences that (domains/profile/copies.ts). */
+  /** Whether an earlier save or try still owes the audiences that (modules/page/copies.ts). */
   readonly owed: (did: Did) => Promise<boolean>;
   readonly dropAvatar: PictureDeletion["dropAvatar"];
 };

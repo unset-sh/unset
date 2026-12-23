@@ -1,5 +1,5 @@
 // Fakes for picture uploads and the image library.
-import type { ImageUploads } from "../../domains/image/upload.ts";
+import type { ImageUploads } from "../../modules/image/upload.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../../modules/image/contracts.ts";
 import { unused } from "./unused.ts";
 

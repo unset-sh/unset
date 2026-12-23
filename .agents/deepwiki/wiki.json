@@ -130,9 +130,9 @@
         "apps/api/src/modules/page/index.ts",
         "apps/api/src/modules/page/model.ts",
         "apps/api/src/modules/page/service.ts",
-        "apps/api/src/domains/profile/operations.ts",
-        "apps/api/src/domains/profile/profile.ts",
-        "apps/api/src/domains/profile/profile.test.ts",
+        "apps/api/src/modules/profile/operations.ts",
+        "apps/api/src/modules/profile/profile.ts",
+        "apps/api/src/modules/profile/profile.test.ts",
         "apps/api/src/shared/records/member-text.ts",
         "apps/api/src/shared/documents/visibility.ts",
         "apps/api/src/shared/documents/visibility.test.ts",
@@ -294,7 +294,7 @@
         "apps/api/src/app.ts",
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/page/index.ts",
-        "apps/api/src/domains/profile/operations.ts"
+        "apps/api/src/modules/profile/operations.ts"
       ]
     },
     {
