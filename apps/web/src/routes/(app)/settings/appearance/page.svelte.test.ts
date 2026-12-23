@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { beforeEach, expect, test, vi } from "vitest";
+import type { ComponentProps } from "svelte";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({ page: { url: new URL("https://unset.test/settings/appearance") } }));
@@ -190,4 +191,14 @@ test("a look that cannot be read again later keeps the form and what was chosen"
   await view.rerender({ data: { theme: "dark", pageStyle: null } } as unknown as Props);
   expect(screen.getByRole("radio", { name: /^Dark/ })).toBeChecked();
   expect(screen.getByRole("radio", { name: "Violet" })).toBeChecked();
+});
+
+test("a look read again while a choice is unsaved keeps the version the choice was made over", async () => {
+  const view = answered({});
+  const reread = (pageStyle: object) =>
+    view.rerender({ data: { theme: "system", pageStyle }, form: {} } as unknown as ComponentProps<typeof Page>);
+  await choose("Violet");
+  await reread({ accent: "green", typography: "default", cid: "newer" });
+  await saveLook();
+  expect(server.sent.at(-1)?.get("was-cid")).toBe("opened");
 });
