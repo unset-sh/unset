@@ -38,7 +38,7 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     session: "optional",
   },
   // A community as anyone sees it: signed-out visitors too, and a member inside their own shell, where its join and
-  // leave forms post back here, its bookmark form an at:// address and a key, and an admin's page editor a save of up to
+  // leave forms post back here, its bookmark form an address and a key, and an admin's page editor a save of up to
   // MAX_SAVE_BYTES (#lib/page-editor/limits.ts).
   "/(app)/communities/[actor=actor]": {
     group: "app",
@@ -126,12 +126,13 @@ export const ROUTES: Readonly<Record<PageRouteId | EndpointRouteId, RoutePolicy>
     maxBody: 1024,
     session: "required",
   },
-  // The member's bookmarks. Removing one writes to their PDS; its form is one record key.
+  // The member's bookmarks. Removing one writes to their PDS; its form is the address it names, up
+  // to 8,192 bytes from another app and three times that URL-encoded.
   "/(app)/me/bookmarks": {
     group: "app",
     limit: "default",
     writeLimit: "profile",
-    maxBody: 1024,
+    maxBody: 32 * 1024,
     session: "required",
   },
   // Choosing who sees one card, from the editor's card menu: a small form POST that may move the card between the

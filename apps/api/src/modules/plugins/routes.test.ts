@@ -10,12 +10,9 @@ import { heldAs, heldMap, memoryData, memoryDeletions, memorySpaces, versionOfSa
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 
-/** Core's bookmark operations for a test that calls none of them. */
+/** Core's bookmark operation for a test that calls it not. */
 const noBookmarks = {
   saveBookmark: async () => "invalid" as const,
-  listBookmarks: async () => [],
-  removeBookmark: async () => "not_found" as const,
-  clearBookmarkPlaces: async () => {},
 };
 
 const AUTHOR = "did:web:unset.sh";

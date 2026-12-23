@@ -711,8 +711,9 @@ flowchart LR
 - **A notice is not sent twice for one event,** which is what a member would see of a repeated run. A notice without a
   `dedupeKey` is stored under the event, its time and its place among the run's notices, and Postgres keeps the first. One
   with a `dedupeKey` replaces the earlier one, so it stays one entry but is unseen again. A notice the member dismissed
-  before the repeat comes back, as its row is gone. A repeated bookmark is the same record; stored values are the plugin's
-  own to keep right.
+  before the repeat comes back, as its row is gone. A repeated bookmark adds none, as
+  its record key comes from the event; one the member removed before the repeat comes back, as nothing remembers it.
+  Stored values are the plugin's own to keep right.
 - **An event is for one installation.** The job runs only while the installation still has the version the event was
   raised for. A plugin removed and installed again, or saved with other permissions, never gets an older event.
 - **Permission is read when the job runs,** and every call the plugin makes is checked against the installation the run

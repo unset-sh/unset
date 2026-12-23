@@ -32,18 +32,20 @@ export type PublicCard = CardBody & {
   readonly layout?: CardLayout;
   /** Internal identity for merging the same card from several audience spaces; never sent by the profile API. */
   readonly sourceUri?: string;
+  /** Where its level's readers are given it: its at:space address (modules/profile/visible-cards.ts). */
+  readonly address?: string;
 };
 
 /**
- * The public response shape, without the internal merge identity. A card in `public` carries its record key so a reader
- * can bookmark it.
+ * The public response shape, without the internal merge identity. What a reader can bookmark a card by: its record key
+ * for one in `public`, the \`address\` it came with for one shared with an audience.
  */
 export function presentCards(cards: readonly PublicCard[], public_: readonly PublicCard[] = []) {
   const open = new Set(public_.flatMap((card) => (card.sourceUri === undefined ? [] : [card.sourceUri])));
-  return cards.map(({ sourceUri, ...card }) =>
+  return cards.map(({ sourceUri, address, ...card }) =>
     sourceUri !== undefined && open.has(sourceUri)
       ? { ...card, rkey: sourceUri.slice(sourceUri.lastIndexOf("/") + 1) }
-      : card,
+      : { ...card, ...(address === undefined ? {} : { address }) },
   );
 }
 
