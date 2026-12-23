@@ -41,6 +41,7 @@ case "$*" in
   *"create configmap deploy-lock"*) exit "\${FAKE_LOCK:-1}" ;;
   # OpenFGA on the cluster until it is deleted, and an earlier API copy until it was seen FAKE_DRAIN times.
   *"get deployment/openfga"*) if [[ -n \${FAKE_OPENFGA:-} ]] && ! grep -q "delete deployment/openfga" "$FAKE_LOG"; then echo deployment.apps/openfga; fi ;;
+  *"get pods -l app=api --field-selector"*) ;;
   *"get pods -l app=api"*)
     image=$(sed -n 's/^image: \\(.*unset.api@.*\\)/\\1/p' "$FAKE_LOG" | tail -1)
     if (($(grep -c "get pods -l app=api" "$FAKE_LOG") <= \${FAKE_DRAIN:-1})); then image=localhost:30500/unset/api@sha256:old; fi
@@ -49,6 +50,13 @@ case "$*" in
   # The settings change to FAKE_MEANWHILE just before this run holds the lock, as by a deployment that ends then.
   *"get configmap api-old"*) if [[ -n \${FAKE_MEANWHILE:-} ]] && grep -q "create configmap deploy-lock" "$FAKE_LOG"; then echo "$FAKE_MEANWHILE"; else echo "$FAKE_SETTINGS"; fi ;;
   *"get namespace unset"*) if [[ -n \${FAKE_NAMESPACE:-} ]]; then echo namespace/unset; fi ;;
+  # How the comparison ends (FAKE_COMPARED), and the numbers it waits for: FAKE_WAITING's words in turn, then the last again.
+  *"get deployment/"*"spec.replicas"*) printf 2 ;;
+  *"get deployment/api -o json"*) echo '{"spec":{"template":{"metadata":{"labels":{"app":"api"}},"spec":{"topologySpreadConstraints":[],"containers":[{"name":"api","image":"i","args":["src/main.ts"],"livenessProbe":{},"env":[{"name":"X","value":"1"}]}]}}}}' ;;
+  *"psql "*) n=$(grep -c "psql " "$FAKE_LOG"); set -- $FAKE_WAITING; ((n <= $#)) || n=$#; echo "\${!n}" | tr , ' ' ;;
+  *"create -f -"*) echo "created: $(tr -d ' \n' )" >> "$FAKE_LOG" ;;
+  *"get job authz-compare"*) if [[ $FAKE_COMPARED == '{"missing":{},"extra":{}}' ]]; then printf 1; elif [[ $FAKE_COMPARED != {* ]]; then printf Failed; fi ;;
+  *"logs "*"job-name=authz-compare"*) echo "$FAKE_COMPARED" ;;
   *"get job "*) printf 1 ;;
   *"logs job/"*) echo "PDS_LEXICON_AUTHORITY_DID=did:plc:x"; printf '%064d\\n' 1 ;;
   *"get secret material -o json"*) echo "\${FAKE_MATERIAL:-}" ;;
@@ -130,7 +138,15 @@ async function run(command: string[], env: Record<string, string> = {}, cwd = re
 }
 const script = (name: string, ...args: string[]) => ["bash", join(repo, K3S, name), ...args];
 
-const SCRIPTS = ["images.sh", "deploy.sh", "secrets.sh", "network-test.sh", "exposure-test.sh", "postgres-log-test.sh"];
+const SCRIPTS = [
+  "images.sh",
+  "deploy.sh",
+  "compare-openfga.sh",
+  "secrets.sh",
+  "network-test.sh",
+  "exposure-test.sh",
+  "postgres-log-test.sh",
+];
 const smoke = () => {
   mkdirSync(join(repo, "apps/web/e2e"), { recursive: true });
   for (const each of ["k3s-staging", "no-js"])
@@ -356,6 +372,80 @@ describe("going back to a release with OpenFGA", () => {
     expect(code).not.toBe(0);
     expect(err).toContain("the only such release to go back to is 0000");
     expect([out, ...changes()].join("")).toBe("");
+  });
+});
+
+describe("comparing OpenFGA with Postgres before it leaves", () => {
+  const EQUAL = '{"missing":{},"extra":{}}';
+  const compare = (env: Record<string, string> = {}) =>
+    run(script("compare-openfga.sh"), {
+      FAKE_OPENFGA: "yes",
+      FAKE_LOCK: "0",
+      FAKE_COMPARED: EQUAL,
+      FAKE_WAITING: "0,0,0",
+      POLL_S: "0",
+      ...env,
+    });
+  const order = (...what: RegExp[]) => what.map((each) => calls().findIndex((call) => each.test(call)));
+  const startedAgain = () => {
+    for (const each of ["api", "web", "indexer"])
+      expect(calls().findLast((call) => call.includes(`scale deployment/${each} `))).toContain("--replicas=2");
+    expect(calls().findLast((call) => call.includes("deploy-lock"))).toContain("delete configmap deploy-lock");
+  };
+
+  test("asks once nothing changes any more, with the API's own settings, and starts everything again", async () => {
+    const { code, err, out } = await compare({ FAKE_WAITING: "3,0,0 1,0,0 0,0,0" });
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    expect(out).toContain("hold the same");
+    const steps = order(
+      /create configmap deploy-lock/,
+      /scale deployment\/web .*=0/,
+      /psql /,
+      /scale deployment\/api .*=0/,
+      /^created: /,
+      /scale deployment\/api .*=2/,
+    );
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual(steps.toSorted((a, b) => a - b));
+    const job = calls().find((call) => call.startsWith("created: ")) ?? "";
+    expect(job).toContain('"args":["src/libs/openfga/compare-cli.ts"]');
+    expect(job).toContain('"env":[{"name":"X","value":"1"}]');
+    expect(job).not.toContain("livenessProbe");
+    startedAgain();
+  });
+
+  test.each([
+    ['{"missing":{"owner":1},"extra":{}}', "Do not switch"],
+    ['{"missing":{},"extra":{"granted_storage_read":1}}', "Do not switch"],
+    ['{"erasuresPending":1}', "Do not switch"],
+    ["connection refused", "Could not compare"],
+  ])("stops the switch when the comparison says %j", async (FAKE_COMPARED, says) => {
+    const { code, err } = await compare({ FAKE_COMPARED });
+    expect(code).not.toBe(0);
+    expect(err).toContain(says);
+    expect(err).toContain(FAKE_COMPARED);
+    // One answer is enough: the site doesn't stay away while the Job tries again.
+    expect(calls().findLast((call) => call.includes("job authz-compare"))).toContain("delete job authz-compare");
+    startedAgain();
+  });
+
+  test("restarts the API once every deletion's second look is due, and never compares while one is pending", async () => {
+    expect((await compare({ FAKE_WAITING: "0,2,1 0,2,2 0,0,0" })).code).toBe(0);
+    expect(calls().filter((call) => call.includes("rollout restart deployment/api"))).toHaveLength(1);
+    rmSync(log);
+    const { code, err } = await compare({ FAKE_WAITING: "0,1,0", WAIT_S: "0" });
+    expect(code).not.toBe(0);
+    expect(err).toContain("still pending");
+    expect(calls().some((call) => call.startsWith("created: "))).toBe(false);
+    startedAgain();
+  });
+
+  test("changes nothing without OpenFGA, or while a deployment runs", async () => {
+    expect((await compare({ FAKE_OPENFGA: "" })).err).toContain("no OpenFGA");
+    expect(changes()).toEqual([]);
+    expect((await compare({ FAKE_LOCK: "1" })).err).toContain("Another deployment runs");
+    expect(calls().some((call) => / scale |delete configmap/.test(call))).toBe(false);
   });
 });
 
