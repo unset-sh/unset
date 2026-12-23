@@ -61,15 +61,11 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "pictures.unavailable": "Your pictures could not be reached right now. Try again in a minute.",
   "pictures.not_found": "That picture is already gone.",
   "pictures.changed": "Your cards changed while the picture was being deleted. Nothing was lost; try again.",
-  "pictures.in_text":
-    "A card's text still points at this picture in a way unset can't remove for you. Edit that card's text, then try again.",
-  "page.busy": "Another change to your page is still being saved, so this one was not. Try again in a few seconds.",
+  "page.busy": "Another change to this page is still being saved, so yours was not. Try again in a few seconds.",
   "privacy.conflict": "Your page changed somewhere else since you opened this. Reload, then choose again.",
-  // Every failure of a change leaves the profile shown to no more people than before (server PATCH /me/page).
   "privacy.sign_in_again": "To save these choices, unset needs a fresh sign-in. Sign in again, then save.",
-  "privacy.unavailable":
-    "Your choice could not be read or saved right now. Try again. Until then, no more people see your page than before.",
-  "style.conflict": "Your page's look changed somewhere else since you opened this. Reload, then choose again.",
+  "privacy.unavailable": "Your choice could not be read or saved right now. Reload to see what is set, then try again.",
+  "style.conflict": "Your page's look changed somewhere else since you opened this, so nothing was saved.",
   "style.unavailable": "Your page's look could not be read or saved right now. Try again.",
   "style.sign_in_again": "To save your page's look, unset needs a fresh sign-in. Sign in again, then save.",
   // Nothing was saved (server PUT /me/discoverability records the page's level before it saves).
@@ -110,6 +106,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "community.picture_limit":
     "This picture couldn't be stored: the community has added as many pictures as it can today, or the file is too large. Try again tomorrow.",
   "community.changed": "This page changed since you opened it. Reload it, then try again.",
+  "community.moved":
+    "This address belongs to another community now, so nothing was saved. Copy what you want to keep, then open your community again.",
   "community.unreachable": "Communities can't be reached right now. Try again.",
   "community.incomplete":
     "Your community was started, but unset couldn't finish setting it up. Don't start it again: its address is taken by it now.",
@@ -165,6 +163,8 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "plugins.setting_invalid": "One of the options is not a value this plugin takes. Check them and save again.",
   "plugins.settings_full": "This plugin has stored as much as it may for you, so your options could not be saved.",
   "plugins.settings_unavailable": "This plugin's options can't be read or saved right now. Try again.",
+  "account.changed":
+    "This browser is signed in to another account now, so nothing was changed. Sign in to this page's account again in another tab and send it once more, or copy what you want to keep and reload.",
   "account.confirm_mismatch": "That does not match. Type it exactly as shown to delete your account.",
   "account.sign_in_again": "To delete your account, sign out and sign in again, then come back within ten minutes.",
   "account.forbidden": "Your account is not allowed to delete itself.",

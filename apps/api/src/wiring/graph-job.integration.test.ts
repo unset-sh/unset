@@ -9,6 +9,7 @@ import { A, B, C, inboxOf, world } from "../domains/graph/test-world.ts";
 import type { Did } from "../domains/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
+import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { eraseRows } from "../libs/postgres/test-erasure.ts";
@@ -487,9 +488,8 @@ function pausedPds() {
   const writes: string[] = [];
   const { pdsCall } = createPdsCall({
     client: {
-      restore: async () => ({
-        fetchHandler: async (path: string, init: RequestInit) => {
-          const at = new URL(path, "https://pds.example");
+      restore: async () =>
+        sessionOver(async (at, init) => {
           if (init.method === "POST") writes.push(at.pathname.slice("/xrpc/".length));
           else if (at.searchParams.get("spaceType") === FRIENDS) {
             reached.resolve();
@@ -497,8 +497,7 @@ function pausedPds() {
             return Response.json({ spaces: [{ space: `at:space/${A}/${FRIENDS}/self` }] });
           }
           return Response.json({});
-        },
-      }),
+        }),
     },
     attempt: (use) => use(),
     endSessions: async () => undefined,
@@ -508,44 +507,53 @@ function pausedPds() {
   return { pdsCall, writes, reached: reached.promise, release: go.resolve };
 }
 
-test.each<[string, boolean, (visit: { lose: () => void; stop: () => void }) => unknown]>([
+type Paused = Pick<Awaited<ReturnType<typeof renewingPds>>, "pdsCall" | "writes" | "reached" | "release">;
+type Happens = (visit: { lose: () => void; stop: () => void }) => unknown;
+const pauses: [string, () => Paused | Promise<Paused>][] = [
+  ["looks for the member's list", pausedPds],
+  ["renews her credentials to write to it", () => renewingPds(FRIENDS)],
+];
+const happenings: [string, boolean, Happens][] = [
   ["nothing happens", true, () => undefined],
   ["its lock goes to another", false, ({ lose }) => lose()],
   ["her erasure begins", false, () => beginErasure(A)],
   ["the process is told to stop", false, ({ stop }) => stop()],
-])(
-  "a visit that is looking for the member's list when %s: whether it goes on to admit anyone is %p",
-  async (_what, admits, happens) => {
-    await accepted();
-    const { pdsCall, writes, reached, release } = pausedPds();
-    let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
-    let held = true;
-    const stopping = new AbortController();
-    wireGraphJob(
-      {
-        log,
-        pool,
-        graphDue: due,
-        notified: true,
-        ports: (lease) => ({
-          ...hosts.world.ports,
-          members: { ...hosts.world.ports.members, add: memberSpaces(underLease(pdsCall, lease), log).members.add },
-        }),
-        hold: (_did, work) => work(async () => held),
-        pdsOf: async () => new URL("https://pds.example"),
+];
+
+test.each(
+  pauses.flatMap(([doing, pds]) =>
+    happenings.map(([what, admits, happens]) => [`${doing} when ${what}`, admits, pds, happens] as const),
+  ),
+)("a visit %s: whether it goes on to admit anyone is %p", async (_what, admits, pds, happens) => {
+  await accepted();
+  const { pdsCall, writes, reached, release } = await pds();
+  let run: ((id: string, signal: AbortSignal) => Promise<void>) | undefined;
+  let held = true;
+  const stopping = new AbortController();
+  wireGraphJob(
+    {
+      log,
+      pool,
+      graphDue: due,
+      notified: true,
+      ports: (lease) => ({
+        ...hosts.world.ports,
+        members: { ...hosts.world.ports.members, add: memberSpaces(underLease(pdsCall, lease), log).members.add },
+      }),
+      hold: (_did, work) => work(async () => held),
+      pdsOf: async () => new URL("https://pds.example"),
+    },
+    {
+      start: (job: { run: typeof run }) => {
+        ({ run } = job);
+        return { enqueue: async () => undefined };
       },
-      {
-        start: (job: { run: typeof run }) => {
-          ({ run } = job);
-          return { enqueue: async () => undefined };
-        },
-      } as never,
-    );
-    const visit = run?.(A, stopping.signal);
-    await reached;
-    await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
-    release();
-    await visit;
-    expect(writes).toEqual(admits ? ["com.atproto.memberspace.putMembers"] : []);
-  },
-);
+    } as never,
+  );
+  const visit = run?.(A, stopping.signal);
+  await reached;
+  await happens({ lose: () => void (held = false), stop: () => stopping.abort() });
+  release();
+  await visit;
+  expect(writes).toEqual(admits ? ["com.atproto.memberspace.putMembers"] : []);
+});

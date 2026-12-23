@@ -18,7 +18,7 @@ while the work runs (`libs/postgres/work-lease.ts`). It uses a connection only f
   a sign-in or a community grant; changes to follows, friends, blocks and preferences, and the graph job; erasure.
 - **Every write asks last.** `page-lease.ts` refuses a write outside a lease. For a member's server the question comes in
   the fetch the OAuth library sends with, after any token renewal and again when it sends a request a second time
-  (`last-check.ts`). A refresh token is spent only after the same question about the sign-in lock.
+  (`write-check.ts`). A refresh token is spent only after the same question about the sign-in lock.
 - **No clear answer means no.** After a lost connection or a failover, Postgres is asked again, and only a yes counts.
 - **A lease is not the last guard.** It ends when its process sleeps, and it cannot call back a request that has left. So
   each write also names a guard of its own:
@@ -30,6 +30,7 @@ while the work runs (`libs/postgres/work-lease.ts`). It uses a connection only f
   | A stored sign-in or community grant                                | the version that was read                                                   |
   | A member's rows in an erasure                                      | the erasure is still on record, checked in the same transaction             |
   | A page's level and its unfinished changes, in Postgres and OpenFGA | none in the store: the page job reads the page again                        |
+  | A community's tab                                                  | none: its host takes no swap. A save reads the tab inside its turn          |
   | Follows, friends, blocks, member lists, preferences                | none: the server has no check to name. The graph job reads and repairs them |
   | Chat account, revoked grant and user in an erasure                 | none: the member asked for them to go                                       |
 
@@ -60,8 +61,8 @@ that needs the sign-in waits up to 10 seconds and then hears "try again". Jobs w
 Each read of a stored sign-in costs two small writes in Postgres, and each write to a member's server one more.
 
 A process that sleeps for longer than its lease, exactly between its last question and a write without a guard, can
-still put an older follow, block or preference over a newer one. The graph job puts follows, friends and blocks right at
-its next visit; a preference stays until the member sets it again.
+still put an older card on a community's tab, or an older follow, block or preference, over a newer one. The graph job puts follows, friends and blocks right at
+its next visit; a tab or a preference stays so until someone saves it again.
 
 Postgres keeps a member's identifier in a lease row for one to two hours after the work. The privacy notice says so.
 
@@ -79,7 +80,7 @@ pools of their own, so there are more, within the budget that `scripts/staging-c
 
 ## Revisit when
 
-A member's server can check a version on writes to spaces and member lists; or two versions of the API must run side by
+A member's server or the group host can check a version on writes to spaces and member lists; or two versions of the API must run side by
 side during a release.
 
 ## Sources

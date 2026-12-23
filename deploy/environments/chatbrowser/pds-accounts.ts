@@ -3,7 +3,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const PDS = "https://pds.local.unset.sh/xrpc";
+// Another environment names its own PDS and account (deploy/environments/k3s-staging/app/setup.yaml).
+const PDS = `${process.env.PDS_URL ?? "https://pds.local.unset.sh"}/xrpc`;
 const admin = `Basic ${btoa(`admin:${readFileSync("/run/secrets/pds_admin_password", "utf8").trim()}`)}`;
 
 async function xrpc(method: string, body: unknown, authorization?: string): Promise<Record<string, unknown>> {
@@ -13,7 +14,8 @@ async function xrpc(method: string, body: unknown, authorization?: string): Prom
     body: JSON.stringify(body),
   });
   if (!response.ok) throw new Error(`${method} answered ${response.status}`);
-  return (await response.json()) as Record<string, unknown>;
+  const text = await response.text();
+  return text === "" ? {} : (JSON.parse(text) as Record<string, unknown>);
 }
 
 async function account(handle: string): Promise<{ did: string; password: string }> {
@@ -24,7 +26,16 @@ async function account(handle: string): Promise<{ did: string; password: string 
   return { did: String(did), password };
 }
 
-const { did, password } = await account("lexicons.pds.local.unset.sh");
+/** A new password for an account an earlier run made, so that it can publish again; nobody else signs in to it. */
+async function again(did: string): Promise<{ did: string; password: string }> {
+  const password = crypto.randomUUID();
+  await xrpc("com.atproto.admin.updateAccountPassword", { did, password }, admin);
+  return { did, password };
+}
+
+const { did, password } = process.env.LEXICON_DID
+  ? await again(process.env.LEXICON_DID)
+  : await account(process.env.LEXICON_HANDLE ?? "lexicons.pds.local.unset.sh");
 const { accessJwt } = await xrpc("com.atproto.server.createSession", { identifier: did, password });
 const files = readdirSync("/lexicons/sh/unset", { recursive: true, withFileTypes: true });
 for (const file of files.filter((entry) => entry.isFile() && entry.name.endsWith(".json"))) {

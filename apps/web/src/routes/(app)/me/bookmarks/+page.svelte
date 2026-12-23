@@ -3,6 +3,7 @@
   // you, newest first. Only you see this list, and nobody is told when you save their page. Each row links to what was
   // saved (a place in a plugin's page opens that page there, like a notification) and has a plain form to remove it, so
   // the page works with no script.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -122,7 +123,7 @@
             <Item.Actions>
               <form
                 method="POST"
-                action={data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`}
+                action={asOpened(data.cursor === null ? "?/remove" : `?/remove&cursor=${data.cursor}`)}
                 use:enhance={keepFocus}
               >
                 <input type="hidden" name="key" value={bookmark.key} />

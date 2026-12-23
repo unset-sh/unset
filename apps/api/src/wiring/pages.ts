@@ -21,7 +21,7 @@ export function wirePages(
   { config, log, pool, pdsCall, identity, publicProfiles, publicPages }: Stores,
   { libraryImages, privateImages }: Images,
   { images }: Uploads,
-  { pages, narrowings, pageLease, leasedCall, pageCards, pageChanges, finishPage, copies }: PageCards,
+  { pages, narrowings, pageLease, leasedCall, pageCards, pageChanges, finishPage, copies, dropAvatar }: PageCards,
   { raisePluginEvent }: PluginWiring,
   pageJob: Pick<PageJob, "prompt">,
 ) {
@@ -53,6 +53,10 @@ export function wirePages(
     openToVisitors: (dids) => publicPages.openToVisitors(dids),
     handleOf: identity.handleOf,
   });
+  const profileChanged = (did: Did): void => {
+    const at = new Date().toISOString();
+    raisePluginEvent(did, "sh.unset.plugin.event.profileChanged", { at }, at);
+  };
   /** Leaves what a request could not finish to the page job: the row first, then the prompt. */
   const queuePageChange = (did: Did): Promise<void> =>
     pageChanges.enqueue(did).then(
@@ -79,12 +83,14 @@ export function wirePages(
         ...profiles,
         edit: async (...args: Parameters<typeof profiles.edit>) => {
           const edited = await pageLease.within(args[0], () => profiles.edit(...args));
-          if (edited.ok) {
-            const at = new Date().toISOString();
-            raisePluginEvent(args[0], "sh.unset.plugin.event.profileChanged", { at }, at);
-          }
+          if (edited.ok) profileChanged(args[0]);
           return edited;
         },
+      },
+      dropAvatar: async (did: Did, file: string) => {
+        const result = await dropAvatar(did, file);
+        if (result.ok && result.dropped) profileChanged(did);
+        return result;
       },
       publicProfiles,
       audiences: {
@@ -111,6 +117,7 @@ export function wirePages(
       },
       discoverability,
       narrowings,
+      shownLevel: (did: Did, card: string) => publicProfiles.shownLevel(did, card),
       cards: pageCards.public,
       privateCards: pageCards.private,
       images,

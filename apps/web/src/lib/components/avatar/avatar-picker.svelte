@@ -6,6 +6,7 @@
   handle and name), it changes that community's avatar (POST /communities/<handle>/avatar) instead of the member's.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { tick } from "svelte";
   import type { Attachment } from "svelte/attachments";
   import { refreshAll } from "$app/navigation";
@@ -53,7 +54,7 @@
   async function choose(draft: string | null): Promise<boolean> {
     const body = new FormData();
     if (draft !== null) body.append("draft", draft);
-    const response = await fetch(endpoint, { method: "POST", body, redirect: "manual" }).catch(() => null);
+    const response = await fetch(asOpened(endpoint), { method: "POST", body, redirect: "manual" }).catch(() => null);
     if (response?.status === 204) {
       status =
         community === undefined
@@ -231,7 +232,7 @@
       return;
     }
     status = `Saving ${whose} avatar…`;
-    const uploaded = await uploadPicture(square, resolve("/(app)/me/images"));
+    const uploaded = await uploadPicture(square, asOpened(resolve("/(app)/me/images")));
     if (!uploaded.ok) status = uploaded.message;
     else if (await choose(uploaded.draft)) {
       stop();

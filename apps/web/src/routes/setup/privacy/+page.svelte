@@ -1,6 +1,7 @@
 <script lang="ts">
   // Setup › Privacy: who sees the member's page by default. Each choice is a whole row to tap. Saving goes on to the
   // next step left; cards that could not be moved keep the member here with Settings › Privacy's own notice.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import AudienceFields from "#lib/components/privacy/audience-fields.svelte";
   import SetupPage from "#lib/setup/setup-page.svelte";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -20,7 +21,7 @@
   description="Choose who can see your cards. Your name, picture and description are always public. You can change this later in Settings."
 >
   {#if current !== null}
-    <form method="POST" action="?/visibility" id="privacy-form" class="grid gap-4">
+    <form method="POST" action={asOpened("?/visibility")} id="privacy-form" class="grid gap-4">
       <AudienceFields {current} lists={data.lists} listsError={data.listsError} />
     </form>
   {/if}

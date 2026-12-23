@@ -63,8 +63,7 @@ export const ERROR_CODES = {
   "pictures.unavailable": { status: 503, public: true },
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
-  "pictures.in_text": { status: 409, public: true },
-  /** Another change to the same page kept its turn (the page's lease in the API); nothing was changed. */
+  /** Another change to the same page, a community's tab included, kept its turn (the page's lease in the API); nothing was changed. */
   "page.busy": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
@@ -117,6 +116,7 @@ export const ERROR_CODES = {
   "community.card_invalid": { status: 400, public: true },
   "community.picture_limit": { status: 429, public: true },
   "community.changed": { status: 409, public: true },
+  "community.moved": { status: 409, public: true },
   "community.unreachable": { status: 503, public: true },
   // Passkeys and security keys (Settings › Security).
   "security.sign_in_again": { status: 403, public: true },
@@ -171,6 +171,7 @@ export const ERROR_CODES = {
   "plugins.settings_full": { status: 400, public: true },
   "plugins.settings_unavailable": { status: 503, public: true },
   // Deleting the unset.sh account (Settings › Account).
+  "account.changed": { status: 409, public: true },
   "account.confirm_mismatch": { status: 400, public: true },
   "account.sign_in_again": { status: 403, public: true },
   "account.forbidden": { status: 403, public: true },

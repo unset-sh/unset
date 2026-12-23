@@ -24,6 +24,8 @@ export type ItemEditor<C extends ItemContent = ItemContent> = {
   closeFocus: () => string | null;
   /** Where focus goes when the card's form closes: its cell when a menu row opened the form, else null (its item). */
   formFocus: () => string | null;
+  /** The element an Undo is about to focus, a new object for each Undo: a card that shows one item at a time turns to it. */
+  restored: { readonly id: string } | null;
   /** Why the last save did not write the card, and the field it named, while the card holds what that save sent. */
   problem: { reason: string; field?: string } | undefined;
   /** The room the window's sticky header and floating save bar take, in pixels, which an item's form keeps clear of. */

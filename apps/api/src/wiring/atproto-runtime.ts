@@ -10,7 +10,6 @@ import {
 } from "../libs/atproto/oauth/oauth-client.ts";
 import { createRenewals } from "../libs/atproto/oauth/renewals.ts";
 import { createSignInLock } from "../libs/atproto/oauth/sign-in-lock.ts";
-import { createLastCheck } from "../libs/atproto/pds/last-check.ts";
 import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { createNetGuard, libraryFetch } from "../libs/egress/index.ts";
 import type { GroupGrantStore } from "../libs/postgres/group-grants.ts";
@@ -91,9 +90,6 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
   const requestLock = createRequestLock({ pool: lockPool, log });
   const exclusiveLock = createRequestLock({ pool: lockPool, log }, { totalMs: ENDING_MS });
   const renewals = createRenewals();
-  const lastCheck = createLastCheck();
-  /** The library's work under an account's lock: a renewal, which is no write under the caller's own lease. */
-  const renewing = <T>(work: () => T | PromiseLike<T>) => renewals.under(() => lastCheck.notFor(work));
   const signInLock = createSignInLock({
     store: {
       ...sessionStore,
@@ -113,9 +109,9 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     ...(options.signingKeyset ? { signingKeyset: options.signingKeyset } : {}),
     stateStore,
     sessionStore: signInLock.tokenSets,
-    requestLock: (name, fn) => signInLock.requestLock(name, renewing(fn)),
-    groupLock: (name, fn) => requestLock(name, renewing(fn)),
-    fetch: renewals.fetch(lastCheck.fetch(options.fetch)),
+    requestLock: (name, fn) => signInLock.requestLock(name, renewals.under(fn)),
+    groupLock: (name, fn) => requestLock(name, renewals.under(fn)),
+    fetch: renewals.fetch(options.fetch),
     identityResolver: options.identityResolver,
     knownPds: options.knownPds,
     log,
@@ -127,7 +123,6 @@ export async function createMemberGrants(options: MemberGrantsOptions) {
     attempt: (use, session) => signInLock.attempt(use, session === undefined ? undefined : keyOfSession(session)),
     endSessions: (did) => signInLock.tokenSets.del(did),
     tokenSetRemains: (did) => oauthSessionExists(pool, did),
-    lastCheck,
     log,
   });
   const pdsCall: typeof untimed = (ctx, did, op, opts) => timedStep("pds", () => untimed(ctx, did, op, opts));

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { resolve } from "$app/paths";
   import { pending } from "#lib/components/pending.ts";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
@@ -36,7 +37,7 @@
         </ol>
       </section>
     {/if}
-    <form {@attach pending} method="POST" class="flex flex-col gap-6">
+    <form {@attach pending} method="POST" action={asOpened("")} class="flex flex-col gap-6">
       {#if form?.error}
         <Alert.Root variant="destructive" role="alert">
           <Alert.Description>{form.error}</Alert.Description>

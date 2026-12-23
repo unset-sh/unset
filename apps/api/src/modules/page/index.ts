@@ -1,5 +1,5 @@
 // The caller's main page: who sees their profile. Each route asks the authorizer before it acts; choosing who sees the profile is changing it, so the routes ask about the profile.
-import { Elysia, t } from "elysia";
+import { Elysia, status as answer, t } from "elysia";
 import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -11,18 +11,20 @@ import {
   moveInside,
   pictureFiles,
   rehomeCards,
-  setCardVisibility,
+  chooseCardVisibility,
 } from "../../domains/page/card-visibility.ts";
-import { heldFor, type Narrowings } from "../../domains/page/narrowing.ts";
+import { heldFor, type Narrowings, pictureRow, type ShownLevel, stricter } from "../../domains/page/narrowing.ts";
 import type { LibraryImagesPort, PrivateImagesPort } from "../image/contracts.ts";
-import type { ProfilesPort } from "../profile/contracts.ts";
-import { addPicture, deletePicture, listPictures } from "../../domains/profile/pictures.ts";
+import { addPicture, listPictures } from "../../domains/profile/pictures.ts";
+import { holdPicture, keepPicture, type PictureDeletion, tryPicture } from "../../domains/profile/picture-deletion.ts";
 import {
   type DraftPictures,
+  holdDeletes,
   inReadingOrder,
   readOwnedDocuments,
   saveOwnedPages,
 } from "../../domains/page/own-documents.ts";
+import type { StoreFailure } from "../../domains/profile/store.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
 import type { SessionsPort } from "../session/contracts.ts";
@@ -38,14 +40,20 @@ import {
   NewPictureAnswer,
   NewPictureBody,
   NewPictureRefused,
-  PictureConflict,
+  PictureHeldBody,
   PictureParams,
+  PictureQuery,
   PicturesBody,
   ReadFailed,
   WriteConflict,
   WriteFailed,
 } from "./model.ts";
-import { DocumentEditBody, OwnedDocumentsBody, SavedDocumentsBody } from "../../server/http/document-schema.ts";
+import {
+  DocumentEditBody,
+  namesEachCardOnce,
+  OwnedDocumentsBody,
+  SavedDocumentsBody,
+} from "../../server/http/document-schema.ts";
 import type { PagesPort } from "./contracts.ts";
 import { OPEN_SCREEN, type TextScreen, type Where } from "../../domains/text-safety/screen.ts";
 
@@ -54,6 +62,8 @@ export type PageDeps = {
   readonly pages: PagesPort;
   /** The caller's unfinished changes to fewer people. */
   readonly narrowings: Narrowings;
+  /** What others are shown of the caller's page now, told without their PDS. */
+  readonly shownLevel: ShownLevel;
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
   readonly privateCards: CardRepo;
@@ -79,7 +89,7 @@ export type PageDeps = {
   readonly libraryImages: Pick<LibraryImagesPort, "read">;
   readonly privateImages: PrivateImagesPort;
   /** A picture deleted while it is the avatar takes the avatar back to the generated one first. */
-  readonly profiles: Pick<ProfilesPort, "get" | "edit">;
+  readonly dropAvatar: PictureDeletion["dropAvatar"];
   /** Queues the page for the page job, which moves again the cards a level change left in the wrong place. */
   readonly pageChanges: { enqueue(did: Did): Promise<void> };
   /** The automatic text checks on what a save writes (domains/text-safety). Left out, nothing is checked. */
@@ -89,10 +99,27 @@ export type PageDeps = {
 /** Refusals only the member can lift; until then nothing can finish their change. */
 const NEEDS_SIGN_IN: ReadonlySet<string> = new Set(["session_ended", "scope_missing"]);
 
+/** The answer when the caller's pictures could not be read. */
+function picturesUnread(failure: StoreFailure) {
+  switch (failure) {
+    case "session_ended":
+      return answer(401, problem(401, failure));
+    case "scope_missing":
+      return answer(403, problem(403, failure));
+    case "failed":
+      return answer(502, problem(502, failure));
+    case "pds_unreachable":
+      return answer(503, problem(503, failure));
+    default:
+      return unreachable(failure);
+  }
+}
+
 export function plugin({
   sessions,
   pages,
   narrowings,
+  shownLevel,
   cards,
   privateCards,
   images,
@@ -100,7 +127,7 @@ export function plugin({
   audiences,
   libraryImages,
   privateImages,
-  profiles,
+  dropAvatar,
   pageChanges,
   textScreens = () => OPEN_SCREEN,
 }: PageDeps) {
@@ -108,6 +135,7 @@ export function plugin({
     stores: { public: cards, private: privateCards },
     files: pictureFiles({ public: libraryImages.read, private: privateImages.read }),
     narrowings,
+    shownLevel,
     withdraw: audiences.withdraw,
     now: () => new Date().toISOString(),
   };
@@ -132,7 +160,7 @@ export function plugin({
             "holds every card a reader would show, in page order, in the public profile's shape (`kind`, `surface`, " +
             "the typed body, `layout`), each with its record key and the CID a later save must swap on. `unfinished` marks " +
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
-            "(`conflict`). `versions` holds the public copy of a card whose private one differs; " +
+            "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that.",
           tags: ["page"],
         },
@@ -151,13 +179,15 @@ export function plugin({
           const moved = new Set(own.map((card) => card.rkey));
           const marked = (card: (typeof own)[number]) => {
             const change = heldFor(unfinished, card.rkey);
-            if (change?.state === "conflict") return { ...card, unfinished: change.state };
-            if (change?.state !== "moving") return card;
-            const { visibility: _before, ...rest } = card;
-            // The level the caller chose, though the card may still name the one before.
+            if (change?.state !== "moving" && change?.state !== "conflict") return card;
+            if (change.deletes === true) return { ...card, unfinished: change.state, deleting: true as const };
+            if (change.state === "conflict") return { ...card, unfinished: change.state };
+            const { visibility: before, ...rest } = card;
+            const chosen = change.ownLevel;
+            // The level the caller chose, though the card may still name the one before; a stricter one there stays.
             return {
               ...rest,
-              ...(change.ownLevel === null ? {} : { visibility: change.ownLevel }),
+              ...(chosen === null ? {} : { visibility: before === undefined ? chosen : stricter(before, chosen) }),
               unfinished: change.state,
             };
           };
@@ -220,8 +250,9 @@ export function plugin({
             "the answer is `unfinished` and the server goes on with it. `conflict` too when the card has two versions " +
             "that differ: neither is shown to anyone else until one is sent with `keep`; and when a card to be made " +
             "public names a private picture that was replaced since, which publishes nothing. Audience copies are withdrawn " +
-            "before the change. For a change to more people, an incomplete republication returns 503; reload the card " +
-            "before retrying because the canonical change may have landed.",
+            "before the change, and published again after it. For a change to more people `late` says that failed: the " +
+            "card is changed, and the server publishes them later. While the caller's PDS does not answer, a change " +
+            "to fewer people is recorded and answered `unfinished`, and one to more people is refused (503).",
           tags: ["page"],
         },
       },
@@ -229,7 +260,7 @@ export function plugin({
         audiences.run(session.did, async () => {
           const { did } = session;
           const level = body.visibility === null ? {} : { visibility: body.visibility };
-          const result = await setCardVisibility(
+          const result = await chooseCardVisibility(
             moves,
             did,
             params.rkey,
@@ -245,14 +276,21 @@ export function plugin({
               if (result.narrowing !== undefined) await landed(narrowings, did, [result.narrowing]);
               return { cid: result.cid, ...level };
             }
-            if (result.narrowing === undefined) return status(503, problem(503, "pds_unreachable"));
+            const late = result.narrowing === undefined;
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
             await pageChanges.enqueue(did);
-            return { cid: result.cid, ...level, unfinished: "moving" as const };
+            return { cid: result.cid, ...level, ...(late ? { late } : { unfinished: "moving" as const }) };
           }
           const { reason } = result;
           // Others are held to it already and the page job finishes it; a dead grant needs the member first.
           const left = heldFor(await narrowings.of(did), params.rkey);
-          if (left?.state === "moving" && left.ownLevel === body.visibility && !NEEDS_SIGN_IN.has(reason)) {
+          // A deletion that still waits is not what was asked, though it names no level of its own either.
+          const changing =
+            left?.state === "moving" &&
+            left.deletes !== true &&
+            left.ownLevel === body.visibility &&
+            result.unsure !== true;
+          if (changing && !NEEDS_SIGN_IN.has(reason)) {
             await pageChanges.enqueue(did);
             return { cid: body.cid, ...level, unfinished: "moving" as const };
           }
@@ -297,7 +335,9 @@ export function plugin({
             "One com.atproto.repo.applyWrites commit of the records that changed, swapped on the repo commit read " +
             "before them, so a write in between refuses it. Each named card's stored CID must still be the one the " +
             "editor opened. A text or `surface` change updates that markdown card. `delete: true` deletes a " +
-            "card of any kind and removes its page entries. `place: true`, with a rkey, CID and an optional " +
+            "card of any kind and removes its page entries; nobody else sees it from the request on, and when the " +
+            "deletion does not finish it is in `undeleted`: the server tries again (`again`), or, after a refusal, the " +
+            "caller deletes it again or chooses who sees it. `place: true`, with a rkey, CID and an optional " +
             "`layout`, places a card of any kind without writing its record, so a save that only moves cards " +
             "does not send their content. `restyle: true`, with a rkey, CID, `surface` and an optional " +
             "`layout`, places a card of any kind and writes its record with only `surface` changed; a surface " +
@@ -325,33 +365,40 @@ export function plugin({
             "writes nothing. A layout the save " +
             "changes must fit the board at that card's kind's sizes " +
             "(`layout_invalid`). An empty rkey, with an empty CID, creates a card and adds it to the page in that same " +
-            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). The page is rewritten only " +
+            "commit; a page that cannot list it refuses it (`page_full`, `page_invalid`). Its `key`, a TID the editor " +
+            "chose, is the new record's key, so a create sent again after a lost answer cannot make the card twice: a " +
+            "key that already holds a card, in the repo or the personal space, is a conflict and that card is left as " +
+            "it is. Without one the API picks the key. An entry with `text` or `content` says in `audience` whom its " +
+            "editor showed as reading it: the card's own level, else the page's. When more people would read it now, " +
+            "nothing of that entry is written, its pictures included, and it is `audience_widened`; fewer is no " +
+            "refusal, and no `audience` counts as only the caller. The page is rewritten only " +
             "when its entries change: the named cards fill, in the request's order, the places they held (new cards " +
             "go last), `layout` replaces an entry's layout (`null` removes it, absent keeps it), and every entry the " +
-            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, is a " +
+            "request does not name keeps its place and fields. A card both edited and deleted, or named twice, or a `key` on a stored one, is a " +
             "400. Empty text is refused and omitted. A missing card is a conflict and is not created. Every entry " +
             "carries the draft's index, and a new card's rkey stays empty until saved. A " +
             "commit that may have landed (a timeout, a server error, an unreadable answer) is reported as conflicts, so the editor " +
-            "reloads rather than creating cards twice. The commit is not retried. Incomplete audience publication " +
+            "reloads rather than creating cards twice; when a new card's `key` is then read and holds no card, none of " +
+            "it landed, and it is reported as unsaved. The commit is not retried. Incomplete audience publication " +
             "preserves the saved keys and CIDs and sets `stopped: pds_unreachable`; retry from those identities.",
           tags: ["page"],
         },
       },
       async ({ session, body, status }) =>
         audiences.run(session.did, async () => {
-          const seen = new Set<string>();
-          // A new card (empty rkey) has no CID yet; a known card names the CID the editor opened, once, so a card is
-          // never both edited and deleted.
-          for (const { rkey, cid } of body.documents) {
-            if ((rkey === "") !== (cid === "") || (rkey !== "" && seen.has(rkey))) {
-              return status(400, problem(400, "invalid_request"));
-            }
-            seen.add(rkey);
-          }
+          if (!namesEachCardOnce(body.documents)) return status(400, problem(400, "invalid_request"));
+          // A card the member deletes is gone for everyone else from here on, whatever the PDS answers and when.
+          const deletes = await holdDeletes(narrowings, session.did, body.documents);
           // Existing content and deletions can revoke readable data; layout-only saves need no withdrawal.
           const changesContent = body.documents.some((document) => document.rkey !== "" && !("place" in document));
-          if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did)))
-            return status(503, problem(503, "pds_unreachable"));
+          if (!(await (changesContent ? audiences.withdraw : audiences.expect)(session.did))) {
+            if (deletes.size === 0) return status(503, problem(503, "pds_unreachable"));
+            const unsaved = body.documents.map(({ rkey }, index) => ({ rkey, index }));
+            const undeleted = unsaved.filter(({ rkey }) => deletes.has(rkey)).map((each) => ({ ...each, again: true }));
+            const nothing = { saved: [], deleted: [], conflicts: [], refused: [] };
+            return { ...nothing, unsaved, undeleted, stopped: "pds_unreachable" as const };
+          }
+          const asked = new Set(deletes.keys());
           const result = await saveOwnedPages(
             {
               public: cards,
@@ -371,16 +418,24 @@ export function plugin({
               public: textScreens({ author: session.did, repo: session.did }),
               private: textScreens({ author: session.did, space: "the author's personal space" }),
             },
+            deletes,
           );
           // A card deleted while it was being moved out of the public repo leaves nothing there.
           for (const { rkey } of result.deleted) if (!(await dropLeftCopy(moves, session.did, rkey))) break;
           const published = await audiences.publish(session.did);
+          for (const { rkey } of result.deleted) asked.delete(rkey);
+          const left = asked.size === 0 ? [] : await narrowings.of(session.did);
+          const undeleted = body.documents.flatMap(({ rkey }, index) => {
+            const change = asked.has(rkey) ? heldFor(left, rkey) : undefined;
+            return change?.deletes === true ? [{ rkey, index, again: change.state === "moving" }] : [];
+          });
           return {
             saved: result.saved.map((document) => ({ ...document })),
             deleted: result.deleted.map((document) => ({ ...document })),
             conflicts: result.conflicts.map((document) => ({ ...document })),
             refused: result.refused.map((document) => ({ ...document })),
             unsaved: result.unsaved.map((document) => ({ ...document })),
+            ...(undeleted.length === 0 ? {} : { undeleted }),
             ...(result.stopped === undefined && published
               ? {}
               : { stopped: result.stopped ?? ("pds_unreachable" as const) }),
@@ -455,8 +510,10 @@ export function plugin({
             "Sets `visibility` on the caller's main page, keeping its cards and every other field, with a " +
             "compare-and-swap on the CID it read (`conflict` when it changed in between), and records the level " +
             "with the authorizer. A change to fewer people is recorded first and holds everyone else from then on; " +
-            "when a later step fails the answer is `unfinished` and the server goes on with it. One to more people " +
-            "reaches the authorizer last; `authorization_unavailable` then means trying again. Unset answers the profile's cards only to the callers the level allows " +
+            "when a later step fails, or the caller's PDS does not answer, the answer is `unfinished` and the server " +
+            "goes on with it. One to more people is refused while the PDS does not answer (503), and " +
+            "reaches the authorizer last; `authorization_unavailable` then means trying again. `late` says that it is " +
+            "saved and the copies for the audiences are not published yet; the server does that later. Unset answers the profile's cards only to the callers the level allows " +
             "(`GET /users/:actor/profile`); the page record itself stays public on the network, so the level is a " +
             "request to other apps.",
           tags: ["page"],
@@ -476,13 +533,15 @@ export function plugin({
                 ...moved,
                 ...(narrowing !== undefined && unmoved === 0 ? [narrowing] : []),
               ]);
-            if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             const unfinished = narrowing !== undefined && (unmoved > 0 || !published);
-            if (!published && !unfinished) return status(503, problem(503, "pds_unreachable"));
+            const late = !published && !unfinished;
+            if (late && !(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
+            if (unmoved > 0 || !published) await pageChanges.enqueue(did);
             return {
               visibility: result.visibility,
               ...(unmoved === 0 ? {} : { unmoved }),
               ...(unfinished ? { unfinished: "moving" as const } : {}),
+              ...(late ? { late } : {}),
             };
           }
           const { reason } = result;
@@ -529,30 +588,25 @@ export function plugin({
           tags: ["page"],
         },
       },
-      async ({ session, status }) => {
-        const result = await listPictures({ public: cards, private: privateCards }, session.did);
-        if (result.ok) {
-          return {
-            data: result.pictures.map((picture) => ({
+      async ({ session }) => {
+        const [result, recorded] = await Promise.all([
+          listPictures({ public: cards, private: privateCards }, session.did),
+          narrowings.of(session.did),
+        ]);
+        if (!result.ok) return picturesUnread(result.failure);
+        return {
+          data: result.pictures.map((picture) => {
+            const row = heldFor(recorded, pictureRow(picture.file));
+            return {
               ...picture,
               records: [...picture.records],
               uses: [...picture.uses],
-            })),
-          };
-        }
-        const { failure } = result;
-        switch (failure) {
-          case "session_ended":
-            return status(401, problem(401, failure));
-          case "scope_missing":
-            return status(403, problem(403, failure));
-          case "failed":
-            return status(502, problem(502, failure));
-          case "pds_unreachable":
-            return status(503, problem(503, failure));
-          default:
-            return unreachable(failure);
-        }
+              ...(row === undefined
+                ? {}
+                : { deleting: row.state === "conflict" ? ("asks" as const) : ("again" as const) }),
+            };
+          }),
+        };
       },
     )
     .post(
@@ -623,84 +677,91 @@ export function plugin({
       {
         authz: { resource: "profile", action: "update" },
         params: PictureParams,
+        query: PictureQuery,
         response: {
+          202: PictureHeldBody,
           204: t.Void(),
           401: PageRefused[401],
           403: PageRefused[403],
           404: CardMissing,
-          409: PictureConflict,
-          502: WriteFailed,
+          502: ReadFailed,
           503: PageRefused[503],
           ...ALWAYS,
+          400: BadBody,
         },
         detail: {
           summary: "Delete one of the caller's pictures, and take it out of every card",
           description:
             "Removes every use of picture `file` (its blob CID) from the caller's cards in both stores (a markdown " +
-            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. " +
-            "`not_found`: no record of that file. `card_kept`: a card's text names the picture in a form not " +
-            "removed here; nothing was written. `conflict`: the repo or space changed during the delete; read " +
-            "again. A commit that failed after the other store's landed leaves the picture listed; deleting again " +
-            "finishes it. A picture that is the caller's avatar stops being it first: the profile goes back to the " +
-            "generated avatar, and a failure there deletes nothing.",
+            "card loses its `![…](at://…)` too), then deletes its records: one commit per store. A picture that is " +
+            "the caller's avatar stops being it first. Nobody else is shown the picture from the moment it is asked, " +
+            "whatever the PDS does: `records` names the records that hold it, for a PDS that does not answer; " +
+            "without it the PDS is read first, and nothing is recorded when that fails. 202: not deleted yet. With " +
+            "`again` the server keeps trying; without it, after a refusal, the caller deletes it again or keeps it " +
+            "(`POST /me/pictures/:file/keep`). `card_kept`: a card's text names the picture in a form not removed " +
+            "here, and nobody else is shown that card meanwhile. `not_found`: no record of that file.",
+          tags: ["page"],
+        },
+      },
+      async ({ session: { did }, params: { file }, query, status }) =>
+        audiences.run(did, async () => {
+          const stores = { public: cards, private: privateCards };
+          let keys = query.records?.split(",");
+          if (keys === undefined) {
+            const listed = await listPictures(stores, did);
+            if (!listed.ok) return picturesUnread(listed.failure);
+            keys = listed.pictures.find((each) => each.file === file)?.records.map((record) => record.rkey) ?? [];
+          }
+          const { row, before } = await holdPicture(narrowings, did, file, keys);
+          const tried = await tryPicture(
+            { stores, narrowings, withdraw: audiences.withdraw, dropAvatar },
+            did,
+            row,
+            "member",
+          );
+          if (typeof tried === "object" && tried.again) return status(202, tried);
+          // The picture's own outcome is certain by now; copies that could not be published come later.
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
+            return status(503, problem(503, "pds_unreachable"));
+          if (typeof tried === "object") return status(202, tried);
+          // Deleted by an earlier try, though the caller's page still showed it.
+          return tried === "none" && before === undefined
+            ? status(404, problem(404, "not_found"))
+            : status(204, undefined);
+        }),
+    )
+    .post(
+      "/me/pictures/:file/keep",
+      {
+        authz: { resource: "profile", action: "update" },
+        params: PictureParams,
+        response: {
+          204: t.Void(),
+          401: PageRefused[401],
+          403: PageRefused[403],
+          404: CardMissing,
+          503: PageRefused[503],
+          ...ALWAYS,
+          400: BadBody,
+        },
+        detail: {
+          summary: "Keep a picture whose deletion is not done",
+          description:
+            "Ends the deletion of picture `file` that `DELETE /me/pictures/:file` answered 202 to: the cards that " +
+            "still hold it show it again, to whoever sees them. A store it was already deleted from stays without " +
+            "it. `not_found`: no deletion of it is waiting.",
           tags: ["page"],
         },
       },
       async ({ session, params, status }) =>
         audiences.run(session.did, async () => {
-          if (!(await audiences.withdraw(session.did))) return status(503, problem(503, "pds_unreachable"));
-          const own = await profiles.get(session.did);
-          const reset =
-            own.ok && own.profile.avatar !== params.file
-              ? own
-              : own.ok
-                ? await profiles.edit(session.did, { avatar: null })
-                : own;
-          if (!reset.ok) {
-            const { reason } = reset;
-            switch (reason) {
-              case "session_ended":
-                return status(401, problem(401, reason));
-              case "scope_missing":
-                return status(403, problem(403, reason));
-              case "conflict":
-                return status(409, problem(409, reason));
-              case "pds_unreachable":
-                return status(503, problem(503, reason));
-              default:
-                return status(502, problem(502, "failed"));
-            }
-          }
-          const result = await deletePicture({ public: cards, private: privateCards }, session.did, params.file);
-          if (!(await audiences.publish(session.did))) return status(503, problem(503, "pds_unreachable"));
-          if (result.ok) return status(204, undefined);
-          if ("code" in result) {
-            const { code } = result;
-            switch (code) {
-              case "not_found":
-                return status(404, problem(404, code));
-              case "card_kept":
-              case "conflict":
-                return status(409, problem(409, code));
-              case "unconfirmed":
-                return status(502, problem(502, "failed"));
-              default:
-                return unreachable(code);
-            }
-          }
-          const { failure } = result;
-          switch (failure) {
-            case "session_ended":
-              return status(401, problem(401, failure));
-            case "scope_missing":
-              return status(403, problem(403, failure));
-            case "failed":
-              return status(502, problem(502, failure));
-            case "pds_unreachable":
-              return status(503, problem(503, failure));
-            default:
-              return unreachable(failure);
-          }
+          const { did } = session;
+          // The audiences' copies were made without it: owed before it is shown again, so they get it whatever stops this.
+          if (!(await audiences.expect(did))) return status(503, problem(503, "pds_unreachable"));
+          if (!(await keepPicture(narrowings, did, params.file))) return status(404, problem(404, "not_found"));
+          if (!(await audiences.publish(did)) && !(await audiences.expect(did)))
+            return status(503, problem(503, "pds_unreachable"));
+          return status(204, undefined);
         }),
     );
 }

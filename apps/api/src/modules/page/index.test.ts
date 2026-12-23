@@ -167,6 +167,9 @@ describe("saving the caller's cards", () => {
     for (const documents of [
       [{ rkey: "3jzfcijpj2z2a", cid: "", text: "Later" }],
       [{ rkey: "", cid: CID, text: "A new shore" }],
+      // The key of a card to make, on one that is there.
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2k", text: "Later" }],
+      [{ rkey: "3jzfcijpj2z2a", cid: CID, key: "3jzfcijpj2z2a", content: { kind: "skills", items: ["Clay"] } }],
       [
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Later" },
         { rkey: "3jzfcijpj2z2a", cid: CID, text: "Again" },
@@ -262,6 +265,10 @@ describe("saving the caller's cards", () => {
       [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true }],
       [{ rkey: "3jzfcijpj2z2a", cid: CID, restyle: true, surface: "glass" }],
       [{ rkey: "3jzfcijpj2z2a", cid: "", restyle: true, surface: "plain" }],
+      // A new card's key is a TID: 13 characters of its alphabet, the first of them no later than j.
+      ...["", "self", "3jzfcijpj2z2", "3jzfcijpj2z2aa", "zjzfcijpj2z2a", "3jzfcijpj2z21", "3JZFCIJPJ2Z2A"].map(
+        (key) => [{ rkey: "", cid: "", key, text: "New" }],
+      ),
     ]) {
       const response = await save(app, documents);
       expect(response.status, JSON.stringify(documents).slice(0, 120)).toBe(422);
@@ -298,7 +305,9 @@ describe("saving the caller's cards", () => {
         },
       }),
     );
-    const response = await save(app, [{ rkey: "3jzfcijpj2z2a", cid: CID, text: "Later", delete: true }]);
+    const response = await save(app, [
+      { rkey: "3jzfcijpj2z2a", cid: CID, audience: "public", text: "Later", delete: true },
+    ]);
     expect(response.status).toBe(200);
     expect(ops).toEqual(["update 3jzfcijpj2z2a"]);
     expect(((await response.json()) as { deleted: unknown }).deleted).toEqual([]);
@@ -309,6 +318,10 @@ describe("saving the caller's cards", () => {
       testDeps({
         sessions: signedIn,
         authorizer: allowed,
+        narrowings: {
+          ...testDeps().narrowings,
+          begin: async (_did, ask) => ({ ...ask, version: "1", state: "moving", rev: null }),
+        },
         cards: {
           loadPage: async () => ({ ok: true, value: null }),
           latestCommit: async () => ({ ok: false, failure: "pds_unreachable" }),
@@ -753,6 +766,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2l",
         cid: CID,
+        audience: "public",
         content,
         place: true,
         restyle: true,
@@ -778,6 +792,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2l",
         cid: CID,
+        audience: "public",
         content: { kind: "links", items: [{ uri: "ftp://example.org" }] },
       },
     ]);
@@ -819,6 +834,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "",
         cid: "",
+        audience: "public",
         content: { kind: "skills", items: ["Svelte"] },
         surface: "outlined",
       },
@@ -882,6 +898,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2p",
         cid: CID,
+        audience: "public",
         content: { kind: "pictures", show: "mosaic", images: reordered },
       },
     ]);
@@ -900,6 +917,7 @@ describe("saving the caller's cards", () => {
       {
         rkey: "3jzfcijpj2z2p",
         cid: CID,
+        audience: "public",
         content: {
           kind: "pictures",
           images: [use("3jzfcijpj2z2i"), use("3jzfcijpj2z2z")],
@@ -946,7 +964,7 @@ describe("deleting a picture", () => {
   const ME = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
   const FILE = "bafkreibme22gw2h7y2h7tg2fhqotaqjucnbc24deqo72b6mkl2egezxhvy";
   const remove = (app: ReturnType<typeof internalApi>) =>
-    app.handle(new Request(`http://backend/me/pictures/${FILE}`, { method: "DELETE" }));
+    app.handle(new Request(`http://backend/me/pictures/${FILE}?records=3jzfcijpj2z2i`, { method: "DELETE" }));
 
   test("the avatar's picture takes the avatar back to the generated one first, and a failed reset deletes nothing", async () => {
     const steps: string[] = [];
@@ -957,17 +975,13 @@ describe("deleting a picture", () => {
             current: async () => ({ did: ME, expiresAt: new Date() }) as never,
           },
           authorizer: { may: async () => "allow" },
-          profiles: {
-            get: async () => ({
-              ok: true,
-              profile: { did: ME, ...(avatar === undefined ? {} : { avatar }) },
-            }),
-            edit: async (_did, edit) => {
-              steps.push(`edit ${JSON.stringify(edit)}`);
-              return reset === "ok" ? { ok: true, profile: { did: ME } } : { ok: false, reason: reset };
-            },
+          dropAvatar: async (_did, file) => {
+            if (file !== avatar) return { ok: true, dropped: false };
+            steps.push("avatar");
+            return reset === "ok" ? { ok: true, dropped: true } : { ok: false, reason: reset };
           },
           cards: {
+            latestCommit: async () => ({ ok: true, cid: "head", rev: "rev" }),
             listRecords: async (_did, collection) => {
               if (collection === "sh.unset.embed.image") steps.push("delete");
               return { ok: true, records: [] };
@@ -976,15 +990,21 @@ describe("deleting a picture", () => {
           privateCards: {
             listRecords: async () => ({ ok: true, records: [] }),
           },
+          narrowings: {
+            of: async () => [],
+            clear: async () => {},
+            begin: async (_did, ask) => ({ ...ask, version: "v", state: "moving", rev: null }),
+            update: async (_did, held, to) => ({ ...held, ...to }) as typeof held,
+          },
         }),
       );
     expect((await remove(app(FILE, "ok"))).status).toBe(404);
-    expect(steps).toEqual(['edit {"avatar":null}', "delete"]);
+    expect(steps).toEqual(["avatar", "delete"]);
     steps.length = 0;
     expect((await remove(app("bafkreihdwdcefgh4dqkjv67uzcmw7ojee6xedzdetojuzjevtenxquvyku", "ok"))).status).toBe(404);
     expect(steps).toEqual(["delete"]);
     steps.length = 0;
-    expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(503);
-    expect(steps).toEqual(['edit {"avatar":null}']);
+    expect((await remove(app(FILE, "pds_unreachable"))).status).toBe(202);
+    expect(steps).toEqual(["avatar"]);
   });
 });

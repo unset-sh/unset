@@ -11,7 +11,7 @@ import { untilAbort } from "@unset-sh/server-kit";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { Logger } from "../../../shared/log/index.ts";
 import { StoreError } from "../../../shared/store-error.ts";
-import { isRead, type LastCheck } from "./last-check.ts";
+import { askingToWrite } from "../write-check.ts";
 import { className, opFailure, restoreOutcome, statusOf, wroteNothing } from "./pds-errors.ts";
 import { memberClient } from "./repo-client.ts";
 import type { PdsCall, PdsOperation } from "./repo-record.ts";
@@ -71,11 +71,6 @@ export type PdsCallDeps<S extends SessionFetch> = {
   readonly endSessions: (did: Did) => Promise<void>;
   /** One SELECT: a token set is stored. A 401 with the set gone is `auth_dead`. */
   readonly tokenSetRemains: (did: Did) => Promise<boolean>;
-  /**
-   * Has the client's own fetch ask before it sends a request that writes (last-check.ts). Left out, for a client whose
-   * fetch cannot, the question comes before the library's token renewal.
-   */
-  readonly lastCheck?: Pick<LastCheck, "before">;
   readonly log: Logger;
   readonly callTimeoutMs?: number;
 };
@@ -95,8 +90,8 @@ export type CallOpts = {
 /** What a writer holds while it may write for a member, such as the lock on their page. */
 export type WriteLease = {
   /**
-   * Asked as each request that writes to `did`'s PDS leaves, after any token renewal, a retry's too: no more is sent
-   * once it says no.
+   * Asked as each request that writes to `did`'s PDS leaves (write-check.ts), after any renewal of their credentials and
+   * for a retry too: no more is sent once it says no.
    */
   readonly stillHeld: (did: Did) => Promise<boolean>;
 };
@@ -174,10 +169,7 @@ export function createPdsCall<S extends SessionFetch>(deps: PdsCallDeps<S>) {
       return (url, init) =>
         deps.attempt(async () => {
           stop?.throwIfAborted();
-          if (mayWrite === undefined || isRead(init.method)) return send(url, init);
-          if (deps.lastCheck !== undefined) return deps.lastCheck.before(mayWrite, () => send(url, init));
-          await mayWrite();
-          return send(url, init);
+          return mayWrite === undefined ? send(url, init) : askingToWrite(mayWrite, () => send(url, init));
         }, own);
     };
     let send = requestsOn(session);

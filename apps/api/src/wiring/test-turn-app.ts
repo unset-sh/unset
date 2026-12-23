@@ -6,7 +6,7 @@ import { CARD_COLLECTION } from "../domains/page/public-page.ts";
 import { AUDIENCE_SPACES } from "../domains/profile/audience.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
-import { createLastCheck } from "../libs/atproto/pds/last-check.ts";
+import { writeCheckedFetch } from "../libs/atproto/write-check.ts";
 import { createPdsCall, underLease } from "../libs/atproto/pds/pds-call.ts";
 import { createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsMember } from "../libs/atproto/test-pds.ts";
@@ -54,9 +54,8 @@ if (import.meta.main) {
   const { pds, member, place, rkey, text } = options;
   const { did } = member;
   const pool = createPool({ connection: options.postgres, service: "turn", max: 2, connectTimeoutS: 5 });
-  const lastCheck = createLastCheck();
   const statuses: number[] = [];
-  const send = lastCheck.fetch(async (input, init) => {
+  const send = writeCheckedFetch(async (input, init) => {
     const url = input instanceof Request ? input.url : input.toString();
     const isBatch = url.endsWith(".applyWrites");
     // The lease has just been asked for. SIGSTOP stops every thread, the lease's renewal too, until the check's SIGCONT.
@@ -80,7 +79,6 @@ if (import.meta.main) {
     attempt: (use) => use(),
     endSessions: () => Promise.resolve(),
     tokenSetRemains: () => Promise.resolve(true),
-    lastCheck,
     log: silent,
     callTimeoutMs: 60_000,
   });

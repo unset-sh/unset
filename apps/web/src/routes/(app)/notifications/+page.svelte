@@ -4,6 +4,7 @@
   when the oldest was sent (`u`), so a reload or a dismissal keeps listing them.
 -->
 <script lang="ts">
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import OfficialBadge from "#lib/profile/official-badge.svelte";
   import NewMemberTag from "#lib/profile/new-member-tag.svelte";
   import { untrack } from "svelte";
@@ -239,7 +240,7 @@
       {/if}
       <form
         method="POST"
-        action="?/dismissSelected&{returnQuery}"
+        action={asOpened(`?/dismissSelected&${returnQuery}`)}
         class="flex flex-col gap-2"
         onchange={(event) => (selected = event.currentTarget.querySelectorAll("input[name=id]:checked").length)}
       >
@@ -355,7 +356,7 @@
   <ConfirmAction
     bind:this={dismissAll}
     key="dismiss-all"
-    action="?/dismissAll&{returnQuery}"
+    action={asOpened(`?/dismissAll&${returnQuery}`)}
     title="Dismiss all notifications?"
     description="This permanently removes all notifications, including older ones not shown. It cannot be undone. Pending friend requests are not answered by dismissal."
     confirmLabel="Dismiss all"
@@ -417,7 +418,7 @@
         <p class="text-sm text-muted-foreground">This request has been answered or withdrawn.</p>
       {/if}
     {/if}
-    <form method="POST" action="?/dismiss&{returnQuery}">
+    <form method="POST" action={asOpened(`?/dismiss&${returnQuery}`)}>
       <input type="hidden" name="id" value={entry.id} />
       <Button type="submit" variant="ghost" size="sm">Dismiss notification</Button>
     </form>
@@ -472,7 +473,7 @@
     <!-- The answer stays in place: the status line reads it out, so the list is not reloaded under it. -->
     <form
       method="POST"
-      action="?/answer"
+      action={asOpened("?/answer")}
       class="mt-4 flex flex-wrap gap-2"
       use:enhance={({ formElement }) => {
         answering = true;

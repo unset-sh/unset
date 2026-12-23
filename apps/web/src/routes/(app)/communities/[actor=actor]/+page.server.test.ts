@@ -351,11 +351,13 @@ test("a member editing a tab reads its cards with their keys", async () => {
   });
 });
 
-/** A save of the editor's form for one new text card, posted to the tab `search` names. */
-const saving = (search: string, text = "Hello") =>
+/** A save of the editor's form for one new text card, posted to the tab `search` names, from the page of the community `opened`. */
+const saving = (search: string, opened: string | null = GROUP.did) =>
   ({
     params: { actor: "riders.c.unset.test" },
-    url: new URL(`https://unset.test/communities/riders.c.unset.test${search}`),
+    url: new URL(
+      `https://unset.test/communities/riders.c.unset.test${search}${opened === null ? "" : `&community=${opened}`}`,
+    ),
     locals: { deadline: AbortSignal.timeout(5000), member: MEMBER },
     cookies: { delete: () => undefined, set: () => undefined },
     request: new Request("https://unset.test/", {
@@ -364,7 +366,7 @@ const saving = (search: string, text = "Hello") =>
         ["op", "edit"],
         ["rkey", ""],
         ["cid", ""],
-        ["text", text],
+        ["text", "Hello"],
         ["layout", ""],
         ["surface", ""],
         ["content", ""],
@@ -378,12 +380,12 @@ test("an admin saves the editor's cards to the tab the address names, as the API
   expect(await save(saving("?tab=members&edit"))).toEqual({ error: null, save: done });
   expect(accounts.saveCommunityTab).toHaveBeenCalledWith(
     "t",
-    "riders.c.unset.test",
+    GROUP.did,
     "members",
     [{ rkey: "", cid: "", text: "Hello" }],
     expect.anything(),
   );
-  await save(saving("?edit"));
+  await save(saving("?tab=public&edit"));
   expect(accounts.saveCommunityTab.mock.calls[1]?.[2]).toBe("public");
   await save(saving("?tab=admins&edit"));
   expect(accounts.saveCommunityTab.mock.calls[2]?.[2]).toBe("admins");
@@ -404,9 +406,31 @@ test("an admin lets someone in or turns them down; a refusal from the API is sho
   expect(accounts.answerJoinRequest).toHaveBeenCalledTimes(3);
 });
 
+test("a save that names no tab, or one there is not, is refused: it is never taken for the Public tab", async () => {
+  for (const search of ["?edit", "?tab=&edit", "?tab=staff&edit", "?tab=activity&edit"]) {
+    expect(await save(saving(search)), search).toMatchObject({
+      status: 409,
+      data: { error: expect.stringContaining("Reload") as unknown, save: null },
+    });
+  }
+  expect(accounts.saveCommunityTab).not.toHaveBeenCalled();
+});
+
+test("a save whose handle belongs to another community now, or that names none, is refused", async () => {
+  for (const opened of ["did:plc:dddddddddddddddddddddddd", null]) {
+    expect(await save(saving("?tab=public&edit", opened))).toMatchObject({
+      status: 409,
+      data: { error: expect.stringContaining("another community") as unknown, save: null },
+    });
+  }
+  accounts.community.mockResolvedValue({ ok: false, code: "community.unreachable" });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({ status: 503, data: { save: null } });
+  expect(accounts.saveCommunityTab).not.toHaveBeenCalled();
+});
+
 test("a non-admin's save, and a non-member's on the Members tab, are refused by the API and say why", async () => {
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.not_an_editor" });
-  expect(await save(saving("?edit"))).toMatchObject({
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({
     status: 403,
     data: { error: expect.stringContaining("admins") as unknown, save: null },
   });
@@ -416,27 +440,30 @@ test("a non-admin's save, and a non-member's on the Members tab, are refused by 
 test("a card changed elsewhere comes back as a conflict for the editor to show", async () => {
   const conflict = { ...SAVED, conflicts: [{ rkey: "r", index: 0 }] };
   accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: conflict });
-  expect(await save(saving("?edit"))).toEqual({ error: null, save: conflict });
+  expect(await save(saving("?tab=public&edit"))).toEqual({ error: null, save: conflict });
 });
 
 test("an ended session keeps every card unsaved and asks to sign in again, without leaving the page", async () => {
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "login.session_ended", sessionEnded: true });
-  expect(await save(saving("?edit"))).toMatchObject({
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({
     status: 401,
     data: { save: { stopped: "session_ended", unsaved: [{ rkey: "", index: 0 }] } },
   });
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.tab_sign_in_again" });
-  expect(await save(saving("?edit"))).toMatchObject({ status: 403, data: { save: { stopped: "scope_missing" } } });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({
+    status: 403,
+    data: { save: { stopped: "scope_missing" } },
+  });
 });
 
 test("an unreachable host is said as such, and a form that is not the editor's is refused here", async () => {
   accounts.saveCommunityTab.mockResolvedValue({ ok: false, code: "community.unreachable" });
-  expect(await save(saving("?edit"))).toMatchObject({ status: 503, data: { save: null } });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({ status: 503, data: { save: null } });
   accounts.saveCommunityTab.mockResolvedValue({ ok: true, save: { ...SAVED, stopped: "pds_unreachable" } });
-  expect(await save(saving("?edit"))).toMatchObject({ error: expect.any(String) as unknown });
+  expect(await save(saving("?tab=public&edit"))).toMatchObject({ error: expect.any(String) as unknown });
   accounts.saveCommunityTab.mockClear();
   const bad = {
-    ...(saving("?edit") as object),
+    ...(saving("?tab=public&edit") as object),
     request: new Request("https://unset.test/", { method: "POST", body: new URLSearchParams({ op: "nope" }) }),
   };
   expect(await save(bad as never)).toMatchObject({ status: 400 });

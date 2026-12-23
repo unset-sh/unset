@@ -171,6 +171,7 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           visibility: result.data.visibility,
           ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
           ...(result.data.unfinished === undefined ? {} : { unfinished: result.data.unfinished }),
+          ...(result.data.late === undefined ? {} : { late: result.data.late }),
         };
       }),
 

@@ -56,8 +56,8 @@ export function createPageChanges(pool: Pool) {
       const [row] = (await pool`
         UPDATE appview.page_change
         SET attempts = attempts + 1, version = pg_catalog.gen_random_uuid(),
-          -- One that waited for a sign-in was owed nothing until now.
-          owed_since = CASE WHEN sign_in_awaited IS NULL THEN owed_since ELSE now() END, sign_in_awaited = NULL,
+          -- One that waited for a sign-in until now was owed nothing. One asked for again since has been owed something.
+          owed_since = CASE WHEN sign_in_awaited = due_at THEN now() ELSE owed_since END, sign_in_awaited = NULL,
           due_at = now() + CASE WHEN attempts + 1 >= ${DAY_TRIES}::int THEN interval '6 hours'
             ELSE interval '30 seconds' * power(2, least(attempts, ${DOUBLINGS}::int)) END
         WHERE did = ${did} AND due_at <= now()
