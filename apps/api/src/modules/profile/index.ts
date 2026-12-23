@@ -7,7 +7,7 @@ import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { type LastLooks, levelHeld } from "../../shared/documents/narrowing.ts";
 import { MAIN_PAGE, PAGE_COLLECTION } from "../../shared/documents/visibility.ts";
 import { DISCOVERABILITY_OFF, searchPresence } from "./discoverability/discoverability.ts";
 import type { DiscoverabilityPort } from "./discoverability/contracts.ts";
@@ -52,7 +52,7 @@ export type ProfileDeps = {
   /** The caller's own cards where they are kept, in their repo and in that space. */
   readonly cards: CardRepo;
   readonly privateCards: SpaceCardRepo;
-  readonly narrowings: Pick<Narrowings, "of">;
+  readonly narrowings: LastLooks;
   /** The member's Search and AI choices, for whether the public page may be indexed. */
   readonly discoverability: Pick<DiscoverabilityPort, "get">;
   readonly authorizer: Authorizer;
@@ -326,7 +326,7 @@ export function plugin({
             ...(isOwner && seen.leftOut !== undefined ? { leftOut: seen.leftOut } : {}),
           };
           if (isOwner || seen.restricted) return answer;
-          const narrowed = await visible.narrowedSince(owner, result);
+          const narrowed = await visible.narrowedSince(owner, result, seen.reader);
           if (narrowed === "no") return answer;
           if (narrowed === "unavailable" || !again) return status(503, problem(503, "pds_unreachable"));
           result = await read();

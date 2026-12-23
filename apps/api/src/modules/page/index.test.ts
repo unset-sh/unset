@@ -991,6 +991,7 @@ describe("deleting a picture", () => {
             listRecords: async () => ({ ok: true, records: [] }),
           },
           narrowings: {
+            ...testDeps().narrowings,
             of: async () => [],
             clear: async () => {},
             begin: async (_did, ask) => ({ ...ask, version: "v", state: "moving", rev: null }),

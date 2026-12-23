@@ -1,7 +1,7 @@
 // Which of a member's cards one viewer sees: the rule GET /users/:actor/profile answers with, and the one a picture
 // that is not public follows (GET /users/:actor/images), so a picture is shown exactly where a card that shows it is.
 import { type Authorizer, type Decision, ownProfile, principalOf } from "../../shared/authz/index.ts";
-import type { PublicPages } from "../../shared/authz/public-page.ts";
+import { opens, type PublicPages, readerOf } from "../../shared/authz/public-page.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { type Audience, AUDIENCE_SPACES, isAudience } from "../../shared/records/audience.ts";
 import { audienceIncludes, type Visibility } from "@unset-sh/authz/visibility";
@@ -16,7 +16,7 @@ import {
   uniqueCards,
   type PublicRecordRead,
 } from "../../shared/documents/public-page.ts";
-import { levelHeld, type Narrowings } from "../../shared/documents/narrowing.ts";
+import { type LastLooks, levelHeld } from "../../shared/documents/narrowing.ts";
 import { asOneView } from "../../shared/one-view.ts";
 import type { GraphPort } from "../graph/contracts.ts";
 import type { AudiencePagesPort, OwnerPage, PrivatePagesPort, SeenCards } from "./contracts.ts";
@@ -30,7 +30,7 @@ export type VisibleCardsDeps = {
   readonly publicPages: Pick<PublicPages, "mayOpen" | "mayRead" | "readsAs">;
   readonly audiencePages: AudiencePagesPort;
   readonly graph: Pick<GraphPort, "blocked" | "side" | "sync" | "access">;
-  readonly narrowings: Pick<Narrowings, "of">;
+  readonly narrowings: LastLooks;
 };
 
 /** The at:space address of `uri`, one of the owner's records, for the readers of `level`; none for any other level. */
@@ -253,8 +253,9 @@ export function createVisibleCards({
     if (viewer === owner) return asOneView(() => ownCards(owner, page));
     if (viewer === null) return seenBy(null, owner, page);
     const reads = await publicPages.readsAs(viewer);
-    if (reads !== "unknown") return seenBy(reads === "member" ? viewer : null, owner, page);
+    if (reads === "visitor") return seenBy(null, owner, page);
     const shown = await seenBy(viewer, owner, page);
+    if (reads === "member") return shown.ok ? { ...shown, reader: viewer } : shown;
     return shown.ok && !shown.restricted ? { ok: false, reason: "authorization_unavailable" } : shown;
   }
 
@@ -275,17 +276,21 @@ export function createVisibleCards({
   /**
    * Whether fewer people may see `owner`'s page, or a card on it, than when `page` was read, also because someone was
    * let in by a follow, a friendship or a list that has ended since, finished or not. A change to fewer people is
-   * recorded before the member can write anything under it, so words written since then come with a change too. The
-   * changes are read first: deleting the account removes them and records the deletion in one transaction, so if they
-   * are gone, the account's standing, read after, says why.
+   * recorded before the member can write anything under it, so words written since then come with a change too. The same
+   * statement reads how the owner's account stands and that of `reader`, whom the page was read for as a member. It is
+   * the moment that decides: what ends before it is not shown, and what ends after it finds the answer given.
    */
-  async function narrowedSince(owner: Did, page: OwnerPage): Promise<"no" | "yes" | "unavailable"> {
-    const now = await narrowings.of(owner).catch(() => null);
+  async function narrowedSince(
+    owner: Did,
+    page: OwnerPage,
+    reader: Did | undefined,
+  ): Promise<"no" | "yes" | "unavailable"> {
+    const now = await narrowings.lastLook(owner, reader).catch(() => null);
     if (now === null) return "unavailable";
-    if (now.some((each) => page.changes?.has(each.version) !== true)) return "yes";
-    const open = await publicPages.mayOpen(owner);
-    if (open === "unavailable") return "unavailable";
-    return open === "deny" ? "yes" : "no";
+    if (now.changes.some((version) => page.changes?.has(version) !== true)) return "yes";
+    const [open, reads] = [opens(now.owner), reader === undefined ? "member" : readerOf(now.reader)];
+    if (open === "deny" || reads === "visitor") return "yes";
+    return open === "unavailable" || reads === "unknown" ? "unavailable" : "no";
   }
 
   return { seen, narrowedSince };

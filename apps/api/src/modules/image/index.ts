@@ -109,7 +109,11 @@ export function plugin({
     owner: Did,
     rkey: string,
     cid: string,
-  ): Promise<{ readonly page: OwnerPage; readonly store: "public" | "private" } | "no" | "unavailable"> => {
+  ): Promise<
+    | { readonly page: OwnerPage; readonly store: "public" | "private"; readonly reader?: Did | undefined }
+    | "no"
+    | "unavailable"
+  > => {
     const page = await publicProfiles.read(owner);
     if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
     // What a visitor is shown everyone is, so most pictures need no question about the viewer.
@@ -119,7 +123,7 @@ export function plugin({
     if (!seen.ok) return "unavailable";
     if (!showsImage(seen.cards, owner, rkey, cid)) return "no";
     const inRepo = seen.cards.filter((card) => page.cards.includes(card));
-    return { page, store: showsImage(inRepo, owner, rkey, cid) ? "public" : "private" };
+    return { page, store: showsImage(inRepo, owner, rkey, cid) ? "public" : "private", reader: seen.reader };
   };
   /** A file that was read, once the known-abuse screen cleared it. */
   const screened = async (
@@ -156,7 +160,7 @@ export function plugin({
         ? await screened(await privateImages.read(owner, rkey, cid, viewer), { store: "space", owner, rkey, cid })
         : await screened(await libraryImages.read(owner, rkey, cid), { store: "repo", owner, rkey, cid });
     // Also when the file did not come: an outage is said only to someone who may still have the picture.
-    const narrowed = await visibleCards.narrowedSince(owner, shown.page);
+    const narrowed = await visibleCards.narrowedSince(owner, shown.page, shown.reader);
     if (narrowed === "no") return file;
     return narrowed === "yes" && again
       ? memberPicture(viewer, owner, rkey, cid, false)

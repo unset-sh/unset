@@ -435,7 +435,11 @@ describe("a library image", () => {
                   }),
                 },
                 privatePages: { read: async () => ({ ok: true, cards: open("private"), listed: [] }) },
-                narrowings: { ...testDeps().narrowings, of: async () => (closed ? [close as never] : []) },
+                narrowings: {
+                  ...testDeps().narrowings,
+                  of: async () => (closed ? [close as never] : []),
+                  lastLook: async () => ({ changes: closed ? ["1"] : [], owner: "member", reader: "member" }),
+                },
                 sessions: { current: async () => ({ did: OTHER, expiresAt: new Date() }) as never },
                 authorizer: { may: async () => "allow" },
               }),

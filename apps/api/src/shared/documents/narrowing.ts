@@ -3,6 +3,7 @@
 // outside read takes the stricter of the recorded level and what the records say. It only ever removes access: a
 // failure leaves it in place, and only the member asking again lifts it (docs/decisions/0023).
 import { isVisibility } from "@unset-sh/authz/visibility";
+import type { Standing } from "../authz/public-page.ts";
 import type { Did } from "../identity/index.ts";
 import { CARD_COLLECTION, cardRef, type PublicRecordRead } from "./public-page.ts";
 import { cardVisibility, MAIN_PAGE, narrows, PAGE_COLLECTION, readVisibility, type Visibility } from "./visibility.ts";
@@ -92,6 +93,19 @@ export type Narrowing = {
 export type Ask = Pick<Narrowing, "card" | "level" | "ownLevel" | "withPage" | "sourceCid" | "deletes">;
 
 /** Every method throws when the store cannot answer. */
+export type LastLook = {
+  readonly changes: readonly string[];
+  readonly owner: Standing | undefined;
+  readonly reader: Standing | undefined;
+};
+export type LastLooks = {
+  /**
+   * What decides last whether something of `owner`'s page may go to `reader`, as it is at one moment: the versions of the
+   * owner's changes, and how both accounts stand. Throws when it cannot tell.
+   */
+  readonly lastLook: (owner: Did, reader: Did | undefined) => Promise<LastLook>;
+};
+
 export type Narrowings = {
   readonly of: (did: Did) => Promise<readonly Narrowing[]>;
   /**

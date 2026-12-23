@@ -8,6 +8,7 @@ import { compile, createDb } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
 import { askerOf } from "../../shared/identity/index.ts";
 import {
+  type LastLooks,
   levelOf,
   type Narrowing,
   type Narrowings,
@@ -17,8 +18,11 @@ import {
 } from "../../shared/documents/narrowing.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";
 import type { Did } from "../../shared/identity/index.ts";
+import type { Standing } from "../../shared/authz/public-page.ts";
 import { holdingAccounts, isErased } from "./access-ended.ts";
+import { STANDING } from "./authorizer.ts";
 import type { Pool } from "./pool.ts";
+import { untilAbort } from "./until-abort.ts";
 
 type Row = {
   card: string;
@@ -37,6 +41,9 @@ class NarrowingReplaced extends Error {
     super("page narrowing replaced");
   }
 }
+
+/** How long an answer that is ready waits for what decides whether it is given. */
+const LAST_LOOK_MS = 2_000;
 
 /** The first wait before the job looks at a row, and each later one: doubled up to about an hour. */
 const FIRST_WAIT = "30 seconds";
@@ -88,10 +95,11 @@ export async function recordLevel(
   }
 }
 
-export function createPageNarrowings(pool: Pool): Narrowings & {
-  /** Queues the page of each unfinished change whose time has come. */
-  wake(limit?: number): Promise<void>;
-} {
+export function createPageNarrowings(pool: Pool): Narrowings &
+  LastLooks & {
+    /** Queues the page of each unfinished change whose time has come. */
+    wake(limit?: number): Promise<void>;
+  } {
   const db = createDb(pool);
   return {
     async of(did) {
@@ -99,6 +107,24 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
         SELECT card, level, own_level, with_page, version, state, source_cid, rev
           FROM app.page_narrowing WHERE did = ${did}`);
       return rows.map(narrowingOf);
+    },
+    async lastLook(owner, reader) {
+      // One statement sees one moment: a change and an account that ends are both in it, or both come after it.
+      const [seen] = await untilAbort(
+        compile<{ changes: string[]; standings: Partial<Record<string, Standing>> }[]>(
+          pool,
+          db.execute(sql`
+            SELECT
+              coalesce((SELECT jsonb_agg(version) FROM app.page_narrowing WHERE did = ${owner}), '[]') AS changes,
+              (SELECT jsonb_object_agg(o.did, ${STANDING})
+                 FROM jsonb_array_elements_text(${JSON.stringify([owner, reader ?? owner])}::text::jsonb) AS o (did)
+              ) AS standings`),
+        ),
+        AbortSignal.timeout(LAST_LOOK_MS),
+      );
+      if (seen === undefined) throw new Error("no last look");
+      const { changes, standings } = seen;
+      return { changes, owner: standings[owner], reader: reader === undefined ? undefined : standings[reader] };
     },
     async begin(did, ask, over) {
       if (typeof over === "string") {

@@ -63,6 +63,7 @@ export const pageDefaults = {
   // No change to fewer people is unfinished; a test that makes one uses the store in Postgres.
   narrowings: {
     of: () => Promise.resolve([]),
+    lastLook: () => Promise.resolve({ changes: [], owner: "member", reader: "member" }),
     begin: unused("narrowings.begin"),
     update: unused("narrowings.update"),
     clear: unused("narrowings.clear"),

@@ -6,6 +6,7 @@ import type { Ask } from "../../shared/documents/narrowing.ts";
 import { createPageChanges } from "./page-changes.ts";
 import { createPageNarrowings, recordLevel } from "./page-narrowings.ts";
 import type { Pool } from "./pool.ts";
+import { signUp } from "./test-account.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -85,6 +86,53 @@ describe("a recorded change", () => {
     await postgres.sql(database, `UPDATE app.page_narrowing SET level = 'neighbours'`);
     expect(await createPageNarrowings(pool).of(DID)).toMatchObject([{ level: "owner-only" }]);
   });
+});
+
+describe("the last look", () => {
+  const sql = (text: string) => postgres.sql(database, text);
+  const inactive = (did: Did) =>
+    sql(`INSERT INTO appview.account (did, handle, active, status, updated_at)
+      VALUES ('${did}', 'any.test', false, 'suspended', now())`);
+
+  test("reads the owner's changes and how both accounts stand in one statement", async () => {
+    for (const did of [DID, OTHER]) await signUp(sql, did);
+    const { version } = await createPageNarrowings(pool).begin(DID, ask("only-me"));
+    await createPageNarrowings(pool).begin(OTHER, ask("only-me"));
+    const sent: string[] = [];
+    const counting = Object.assign((...asked: Parameters<Pool>) => pool(...asked), {
+      unsafe: (text: string, params: unknown[]) => {
+        sent.push(text);
+        return pool.unsafe(text, params);
+      },
+      options: pool.options,
+    }) as unknown as Pool;
+    const { lastLook } = createPageNarrowings(counting);
+    const both = { owner: "member", reader: "member" } as const;
+    expect(await lastLook(DID, OTHER)).toEqual({ changes: [version], ...both });
+    expect(sent).toHaveLength(1);
+    await inactive(OTHER);
+    expect(await lastLook(DID, OTHER)).toEqual({ changes: [version], ...both, reader: "inactive" });
+    expect(await lastLook(DID, undefined)).toEqual({ changes: [version], owner: "member", reader: undefined });
+  });
+
+  test("finds no change and an outsider where nothing is kept", async () => {
+    expect(await createPageNarrowings(pool).lastLook(DID, OTHER)).toEqual({
+      changes: [],
+      owner: "outsider",
+      reader: "outsider",
+    });
+  });
+
+  test("gives up on a database that does not answer in time", async () => {
+    const held = sql(`BEGIN; LOCK TABLE app.page_narrowing IN ACCESS EXCLUSIVE MODE; SELECT pg_sleep(3); COMMIT`);
+    const locked = `SELECT count(*) FROM pg_locks
+      WHERE relation = 'app.page_narrowing'::regclass AND mode = 'AccessExclusiveLock' AND granted`;
+    while ((await sql(locked)) !== "1") await Bun.sleep(10);
+    const began = performance.now();
+    await expect(createPageNarrowings(pool).lastLook(DID, OTHER)).rejects.toThrow("store.deadline");
+    expect(performance.now() - began).toBeLessThan(2_800);
+    await held;
+  }, 10_000);
 });
 
 describe("a choice for the whole page, recorded outside its turn", () => {

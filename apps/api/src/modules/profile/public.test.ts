@@ -682,7 +682,10 @@ describe("a signed-in reader while a data server does not answer", () => {
           };
         },
       },
-      narrowings: { of: async () => [{ version: "change" }] } as never,
+      narrowings: {
+        ...testDeps().narrowings,
+        lastLook: async () => ({ changes: ["change"], owner: "member", reader: "member" }),
+      },
     });
     const took = performance.now() - began;
     expect([response.status, reads, await textsOf(response)]).toEqual([200, 2, ["For everyone"]]);
