@@ -410,9 +410,9 @@ plc.directory, which it reaches through it:
 - A deletion dropped that way never arrives: the record stays in our index
   ([indigo#1561](https://github.com/bluesky-social/indigo/issues/1561)).
 
-Nothing of ours notices this yet. The check that N34 brings must compare two things for each account: Tap's revision
-(`/info/<did>`) with the PDS's (`com.atproto.sync.getLatestCommit`), which shows changes that have not arrived, and the
-list of records with ours, since after the next change the revisions agree and a dropped deletion still remains.
+The API can find both: with `PG_INDEXER_PASSWORD_FILE` it compares the index with the members' data servers at each start
+and daily, removes what was deleted and has Tap read a repo again of which something is missing
+([libs](../../../apps/api/docs/libs.md)). These Compose files do not set it, so here nothing does yet.
 
 Complete these prerequisites:
 
@@ -870,7 +870,8 @@ background jobs wait. The log has `jobs.queue_away` (warn) once the connection c
 It puts `jobsExhausted` there too: background jobs that used up their attempts in the last 24 hours, at most 100 of
 each kind. It stays out while the queue Valkey does not answer, and never turns the check unhealthy. Each
 such job is logged once as `jobs.exhausted` (error) with its name. A number above 0 needs someone: read that job's earlier
-`jobs.failed` lines, and look for a later success, which does not lower the number.
+`jobs.failed` lines, and look for a later success, which does not lower the number. One with `reason` `stopping` is a
+run a stopped process gave up; the queue has it done again.
 
 `pagesStuck` is there too: pages still queued after eight tries. Their members' changes are not finished: a card may
 still be where it was, or an audience may lack a new one. Nothing is given up, so the number falls by itself once the

@@ -196,8 +196,8 @@ export function createIndexWriter(pool: Pool) {
     /**
      * Makes the index's records of `did` in `collections` what the PDS had at `rev`: `listed`, every record it holds in
      * them. Tap never reports some deletes (indigo #1561) nor what it could not check. A write newer than `rev` is
-     * left alone, and one of a type that is not public goes. A record missing here is not added: a
-     * delete Tap reported since `rev` leaves nothing to tell it by.
+     * left alone, and one of a type that is not public goes. A record missing here is only counted, not added: a
+     * delete Tap reported since `rev` leaves nothing to tell it by. One the index would refuse is not missing.
      * Each transaction takes some of the rows, and each change is right by itself. Once `limit` is reached this throws,
      * a wait for a connection or for someone else's lock included, and the next comparison does the rest.
      */
@@ -207,7 +207,7 @@ export function createIndexWriter(pool: Pool) {
       collections: readonly string[],
       listed: readonly ListedRecord[],
       limit: Limit,
-    ): Promise<{ readonly removed: number; readonly corrected: number }> {
+    ): Promise<{ readonly removed: number; readonly corrected: number; readonly missing: number }> {
       const there = new Map(listed.map((record) => [`${record.collection}/${record.rkey}`, record]));
       const done = { removed: 0, corrected: 0 };
       /** Compares the next rows after `after` in one transaction; the last of them, or undefined at the end. */
@@ -249,7 +249,19 @@ export function createIndexWriter(pool: Pool) {
       let after: RecordKey | undefined;
       do after = await some(after);
       while (after !== undefined);
-      return done;
+      const here = await transactionWithin(db, limit, (tx) =>
+        tx
+          .select({ collection: appviewRecord.collection, rkey: appviewRecord.rkey })
+          .from(appviewRecord)
+          .where(and(eq(appviewRecord.did, did), inArray(appviewRecord.collection, [...collections]))),
+      );
+      for (const { collection, rkey } of here) there.delete(`${collection}/${rkey}`);
+      const missing = [...there.values()].filter(
+        ({ collection, rkey, cid, value }) =>
+          PUBLIC_RECORDS.has(collection) &&
+          asIndexed(collection, rkey, { action: "update", cid, value: value as object }).action !== "delete",
+      ).length;
+      return { ...done, missing };
     },
   };
 }

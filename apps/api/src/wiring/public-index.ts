@@ -3,6 +3,7 @@
 // src/indexer.ts does. It has the login of role `indexer` for this alone, so what answers requests cannot write the index.
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import { connectionOf } from "../libs/postgres/config.ts";
+import { createLeftRepos } from "../libs/postgres/left-repos.ts";
 import { createPool } from "../libs/postgres/pool.ts";
 import { wireIndexComparison } from "./index-comparison.ts";
 import { createIndexReader } from "./index-reader.ts";
@@ -26,7 +27,12 @@ export function wirePublicIndex(
     createPool({ connection, service: "indexer", max, connectTimeoutS: config.PG_CONNECT_TIMEOUT_S });
   const pool = poolOf(2);
   const comparison = wireIndexComparison(
-    { log, writer: createIndexWriter(pool), publicRepos: wirePublicRepos(guard, identity).publicRepos },
+    {
+      log,
+      writer: createIndexWriter(pool),
+      left: createLeftRepos(pool),
+      publicRepos: wirePublicRepos(guard, identity).publicRepos,
+    },
     jobs,
   );
   // config.ts holds the address and the password together or neither.

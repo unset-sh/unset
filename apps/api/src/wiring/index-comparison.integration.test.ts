@@ -4,6 +4,7 @@
 import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
+import { createLeftRepos, type LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { clientOf } from "../libs/valkey/client.ts";
@@ -25,10 +26,12 @@ const CARD = { $type: "sh.unset.card", content: { $type: "sh.unset.card.code", t
 let postgres: TestPostgres;
 let database: string;
 let pool: Pool;
+let repos: LeftRepos;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "indexer", 2);
+  repos = createLeftRepos(pool);
 }, 60_000);
 afterAll(() => postgres?.stop());
 afterEach(() => postgres.sql(database, "DELETE FROM appview.record; DELETE FROM appview.account"));
@@ -75,7 +78,10 @@ function logged() {
 test("a repo written to while it is read is read again, and its deleted card goes", async () => {
   const { lines, log } = logged();
   const { publicRepos } = pds({ revs: [NOW, NEXT] });
-  await createIndexComparison({ log, writer: await indexed(ADA), publicRepos })(ADA, new AbortController().signal);
+  await createIndexComparison({ left: repos, log, writer: await indexed(ADA), publicRepos })(
+    ADA,
+    new AbortController().signal,
+  );
   expect(await left(ADA)).toBe(KEPT);
   expect(lines).toEqual([["index.corrected", { count: 1 }]]);
 });
@@ -85,9 +91,9 @@ test("a PDS that does not answer changes nothing, and nor does one nobody can fi
   const writer = await indexed(ADA);
   const { publicRepos } = pds({ away: [ADA] });
   const signal = new AbortController().signal;
-  await createIndexComparison({ log, writer, publicRepos })(ADA, signal);
+  await createIndexComparison({ left: repos, log, writer, publicRepos })(ADA, signal);
   const pdsOf = () => Promise.reject(new Error("no such account"));
-  await createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf } })(ADA, signal);
+  await createIndexComparison({ left: repos, log, writer, publicRepos: { ...publicRepos, pdsOf } })(ADA, signal);
   expect(await left(ADA)).toBe(`${KEPT},${GONE}`);
   const failed: [string, unknown] = ["index.compare_failed", { reason: "unavailable" }];
   expect(lines).toEqual([failed, failed]);
@@ -101,7 +107,7 @@ test("an account that moves while it is read, or whose PDS cannot be found again
   const old = new URL("https://pds.example");
   let answers: (() => Promise<URL>)[] = [];
   const pdsOf = () => (answers.shift() ?? (() => Promise.resolve(old)))();
-  const compare = createIndexComparison({ log, writer, publicRepos: { ...publicRepos, pdsOf } });
+  const compare = createIndexComparison({ left: repos, log, writer, publicRepos: { ...publicRepos, pdsOf } });
   answers = [() => Promise.resolve(old), () => Promise.resolve(new URL("https://new.example"))];
   await compare(ADA, signal);
   answers = [() => Promise.resolve(old), () => Promise.reject(new Error("the directory is away"))];
@@ -128,7 +134,12 @@ test("a search for the PDS that does not end is over with the time, before the r
             options?.signal?.addEventListener("abort", () => reject(new Error("over")));
             over.abort();
           });
-    const compare = createIndexComparison({ log: logged().log, writer, publicRepos: { ...publicRepos, pdsOf } });
+    const compare = createIndexComparison({
+      left: repos,
+      log: logged().log,
+      writer,
+      publicRepos: { ...publicRepos, pdsOf },
+    });
     const ended = compare(ADA, over.signal).then(
       () => "whole",
       () => "ended",
@@ -147,7 +158,7 @@ test("everyone is compared at start and whenever asked, but for accounts their h
   ).apply({ id: 2, type: "identity", did: CAT, handle: null, active: false, status: "deactivated" });
   const jobs = createJobs({ valkey: { url, password, timeoutMs: 1_000 }, log, prefix: `test-${crypto.randomUUID()}` });
   try {
-    const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);
+    const comparison = wireIndexComparison({ left: repos, log, writer, publicRepos }, jobs);
     const gone = async (did: Did) => {
       const deadline = performance.now() + 10_000;
       while ((await left(did)) !== KEPT && performance.now() < deadline) await Bun.sleep(20);
@@ -191,7 +202,7 @@ test("a job left for a member who deleted their account asks nobody, and the que
     restoreEveryMs: 500,
   });
   try {
-    const comparison = wireIndexComparison({ log, writer, publicRepos }, jobs);
+    const comparison = wireIndexComparison({ left: repos, log, writer, publicRepos }, jobs);
     // The queue answers: the comparison of everyone at the start is over.
     await until(async () => (await left(BEA)) === KEPT);
     comparison.one(ADA);

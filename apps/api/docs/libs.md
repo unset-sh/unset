@@ -776,22 +776,28 @@ signatures and structure, backfills a repo when it is added and resends each eve
   same transaction as its write, for the page job. Only `sh.unset.*` collections are indexed; space records never
   come through Tap.
 
-### Reading the channel in the API
+### The index in the API
 
-The API can be the reader itself (`wiring/public-index.ts`), with `TAP_URL`, `TAP_ADMIN_PASSWORD` and
-`PG_INDEXER_PASSWORD`. It is off by default and the indexer process does the work. **The API refuses to start with
-`TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
-(`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
+`wiring/public-index.ts` has two parts, both off by default.
+
+- **Comparing** needs `PG_INDEXER_PASSWORD` alone and works beside the indexer process. Without it nothing makes good what
+  Tap never reported, and such a record or deletion waits for the account's next write or for ever.
+- **Reading** the channel in the indexer's place needs `TAP_URL` and `TAP_ADMIN_PASSWORD` too. **The API refuses to start
+  with `TAP_URL` now:** the index cannot yet tell that a record was deleted when an older version of it is sent again
+  (`libs/postgres/deleted-records.ts`). Both take the same lock, so one of them waits if both run.
 
 - It writes as role `indexer` over a pool of its own, so the login that answers requests still cannot change the index.
-  Each copy of the API uses three of that role's ten connections.
-- The health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
+  Each copy of the API uses two of that role's ten connections, and a third to read.
+- Where it reads, the health answer gains `indexReader` (1 for the copy that reads), `indexSilentS`, for how many seconds Tap has not
   answered it, and `indexFailing`, how many events could not be stored. None makes the API unready: it serves what the
   index has.
 - A job, `index-compare`, compares the index with members' PDSes (`wiring/index-comparison.ts`), as Tap never reports
-  some deletes and cannot know what it lost while it was away. Everyone is compared daily, when a process begins to read
-  and once Tap was silent for a minute; one account after Tap read its whole repo again. It removes and corrects rows no
-  newer than what it read, and adds none. A PDS that does not answer, or a repo written to three times while it is read,
+  some deletes and cannot know what it lost while it was away. Everyone is compared at start and daily at
+  05:00 UTC. Where the API reads, also when it begins to and once Tap was silent for a minute, and one account after Tap
+  read its whole repo again. It removes and corrects rows no
+  newer than what it read, and adds none. When the PDS has a record the index should have, Tap is told to read that repo
+  from the start (`index.records_missing`), by way of `appview.left_repo`. Types of which the index has nothing of an
+  account, and accounts it has nothing of, are not looked at. A PDS that does not answer, or a repo written to three times while it is read,
   leaves the rows until the next time (`index.compare_failed`). So does an account whose PDS cannot be found, or is
   another one when that is asked again after the reading. A list counts only when it ended without a cursor and named no
   record twice. A PDS whose lists end in another way, with an empty cursor say, is never compared, and each try logs the

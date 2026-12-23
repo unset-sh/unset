@@ -1,6 +1,7 @@
 // Which repos Tap has to forget and which to follow again: those of members who deleted their account, and of those who
 // are back. The deletion itself writes the row, as `backend`, so a member who comes back before the reader has looked is
 // found as well. The rest is the reader's, as role `indexer`. A row stays until Tap is seen to follow the repo again.
+// A member of whom the index misses something is put here too, as if they were back, so that Tap reads their repo anew.
 // Raw SQL for the comparison with app.erased_member and for Postgres's own clock.
 import { createDb, type Pool } from "@unset-sh/db";
 import { sql } from "drizzle-orm";
@@ -18,6 +19,8 @@ export const repoLeft = (did: string) => sql`
   ON CONFLICT (did) DO UPDATE SET removed_at = NULL, added_at = NULL, left_at = clock_timestamp()`;
 
 const isBack = sql`NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = l.did)`;
+
+export type LeftRepos = ReturnType<typeof createLeftRepos>;
 
 export function createLeftRepos(pool: Pool) {
   const db = createDb(pool);
@@ -52,6 +55,11 @@ export function createLeftRepos(pool: Pool) {
     /** Tap sent something of `did`: if it was told to remove that repo, it holds it again. */
     async seen(did: string): Promise<void> {
       await db.execute(sql`UPDATE appview.left_repo SET seen_at = clock_timestamp() WHERE did = ${did}`);
+    },
+
+    /** Has Tap read the repo of `did` from the start: the index misses something of it. */
+    async readAgain(did: string): Promise<void> {
+      await db.execute(sql`INSERT INTO appview.left_repo (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`);
     },
 
     /** Up to `limit` members who are back and whose repo Tap has yet to be told to follow. */

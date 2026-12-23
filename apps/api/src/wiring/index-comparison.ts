@@ -2,6 +2,7 @@
 // was away it does not know. Everyone is compared once a day, at start and after Tap was away; one account after Tap
 // read its repo again. A PDS that does not answer leaves the rows as they are until the next time.
 import type { IndexWriter } from "../libs/postgres/appview-ingest.ts";
+import type { LeftRepos } from "../libs/postgres/left-repos.ts";
 import type { PublicRepos } from "../libs/atproto/pds/page-store.ts";
 import { type PublicRepo, readPublicRepo } from "../libs/atproto/pds/public-repo.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
@@ -22,10 +23,11 @@ type Read = PublicRepo | { readonly ok: false; readonly reason: "moved" };
 type ComparisonDeps = {
   readonly log: Logger;
   readonly writer: Pick<IndexWriter, "accounts" | "collectionsOf" | "compare">;
+  readonly left: Pick<LeftRepos, "readAgain">;
   readonly publicRepos: PublicRepos;
 };
 
-export function createIndexComparison({ log, writer, publicRepos }: ComparisonDeps) {
+export function createIndexComparison({ log, writer, left, publicRepos }: ComparisonDeps) {
   async function read(did: Did, collections: readonly string[], signal: AbortSignal): Promise<Read> {
     let repo: PublicRepo = { ok: false, reason: "unavailable" };
     try {
@@ -52,8 +54,13 @@ export function createIndexComparison({ log, writer, publicRepos }: ComparisonDe
     const repo = await read(did, collections, signal);
     signal.throwIfAborted();
     if (!repo.ok) return log.info("index.compare_failed", { reason: repo.reason });
-    const { removed, corrected } = await writer.compare(did, repo.rev, collections, repo.records, limit);
+    const { removed, corrected, missing } = await writer.compare(did, repo.rev, collections, repo.records, limit);
     if (removed + corrected > 0) log.info("index.corrected", { count: removed + corrected });
+    if (missing === 0) return;
+    // Tap sends them again once it reads the repo from the start.
+    signal.throwIfAborted();
+    await left.readAgain(did);
+    log.info("index.records_missing", { count: missing });
   };
 }
 

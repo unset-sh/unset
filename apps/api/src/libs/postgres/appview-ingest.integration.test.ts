@@ -286,7 +286,7 @@ describe("the index compared with a member's PDS", () => {
       ["sh.unset.card"],
       [listed("sh.unset.card", KEYS.edited, text("new"), OTHER_CID), listed("sh.unset.card", KEYS.same, text("old"))],
     );
-    expect(done).toEqual({ removed: 1, corrected: 1 });
+    expect(done).toEqual({ removed: 1, corrected: 1, missing: 0 });
     expect(await held()).toEqual({
       [KEYS.edited]: { rev: READ, value: text("new") },
       [KEYS.same]: { rev: OLD, value: text("old") },
@@ -297,6 +297,21 @@ describe("the index compared with a member's PDS", () => {
   test("adds nothing: a record the index has not got may have been deleted since the PDS was read", async () => {
     await compare(OWNER, READ, ["sh.unset.card"], [listed("sh.unset.card", KEYS.gone, text("back"))]);
     expect(await held()).toEqual({});
+  });
+
+  test("counts what it misses, but nothing it would not have taken", async () => {
+    const [CARD, BLOCK] = ["sh.unset.card", "sh.unset.graph.block"];
+    const done = await compare(
+      OWNER,
+      READ,
+      [CARD, BLOCK],
+      [
+        listed(CARD, KEYS.gone, text("missing")),
+        listed(CARD, KEYS.edited, { $type: CARD, content: "refused" }),
+        listed(BLOCK, KEYS.same, { $type: BLOCK }),
+      ],
+    );
+    expect(done).toEqual({ removed: 0, corrected: 0, missing: 1 });
   });
 
   test("a collection that was not listed keeps its records", async () => {
@@ -345,7 +360,7 @@ describe("the index compared with a member's PDS", () => {
       FROM generate_series(0, 249) AS i`;
     const list = rkeys.filter((_, at) => at % 2 === 0).map((rkey) => listed("sh.unset.card", rkey, text("kept")));
     await fill();
-    expect(await compare(OWNER, READ, ["sh.unset.card"], list)).toEqual({ removed: 125, corrected: 0 });
+    expect(await compare(OWNER, READ, ["sh.unset.card"], list)).toEqual({ removed: 125, corrected: 0, missing: 0 });
     expect(Object.keys(await held()).toSorted()).toEqual(list.map(({ rkey }) => rkey));
 
     await db.owner`DELETE FROM appview.record WHERE did = ${OWNER}`;
