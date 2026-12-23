@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "8fdc009f-73e6-42d6-8bf1-3f4ef90b05d7",
+  "prevIds": [
+    "9d47c79c-59e9-4b1d-86fc-346e4ea7e79f"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "auth",
+        "session",
+        "browser"
+      ],
+      "writes": [
+        "s|col|auth.session.browser",
+        "n|col|auth.session.browser",
+        "e|col|auth.session.browser"
+      ],
+      "reads": [
+        "n|tbl|auth.session",
+        "n|sch|auth"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "auth",
+        "table": "session",
+        "name": "browser",
+        "type": "text",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

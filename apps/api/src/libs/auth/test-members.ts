@@ -69,8 +69,8 @@ export async function startTestMembers(
            INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt") SELECT '${did}', 'atproto', id, now() FROM u
              ON CONFLICT ("providerId", "accountId") DO NOTHING
          )
-         INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-           SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM u`,
+         INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+           SELECT now() + interval '1 day', '${token}', now(), id, '${did}', true FROM u`,
       );
       return `${token}.${await makeSignature(token, SECRET)}`;
     },

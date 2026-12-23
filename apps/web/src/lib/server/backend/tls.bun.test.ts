@@ -35,7 +35,7 @@ const deadline = () => AbortSignal.timeout(5000);
 describe("mutual TLS with backend", () => {
   test("web's_certificate_reaches_backend", async () => {
     const web = accounts({ cert: pem("web.crt"), key: pem("web.key"), ca: pem("server-ca.crt") });
-    expect(await web.memberOf("t".repeat(32), deadline())).toEqual({
+    expect(await web.memberOf("t".repeat(32), null, deadline())).toEqual({
       did: DID,
       expiresAt: EXPIRES,
       email: "confirmed",
@@ -44,11 +44,11 @@ describe("mutual TLS with backend", () => {
   });
 
   test("without_web's_certificate_backend_is_unavailable", async () => {
-    await expect(accounts().memberOf("t".repeat(32), deadline())).rejects.toThrow("service.unavailable");
+    await expect(accounts().memberOf("t".repeat(32), null, deadline())).rejects.toThrow("service.unavailable");
   });
 
   test("a_backend_certificate_another_ca_signed_is_refused", async () => {
     const wrongCa = accounts({ cert: pem("web.crt"), key: pem("web.key"), ca: pem("other-ca.crt") });
-    await expect(wrongCa.memberOf("t".repeat(32), deadline())).rejects.toThrow("service.unavailable");
+    await expect(wrongCa.memberOf("t".repeat(32), null, deadline())).rejects.toThrow("service.unavailable");
   });
 });

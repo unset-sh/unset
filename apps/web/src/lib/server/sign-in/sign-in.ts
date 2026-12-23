@@ -13,8 +13,8 @@ import {
   decodeTarget,
   dropCookie,
   encodeTarget,
-  NONCE,
   newNonce,
+  nonceOf,
   putCookie,
   putSessionCookie,
   SITE_PATH,
@@ -37,17 +37,17 @@ export function single(form: FormData, name: string): string | null {
   return values.length === 1 && typeof values[0] === "string" ? values[0] : null;
 }
 
-/**
- * This browser's nonce, or null: every tab starts with the same, so backend knows which sign-ins are one browser's and
- * lets only the last one started finish.
- */
-const nonceOf = (request: Request): string | null => {
-  const nonce = cookieValue(request.headers.get("cookie"), "nonce");
-  return nonce !== null && NONCE.test(nonce) ? nonce : null;
-};
-
-/** The same, or a new one. Each start of a signed-in browser and each visit to the form keeps it for longer. */
+/** This browser's nonce, or a new one, which `giveNonce` then gives it. */
 const browserNonce = (request: Request): string => nonceOf(request) ?? newNonce();
+
+/**
+ * Gives a browser that has none `nonce`. The one it has is never set again: such an answer could land after another
+ * nonce had taken its place, or none, and a session made for the earlier one would count again. So each nonce lands once
+ * at most, before anything is made with it.
+ */
+function giveNonce(request: Request, cookies: Cookies, nonce: string): void {
+  if (nonceOf(request) === null) putCookie(cookies, "nonce", nonce);
+}
 
 /**
  * The nonce a form was sent with. Two first visits at once are given two, and the browser keeps the last: a form that
@@ -56,8 +56,7 @@ const browserNonce = (request: Request): string => nonceOf(request) ?? newNonce(
 const formNonce = (request: Request): string => nonceOf(request) ?? back("login.expired");
 
 /** GET /login: the nonce is there before a form is sent, so two tabs that start at once start as one browser. */
-export const keepNonce = (request: Request, cookies: Cookies): void =>
-  putCookie(cookies, "nonce", browserNonce(request));
+export const keepNonce = (request: Request, cookies: Cookies): void => giveNonce(request, cookies, newNonce());
 
 /** The authorization URL as a link this site may send a browser to; plain http only on a dev stack. */
 const allowed = (text: string): string | null => safeTarget(text, isDev(config));
@@ -90,7 +89,7 @@ export async function startSignInAgain(
   const nonce = browserNonce(request);
   const started = await services().accounts.startSignIn(member.did, nonce, deadline, member.token);
   if (!started.ok) back(started.code);
-  putCookie(cookies, "nonce", nonce);
+  giveNonce(request, cookies, nonce);
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
   return go(started, cookies);
 }
@@ -110,7 +109,7 @@ export async function startReconnect(
   const nonce = browserNonce(request);
   const started = await services().accounts.startReconnect(member.token, nonce, deadline);
   if (!started.ok) return started;
-  putCookie(cookies, "nonce", nonce);
+  giveNonce(request, cookies, nonce);
   if (next !== null && SITE_PATH.test(next)) putCookie(cookies, "next", next);
   return go(started, cookies);
 }
@@ -118,8 +117,9 @@ export async function startReconnect(
 function go(started: Awaited<ReturnType<Accounts["startSignIn"]>>, cookies: Cookies): never {
   if (!started.ok) {
     // The browser's last sign-in went through, but it sent no session. One that lost its session needs a new nonce, or it
-    // would be refused again and again; from one that has it by now this takes nothing.
-    if (started.code === "login.already_signed_in") putCookie(cookies, "nonce", newNonce());
+    // would be refused again and again, and the form it goes back to gives one. From one that has it by now this takes
+    // nothing.
+    if (started.code === "login.already_signed_in") dropCookie(cookies, "nonce");
     back(started.code);
   }
   const target = allowed(started.url);
@@ -172,9 +172,11 @@ export async function completeSignIn(
   // The same member's session this browser held before ends now: one browser, one session. Best effort, so a failure
   // here never costs the member the sign-in; backend's expiry ends it otherwise.
   if (held !== null && held !== completed.token) {
-    await accounts.signOut(held, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
+    await accounts.signOut(held, nonce, deadline).catch(() => log.warn("auth.replaced_session_kept", {}));
   }
-  putSessionCookie(cookies, completed.token, new Date(completed.expiresAt));
+  // A reconnect answers the session the browser sent. Set again, its cookie could land over that of an account that
+  // signed in since.
+  if (held !== completed.token) putSessionCookie(cookies, completed.token);
   log.info("auth.login_succeeded", {});
   // Sent to sign in from the chat hop: back to it, with the door's value (routes/chat/sign-in).
   const chat = cookieValue(request.headers.get("cookie"), "chat");

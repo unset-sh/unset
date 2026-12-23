@@ -11,7 +11,7 @@ import { AGENT_CALLS_PER_HOUR, type AgentBudget, type AgentsPort } from "../../m
 import { agentTools } from "../../modules/agents/tools.ts";
 import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
-import type { Grant } from "../atproto/oauth/grant.ts";
+import { browserKey, type Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
 import { deletionStartsFirst } from "../postgres/test-locks.ts";
 import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
@@ -74,8 +74,8 @@ async function member(did: Did, name: string): Promise<string> {
     `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
   );
   const token = `token-${name}`;
-  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
-    SELECT now() + interval '1 day', '${token}', now(), id, '${did}' FROM auth."user" WHERE name = '${name}'`);
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', '${token}', now(), id, '${did}', true FROM auth."user" WHERE name = '${name}'`);
   return `${token}.${await makeSignature(token, SECRET)}`;
 }
 
@@ -105,9 +105,8 @@ async function connectForTokens(session: string, scope: string, client: string, 
   return (await token.json()) as Tokens;
 }
 
-/** Runs authorize and consent, and answers the token exchange still to be made. */
-async function approve(session: string, scope: string, client: string, resource?: string) {
-  const { verifier, challenge } = pkce();
+/** An agent's request for `scope`, as the member's browser follows it. */
+function authorizeUrl(scope: string, client: string, challenge: string, resource?: string): URL {
   const authorize = new URL("http://backend/api/auth/oauth2/authorize");
   for (const [name, value] of Object.entries({
     response_type: "code",
@@ -121,6 +120,13 @@ async function approve(session: string, scope: string, client: string, resource?
   })) {
     authorize.searchParams.set(name, value);
   }
+  return authorize;
+}
+
+/** Runs authorize and consent, and answers the token exchange still to be made. */
+async function approve(session: string, scope: string, client: string, resource?: string) {
+  const { verifier, challenge } = pkce();
+  const authorize = authorizeUrl(scope, client, challenge, resource);
   const headers = new Headers({ authorization: `Bearer ${session}` });
   const sent = await agents.oauth(new Request(authorize.href, { headers, redirect: "manual" }));
   expect(sent.status).toBe(302);
@@ -297,6 +303,29 @@ describe("an agent the member allowed", () => {
     expect(call.body?.error ?? call.body?.result?.isError).toBeTruthy();
     expect(read).toEqual([]);
   });
+});
+
+test("an agent gets no code from a session in a browser it was not made for", async () => {
+  const [own, other] = ["A", "B"].map((letter) => `${letter.repeat(42)}Q`) as [string, string];
+  // Allowed before, so a session that counts answers with a code at once.
+  await connect(sessionA, "profile.read");
+  const unused = async () => {
+    await admin(`UPDATE auth."session" SET arrived = false, browser = '${browserKey(own)}' WHERE token = 'token-a'`);
+  };
+  const answeredWith = async (nonce: string | undefined) => {
+    const headers = { authorization: `Bearer ${sessionA}`, ...(nonce !== undefined && { "browser-nonce": nonce }) };
+    const { href } = authorizeUrl("profile.read", clientId, pkce().challenge);
+    const sent = await agents.oauth(new Request(href, { headers, redirect: "manual" }));
+    return new URL(sent.headers.get("location") ?? "", WEB).searchParams.has("code");
+  };
+  await unused();
+  expect(await answeredWith(undefined)).toBe(false);
+  expect(await answeredWith(own)).toBe(true);
+  await unused();
+  expect(await answeredWith(other)).toBe(false);
+  // That ended the session; the tests after this one have it back.
+  await admin(`INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did, arrived)
+    SELECT now() + interval '1 day', 'token-a', now(), id, '${A}', true FROM auth."user" WHERE name = 'a'`);
 });
 
 describe("the MCP server refuses", () => {
