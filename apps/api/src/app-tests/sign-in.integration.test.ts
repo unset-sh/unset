@@ -26,8 +26,8 @@ import { createMemberExport } from "../libs/postgres/member-export.ts";
 import { createMemberRows } from "../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../libs/auth/user-erasure.ts";
-import { LockNamespace } from "../libs/postgres/lock.ts";
-import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { END_LEASES, endHolders, deletionStartsFirst } from "../libs/postgres/test-locks.ts";
 import { createRequestLock, createSignInTurn, LeaseError } from "../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -101,6 +101,8 @@ let returnDown = false;
 let beforeForgetting: () => Promise<void> = async () => undefined;
 /** Awaited between a deletion's last look at its lock and the end of the user. */
 let beforeUserGoes: () => Promise<void> = async () => undefined;
+/** Awaited while an export reads the member's spaces. */
+let whileExporting: () => Promise<unknown> = async () => undefined;
 /** What ending the grants on a member's communities does, midway through an erasure. */
 let endingGroups: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
@@ -123,8 +125,11 @@ const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
 /** How their PDS clears them. */
-let clearing = async (): Promise<"ok" | "session_ended" | "failed"> => "ok";
+let clearing = async (): Promise<"ok" | "session_ended" | "refused" | "failed"> => "ok";
 const announced: string[] = [];
+/** Where a deletion request is locked: a call from another copy of the API has its own connections. */
+let requestLocks: Pool;
+let otherCopy: Pool;
 const deactivated: Localpart[] = [];
 let chatDown = false;
 /** Whether this stack has chat: only then does a sign-up draw a chat row (wiring/auth.ts `drawChatAccount`). */
@@ -188,6 +193,8 @@ beforeAll(async () => {
   authDatabaseOf = () => authDatabase;
   const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
+  requestLocks = lockPool;
+  otherCopy = await postgres.connectAs(database, "backend");
   const signInLockPool = await postgres.connectAs(database, "backend");
   const requestLock = createRequestLock({ pool: lockPool, log });
   const turn = createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log });
@@ -217,6 +224,7 @@ beforeAll(async () => {
           },
           async () => !chatDown,
         ).erase,
+        forgetPlugins: async () => undefined,
         rows: createMemberRows(backend),
         erased: erasedMembers,
         stillAlone: signInLock.stillHeld,
@@ -259,6 +267,7 @@ beforeAll(async () => {
       if (returnDown) throw new Error("postgres down");
       await erasedMembers.returned(did, signedUp);
     },
+    deleting: (did) => erasedMembers.deleting(did),
     drawChatAccount: async (did) => {
       if (chatConfigured)
         await createChatAccountMaker(createChatAccountStore(backend), { create: async () => false }).draw(did);
@@ -302,7 +311,16 @@ beforeAll(async () => {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
         mailFailed: () => undefined,
-        alone: (_userId, work) => work(),
+        // Its loss is not told, as when the connection went without a word: only the database can say no then.
+        alone: (userId, work) =>
+          withAdvisoryLock(
+            { pool: requestLocks, log },
+            LockNamespace.deletionRequest,
+            userId,
+            () => work(new AbortController().signal),
+            { keepAlive: true },
+          ),
+        leaving: (did) => erasedMembers.leaving(did),
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
@@ -323,8 +341,9 @@ beforeAll(async () => {
               },
             ],
             // The member's PDS stands in: one bookmark in the private space, the chosen space unreachable.
-            spaces: (member) =>
-              spacesOf(
+            spaces: async (member) => {
+              await whileExporting();
+              return spacesOf(
                 async (did, type) => {
                   if (type === "sh.unset.space.chosen") return null;
                   return type === "sh.unset.space.private" ? `at:space/${did}/${type}/3n3nuu23k2l2d` : undefined;
@@ -334,7 +353,8 @@ beforeAll(async () => {
                     ? { ok: true, records: [{ rkey: "3n3pfgfshrz2d", value: { url: "https://example.com/" } }] }
                     : { ok: false, reason: "not_found" },
                 member,
-              ),
+              );
+            },
             chatServer: async () => ({ devices: [{ name: "unset chat", lastSeenAt: null }], joinedRooms: 2 }),
           },
           did,
@@ -398,6 +418,14 @@ async function signIn(did: Did, userAgent?: string, address?: string): Promise<s
   const { sessionToken } = (await response.json()) as { sessionToken: string };
   tokens.push(sessionToken);
   return sessionToken;
+}
+
+/** The status and reason a sign-in for `did` is refused with. */
+async function refusedSignIn(did: Did): Promise<unknown[]> {
+  const response = await call("POST", "/auth/sign-in/atproto/callback", {
+    body: { query: `code=c&state=s&sub=${did}`, nonce: NONCE },
+  });
+  return [response.status, ((await response.json()) as { code?: unknown }).code];
 }
 
 const whoami = async (token: string) => {
@@ -829,6 +857,50 @@ describe("passkey step-up", () => {
     await tidy();
   });
 
+  describe("as the member's deletion starts", () => {
+    /** The session of the member who left reaches nothing, and no other one was made. */
+    async function nothingOpens(token: string) {
+      expect(await whoami(token)).toBe(401);
+      expect((await ticket(token)).status).toBe(401);
+      expect((await call("GET", "/me/export", { headers: bearer(token) })).status).toBe(401);
+      expect((await call("DELETE", "/me/account", { headers: bearer(token) })).status).toBe(401);
+      expect((await startAssertion(token)).status).toBe(401);
+      expect(await sessionsOf(DID_A)).toBe("0");
+    }
+    const finished = async () => {
+      expect(await retryErasures()).toBe(1);
+      expect(await admin(`SELECT count(*) FROM auth.passkey`)).toBe("0");
+    };
+
+    test("a passkey confirmed too late opens nothing, for the old session or the account signed up for after", async () => {
+      const { token, credential } = await withPasskey(DID_A);
+      const { body } = await startAssertion(token);
+      const answer = await assertionAnswer(body.options, credential);
+      await deletionStartsFirst(admin, { did: DID_A, table: "auth.verification" }, () =>
+        finishAssertion(token, body, answer),
+      );
+      await nothingOpens(token);
+      await finished();
+      await nothingOpens(token);
+      const again = await signIn(DID_A);
+      expect(await code(await ticket(again))).toEqual([403, "passkey_missing"]);
+      await tidy();
+    });
+
+    test("a passkey added too late is not kept", async () => {
+      const token = await signIn(DID_A);
+      const { body: started } = await startRegistration(token);
+      const answer = await authenticatorAnswer(started.options);
+      const added = await deletionStartsFirst(admin, { did: DID_A, table: "auth.passkey" }, () =>
+        addPasskey(token, started, answer),
+      );
+      expect(added.ok).toBe(false);
+      expect(await admin(`SELECT count(*) FROM auth.passkey`)).toBe("0");
+      await nothingOpens(token);
+      await finished();
+    });
+  });
+
   test("an assertion counts only for the session that made it", async () => {
     const { token: first } = await withPasskey(DID_A);
     const second = await signIn(DID_A);
@@ -1144,6 +1216,19 @@ describe("devices", () => {
     await signOutEverywhere(DID_A);
   });
 
+  test("a member whose account is deleted while their copy is gathered gets none of it", async () => {
+    const [asking, deleting] = [await signIn(DID_A), await signIn(DID_A)];
+    whileExporting = async () => {
+      expect((await call("DELETE", "/me/account", { headers: bearer(deleting) })).status).toBe(204);
+    };
+    try {
+      const answer = await call("GET", "/me/export", { headers: bearer(asking) });
+      expect(await code(answer)).toEqual([401, "no_session"]);
+    } finally {
+      whileExporting = async () => undefined;
+    }
+  });
+
   test("a member with a way to confirm exports once per fresh confirmation of their own session", async () => {
     const token = await signIn(DID_A);
     const other = await signIn(DID_A);
@@ -1290,7 +1375,7 @@ describe("deleting the account", () => {
   const userIdOf = (did: Did) => admin(`SELECT "userId" FROM auth.account WHERE "accountId" = '${did}'`);
   const remove = async (token: string, search = "") => {
     const response = await call("DELETE", `/me/account${search}`, { headers: bearer(token) });
-    return response.status === 204 ? [204] : [response.status, ((await response.json()) as { code: string }).code];
+    return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
   };
   /** The member's rows backend keeps: notification, account mark, session marks and the chat account. */
   const rowsOf = async (userId: string) =>
@@ -1336,6 +1421,13 @@ describe("deleting the account", () => {
     const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
     expect(asked.status).toBe(201);
     expect(announced).toEqual([userId]);
+    const cancel = async (id: string) =>
+      (await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(token) })).status;
+    const { id } = (await asked.json()) as { id: string };
+    expect(await cancel(id)).toBe(204);
+    // Asked again: a page that still shows the first one cannot cancel this one.
+    expect((await call("POST", "/me/account/deletion-request", { headers: bearer(token) })).status).toBe(201);
+    expect(await cancel(id)).toBe(404);
     expect(await remove(token)).toEqual([403, "deletion_waiting"]);
     await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
       'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') WHERE identifier = 'account-delete-request:${userId}'`);
@@ -1349,6 +1441,135 @@ describe("deleting the account", () => {
     );
     forgotten.length = 0;
     ended.length = 0;
+  });
+
+  describe("a deletion by request that loses its lock, and a cancel from another copy", () => {
+    /** A member whose request has waited its 72 hours, signed in just now. */
+    async function mayDelete() {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      await withMethod(userId);
+      const asked = await call("POST", "/me/account/deletion-request", { headers: bearer(token) });
+      const { id } = (await asked.json()) as { id: string };
+      await admin(`UPDATE auth.verification SET value = to_char((now() - interval '73 hours') AT TIME ZONE 'UTC',
+        'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || ' ${id}' WHERE identifier = 'account-delete-request:${userId}'`);
+      const cancel = async (by = token) => {
+        requestLocks = otherCopy;
+        const response = await call("DELETE", `/me/account/deletion-request?id=${id}`, { headers: bearer(by) });
+        return response.ok ? [response.status] : [response.status, ((await response.json()) as { code: string }).code];
+      };
+      return { token, userId, cancel };
+    }
+    let own: Pool;
+    beforeEach(() => {
+      own = requestLocks;
+      recordsCleared.length = 0;
+    });
+    const loseLock = () => admin(endHolders(LockNamespace.deletionRequest));
+    afterEach(async () => {
+      requestLocks = own;
+      clearing = async () => "ok";
+      forgotten.length = 0;
+      ended.length = 0;
+      await signOutEverywhere(DID_C);
+    });
+
+    test("does not begin once the cancel was answered", async () => {
+      const { token, userId, cancel } = await mayDelete();
+      const [held, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      // The deletion has found the request, and waits for the member's sign-in lock.
+      const other = signInLockOf().exclusive(DID_C, async () => {
+        held.resolve();
+        await released.promise;
+      });
+      await held.promise;
+      const removing = remove(token, "?records=delete");
+      const has = `SELECT count(*) FROM pg_locks
+        WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND granted`;
+      while ((await admin(has)) === "0") await Bun.sleep(5);
+      await loseLock();
+      expect(await cancel()).toEqual([204]);
+      released.resolve();
+      await other;
+      expect(await removing).toEqual([503, "failed"]);
+      expect(recordsCleared).toEqual([]);
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await whoami(token)).toBe(DID_C);
+      expect(await admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`)).toBe("0");
+    });
+
+    test("tells a cancel it is too late once records may be gone, and the next try finishes it", async () => {
+      const { token, userId, cancel } = await mayDelete();
+      let cancelled: unknown;
+      clearing = async () => {
+        await loseLock();
+        cancelled = await cancel();
+        return "failed";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "records_failed"]);
+      expect(cancelled).toEqual([409, "deletion_begun"]);
+      expect(await userIdOf(DID_C)).toBe(userId);
+      expect(await cancel()).toEqual([409, "deletion_begun"]);
+      const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(token) });
+      expect(await asked.json()).toMatchObject({ request: { begun: true } });
+      clearing = async () => "ok";
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(await userIdOf(DID_C)).toBe("");
+      expect(
+        await admin(`SELECT count(*) FROM auth.verification WHERE identifier LIKE 'account-delete-request:%'`),
+      ).toBe("0");
+    });
+
+    test.each(["?records=delete", ""])(
+      "one whose process stopped before anything was deleted stays begun, until a later sign-in finishes it with '%s'",
+      async (query) => {
+        const { token, userId, cancel } = await mayDelete();
+        clearing = async () => {
+          await loseLock();
+          throw new Error("the process stopped");
+        };
+        expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+        clearing = async () => "ok";
+        recordsCleared.length = 0;
+        const erasures = `SELECT count(*) FROM app.erasure_pending WHERE did = '${DID_C}'`;
+        expect([await admin(erasures), await userIdOf(DID_C)]).toEqual(["0", userId]);
+        // Long past the days a request that has not begun can be used, and nobody is signed in any more.
+        await admin(`UPDATE auth.verification SET value = to_char((now() - interval '60 days') AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') || substr(value, strpos(value, ' ')),
+          "expiresAt" = "expiresAt" - interval '60 days'
+          WHERE identifier = 'account-delete-request:${userId}'`);
+        await signOutEverywhere(DID_C);
+        expect(await retryErasures()).toBe(0);
+        const later = await signIn(DID_C);
+        expect(await userIdOf(DID_C)).toBe(userId);
+        const asked = await call("GET", "/me/account/deletion-request", { headers: bearer(later) });
+        expect(await asked.json()).toMatchObject({ request: { begun: true } });
+        expect(await cancel(later)).toEqual([409, "deletion_begun"]);
+        expect(await remove(later, query)).toEqual([204]);
+        expect(recordsCleared).toEqual(query === "" ? [] : [DID_C]);
+        expect(await userIdOf(DID_C)).toBe("");
+      },
+    );
+
+    test("once begun, tells the cancel so, and goes on", async () => {
+      const { token, cancel } = await mayDelete();
+      let cancelling: Promise<unknown> | undefined;
+      clearing = async () => {
+        cancelling = cancel();
+        const waits = `SELECT count(*) FROM pg_locks
+          WHERE locktype = 'advisory' AND classid = ${LockNamespace.deletionRequest} AND NOT granted`;
+        while ((await admin(waits)) === "0") await Bun.sleep(5);
+        return "ok";
+      };
+      let cancelled: unknown;
+      endingGroups = async () => {
+        await loseLock();
+        cancelled ??= await cancelling;
+      };
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(cancelled).toEqual([409, "deletion_begun"]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
   });
 
   test("a confirmation kept for another member does not count", async () => {
@@ -1384,7 +1605,7 @@ describe("deleting the account", () => {
     ended.length = 0;
   });
 
-  test("a chat account the homeserver cannot deactivate stops it, and the next try finishes the job", async () => {
+  test("a chat account the homeserver cannot deactivate stops it, and the retry finishes the job", async () => {
     const laptop = await signIn(DID_C);
     const phone = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
@@ -1396,13 +1617,14 @@ describe("deleting the account", () => {
       UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}';
     `);
     chatDown = true;
-    expect(await remove(phone)).toEqual([503, "failed"]);
-    chatDown = false;
-    expect(await whoami(laptop)).toBe(DID_C);
-    expect(await rowsOf(userId)).toBe("1|1|1|1");
-
     ended.length = 0;
-    expect(await remove(phone)).toEqual([204]);
+    expect(await remove(phone)).toEqual([202]);
+    chatDown = false;
+    // It has begun: no browser is signed in, so what each had seen went too, and nothing else is deleted yet.
+    expect([await whoami(laptop), await whoami(phone)]).toEqual([401, 401]);
+    expect(await rowsOf(userId)).toBe("1|1|0|1");
+
+    expect(await retryErasures()).toBe(1);
     expect(deactivated).toEqual([LOCAL]);
     expect(ended).toEqual([DID_C]);
     expect(forgotten).toEqual([DID_C]);
@@ -1422,31 +1644,40 @@ describe("deleting the account", () => {
     expect(await remove(laptop)).toEqual([401, "no_session"]);
   });
 
-  test("when their permissions cannot be cleared the member is signed out; signing in again lets them finish", async () => {
+  test("when their permissions cannot be cleared nobody signs in to the account until the retry has deleted it", async () => {
     forgotten.length = 0;
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     factsDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     factsDown = false;
-    // The grant ended with every session on it; the user stays until a try completes.
     expect(await whoami(token)).toBe(401);
-    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("1");
-    const again = await signIn(DID_C);
     expect(await userIdOf(DID_C)).toBe(userId);
-    expect(await remove(again)).toEqual([204]);
+    expect(await refusedSignIn(DID_C)).toEqual([400, "deleting"]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    expect(await retryErasures()).toBe(1);
     expect(forgotten).toEqual([DID_C]);
-    expect(await admin(`SELECT count(*) FROM auth."user" WHERE id = '${userId}'`)).toBe("0");
+    expect(await userIdOf(DID_C)).toBe("");
+    await signIn(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(userId);
+    await signOutEverywhere(DID_C);
   });
 
+  // Nobody here agrees to the terms, which is what ends it.
+  afterEach(() => admin("DELETE FROM app.erased_member"));
   const erasedRow = () => admin(`SELECT count(*) FROM app.erased_member WHERE did = '${DID_C}'`);
   const pendingRow = (did: string) => admin(`SELECT count(*) FROM app.erasure_pending WHERE did = '${did}'`);
 
-  test("signing in again forgets a finished erasure, so people search lists the member again", async () => {
+  test("agreeing to the terms after signing in again forgets a finished erasure, so people search lists the member again", async () => {
     expect(await remove(await signIn(DID_C))).toEqual([204]);
     expect(await erasedRow()).toBe("1");
     const token = await signIn(DID_C);
-    expect(await erasedRow()).toBe("0");
+    expect(await erasedRow()).toBe("1");
+    const agreed = await call("PUT", "/me/legal", {
+      headers: bearer(token),
+      body: { terms: "2026-12-01", privacy: "2026-12-01" },
+    });
+    expect([agreed.status, await erasedRow()]).toEqual([204, "0"]);
     await signOutEverywhere(DID_C);
     expect(await whoami(token)).toBe(401);
   });
@@ -1456,7 +1687,7 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     factsDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     factsDown = false;
     expect(await erasedRow()).toBe("1");
     const soon = createErasureRetry({ database: authDatabaseOf(), eraseUser, erased: erasedMembers, log });
@@ -1482,8 +1713,10 @@ describe("deleting the account", () => {
   test("the retry never erases a member who signed up again after a finished erasure", async () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
+    // Left by a copy that died before it could forget the erasure; what its start signed out is long gone.
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `SET session_replication_role = replica;
+       INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
     );
     expect(await retryErasures()).toBe(0);
     expect(await whoami(token)).toBe(DID_C);
@@ -1496,7 +1729,7 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     factsDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     factsDown = false;
     const done = Array.from(
       { length: 25 },
@@ -1561,7 +1794,7 @@ describe("deleting the account", () => {
 
   test("a sign-in waits for a retry already running on the account, and a retry after it finds nothing due", async () => {
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
     );
     const order: string[] = [];
     let signedIn: Promise<void> | undefined;
@@ -1576,7 +1809,7 @@ describe("deleting the account", () => {
     expect(order).toEqual(["retry", "returned"]);
     expect(await pendingRow(DID_C)).toBe("0");
     await admin(
-      `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+      `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
     );
     await erasedMembers.returned(DID_C, false);
     expect(await erasedMembers.retry(DID_C, new Date(), async () => "done")).toBe("skipped");
@@ -1601,6 +1834,25 @@ describe("deleting the account", () => {
     expect(await sweepSignUps()).toBe(0);
     await erasedMembers.returned(DID_C, false);
     await signOutEverywhere(AGREED);
+  });
+
+  test("backend learns whether a sign-up is abandoned, and cannot choose the time to find its last sign-in", async () => {
+    await signIn(DID_C);
+    const signedInAgo = (days: number) =>
+      admin(`UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "accountId" = '${DID_C}'`);
+    const abandoned = async () => {
+      const [row] = (await backend`SELECT app.sign_up_abandoned(${DID_C}) AS abandoned`) as { abandoned: boolean }[];
+      return row?.abandoned;
+    };
+    await signedInAgo(29);
+    expect(await abandoned()).toBe(false);
+    await signedInAgo(31);
+    expect(await abandoned()).toBe(true);
+    expect(
+      await admin(`SELECT count(*) FROM pg_proc p WHERE has_function_privilege('backend', p.oid, 'EXECUTE')
+        AND p.pronamespace = 'app'::regnamespace AND 'interval'::regtype = ANY(p.proargtypes::oid[])`),
+    ).toBe("0");
+    await signOutEverywhere(DID_C);
   });
 
   test("a sign-up queued by the sweep who signs in before the retry is not erased", async () => {
@@ -1691,7 +1943,7 @@ describe("deleting the account", () => {
     expect(await removing).toEqual([204]);
     expect(await whoami(await during)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(userId);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     expect(await retryErasures()).toBe(0);
     expect(await whoami(await during)).toBe(DID_C);
     await signOutEverywhere(DID_C);
@@ -1705,6 +1957,7 @@ describe("deleting the account", () => {
 
     test.each([
       ["failed", 503, "records_failed"],
+      ["refused", 403, "records_refused"],
       ["session_ended", 401, "no_session"],
     ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
       const token = await signIn(DID_C);
@@ -1770,25 +2023,25 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     const userId = await userIdOf(DID_C);
     endingGroups = async () => void (await cutLocks());
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     expect([await userIdOf(DID_C), forgotten, await pendingRow(DID_C)]).toEqual([userId, [], "1"]);
     endingGroups = async () => undefined;
     expect(await retryErasures()).toBe(1);
     expect([await userIdOf(DID_C), forgotten, await erasedRow()]).toEqual(["", [DID_C], "1"]);
   });
 
-  test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
+  test("a sign-in is refused beside a deletion that lost its lock at its last step, and leaves no credentials", async () => {
     const token = await signIn(DID_C);
-    let since = "";
+    let since: unknown;
     beforeForgetting = async () => {
       await cutLocks();
-      since = await signIn(DID_C);
+      since = await refusedSignIn(DID_C);
     };
-    expect(await remove(token)).toEqual([503, "failed"]);
-    expect(await whoami(since)).toBe(DID_C);
+    expect(await remove(token)).toEqual([202]);
+    expect(since).toEqual([400, "deleting"]);
     beforeForgetting = async () => undefined;
     expect(await retryErasures()).toBe(1);
-    expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
+    expect(await userIdOf(DID_C)).toBe("");
     expect(await oauthSessionExists(backend, DID_C)).toBe(false);
     // The sign-in waits until the deletion notices its loss, up to a third of the lock's 15 seconds.
   }, 20_000);
@@ -1835,7 +2088,7 @@ describe("deleting the account", () => {
     expect(await whoami(back)).toBe(DID_C);
     expect(await userIdOf(DID_C)).not.toBe(old);
     expect(await oauthSessionExists(backend, DID_C)).toBe(true);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
   }, 20_000);
 
@@ -1844,7 +2097,7 @@ describe("deleting the account", () => {
     async (outcome) => {
       const row = () => admin("SELECT since, next_at, attempts, kind FROM app.erasure_pending");
       await admin(
-        `INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour')`,
+        `INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() - interval '1 hour', 'abandoned')`,
       );
       let asked = "";
       const ended = await erasedMembers.retry(DID_C, new Date(), async ({ id }) => {
@@ -1886,11 +2139,38 @@ describe("deleting the account", () => {
     expect(await pendingRow(DID_C)).toBe("0");
   });
 
+  test("sign-ups whose erasure keeps failing do not hold up newer ones", async () => {
+    const sweep = createSignUpSweep({
+      database: authDatabaseOf(),
+      erased: erasedMembers,
+      sweptFrom: new Date(Date.now() - 60 * 24 * 60 * 60 * 1000),
+      perRun: 1,
+    });
+    for (const [did, days] of [
+      [DID_C, 40],
+      [DID_D, 35],
+    ] as const) {
+      await signIn(did);
+      await admin(`
+        UPDATE auth."user" SET "createdAt" = now() - interval '${days} days', "legalAcceptedAt" = NULL
+          WHERE id = '${await userIdOf(did)}';
+        UPDATE auth.account SET "updatedAt" = now() - interval '${days} days' WHERE "accountId" = '${did}'`);
+    }
+    expect(await sweep()).toBe(1);
+    expect([await pendingRow(DID_C), await pendingRow(DID_D)]).toEqual(["1", "0"]);
+    expect(await sweep()).toBe(1);
+    expect(await pendingRow(DID_D)).toBe("1");
+    expect(await sweep()).toBe(0);
+    for (const did of [DID_C, DID_D]) await erasedMembers.returned(did, false);
+  });
+
   test("the sweep queuing a failing erasure again keeps its spacing between tries", async () => {
+    await signIn(DID_C);
+    await admin(`UPDATE auth.account SET "updatedAt" = now() - interval '31 days' WHERE "accountId" = '${DID_C}'`);
     await admin(
       `INSERT INTO app.erasure_pending (did, since, next_at, attempts, kind) VALUES ('${DID_C}', now() - interval '2 days', now() + interval '20 hours', 5, 'abandoned')`,
     );
-    await erasedMembers.begin(DID_C, "abandoned");
+    expect(await erasedMembers.queueAbandoned(DID_C)).toBe(true);
     expect(
       await admin(
         `SELECT next_at > now() + interval '19 hours', since < now() - interval '1 day' FROM app.erasure_pending WHERE did = '${DID_C}'`,
@@ -1907,7 +2187,7 @@ describe("deleting the account", () => {
 
   test("a sign-in whose return cannot be recorded leaves the erasure queued and the member unlisted", async () => {
     await admin(`
-      INSERT INTO app.erasure_pending (did, since, next_at) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour');
+      INSERT INTO app.erasure_pending (did, since, next_at, kind) VALUES ('${DID_C}', now() - interval '1 hour', now() + interval '1 hour', 'abandoned');
       INSERT INTO app.erased_member (did) VALUES ('${DID_C}');`);
     returnDown = true;
     try {
@@ -1920,7 +2200,7 @@ describe("deleting the account", () => {
     }
     expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["1", "1"]);
     await signIn(DID_C);
-    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "1"]);
     await signOutEverywhere(DID_C);
   });
 
@@ -1947,17 +2227,16 @@ describe("deleting the account", () => {
     const token = await signIn(DID_C);
     await admin(`UPDATE app.chat_account SET localpart = '${LOCAL}', state = 'ready' WHERE did = '${DID_C}'`);
     chatDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await remove(token)).toEqual([202]);
     chatDown = false;
     factsDown = true;
-    expect(await remove(token)).toEqual([503, "failed"]);
     expect(await retryErasures()).toBe(0);
     factsDown = false;
     const logged = lines.slice(from);
     const retried = logged.filter((line) => line.includes("account.erasure_retry_failed"));
     expect(retried.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["facts"]);
     const incomplete = logged.filter((line) => line.includes("account.erase_incomplete"));
-    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat", "facts"]);
+    expect(incomplete.map((line) => (JSON.parse(line) as { reason: string }).reason)).toEqual(["chat"]);
     for (const line of [...incomplete, ...retried]) {
       expect(line).not.toContain(DID_C);
       expect(line).not.toContain(LOCAL);

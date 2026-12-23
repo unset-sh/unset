@@ -127,6 +127,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       notified: spaceNotify !== undefined,
       ports: (lease) => ({ ...ports, ...memberSpaces(underLease(pdsCall, lease), log) }),
       hold: lockOn({ pool: memberServerLockPool, log }, LockNamespace.graph),
+      memberUser,
       pdsOf: (did) => identity.pdsOf(did),
     },
     jobs,

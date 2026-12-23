@@ -10,6 +10,7 @@ import type { BetterAuthPlugin, StandardSchemaV1 } from "better-auth";
 import { createAuthEndpoint, sessionMiddleware } from "better-auth/api";
 import { makeSignature } from "better-auth/crypto";
 import { type Did, MAX_ACCOUNT_NAME, parseDid } from "../../shared/identity/index.ts";
+import { type Logger, warnOf } from "../../shared/log/index.ts";
 import {
   BROWSER_NONCE,
   type FinishFailure,
@@ -39,7 +40,7 @@ const signedToken = async (token: string, secret: string): Promise<string> =>
 
 export type CompleteResult =
   | { readonly ok: true; readonly sessionToken: string; readonly expiresAt: Date }
-  | { readonly ok: false; readonly reason: FinishFailure };
+  | { readonly ok: false; readonly reason: FinishFailure | "deleting" };
 export type SignOutResult = { readonly ok: true } | { readonly ok: false; readonly reason: "failed" };
 
 /**
@@ -116,7 +117,12 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) => Promise<void>) {
+export function atproto(
+  grant: Grant,
+  returned: (did: Did, signedUp: boolean) => Promise<void>,
+  deleting: (did: Did) => Promise<boolean>,
+  log: Logger,
+) {
   return {
     id: "atproto",
     endpoints: {
@@ -142,7 +148,9 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
           const adapter = ctx.context.internalAdapter;
           const outcome = await grant.signingIn(
             async (): Promise<
-              CompleteResult | Exclude<FinishResult, { ok: true }> | { ok: false; reason: "failed"; stray: Did }
+              | CompleteResult
+              | Exclude<FinishResult, { ok: true }>
+              | { ok: false; reason: "failed" | "deleting"; stray: Did }
             > => {
               const finished = await grant.finish(new URLSearchParams(ctx.body.query), ctx.body.nonce);
               if (!finished.ok) return finished;
@@ -150,6 +158,12 @@ export function atproto(grant: Grant, returned: (did: Did, signedUp: boolean) =>
               const key = { providerId: PROVIDER_ID, accountId: did };
               let account = await adapter.findAccountByKey(key);
               const signedUp = account === null;
+              // Until the old account is gone, whoever deleted it cannot come back to it. The new grant ends below.
+              if (account !== null) {
+                const unfinished = await deleting(did).catch(warnOf(log, "auth.deletion_unread"));
+                if (unfinished !== false)
+                  return { ok: false, reason: unfinished === undefined ? "failed" : "deleting", stray: did };
+              }
               if (account === null) {
                 try {
                   const created = await adapter.createOAuthUser(

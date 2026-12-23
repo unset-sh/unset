@@ -16,6 +16,7 @@ import {
 import type { Authorizer } from "../shared/authz/index.ts";
 import { createPublicPages, type PublicPages } from "../shared/authz/public-page.ts";
 import { type Did, parseDid } from "../shared/identity/index.ts";
+import { asUser } from "../shared/identity/test-user.ts";
 import {
   createPlugins,
   createPluginsWhenOff,
@@ -150,7 +151,7 @@ async function install(
   operations: readonly OperationName[],
   { name = "one", enabled = true, author = AUTHOR } = {},
 ): Promise<void> {
-  await store.save(member, name, { enabled, operations, author });
+  await store.save(asUser(member), name, { enabled, operations, author });
 }
 
 beforeAll(async () => {
@@ -249,9 +250,9 @@ beforeAll(async () => {
         await beforeValues();
         return read;
       },
-      remove: async (...from) => {
+      version: async (...from) => {
         stopping("the stored values");
-        await stored.remove(...from);
+        return await stored.version(...from);
       },
     },
     serializeInstall: (key, work) => oneChange(key, work),
@@ -399,7 +400,7 @@ describe("an installed plugin", () => {
         plugin = async (core) => {
           answers.push(await callCore(core, step, INPUTS[step]));
           stopsAt = failing;
-          const removal = await plugins.remove(ME, "one").catch(() => "failed");
+          const removal = await plugins.remove(asUser(ME), "one").catch(() => "failed");
           answers.push(removal === "removed", await callCore(core, step, INPUTS[step]));
         };
         await run(ME);
@@ -414,7 +415,7 @@ describe("an installed plugin", () => {
           ),
         ).toBeNull();
         stopsAt = null;
-        expect(await plugins.remove(ME, "one")).toBe("removed");
+        expect(await plugins.remove(asUser(ME), "one")).toBe("removed");
         expect(await store.get(ME, "one")).toBeNull();
       },
     );
@@ -422,7 +423,7 @@ describe("an installed plugin", () => {
     test("before anything was changed leaves the plugin as it was", async () => {
       await install(ME, [step]);
       stopsAt = "switching it off";
-      expect(await plugins.remove(ME, "one").catch(() => "failed")).toBe("failed");
+      expect(await plugins.remove(asUser(ME), "one").catch(() => "failed")).toBe("failed");
       stopsAt = null;
       plugin = (core) => callCore(core, step, INPUTS[step]);
       expect(await run(ME)).toBe("ok");
@@ -666,7 +667,7 @@ describe("a plugin offered by another author under the same name", () => {
   });
 
   test("gets nothing of an installation that names no author, which is off until it is accepted", async () => {
-    await store.save(ME, "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
+    await store.save(asUser(ME), "one", { enabled: true, operations: [READ, WRITE, SETTINGS] });
     values.set(`${ME}/one`, kept);
     plugin = readDiary;
     expect(await run(ME)).toBe("404 not_found");

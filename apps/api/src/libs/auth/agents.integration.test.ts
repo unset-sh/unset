@@ -13,6 +13,7 @@ import type { PublicProfilesPort } from "../../modules/profile/contracts.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
 import { startTestPostgres, type TestPostgres } from "../postgres/test-database.ts";
+import { deletionStartsFirst } from "../postgres/test-locks.ts";
 import { createLocalAgentBudget } from "../valkey/agent-budget.ts";
 import { createAgents, createAgentTokenSweep, createAuth, createAuthDatabase } from "./index.ts";
 
@@ -96,6 +97,13 @@ const connect = async (session: string, scope: string, client = clientId): Promi
 
 /** Runs authorize, consent and the token exchange as `session`'s member, asking `client` for `scope`. */
 async function connectForTokens(session: string, scope: string, client: string, resource?: string): Promise<Tokens> {
+  const token = await (await approve(session, scope, client, resource))();
+  expect(token.status).toBe(200);
+  return (await token.json()) as Tokens;
+}
+
+/** Runs authorize and consent, and answers the token exchange still to be made. */
+async function approve(session: string, scope: string, client: string, resource?: string) {
   const { verifier, challenge } = pkce();
   const authorize = new URL("http://backend/api/auth/oauth2/authorize");
   for (const [name, value] of Object.entries({
@@ -131,9 +139,7 @@ async function connectForTokens(session: string, scope: string, client: string, 
   expect(back.origin + back.pathname).toBe(REDIRECT);
   const code = back.searchParams.get("code") ?? "";
   const grant = { grant_type: "authorization_code", code, redirect_uri: REDIRECT };
-  const token = await askForToken({ ...grant, client_id: client, code_verifier: verifier }, resource);
-  expect(token.status).toBe(200);
-  return (await token.json()) as Tokens;
+  return () => askForToken({ ...grant, client_id: client, code_verifier: verifier }, resource);
 }
 
 let rpcId = 0;
@@ -191,6 +197,7 @@ beforeAll(async () => {
     grant: {} as Grant,
     erase: async () => undefined,
     returned: async () => undefined,
+    deleting: async () => false,
     clientMetadataFetch: async (input) => {
       lookedUp.push(input instanceof Request ? input.url : String(input));
       return new Response(null, { status: 404 });
@@ -336,6 +343,63 @@ describe("the MCP server refuses", () => {
     const answer = await rpc(token, "tools/call", { name: "profile_read", arguments: {} });
     expect(answer.status).toBe(401);
     expect(read).toEqual([]);
+  });
+});
+
+describe("an agent allowed as its member's deletion starts", () => {
+  const SCOPE = "profile.read offline_access";
+  const start = (did: Did) =>
+    admin(`INSERT INTO app.erasure_pending (did, next_at, kind) VALUES ('${did}', now(), 'deletion')`);
+  /** How many consents and tokens the user named `name` has. */
+  const accessOf = (name: string) =>
+    admin(`SELECT count(*) FROM (
+      SELECT "userId" FROM auth."oauthConsent" UNION ALL SELECT "userId" FROM auth."oauthRefreshToken"
+      UNION ALL SELECT "userId" FROM auth."oauthAccessToken") held
+      JOIN auth."user" u ON u.id = held."userId" WHERE u.name = '${name}'`);
+
+  test("after it, gets no consent and no code", async () => {
+    const did = "did:plc:222222222222222222222222" as Did;
+    const session = await member(did, "p");
+    const mine = await newClient("Late", session);
+    const allowing = deletionStartsFirst(admin, { did, table: 'auth."oauthConsent"' }, () =>
+      approve(session, SCOPE, mine).then(
+        () => "allowed",
+        (error: Error) => error.message,
+      ),
+    );
+    expect(await allowing).toBe("consent refused");
+    expect(await accessOf("p")).toBe("0");
+  });
+
+  test("before it, loses the consent, and its code gets no token that opens anything", async () => {
+    const did = "did:plc:333333333333333333333333" as Did;
+    const session = await member(did, "q");
+    const exchanges = [
+      await approve(session, SCOPE, await newClient("Early", session)),
+      await approve(session, "profile.read", await newClient("Early, once", session)),
+    ];
+    await start(did);
+    for (const exchange of exchanges) {
+      const { access_token: token } = (await (await exchange()).json()) as Partial<Tokens>;
+      if (token !== undefined) expect((await rpc(token, "tools/list")).status).toBe(401);
+    }
+    expect(await accessOf("q")).toBe("0");
+  });
+
+  test("with its tokens in hand, can neither use nor renew them", async () => {
+    const did = "did:plc:444444444444444444444444" as Did;
+    const session = await member(did, "r");
+    const mine = await newClient("Held", session);
+    const held = await connectForTokens(session, SCOPE, mine);
+    await start(did);
+    expect((await rpc(held.access_token, "tools/list")).status).toBe(401);
+    const renewed = await askForToken({
+      grant_type: "refresh_token",
+      refresh_token: held.refresh_token ?? "",
+      client_id: mine,
+    });
+    expect(renewed.status).toBe(400);
+    expect(await accessOf("r")).toBe("0");
   });
 });
 

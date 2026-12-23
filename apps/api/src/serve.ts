@@ -16,6 +16,7 @@ import { SPACE_COPY_FILE_LENGTH } from "./modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "./modules/image/model.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "./modules/preferences/model.ts";
 import type { Logger } from "./shared/log/index.ts";
+import { withAsker } from "./shared/identity/index.ts";
 import { stepsField, withSteps } from "./shared/log/steps.ts";
 import { type InternalApiDeps, internalApi } from "./app.ts";
 import { apiDocumentation } from "./openapi.ts";
@@ -77,11 +78,12 @@ async function withBody(request: Request, cap: number, bodyMs: number): Promise<
   }
 }
 
-/** Runs each request under its request id (web's, when it sent a well-formed one, or a new one) and its own step totals. */
+/** Runs each request under its request id (web's, when it sent a well-formed one, or a new one), its own step totals and
+ * its own asker. */
 const underRequestId =
   (handle: (request: Request, ...rest: unknown[]) => Response | Promise<Response>) =>
   (request: Request, ...rest: unknown[]) =>
-    withRequestId(requestIdOf(request.headers), () => withSteps(() => handle(request, ...rest)));
+    withRequestId(requestIdOf(request.headers), () => withSteps(() => withAsker(() => handle(request, ...rest))));
 
 /** The internal API with its request log, not yet listening. `limits`: how long an upload waits and a body may take. */
 export function createServer(deps: InternalApiDeps, log: Logger, limits?: { waitMs?: number; bodyMs?: number }) {

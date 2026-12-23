@@ -7,6 +7,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { pluginInstallation } from "@unset-sh/db/schema";
 import { isOperation } from "@unset-sh/plugin-contract";
 import type { HeldInstallations, InstallationState, InstallationStore } from "../../modules/plugins/broker.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Pool } from "./pool.ts";
 
 type Row = { plugin: string; enabled: boolean; operations: string[]; author: string | null };
@@ -50,18 +51,30 @@ export function createPluginInstallations(pool: Pool): InstallationStore & HeldI
          WHERE did = ${did} AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`);
       return new Map(rows.map((row) => [row.plugin, { ...stateOf(row), version: row.version }]));
     },
-    async save(did, plugin, state) {
-      await db.execute(sql`
+    async save({ did, userId }, plugin, state) {
+      const saved = await db.execute(sql`
         INSERT INTO app.plugin_installation (did, plugin, enabled, operations, author, updated_at)
-        VALUES (${did}, ${plugin}, ${state.enabled}, ${JSON.stringify(state.operations)}::text::jsonb,
-          ${state.author ?? null}, now())
+        SELECT ${did}::text, ${plugin}::text, ${state.enabled}::boolean, ${JSON.stringify(state.operations)}::text::jsonb,
+               ${state.author ?? null}::text, now()
+         WHERE app.hold_account(${did}, ${userId}::uuid) = 'here'
         ON CONFLICT (did, plugin) DO UPDATE SET enabled = excluded.enabled, operations = excluded.operations,
-          author = excluded.author, updated_at = excluded.updated_at`);
+          author = excluded.author, updated_at = excluded.updated_at
+        RETURNING did`);
+      // What it may do is written elsewhere next, so a save that was refused must not look done.
+      if (saved.length === 0) throw new StoreError("store.superseded");
     },
-    async remove(did, plugin) {
+    async remove(did, plugin, version) {
       await db
         .delete(pluginInstallation)
-        .where(and(eq(pluginInstallation.did, did), eq(pluginInstallation.plugin, plugin)));
+        .where(
+          and(
+            eq(pluginInstallation.did, did),
+            eq(pluginInstallation.plugin, plugin),
+            version === undefined
+              ? undefined
+              : sql`extract(epoch FROM ${pluginInstallation.updatedAt})::text = ${version}`,
+          ),
+        );
     },
   };
 }

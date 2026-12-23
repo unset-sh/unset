@@ -1,0 +1,259 @@
+// What becomes of a member's community grants once they delete their account, over real Postgres and the real OAuth
+// client; the communities' servers stand in, and the test moves the clock.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import { createSealer, parseKeyring, sealContext } from "@unset-sh/seal";
+import { createGrantRevocation, type EndedGrant, endedGrantOf } from "../libs/atproto/group-host/revoke.ts";
+import { createOAuthClient, type SavedSession } from "../libs/atproto/oauth/oauth-client.ts";
+import { dpopJwk, identity, PDS, signingKeyset, standInServer } from "../libs/atproto/oauth/test-oauth-server.ts";
+import { createGroupGrantEnds, KEPT_MS } from "../libs/postgres/group-grant-ends.ts";
+import { createGroupGrantStores } from "../libs/postgres/group-grants.ts";
+import type { Pool } from "../libs/postgres/pool.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
+import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import type { Did } from "../shared/identity/index.ts";
+import type { Logger } from "../shared/log/index.ts";
+import { clientOf } from "../libs/valkey/client.ts";
+import { createJobs } from "../libs/valkey/jobs.ts";
+import { Relay } from "../libs/valkey/test-relay.ts";
+import { wipeQueue } from "../libs/valkey/test-wipe.ts";
+import { createGrantEndPass, wireGrantEnds } from "./group-grant-ends.ts";
+import { until } from "./test-process.ts";
+
+const MEMBER = `did:plc:${"a".repeat(24)}` as Did;
+const OTHER = `did:plc:${"b".repeat(24)}` as Did;
+const GROUP = `did:plc:${"g".repeat(24)}`;
+const SECOND = `did:plc:${"h".repeat(24)}`;
+const MINUTE = 60_000;
+const DAY = KEPT_MS / MINUTE;
+
+const sealerWith = (id: string, fill: number) => {
+  const keys = { [id]: Buffer.alloc(32, fill).toString("base64") };
+  const keyring = parseKeyring(JSON.stringify({ active: id, keys }));
+  if (keyring === undefined) throw new Error("test keyring did not parse");
+  return createSealer(keyring);
+};
+const sealer = sealerWith("k1", 7);
+const logged: unknown[] = [];
+const log: Logger = {
+  info: (event, fields) => void logged.push([event, fields]),
+  warn: (event, fields) => void logged.push([event, fields]),
+  error: () => undefined,
+  logError: () => undefined,
+};
+
+let postgres: TestPostgres;
+let database: string;
+let backend: Pool;
+const admin = (text: string) => postgres.sql(database, text);
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  backend = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+beforeEach(async () => {
+  logged.length = 0;
+  await postgres.empty(database);
+  await signUp(admin, MEMBER, OTHER);
+});
+const kept = () => admin(`SELECT count(*) FROM app.group_grant_end`);
+
+const grantAt = (iss: string, refresh: string): SavedSession => ({
+  authMethod: { method: "private_key_jwt", kid: "held" },
+  dpopJwk,
+  tokenSet: {
+    iss,
+    sub: GROUP,
+    aud: iss,
+    scope: "atproto",
+    access_token: `at of ${refresh}`,
+    refresh_token: refresh,
+    token_type: "DPoP",
+  } as SavedSession["tokenSet"],
+});
+const grantsOf = (did: Did) => createGroupGrantStores<SavedSession>({ pool: backend, sealer, log }).forMember(did);
+const endsUnder = (using = sealer) =>
+  createGroupGrantEnds<SavedSession, EndedGrant>({ pool: backend, sealer: using, log, keep: endedGrantOf });
+
+/** Puts the start of `did`'s deletion on record and runs its step for community grants; answers the erasure. */
+async function leaves(did: Did): Promise<string> {
+  const erasure = await admin(`INSERT INTO app.erasure_pending (did, next_at, kind)
+    VALUES ('${did}', now(), 'deletion') RETURNING since::text`);
+  await endsUnder().retire(did, erasure);
+  return erasure;
+}
+
+/** The communities' servers: the tokens they were asked to revoke, and how each answers when not with 200. */
+async function servers(answers: Record<string, () => Promise<Response>> = {}) {
+  const asked: string[] = [];
+  const metadata = standInServer();
+  const none = { get: async () => undefined, set: async () => undefined, del: async () => undefined };
+  const { client } = await createOAuthClient({
+    redirectUri: "https://unset.example/auth/callback",
+    signingKeyset,
+    stateStore: none,
+    sessionStore: none,
+    requestLock: async (_name, work) => work(),
+    fetch: async (input, init) => {
+      const request = input instanceof Request ? new Request(input, init) : new Request(String(input), init);
+      const { origin, pathname } = new URL(request.url);
+      if (pathname !== "/oauth/revoke") {
+        const own = await (await metadata.answer(request)).text();
+        return new Response(own.replaceAll(PDS, origin), { headers: { "content-type": "application/json" } });
+      }
+      asked.push(new URLSearchParams(await request.text()).get("token") ?? "");
+      return answers[origin]?.() ?? new Response(null, { status: 200 });
+    },
+    identityResolver: identity.oauth,
+    knownPds: () => undefined,
+    log,
+  });
+  const revoke = createGrantRevocation(client);
+  /** The pass, `minutes` from now. A server gets a fifth of a second here, not ten. */
+  const pass = (minutes = 0, ends = endsUnder()) =>
+    createGrantEndPass({
+      log,
+      ends,
+      revoke: (grant, signal) => revoke(grant, AbortSignal.any([signal, AbortSignal.timeout(200)])),
+      now: () => new Date(Date.now() + minutes * MINUTE),
+    })(AbortSignal.timeout(30_000));
+  return { asked, pass };
+}
+const never = () => new Promise<Response>(() => undefined);
+
+test("a deletion takes the member's grants out of use at once, asking no server, and leaves another's", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await grantsOf(OTHER).set(GROUP, grantAt("https://one.test", "rt-other"));
+  await leaves(MEMBER);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeUndefined();
+  expect((await grantsOf(OTHER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-other");
+  const row = await admin(`SELECT to_jsonb(e)::text FROM app.group_grant_end e`);
+  expect(row).toContain("sealed");
+  for (const named of [MEMBER, GROUP, "one.test", "rt-one"]) expect(row).not.toContain(named);
+});
+
+test("the next pass revokes each once at its own server, and nothing is kept", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
+  await leaves(MEMBER);
+  const { asked, pass } = await servers();
+  await Promise.all([pass(), pass()]);
+  expect(asked.toSorted()).toEqual(["rt-one", "rt-two"]);
+  expect(await kept()).toBe("0");
+  expect(JSON.stringify(logged)).not.toMatch(/did:|rt-|\.test/);
+});
+
+test("a grant whose server never answers is gone within 24 hours, and holds up no other", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://silent.test", "rt-silent"));
+  await grantsOf(MEMBER).set(SECOND, grantAt("https://two.test", "rt-two"));
+  await leaves(MEMBER);
+  const { asked, pass } = await servers({ "https://silent.test": never });
+  await pass();
+  expect(asked.toSorted()).toEqual(["rt-silent", "rt-two"]);
+  expect(await kept()).toBe("1");
+  for (let minutes = 5; minutes < DAY - 1; minutes += 5) await pass(minutes);
+  expect(asked.filter((token) => token === "rt-silent")).toHaveLength(7);
+  await pass(DAY - 0.5);
+  expect(await kept()).toBe("0");
+  expect(logged.at(-1)).toEqual(["community.grant_unrevoked", { count: 1, reason: "expired" }]);
+}, 60_000);
+
+test("a server that asks to wait is asked no sooner, and its grant is kept no longer", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://busy.test", "rt-busy"));
+  await leaves(MEMBER);
+  const threeDays = { status: 429, headers: { "retry-after": String(3 * 24 * 60 * 60) } };
+  const { asked, pass } = await servers({
+    "https://busy.test": async () => Response.json({ error: "slow_down" }, threeDays),
+  });
+  for (const hours of [0, 1, 12, 23]) await pass(hours * 60);
+  expect(asked).toEqual(["rt-busy"]);
+  expect(await kept()).toBe("1");
+  await pass(DAY);
+  expect(await kept()).toBe("0");
+});
+
+test("one its server refuses for good is dropped, and one never tried is told apart", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://no.test", "rt-no"));
+  await leaves(MEMBER);
+  const { pass } = await servers({
+    "https://no.test": async () => Response.json({ error: "invalid_request" }, { status: 400 }),
+  });
+  await pass();
+  await grantsOf(OTHER).set(GROUP, grantAt("https://no.test", "rt-late"));
+  await leaves(OTHER);
+  await pass(DAY);
+  expect(await kept()).toBe("0");
+  expect(logged).toEqual([
+    ["community.grant_unrevoked", { count: 1, reason: "refused" }],
+    ["community.grant_unrevoked", { count: 1, reason: "never_tried" }],
+  ]);
+});
+
+test("someone who comes back never gets an old grant, and keeps the one they made since", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://silent.test", "rt-old"));
+  const erasure = await leaves(MEMBER);
+  await admin(`DELETE FROM app.erasure_pending; DELETE FROM auth."user"`);
+  await signUp(admin, MEMBER);
+  expect(await grantsOf(MEMBER).get(GROUP)).toBeUndefined();
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://silent.test", "rt-new"));
+
+  await expect(endsUnder().retire(MEMBER, erasure)).rejects.toThrow("not on record");
+  const { asked, pass } = await servers({ "https://silent.test": never });
+  for (const minutes of [0, 30, DAY]) await pass(minutes);
+  expect(new Set(asked)).toEqual(new Set(["rt-old"]));
+  expect((await grantsOf(MEMBER).get(GROUP))?.tokenSet.refresh_token).toBe("rt-new");
+});
+
+test("a grant under a key this copy lacks waits for one that has it; one that can't be opened goes", async () => {
+  await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+  await leaves(MEMBER);
+  const { asked, pass } = await servers();
+  await pass(0, endsUnder(sealerWith("k2", 8)));
+  expect(asked).toEqual([]);
+  expect(await kept()).toBe("1");
+  await pass(20);
+  expect(asked).toEqual(["rt-one"]);
+  expect(await kept()).toBe("0");
+  const moved = sealer.sealJson({}, sealContext("app.group_grant_end.sealed", "another-row"));
+  await admin(`INSERT INTO app.group_grant_end (id, sealed, expires_at)
+    VALUES (gen_random_uuid(), '${moved}', now() + interval '1 day')`);
+  await pass();
+  expect(await kept()).toBe("0");
+});
+
+test("one the queue was away for past its 24 hours is counted, and goes once the queue is back", async () => {
+  const [url, password] = [process.env.VALKEY_URL, process.env.VALKEY_PASSWORD];
+  if (!url || !password) throw new Error("group-grant-ends.integration.test.ts needs VALKEY_URL and VALKEY_PASSWORD");
+  const valkey = { url, password, timeoutMs: 1_000 };
+  const prefix = `grant-ends-test-${crypto.randomUUID()}`;
+  const relay = new Relay(url);
+  await relay.up();
+  await relay.down();
+  const jobs = createJobs({ valkey: { ...valkey, url: relay.url }, log, prefix, restoreEveryMs: 200 });
+  try {
+    await grantsOf(MEMBER).set(GROUP, grantAt("https://one.test", "rt-one"));
+    await leaves(MEMBER);
+    expect(await endsUnder().overdue()).toBe(0);
+    await admin(`UPDATE app.group_grant_end SET expires_at = now() - interval '2 hours'`);
+    wireGrantEnds({ log, ends: endsUnder(), revoke: () => Promise.reject(new Error("too late to ask")) }, jobs);
+    expect(await endsUnder().overdue()).toBe(1);
+    await relay.up();
+    await until(async () => (await kept()) === "0");
+    expect(await endsUnder().overdue()).toBe(0);
+    expect(logged).toContainEqual(["community.grant_unrevoked", { count: 1, reason: "never_tried" }]);
+  } finally {
+    await jobs.stop();
+    await relay.down();
+    const direct = clientOf(valkey);
+    await wipeQueue(direct, prefix);
+    direct.close();
+  }
+}, 60_000);
+
+test("no role but backend may read them", async () => {
+  const readers = await admin(`SELECT string_agg(rolname, ',') FROM pg_roles
+    WHERE NOT rolsuper AND rolname !~ '^pg_'
+      AND rolname <> (SELECT tableowner FROM pg_tables WHERE tablename = 'group_grant_end')
+      AND has_any_column_privilege(rolname, 'app.group_grant_end', 'SELECT')`);
+  expect(readers).toBe("backend");
+});

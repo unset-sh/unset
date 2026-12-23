@@ -28,7 +28,7 @@ cloud scale. Failure exercises and live measurements are separate authorized wor
 - **Process boundaries:** the monorepo does not combine database roles, credentials or independently privileged
   processes. A worker directory or extra provider layer needs an actual responsibility; background work
   moves into the API ([0013](../../../../docs/decisions/0013-background-work-runs-inside-the-api.md)), so don't prescribe a
-  new service for a recurring task. Until N29, hourly housekeeping is how the API runs one.
+  new service or a timer for a recurring task: it is a BullMQ job.
 
 ## Verified prior review
 

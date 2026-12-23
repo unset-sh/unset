@@ -19,9 +19,11 @@ export const memberGrants = (
   pools: GrantPools,
   server: Pick<ReturnType<typeof standInServer>, "answer">,
   identity: Pick<Identity, "oauth" | "knownPds"> = homeIdentity,
+  userOf: (did: string) => Promise<string | null> = () => Promise.resolve(null),
 ) =>
   createMemberGrants({
     ...pools,
+    userOf,
     sealer,
     log: silent,
     redirectUri: "https://unset.example/auth/callback",
