@@ -195,28 +195,96 @@ describe("how long the oldest page has waited", () => {
   });
 });
 
-test("sweep queues every signed-in member once, and leaves what is queued as it is", async () => {
+test("without a comparison of the index, sweep queues every signed-in member once, and leaves what is queued as it is", async () => {
   for (const did of [DID, OTHER])
     await sql(
       `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
     );
   await sql(`INSERT INTO appview.page_change (did, attempts) VALUES ('${DID}', 3)`);
-  await queue.sweep();
-  await queue.sweep();
+  await queue.sweep(false);
+  await queue.sweep(false);
   expect(await queued()).toBe(`${DID}:3\n${OTHER}:0`);
 });
 
-test("sweep also queues members who are signed in nowhere, until their page's own record confirmed its level", async () => {
-  const members = { confirmed: "c", copied: "d", missing: "e", erased: "f" };
-  const didOf = (letter: string) => `did:plc:${letter.repeat(24)}`;
-  for (const letter of Object.values(members))
-    await sql(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
+/** Accounts here, signed in nowhere. */
+const accounts = {
+  didOf: (letter: string) => `did:plc:${letter.repeat(24)}`,
+  make: (letter: string) =>
+    sql(`WITH u AS (INSERT INTO auth."user" (name, email, "emailVerified")
         VALUES ('', encode(sha256('${letter}'), 'hex') || '@did.invalid', false) RETURNING id)
       INSERT INTO auth.account ("accountId", "providerId", "userId", "updatedAt")
-        SELECT '${didOf(letter)}', 'atproto', id, now() FROM u`);
+        SELECT '${accounts.didOf(letter)}', 'atproto', id, now() FROM u`),
+};
+
+test("sweep also queues members who are signed in nowhere, until their page's own record confirmed its level", async () => {
+  const members = { confirmed: "c", copied: "d", missing: "e", erased: "f" };
+  const { didOf, make } = accounts;
+  for (const letter of Object.values(members)) await make(letter);
   await sql(`INSERT INTO app.erased_member (did) VALUES ('${didOf(members.erased)}');
     INSERT INTO app.profile_level (did, visibility, verified)
       VALUES ('${didOf(members.confirmed)}', 'public', true), ('${didOf(members.copied)}', 'public', false)`);
-  await queue.sweep();
+  await queue.sweep(false);
   expect(await queued()).toBe(`${didOf(members.copied)}:0\n${didOf(members.missing)}:0`);
+});
+
+test("with one, sweep leaves out only the members whose page the index has and whose level is confirmed", async () => {
+  const { didOf, make } = accounts;
+  const [indexed, unindexed, unconfirmed, hidden, gone] = ["g", "h", "i", "j", "k"].map(didOf) as [
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
+  for (const letter of ["g", "h", "i", "j", "k"]) await make(letter);
+  const page = (did: string, rkey = "self") =>
+    sql(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+      VALUES ('${did}', 'sh.unset.actor.page', '${rkey}', 'c', '3n3nteahpxc2o', '{}')`);
+  for (const did of [indexed, unconfirmed, hidden]) await page(did);
+  await page(unindexed, "other");
+  await sql(`INSERT INTO app.erased_member (did) VALUES ('${gone}');
+    INSERT INTO appview.account (did, active, status) VALUES ('${hidden}', false, 'deactivated'), ('${indexed}', true, 'active');
+    INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${indexed}', 'public', true),
+      ('${unindexed}', 'public', true), ('${unconfirmed}', 'public', false), ('${hidden}', 'public', true)`);
+  for (const did of [indexed, hidden])
+    await sql(
+      `INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at) VALUES ('${did}', 's1.k1.x', 'k1', now())`,
+    );
+  await queue.sweep(true);
+  expect(await queued()).toBe([unindexed, unconfirmed, hidden].map((did) => `${did}:0`).join("\n"));
+});
+
+test("a page in doubt is queued once, its member signed in or not, and nobody else's is", async () => {
+  const { didOf, make } = accounts;
+  const [away, erasing, erased] = ["m", "n", "o"].map(didOf) as [Did, Did, Did];
+  for (const letter of ["m", "n", "o"]) await make(letter);
+  await sql(`INSERT INTO app.erasure_pending (did, next_at) VALUES ('${erasing}', now());
+    INSERT INTO app.erased_member (did) VALUES ('${erased}')`);
+  await queue.doubt(away);
+  await sql(`UPDATE appview.page_change SET attempts = 3`);
+  for (const did of [away, erasing, erased, didOf("p") as Did]) await queue.doubt(did);
+  expect(await queued()).toBe(`${away}:3`);
+  await sql(`DELETE FROM app.erasure_pending`);
+});
+
+test("a page closed because its PDS is gone calls for nobody once its member is signed out", async () => {
+  const { didOf, make } = accounts;
+  const did = didOf("q") as Did;
+  await make("q");
+  const level = (verified: boolean) =>
+    sql(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${did}', 'owner-only', ${verified})
+      ON CONFLICT (did) DO UPDATE SET verified = excluded.verified`);
+  await level(true);
+  await queue.doubt(did);
+  await queue.unread(did);
+  await sql(`UPDATE appview.page_change SET attempts = ${STUCK_TRIES}, owed_since = now() - interval '2 hours'`);
+  // Not closed yet, so others may still be shown what they should not.
+  expect(await queue.waiting()).toEqual({ stuck: 1, oldestS: 7_200 });
+  await level(false);
+  expect(await queue.waiting()).toEqual({ stuck: 0, oldestS: 0 });
+  // It is still looked at.
+  await makeDue();
+  expect(await queue.due(10)).toEqual([did]);
+  await signIn(did);
+  expect((await queue.waiting()).stuck).toBe(1);
 });

@@ -74,7 +74,10 @@ export function wirePageTry({
         if (finished !== "unread") await pageChanges.read(did);
         return finished;
       },
-      close: async (did) => (await pageChanges.unread(did)) && (await levels.closeUnread(did)),
+      close: async (did) => {
+        await levels.closeAsIndexed(did);
+        return (await pageChanges.unread(did)) && (await levels.closeUnread(did));
+      },
       forget: unpublished.forget,
       locked: (did, work, signal) =>
         pageLease.run(
@@ -91,11 +94,15 @@ export function wirePageTry({
   });
 }
 
-/** Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look. */
+/**
+ * Starts the job. `prompt` has a page looked at now; a queue that did not take it only leaves that to the next look.
+ * `indexCompared`: this API compares the index with every PDS each day, so not every page is looked at daily.
+ */
 export function wirePageJob(
   { guard, identity, accountChecks, ...stores }: PageJobStores,
   images: Pick<Images, "libraryImages" | "privateImages">,
   jobs: JobsWiring,
+  indexCompared = false,
 ) {
   const { log, pool } = stores;
   // No member is at hand to sign in again, so what the public repo holds is read without their grant too.
@@ -165,7 +172,7 @@ export function wirePageJob(
         case ACCOUNTS:
           return askAccounts().catch(warnOf(log, "account.check_failed"));
         case MEMBERS:
-          await pageChanges.sweep();
+          await pageChanges.sweep(indexCompared);
           return reportLevels();
         default: {
           const did = parseDid(id);

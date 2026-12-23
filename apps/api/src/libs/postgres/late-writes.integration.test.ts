@@ -356,6 +356,7 @@ test("every column that names a member is one of these writes, or is kept clean 
     "app.group_grant.group_did": "names a community, not a member",
     "app.notification.about": "written with the notification, which asks for both members",
     "app.oauth_session.did": "stored by a sign-in, whose lock keeps the erasure away",
+    "appview.comparison.did": "where the comparison of everyone goes on from, deleted once one went through",
     "appview.left_repo.did": "what erasure keeps, for the index reader",
     "appview.page_change.did": "a page to look at again; the page job deletes one written late when it is due",
   };

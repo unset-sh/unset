@@ -82,7 +82,8 @@ function memoryPds() {
     fetch: async (request) => {
       const url = new URL(request.url);
       const query = url.searchParams;
-      const did = request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? "");
+      const did =
+        request.headers.get("authorization")?.slice("Bearer ".length) || (query.get("repo") ?? query.get("did") ?? "");
       const body = request.method === "POST" ? ((await request.json()) as Json) : {};
       const space = query.get("space") ?? (body.space as string | undefined) ?? "";
       const repo = `at://${did}`;
@@ -150,7 +151,13 @@ async function realPds(url: string) {
 }
 
 /** What happens to one request: it waits before it arrives, or its answer does after. */
-type Hold = { readonly when: "before" | "after"; readonly what: string; reached: () => void; go: Promise<void> };
+type Hold = {
+  readonly when: "before" | "after";
+  readonly what: string;
+  readonly lost: boolean;
+  reached: () => void;
+  go: Promise<void>;
+};
 
 export async function startTestPds() {
   const real = process.env.SPACES_PDS;
@@ -193,6 +200,7 @@ export async function startTestPds() {
       if (here?.when === "after") {
         here.reached();
         await here.go;
+        if (here.lost) return refused("UpstreamFailure", 502);
       }
       return answer;
     },
@@ -212,11 +220,11 @@ export async function startTestPds() {
     allow: (method: string) => void refusals.delete(method),
     /**
      * Holds the next batch to a space, or the next call of a method, that `what` names: before it reaches the PDS, or
-     * once it has landed there.
+     * once it has landed there. `lost`: its answer is then a failure of what stands before the PDS.
      */
-    holdNext: (when: Hold["when"], what: string) => {
+    holdNext: (when: Hold["when"], what: string, lost = false) => {
       const [reached, go] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
-      hold = { when, what, reached: reached.resolve, go: go.promise };
+      hold = { when, what, lost, reached: reached.resolve, go: go.promise };
       return { reached: reached.promise, release: go.resolve };
     },
     stop: async () => {
