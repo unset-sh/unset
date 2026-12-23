@@ -5,6 +5,7 @@ import {
   type DraftStore,
   type ImageConverter,
   type PictureCheck,
+  type StartedDraft,
   skipCheckForTestAccounts as clears,
   uploadsAllowed,
 } from "./upload.ts";
@@ -30,10 +31,18 @@ const converts: ImageConverter = () => Promise.resolve({ ok: true, image, pdqs }
 const passes: PictureScreen = () => Promise.resolve("clear");
 const context = { at: new Date("2026-12-10T00:00:00Z") };
 const signedIn = () => Promise.resolve(true);
-const keeps: DraftStore = {
-  put: () => Promise.resolve({ ok: true, id: "11111111-1111-4111-8111-111111111111" }),
-  take: () => Promise.resolve(undefined),
-};
+/** A store that keeps every draft, and what it was given to keep. */
+function storing(kept: unknown[] = []): DraftStore {
+  const keep: StartedDraft["keep"] = (file) => (
+    kept.push(file),
+    Promise.resolve({ ok: true, id: "11111111-1111-4111-8111-111111111111" })
+  );
+  return {
+    start: () => Promise.resolve({ ok: true, draft: { keep, giveBack: () => Promise.resolve() } }),
+    take: () => Promise.resolve(undefined),
+  };
+}
+const keeps = storing();
 
 describe("uploadsAllowed", () => {
   test("only_test_origins_take_uploads", () => {
@@ -79,8 +88,8 @@ describe("createImageUploads", () => {
 
   test("the_worker_refusal_the_daily_limit_and_a_store_outage_are_codes", async () => {
     const refuses: ImageConverter = () => Promise.resolve({ ok: false, code: "animated" });
-    const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false, code: "too_many" }) };
-    const down: DraftStore = { ...keeps, put: () => Promise.reject(new Error("down")) };
+    const full: DraftStore = { ...keeps, start: () => Promise.resolve({ ok: false, code: "too_many" }) };
+    const down: DraftStore = { ...keeps, start: () => Promise.reject(new Error("down")) };
     const run = (convert: ImageConverter, drafts: DraftStore) =>
       createImageUploads({ check: clears, convert, screen: passes, drafts }).upload(did, image.webp, context, signedIn);
     expect(await run(refuses, keeps)).toEqual({ ok: false, code: "animated" });
@@ -160,10 +169,7 @@ describe("createImageUploads", () => {
     const other = { webp: Uint8Array.of(9), width: 1, height: 1 };
     const hashes: ImageConverter = () => Promise.resolve({ ok: true, image: other, pdqs });
     const put: unknown[] = [];
-    const drafts: DraftStore = {
-      ...keeps,
-      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
-    };
+    const drafts = storing(put);
     const screened: unknown[] = [];
     const screen: PictureScreen = (upload) => (screened.push(upload.pdqs), Promise.resolve("clear"));
     const reuse = (check: PictureCheck) =>
@@ -183,10 +189,7 @@ describe("createImageUploads", () => {
     const check: PictureCheck = (...args) => (order.push("check"), clears(...args));
     const convert: ImageConverter = (bytes) => (order.push("convert"), converts(bytes));
     const put: unknown[] = [];
-    const drafts: DraftStore = {
-      ...keeps,
-      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
-    };
+    const drafts = storing(put);
     const run = (screen: PictureScreen) =>
       createImageUploads({ check, convert, screen, drafts }).upload(did, image.webp, context, signedIn);
     const refuses: PictureScreen = (upload) => (order.push("screen"), seen.push(upload), Promise.resolve("refused"));
@@ -195,5 +198,42 @@ describe("createImageUploads", () => {
     expect(seen).toEqual([{ did, image, pdqs, context }]);
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
     expect(put).toEqual([]);
+  });
+
+  /** A day of `most` pictures, and what `send` answers for each picture and how often the worker had one. */
+  async function day(most: number, tries: number, answer: Awaited<ReturnType<ImageConverter>>) {
+    let [used, converted] = [0, 0];
+    const drafts: DraftStore = {
+      ...keeps,
+      start: async (owner) => {
+        if (used >= most) return { ok: false, code: "too_many" };
+        used += 1;
+        const started = await keeps.start(owner);
+        return started.ok ? { ok: true, draft: { ...started.draft, giveBack: async () => void (used -= 1) } } : started;
+      },
+    };
+    const convert: ImageConverter = () => (converted++, Promise.resolve(answer));
+    const uploads = createImageUploads({ check: clears, convert, screen: passes, drafts });
+    const codes: unknown[] = [];
+    for (let i = 0; i < tries; i += 1) {
+      const sent = await (i % 2 === 0
+        ? uploads.upload(did, image.webp, context, signedIn)
+        : uploads.reuse(did, image, context, signedIn));
+      codes.push(sent.ok || sent.code);
+    }
+    return { codes, converted };
+  }
+
+  test("a_picture_the_worker_refuses_or_fails_on_counts_for_the_day", async () => {
+    for (const code of ["too_detailed", "unavailable"] as const) {
+      expect(await day(2, 4, { ok: false, code })).toEqual({
+        codes: [code, code, "too_many", "too_many"],
+        converted: 2,
+      });
+    }
+  });
+
+  test("a_picture_the_worker_had_no_place_for_does_not", async () => {
+    expect(await day(1, 3, { ok: false, code: "busy" })).toEqual({ codes: ["busy", "busy", "busy"], converted: 3 });
   });
 });

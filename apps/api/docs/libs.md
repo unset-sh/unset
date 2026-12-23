@@ -291,7 +291,7 @@ refused, and at 11:05 the count is gone.
 | Limit                     | Window                              | Key                                                 |
 | ------------------------- | ----------------------------------- | --------------------------------------------------- |
 | New members' allowances   | The UTC day                         | `trust-day:<action>:<did>:<date>`                   |
-| Picture drafts            | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
+| Pictures sent for drafts  | The UTC day                         | `image-drafts-day:<did>:<date>`                     |
 | Agent calls               | An hour from the connection's first | `agent-budget:<member>:<hash of the client id>`     |
 | Plugin notices, bookmarks | An hour from the plugin's first     | `plugin-notices:…`, `plugin-bookmarks:<did>:<hash>` |
 

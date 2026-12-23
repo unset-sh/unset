@@ -401,8 +401,9 @@ without those cards.
 A new picture becomes a draft: the image worker (`apps/image-worker`) turns it into the WebP a library image holds,
 and the draft keeps that file for a day, owned by the member, until a save publishes it to their PDS
 (`sh.unset.embed.image`) or it expires. Nothing reaches the PDS at upload time: a blob no record uses is never removed
-by the PDS, so an abandoned upload stays on our side. A member makes at most 50 drafts a UTC day
-([Limits](libs.md#limits)).
+by the PDS, so an abandoned upload stays on our side. A member sends at most 50 pictures a UTC day
+([Limits](libs.md#limits)), counted before the worker has them: one it refuses or fails on counts too, and one it had no
+place for does not.
 
 Right before a draft is kept, the session that sent the picture is read again (`StillSignedIn`): a member who signed
 out everywhere or deleted their account while it was converted gets `no_session`, and no draft is left behind.
@@ -581,7 +582,7 @@ allowance is a counter in Valkey that expires after two days (`libs/valkey/daily
 only dev and test may leave out, one API process counts alone. When Valkey does not answer, the action is refused
 ([Valkey](libs.md#valkey-libsvalkey)). An action that was charged and then fails is given its
 charge back, to the day it was made on: a follow or friend request that failed, and an upload when the image
-worker is busy or down or the day's 50 drafts are used. A picture the check refused stays charged. An action that was not
+worker is busy or down or the day's 50 pictures are used. A picture the check refused stays charged. An action that was not
 charged, because the limits had lifted by then, gives nothing back.
 
 A report sent through unset (`POST /reports`, a chat report) holds a limited member: the seven days no longer lift the

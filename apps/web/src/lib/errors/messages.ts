@@ -56,7 +56,7 @@ export const ERROR_MESSAGES: Record<PublicCode, string> = {
   "picture.unreadable": "That picture could not be read. It may be damaged. Try saving it again, or use another.",
   "picture.too_detailed": "That picture has too much detail to store. Try a smaller or simpler one.",
   "picture.refused": "That picture can't be added to unset.",
-  "picture.too_many": "You have added 50 pictures today, the most for one day. Try again tomorrow.",
+  "picture.too_many": "You have sent 50 pictures today, the most for one day. Try again tomorrow.",
   "picture.new_member_limit":
     "New members can add 20 pictures a day. Try again tomorrow, or see how to lift this in Settings › Account.",
   "picture.busy": "Another picture is still being added. Wait for it to finish, then try again.",
