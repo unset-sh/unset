@@ -1,12 +1,15 @@
 // The code lockout's count, kept in Better Auth's verification table under `codeFailuresKey`. An attempt is counted
 // before its code is checked, under a per-member advisory lock, so wrong codes sent at once cannot share one count.
-// An email code is written under the same kind of lock, so sends at once cannot both pass the one-a-minute check,
+// An email code is written and judged under the same kind of lock, so sends at once cannot both pass the one-a-minute
+// check and a wrong try never puts an older code back in place of a newer one,
 // and the codes mailed to one address are counted the same way, so sends at once cannot pass its daily cap.
 import { eq, sql } from "drizzle-orm";
 import { LockNamespace } from "../postgres/lock.ts";
 import { codeFailuresKey } from "./better-auth.ts";
 import type { AuthDatabase } from "./database.ts";
 import { verification } from "@unset-sh/db/auth-schema";
+
+export type Judged<T> = { readonly result: T; readonly keep?: string };
 
 export type CodeAttempts = {
   /** Counts one attempt and answers true, or answers false when the member already made `limit` in the window. */
@@ -19,6 +22,11 @@ export type CodeAttempts = {
    * expiry less `ttlS`). True when written.
    */
   readonly replace: (key: string, value: string, ttlS: number, gapS: number) => Promise<boolean>;
+  /**
+   * Judges the live value at `key` (undefined: none) and leaves `keep` in its place, for the time it had left, or
+   * nothing. No `replace` comes in between, so a value judged late never takes the place of a newer one.
+   */
+  readonly judge: <T>(key: string, by: (value: string | undefined) => Judged<T>) => Promise<T>;
   /**
    * Counts one use of `key` and answers true, or answers false when it was used `limit` times in the window that its
    * first use started. Unlike `reserve`, a use does not start the window again.
@@ -69,6 +77,14 @@ export function createCodeAttempts({ db }: AuthDatabase): CodeAttempts {
         await tx.delete(verification).where(eq(verification.identifier, key));
         await tx.insert(verification).values({ identifier: key, value, expiresAt: new Date(Date.now() + ttlS * 1000) });
         return true;
+      }),
+    judge: (key, by) =>
+      locked(key, async (tx, live) => {
+        const { result, keep } = by(live?.value);
+        await tx.delete(verification).where(eq(verification.identifier, key));
+        if (keep !== undefined && live !== undefined)
+          await tx.insert(verification).values({ identifier: key, value: keep, expiresAt: live.expiresAt });
+        return result;
       }),
     spend: (key, limit, windowS) => step(key, up(limit), windowS, false),
     refund: async (key) => void (await step(key, down)),
