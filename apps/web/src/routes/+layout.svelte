@@ -6,6 +6,7 @@
   import { page } from "$app/state";
   import { setPageActions } from "#lib/shell/commands.ts";
   import { openFor } from "#lib/shell/opened-for.ts";
+  import OtherAccountNotice from "#lib/shell/other-account-notice.svelte";
   import { mirrorPopoverState } from "#lib/shell/popover-expanded.ts";
   import { untrack } from "svelte";
   import type { LayoutProps } from "./$types";
@@ -25,4 +26,5 @@
 </svelte:head>
 <Seo seo={page.status === 200 ? page.data.seo : undefined} sharing={page.data.sharing} />
 
+<OtherAccountNotice />
 {@render children()}

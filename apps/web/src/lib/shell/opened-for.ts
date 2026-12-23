@@ -3,17 +3,23 @@
 // was drawn for, and the request gate refuses it when the session is another's (lib/server/http/policy.ts `openedFor`).
 import { page } from "$app/state";
 
+/** What a script's read says its window was opened for: a member's DID, or `VISITOR`. */
+export const OPENED_FOR_HEADER = "x-opened-for";
+export const VISITOR = "visitor";
+
 /** The member (null for a visitor) this document was opened for; undefined on the server, which draws for many. */
 let opened: string | null | undefined;
 
 /**
  * Keeps whose window this is for as long as its document lives. The root layout calls it with the data the page
- * arrived with, and only the first call counts: a later read of the whole page may be another member's, while the forms still hold the first one's
- * words. Signing in or out always loads a new document.
+ * arrived with, and only the first call counts. Signing in or out always loads a new document.
  */
 export function openFor(member: string | null): void {
   if (typeof document !== "undefined" && opened === undefined) opened = member;
 }
+
+/** Whose window this is, as a script's read says it; undefined until the first page is drawn. */
+export const openedForValue = (): string | undefined => (opened === null ? VISITOR : opened);
 
 /** `address`, a form action or an endpoint a script posts to, naming the member this window was opened for. */
 export const asOpened = (address: string): string =>
