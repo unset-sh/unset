@@ -39,6 +39,10 @@ export function fakeTap() {
       waiting.set(id, event);
       for (const socket of open) socket.send(event);
     },
+    /** Sends what nobody has acknowledged again, as Tap does once it has waited long enough. */
+    resend: () => {
+      for (const socket of open) for (const event of waiting.values()) socket.send(event);
+    },
     /** Ends every connection, as a Tap that restarts. */
     drop: () => {
       for (const socket of open) socket.close();

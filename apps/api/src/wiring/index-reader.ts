@@ -46,6 +46,8 @@ export function createIndexReader(options: IndexReaderOptions) {
   let answered = performance.now();
   /** Accounts to compare, and since when nothing more came for them. */
   const rereads = new Map<string, number>();
+  /** Accounts with an event that could not be stored since they were last compared, and since when. */
+  const stuck = new Map<string, number>();
   /** Events Tap sent that could not be stored, until they are. */
   const failing = new Set<number>();
 
@@ -67,8 +69,9 @@ export function createIndexReader(options: IndexReaderOptions) {
           await apply(event);
         } catch (error) {
           failing.add(event.id);
-          // Tap holds back what comes after it for this account, a page made private included, so its PDS is asked.
-          rereads.set(event.did, performance.now());
+          // Tap holds back what comes after it for this account, a page made private included, so its PDS is asked. The
+          // first failure counts: Tap may send the event again sooner than any quiet time ends.
+          if (!stuck.has(event.did)) stuck.set(event.did, performance.now());
           throw error;
         }
         failing.delete(event.id);
@@ -84,11 +87,12 @@ export function createIndexReader(options: IndexReaderOptions) {
       else log.warn(EVENTS[event], fields);
     };
     const flush = setInterval(() => {
-      for (const [did, at] of rereads) {
-        if (performance.now() - at < rereadQuietMs) continue;
-        rereads.delete(did);
-        options.onReread?.(did);
-      }
+      for (const since of [rereads, stuck])
+        for (const [did, at] of since) {
+          if (performance.now() - at < rereadQuietMs) continue;
+          since.delete(did);
+          options.onReread?.(did);
+        }
     }, rereadQuietMs / 4);
     try {
       await consume({
@@ -104,6 +108,7 @@ export function createIndexReader(options: IndexReaderOptions) {
       clearInterval(flush);
       // The next reader's comparison of everyone covers them.
       rereads.clear();
+      stuck.clear();
       failing.clear();
     }
   }
