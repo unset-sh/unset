@@ -486,22 +486,22 @@ test("what each page reads", async () => {
   );
   // Today's numbers. A change that reads less lowers them here; one that reads more has to say why.
   expect(rows.map(({ what, pds, host, index, postgres: rest }) => [what, pds, host, index, rest])).toEqual([
-    ["member page, visitor", 0, 0, 5, 3],
-    ["member page, signed-in stranger", 7, 0, 7, 7],
-    ["member page, follower", 13, 0, 7, 7],
+    ["member page, visitor", 0, 0, 5, 2],
+    ["member page, signed-in stranger", 7, 0, 7, 6],
+    ["member page, follower", 13, 0, 7, 6],
     // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
     // card on its way between the two is never missing: as many reads for one card as for a hundred.
     ["member page, its owner", 8, 0, 2, 3],
     ["the editor's list of cards, its owner", 8, 0, 1, 3],
-    ["public picture, visitor", 2, 0, 6, 2],
-    ["public picture, follower", 2, 0, 6, 4],
-    ["followers' picture, follower", 16, 0, 10, 6],
+    ["public picture, visitor", 2, 0, 6, 1],
+    ["public picture, follower", 2, 0, 6, 3],
+    ["followers' picture, follower", 16, 0, 10, 5],
     ["what web asks beside a member's page, follower", 11, 0, 4, 6],
-    ["member page with no card for followers, stranger", 7, 0, 7, 7],
-    ["member page with no card for followers, follower", 13, 0, 7, 7],
-    ["page for followers, follower", 11, 0, 4, 6],
-    ["member page not in the index, visitor", 13, 0, 5, 3],
-    ["public picture not in the index, visitor", 15, 0, 6, 2],
+    ["member page with no card for followers, stranger", 7, 0, 7, 6],
+    ["member page with no card for followers, follower", 13, 0, 7, 6],
+    ["page for followers, follower", 11, 0, 4, 5],
+    ["member page not in the index, visitor", 13, 0, 5, 2],
+    ["public picture not in the index, visitor", 15, 0, 6, 1],
     ["community page, visitor", 0, 5, 0, 0],
     ["community page, member, Members tab", 4, 9, 2, 6],
     ["community picture on the Members tab, member", 2, 10, 2, 2],
