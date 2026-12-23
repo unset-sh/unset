@@ -189,11 +189,13 @@ To make room on a system disk, remove images on that node, never in the registry
 `network-test.sh` prints `ok`, `WRONG` or `UNCLEAR` for each path. A closed path is `ok` only if something else gets through
 to the same address at that moment, so it puts a pod without limits on each node (`network-control.yaml`) and removes it
 again. `postgres-log-test.sh` sends each database slow and refused statements with a made-up password verifier and DID, and
-fails if one reaches a log. Statements are not logged, so no log names a slow query either.
+fails if one reaches a log, or if a statement was not refused with the expected SQLSTATE. Statements are not logged, so no
+log names a slow query either.
 
 A refused statement is not in the database's log, because its error quotes the key or row, such as a member's DID. Look
 in the log of the API, its worker or the indexer: each writes `database.refused` with the SQLSTATE
-(https://www.postgresql.org/docs/18/errcodes-appendix.html) and the constraint, and a failed migration writes
+(https://www.postgresql.org/docs/18/errcodes-appendix.html) and the constraint. The first of a kind is written at once,
+and those that follow as a `count` each minute. A failed migration writes
 `migrate.failed` with the SQLSTATE. `log_error_verbosity: terse`, which removes the detail on Compose, does not help here:
 CloudNativePG fixes the log to `csvlog`, and Postgres writes the detail there at every setting.
 

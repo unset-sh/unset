@@ -11,7 +11,8 @@ start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 mark="made-up-$RANDOM$RANDOM"
 for cluster in postgres plc-db; do
   pod=$(kubectl -n unset get cluster.postgresql.cnpg.io "$cluster" -o jsonpath='{.status.currentPrimary}')
-  kubectl -n unset exec -i "$pod" -c postgres -- psql -XAtq > /dev/null 2>&1 <<SQL || true
+  # At this setting psql names an error by its SQLSTATE alone, so no value reaches this output.
+  errors=$(kubectl -n unset exec -i "$pod" -c postgres -- psql -XAtq -v VERBOSITY=sqlstate 2>&1 > /dev/null <<SQL || true
 SELECT pg_sleep(1.2), 'SCRAM-SHA-256\$slow-$mark';
 SELECT pg_sleep(1.2), \$1 \\bind 'SCRAM-SHA-256\$bound-$mark' \\g
 ALTER ROLE no_such_role_$RANDOM PASSWORD 'SCRAM-SHA-256\$refused-$mark';
@@ -20,7 +21,15 @@ INSERT INTO taken VALUES ('did:plc:key-$mark');
 INSERT INTO taken VALUES ('did:plc:key-$mark');
 DO \$\$ BEGIN RAISE LOG 'control-$mark'; END \$\$;
 SQL
+  )
+  refused=$(grep -oE '(ERROR|FATAL): +[0-9A-Z]{5}$' <<< "$errors" | grep -oE '[0-9A-Z]{5}$' | xargs || true)
   sleep 3
+  # No such role, then the taken key, and nothing else: a statement that failed for another reason would test nothing.
+  if [[ $refused != "42704 23505" ]]; then
+    echo "UNCLEAR $cluster: it refused ${refused:-nothing}, not 42704 and 23505"
+    failed=1
+    continue
+  fi
   # The line asked for at a level that is logged must be there, or an empty search would prove nothing.
   if ! kubectl -n unset logs "$pod" -c postgres --since-time="$start" | grep -q -- "control-$mark"; then
     echo "UNCLEAR $cluster: the line it should hold is not in the log"

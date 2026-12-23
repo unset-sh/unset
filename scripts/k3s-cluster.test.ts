@@ -327,6 +327,28 @@ test("deploy.sh changes nothing when it cannot read ids", async () => {
   expect(calls().filter((call) => /apply|create|patch|delete/.test(call))).toEqual([]);
 });
 
+test.each([
+  ["42704 23505", 0, "ok      postgres"],
+  ["42704 42501 42P01 42P01", 1, "UNCLEAR postgres: it refused 42704 42501 42P01 42P01"],
+  ["", 1, "UNCLEAR postgres: it refused nothing"],
+])("postgres-log-test.sh passes only if its statements were refused as meant: %p", async (refused, code, says) => {
+  writeFileSync(join(repo, "bin/sleep"), "#!/bin/sh\n", { mode: 0o755 });
+  writeFileSync(
+    join(repo, "bin/kubectl"),
+    `#!/usr/bin/env bash
+case "$*" in
+  *"get namespace kube-system"*) printf %s "$FAKE_UID" ;;
+  *"get cluster"*) printf db-1 ;;
+  *" exec "*) grep -o "control-made-up-[0-9]*" > "$FAKE_LOG"; for each in $FAKE_REFUSED; do echo "ERROR:  $each" >&2; done ;;
+  *"logs db-1"*) cat "$FAKE_LOG" ;;
+esac
+`,
+  );
+  const done = await run(script("postgres-log-test.sh"), { FAKE_REFUSED: refused });
+  expect(done.out).toContain(says);
+  expect(done.code).toBe(code);
+});
+
 test("cluster.sh runs a command by hand on the recorded cluster only", async () => {
   const command = script("cluster.sh", "kubectl", "-n", "unset", "get", "pods");
   expect((await run(command, { FAKE_UID: "uid-other" })).code).not.toBe(0);
