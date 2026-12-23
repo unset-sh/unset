@@ -104,13 +104,15 @@ const OwnedCard = t.Union([
  * The caller's cards in page order, each as the public page shows it (`kind`, `surface?`, the typed body) with `Owned`.
  * A card with nothing to show is listed too, so its lists and text may be empty, and a card whose kind this version
  * does not know is `{kind: "unknown", surface?}` with no body. `versions` holds the public copy of each card whose
- * private one in `cards` differs from it. `noPage`: the caller has no page yet, and one they closed or lost is not that.
+ * private one in `cards` differs from it. `noPage`: the caller has no page yet, and one they closed or lost is not that:
+ * `pageGone` says that such a one is missing, and that choosing who sees it makes it again.
  */
 export const OwnedDocumentsBody = closed({
   // The public page's 100 and the private page's 100.
   cards: t.Array(OwnedCard, { maxItems: 200 }),
   versions: t.Optional(t.Array(OwnedCard, { maxItems: 100 })),
   noPage: t.Optional(t.Literal(true)),
+  pageGone: t.Optional(t.Literal(true)),
 });
 
 /**

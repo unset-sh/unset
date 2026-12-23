@@ -182,7 +182,8 @@ export function plugin({
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
             "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
             "when that cannot be told the answer is `busy` (503). `noPage`: the caller has no page yet, and their first save " +
-            "says so with `firstPage`. `scope_missing` (403): the sign-in has no permission for " +
+            "says so with `firstPage`. `pageGone`: the page is missing though the caller had one, and nothing can be " +
+            "saved to it until they choose who sees it. `scope_missing` (403): the sign-in has no permission for " +
             "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
@@ -191,7 +192,7 @@ export function plugin({
         const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
         if (owned === "busy") return status(503, problem(503, "busy"));
         if (owned === "late") return status(503, problem(503, "pds_unreachable"));
-        const { open: read, closed: spaceRead, changes: unfinished, noPage } = owned;
+        const { open: read, closed: spaceRead, changes: unfinished, noPage, pageGone } = owned;
         // A sign-in without the space permission cannot tell whether an earlier one left private cards there, so it gets
         // no list without them: the member signs in again.
         const result = read.ok ? spaceRead : read;
@@ -223,6 +224,7 @@ export function plugin({
             ).map(marked),
             ...(versions.length === 0 ? {} : { versions: versions.map(marked) }),
             ...(noPage ? { noPage: true as const } : {}),
+            ...(pageGone ? { pageGone: true as const } : {}),
           };
         }
         if (result.ok) return status(502, problem(502, "failed"));

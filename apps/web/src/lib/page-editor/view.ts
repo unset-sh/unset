@@ -10,6 +10,8 @@ export type EditorView = {
     readonly versions?: readonly OwnedCard[];
     /** The member has no page yet; absent where the cards are not theirs. */
     readonly noPage?: boolean;
+    /** The member had a page and it is missing: it takes no card until they choose who sees it. */
+    readonly pageGone?: boolean;
     /** The page shows an audience's read instead of the editor. */
     readonly asPublic: boolean;
     /** Whose page it is; null when it could not be read, and nothing is edited. */

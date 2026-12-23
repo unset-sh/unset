@@ -41,6 +41,7 @@ const dataNow = () => ({
   cards: [...store.values()].map((card) => ({ ...card })),
   publicCards: [],
   noPage,
+  pageGone,
   asPublic: false,
   previewAs: null,
   restricted: false,
@@ -55,6 +56,8 @@ let level: Visibility;
 let sent: Entry[][];
 /** Whether the member has no page yet, and what each save said of that. */
 let noPage: boolean;
+/** Whether the page was deleted elsewhere: it takes no card. */
+let pageGone: boolean;
 let firstPages: boolean[];
 let version: number;
 /**
@@ -96,7 +99,7 @@ function write(entries: readonly Entry[]) {
   entries.forEach((entry, index) => {
     const create = entry.rkey === "";
     const rkey = create ? entry.key || `3jzfcijpj2z${version + 22}` : entry.rkey;
-    if (create ? store.has(rkey) : store.get(rkey)?.cid !== entry.cid) {
+    if (pageGone || (create ? store.has(rkey) : store.get(rkey)?.cid !== entry.cid)) {
       answer.conflicts.push({ rkey: entry.rkey, index });
     } else if (
       (entry.op === "edit" || entry.op === "content") &&
@@ -122,6 +125,7 @@ beforeEach(() => {
   level = "public";
   sent = [];
   noPage = true;
+  pageGone = false;
   firstPages = [];
   version = 1;
   fates = [];
@@ -736,4 +740,16 @@ test("only the save of an editor that found no page says that it makes the first
   await pressSave();
   await waitFor(() => expect(cards()).toEqual(["Clay", "Glaze"]));
   expect(firstPages).toEqual([true, false]);
+});
+
+test("while the page is missing the card says where to choose who sees it, and is saved from here once that is done", async () => {
+  await addSkills("Clay");
+  pageGone = true;
+  await pressSave();
+  await screen.findAllByText(/open Settings › Privacy in another tab, choose who can see your page/);
+  expect(screen.queryByText(/changed somewhere else/)).toBeNull();
+  pageGone = false;
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay"]);
 });

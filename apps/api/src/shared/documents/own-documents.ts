@@ -217,7 +217,8 @@ function ownerCards(did: Did, page: unknown, records: ReadonlyMap<string, Listed
 const hasNoPage = (repoPage: unknown, spacePage: unknown, changes: readonly Narrowing[]): boolean =>
   repoPage === null && spacePage === null && heldFor(changes, WHOLE_PAGE) === undefined;
 
-/** The member's cards in both stores and the changes on record (owned-stores.ts); `noPage` as `hasNoPage` says. */
+/** The member's cards in both stores and the changes on record (owned-stores.ts); `noPage` as `hasNoPage` says, `pageGone` when the
+ * repo has none all the same. */
 export async function readOwnedPages(
   stores: {
     readonly public: CardRepo;
@@ -232,7 +233,13 @@ export async function readOwnedPages(
     store.ok ? { ok: true, cards: ownerCards(did, store.page, store.records) } : store;
   const { public: open, private: closed, beside: changes } = read;
   const noPage = open.ok && closed.ok && hasNoPage(open.page, closed.page, changes);
-  return { open: shown(open), closed: shown(closed), changes, noPage };
+  return {
+    open: shown(open),
+    closed: shown(closed),
+    changes,
+    noPage,
+    pageGone: open.ok && open.page === null && !noPage,
+  };
 }
 
 function textOf(value: unknown): string {

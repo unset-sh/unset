@@ -4637,12 +4637,27 @@ describe("when the member's page is not there", () => {
     }
   });
 
-  test("choosing who sees it makes one, and the editor saves again", async () => {
+  test.each([
+    { left: "a page in their space", level: "only-me" },
+    { left: "a page in their space", level: "public" },
+    { left: "a change that did not finish", level: "only-me" },
+    { left: "a change that did not finish", level: "public" },
+  ])("with $left the editor is told, and choosing $level makes a page it can save to", async ({ left, level }) => {
     const w = await world([]);
+    if (left !== "a page in their space") {
+      w.open.setDown(true);
+      await setPage(w, "friends");
+      w.open.setDown(false);
+      w.closed.records.delete(PAGE);
+    }
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("pageGone");
     deletePage(w);
-    expect((await setPage(w, "only-me")).status).toBe(200);
+    expect((await w.ask("/me/page/documents")).body).toMatchObject({ pageGone: true });
+    expect((await setPage(w, level)).status).toBe(200);
+    await settle(w);
+    expect((await w.ask("/me/page/documents")).body).not.toHaveProperty("pageGone");
     expect((await save(w, [NEW])).body.saved).toHaveLength(1);
-    expect(inRepo(w)).not.toContain("new words");
+    expect(inRepo(w).includes("new words")).toBe(level === "public");
     expect(await texts(w)).toEqual(["new words"]);
   });
 

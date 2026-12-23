@@ -96,6 +96,7 @@ export const load: PageServerLoad = async ({ params, url, locals }) => {
     signInAgain: !own.ok && own.code === "profile.sign_in_again",
     versions: own.ok ? (own.versions ?? []) : [],
     noPage: own.ok && own.noPage === true,
+    pageGone: own.ok && own.pageGone === true,
     publicCards: [],
     asPublic: false,
     previewAs: null,
