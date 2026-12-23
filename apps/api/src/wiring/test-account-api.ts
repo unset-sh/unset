@@ -76,7 +76,11 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
   /** The server vouches for the DID the callback names, with a grant of its own for each sign-in. */
   const grant = createGrant({
     client: {} as never,
-    pending: () => Promise.resolve(JSON.stringify({ v: 1, nonce: NONCE, did: null })),
+    // Each sign-in starts as its answer comes.
+    pending: async () => {
+      const [clock] = (await backend`SELECT clock_timestamp()::text AS at`) as { at: string }[];
+      return JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: clock?.at });
+    },
     exchange: (query) => {
       const did = parseDid(query.get("sub") ?? "");
       if (did === null) return Promise.reject(new Error("no account named"));
@@ -85,7 +89,10 @@ export async function startAccountApi(postgres: TestPostgres, database: string, 
       const fetchHandler = () => Promise.reject(new Error("not asked"));
       return Promise.resolve({ did, saved: () => saved, fetchHandler, end: () => Promise.resolve() });
     },
-    endSaved: async (did) => void outside.pds.delete(did),
+    endSaved: (did) => {
+      outside.pds.delete(did);
+      return Promise.resolve();
+    },
     replaced: createReplacedGrantStore<SavedSession>({ pool: backend, sealer, log }),
     askForSpaces: () => Promise.resolve("allowed"),
     dropTokenSet: (did) => signInLock.tokenSets.del(did),

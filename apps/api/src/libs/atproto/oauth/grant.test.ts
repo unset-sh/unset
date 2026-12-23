@@ -344,7 +344,7 @@ describe("grant", () => {
         left = state;
         return Promise.resolve(new URL("https://pds.example/oauth/authorize"));
       };
-      await begin(createGrant({ ...deps, client: { authorize } as unknown as GrantOptions["client"] }));
+      await begin(createGrant({ ...deps, client: { authorize } }));
       return left;
     }
 

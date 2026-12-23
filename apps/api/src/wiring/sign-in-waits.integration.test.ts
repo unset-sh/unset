@@ -111,21 +111,17 @@ function api() {
       sessionStore,
       signInLock,
       signInParts: {
-        client: {
-          revoke: async (did: Did) => {
-            await serverOf(did);
-            await signInLock.tokenSets.del(did);
-          },
-        },
-        pending: async () => JSON.stringify({ v: 1, nonce: NONCE, did: null }),
+        client: {},
+        // Each sign-in starts as its answer comes.
+        pending: async () =>
+          JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: await sql("SELECT clock_timestamp()::text") }),
         exchange: async (query: URLSearchParams) => ({
           did: query.get("sub"),
           saved: () => ({ authMethod: { method: "none" }, tokenSet: { sub: query.get("sub") } }),
           end: async () => undefined,
         }),
-        endSaved: async () => undefined,
+        endSaved: serverOf,
         replaced: createReplacedGrantStore<SavedSession>({ pool, sealer, log: silent }),
-        stillStored: (did: Did) => oauthSessionExists(pool, did),
         askForSpaces: async () => "allowed",
         dropTokenSet: (did: Did) => signInLock.tokenSets.del(did),
         scopes: signInLock,
