@@ -1,29 +1,41 @@
-// Reading a record in someone's space as the person viewing it, the way any app reads a space (permissioned spaces):
-//   1. the viewer's own PDS issues a short delegation token for the space, over the viewer's OAuth session;
-//   2. the space host (the authority's PDS) trades it for a space credential bound to a fresh P-256 key, after its
-//      policy admits the viewer (a member list, or the owner alone);
-//   3. the read is signed with that key and asks for a record MAC keyed to the writer's `#atproto_kem` key.
-// The space host decides access; unset only carries the viewer's own grant. Space hosts are reached
-// through the egress guard, at the address identity.ts vouches for.
-import { P256Keypair } from "@atproto/crypto";
-import { extractKemKey } from "@atproto/did";
-import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFILE } from "@atproto/space";
-import { fromJson, sh } from "@unset-sh/lexicons";
+// Reading a record in someone's space as the person viewing it, the way any app reads a space (permissioned spaces).
+// The official client (@atproto/lex-space 0.1.3 SpaceReader) does the exchange: the viewer's own PDS issues a
+// delegation token over their OAuth session, the space host trades it for a credential bound to a fresh key once its
+// policy admits the viewer, and each request is signed with that key. A record comes with a MAC only its writer's host
+// can make; one that fails it is not read.
+// The space host decides access; unset only carries the viewer's own grant. This file adds what the client leaves open:
+// hosts are reached through the egress guard, at the address identity.ts vouches for, their answers are bounded
+// (bounded-fetch.ts, listing.ts), and a listing that cannot be read whole is an error, where the client's own iterators
+// end at a repeated cursor.
+import { DidError, isDid } from "@atproto/did";
+import { XrpcResponseError } from "@atproto/lex-client";
+import {
+  buildSpaceCredentialProvider,
+  delegationTokenProviderFor,
+  type SpaceCredential,
+  type SpaceCredentialProviderOptions,
+  SpaceReader,
+  SpaceRef,
+} from "@atproto/lex-space";
+import { fromJson, sh, toJson } from "@unset-sh/lexicons";
+import { untilAbort } from "@unset-sh/server-kit";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
-import { BodyTooLargeError } from "@unset-sh/server-kit";
+import { asSent, type Json, LISTED } from "./as-sent.ts";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
 import type { Identity } from "./identity.ts";
-import { type Allowance, listingAllowance, pagesOf, parseWithin } from "./listing.ts";
-import type { PdsContext } from "./pds/pds-call.ts";
+import { type Allowance, charge, cursorOf, isTooLarge, listingAllowance, pagesOf } from "./listing.ts";
+import { isRefusal } from "./pds/pds-errors.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
-import { isNotFound, xrpcText } from "./pds/space-client.ts";
+import { context, isNotFound, isRecordVersion } from "./pds/space-client.ts";
+
+type Failure = "forbidden" | "not_found" | "unavailable";
 
 export type SpaceRead =
   | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
   /** `forbidden`: the space's policy does not admit the viewer. `not_found`: no such record or space. */
-  | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" };
+  | { readonly ok: false; readonly reason: Failure };
 
 export type SpaceReaderOptions = {
   readonly pdsCall: PdsCall;
@@ -33,6 +45,7 @@ export type SpaceReaderOptions = {
   readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
   /** Told when the host could not confirm the notify endpoint, so the viewer's space is read without updates. */
   readonly unconfirmed?: (viewer: Did, space: string) => void;
+  readonly callTimeoutMs?: number;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
@@ -42,136 +55,181 @@ export const spaceAuthority = (space: string): Did | undefined => {
   return parseDid(did) ?? undefined;
 };
 
-type Json = Record<string, unknown>;
-
-function context(): PdsContext {
-  return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
-}
+/** The spaces unset reads, by type. */
+const SPACE_SCHEMAS = new Map(Object.values(sh.unset.space).map(({ main }) => [main.spaceType as string, main]));
 
 /** The longest cursor taken from a space host; a caller hands it back in an address. */
 const MAX_CURSOR = 512;
 
-/** One call's pages all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
-const SCAN_DEADLINE_MS = 15_000;
+/**
+ * One call's requests all end by this time, so a host that answers a page at a time cannot hold a read for minutes. So do
+ * the steps to a credential together, from the first token to the last answer.
+ */
+const CALL_TIMEOUT_MS = 15_000;
 
+/** Answers are read field by field here: a record with odd content costs itself, not the page it is on. */
+const UNCHECKED = { strictResponseProcessing: false, validateResponse: false } as const;
+
+/** Why the viewer got no credential, when that is known without an answer from the space host. */
+class NoDelegation extends Error {
+  readonly reason: Failure;
+  constructor(reason: Failure) {
+    super("No delegation token");
+    this.reason = reason;
+  }
+}
+
+/** Why a read failed. A host that throws, or asks to be tried later, fails as one that does not answer. */
+function failed(error: unknown): { readonly ok: false; readonly reason: Failure } {
+  if (error instanceof NoDelegation) return { ok: false, reason: error.reason };
+  if (isNotFound(error)) return { ok: false, reason: "not_found" };
+  if (!(error instanceof XrpcResponseError) || error.status >= 500 || error.status === 429)
+    return { ok: false, reason: "unavailable" };
+  return { ok: false, reason: "forbidden" };
+}
+
+const NOT_CONFIRMED = { names: ["RegistrationNotConfirmed"], statuses: [400] };
+
+type LibraryFetch = NonNullable<SpaceReader.Options["fetch"]>;
+type Resolver = NonNullable<SpaceReader.Options["didResolver"]>;
+type Repo = Parameters<SpaceReader["listRecords"]>[0]["repo"];
+type Collection = Parameters<SpaceReader["getRecord"]>[0];
+
+/** Bun's Fetch type adds `preconnect`, which nothing here calls: it would open a socket outside the guard. */
+const asLibraryFetch = (fetch: Fetch): LibraryFetch => Object.assign(fetch, { preconnect: () => undefined });
+
+type Credentials = (options?: SpaceCredentialProviderOptions) => Promise<SpaceCredential>;
+
+/**
+ * The official reader with credentials this file keeps. Its own cache holds each one, with its key, on a timer for as
+ * long as it is valid (space-credential-provider.js), which is up to an hour after the request that asked for it.
+ */
+class RequestReader extends SpaceReader {
+  readonly #credentials: Credentials;
+  constructor(credentials: Credentials, ...reader: ConstructorParameters<typeof SpaceReader>) {
+    super(...reader);
+    this.#credentials = credentials;
+  }
+  override authorize(options?: SpaceCredentialProviderOptions): Promise<SpaceCredential> {
+    return this.#credentials(options);
+  }
+}
+
+/**
+ * Reads for one request. A space host checks its policy when it issues a credential and not on each read, so whoever it
+ * no longer admits could go on reading with one it gave before. A reader therefore keeps one per viewer and space for
+ * itself alone, and is made anew for each request (`onePerCall` where a request is one call).
+ */
 export function createSpaceReader(options: SpaceReaderOptions) {
   const guarded = boundAtprotoFetch(options.fetch);
-  // One credential per (viewer, space) for 10 seconds, long enough for one page's reads. A space host checks the
-  // member list when it issues a credential, not on each read, so someone just removed could keep reading until it ran
-  // out: a page someone else shares is read with a reader of its own (audience-pages.ts).
-  const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
+  const timeoutMs = options.callTimeoutMs ?? CALL_TIMEOUT_MS;
 
-  const issuing = new Map<string, ReturnType<typeof issue>>();
+  /** The account's document with the one PDS address identity.ts vouches for in place of whatever services it names. */
+  const didResolver = {
+    async resolve(did, { noCache = false, signal } = {}) {
+      const asked = did as string as Did;
+      const pds = await options.identity.pdsOf(asked, { noCache, ...(signal ? { signal } : {}) });
+      const document = await options.identity.documentOf(asked, signal ? { signal } : {});
+      if (document.id !== did) throw new DidError(did, "Another account's document", "did-document-id-mismatch");
+      const service = [{ id: "#atproto_pds", type: "AtprotoPersonalDataServer", serviceEndpoint: pds.origin }];
+      return { ...document, service };
+    },
+  } as Resolver;
 
-  /** The viewer's credential for `space`, or why there is none; reads started together share one request for it. */
-  function credential(viewer: Did, space: string, host: URL) {
-    const key = `${viewer} ${space}`;
-    const held = credentials.get(key);
-    if (held !== undefined && held.until > Date.now()) return Promise.resolve({ ok: true as const, ...held });
-    const running = issuing.get(key) ?? issue(viewer, space, host, key).finally(() => issuing.delete(key));
-    issuing.set(key, running);
-    return running;
-  }
-
-  async function issue(viewer: Did, space: string, host: URL, key: string) {
-    const delegation = await options.pdsCall(
-      context(),
+  /** The viewer's PDS asked over their session for a token to `space`, for as long as `asking` has left. */
+  async function delegation(asking: ReturnType<typeof context>, viewer: Did, space: SpaceRef) {
+    const answer = options.pdsCall(
+      asking,
       viewer,
-      async (agent) => {
-        const response = await agent.fetchHandler(
-          `/xrpc/com.atproto.space.getDelegationToken?${new URLSearchParams({ space }).toString()}`,
-          { method: "GET" },
-        );
-        const body = (await response.json().catch(() => ({}))) as Json;
-        return response.ok && typeof body.token === "string" ? body.token : null;
+      async (_agent, client) => {
+        try {
+          return await delegationTokenProviderFor(client.agent)(space, {});
+        } catch (error) {
+          // A refusal: the viewer may not read there, or their grant does not cover it.
+          if (error instanceof XrpcResponseError && error.status < 500 && error.status !== 401 && error.status !== 429)
+            return null;
+          throw error;
+        }
       },
       { idempotent: true },
     );
-    if (delegation.kind !== "ok") return { ok: false as const, reason: "unavailable" as const };
-    if (delegation.value === null) return { ok: false as const, reason: "forbidden" as const };
-    const keypair = await P256Keypair.create();
-    const authorize = async (notify: unknown) => {
-      const response = await guarded(new URL("/xrpc/com.atproto.space.authorizeSpaceSync", host), {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ space, credentialKey: keypair.did(), delegationToken: delegation.value, notify }),
-      });
-      return { response, body: (await response.json().catch(() => ({}))) as Json };
+    // Restoring the session has limits of its own.
+    const token = await untilAbort(answer, asking.deadline);
+    if (token.kind !== "ok") throw new NoDelegation("unavailable");
+    if (token.value == null) throw new NoDelegation("forbidden");
+    return token.value;
+  }
+
+  /** The space host asked for a credential, every step within one deadline. */
+  async function exchange(viewer: Did, space: SpaceRef, renew: boolean): Promise<SpaceCredential> {
+    const asking = context(timeoutMs);
+    /** One request, with a delegation token of its own: a space host takes each token once, refused or not. */
+    const authorize = async (notify?: { readonly endpoint: string; readonly token: string }) => {
+      const token = await delegation(asking, viewer, space);
+      return buildSpaceCredentialProvider({
+        fetch: asLibraryFetch(guarded),
+        didResolver,
+        delegationTokenProvider: () => Promise.resolve(token),
+        ...(notify === undefined ? {} : { notifyRegistrationProvider: () => Promise.resolve(notify) }),
+      } as Parameters<typeof buildSpaceCredentialProvider>[0])(space, { signal: asking.deadline, renew });
     };
-    const notify = spaceAuthority(space) === viewer ? options.notify?.(space) : undefined;
-    let { response: authorized, body } = await authorize(notify);
-    if (notify !== undefined && body.error === "RegistrationNotConfirmed") {
-      options.unconfirmed?.(viewer, space);
-      ({ response: authorized, body } = await authorize(undefined));
-    }
-    if (!authorized.ok || typeof body.credential !== "string") {
-      return {
-        ok: false as const,
-        reason: authorized.status >= 500 ? ("unavailable" as const) : ("forbidden" as const),
-      };
-    }
-    const now = Date.now();
-    for (const [held, { until }] of credentials) if (until <= now) credentials.delete(held);
-    const fresh = { token: body.credential, key: keypair, until: now + 10_000 };
-    credentials.set(key, fresh);
-    return { ok: true as const, ...fresh };
-  }
-
-  /** Signed headers for a request to `audience` with the viewer's credential for `space`, and the hosts involved. */
-  async function signed(viewer: Did, space: string, audience: string, repo: Did | undefined) {
-    const authority = spaceAuthority(space);
-    if (authority === undefined) return { ok: false as const, reason: "not_found" as const };
-    let host: URL;
-    let repoHost: URL | undefined;
-    let kem: string | undefined;
+    const address = space.toString();
+    const notify = spaceAuthority(address) === viewer ? options.notify?.(address) : undefined;
     try {
-      host = await options.identity.pdsOf(authority);
-      if (repo !== undefined) {
-        repoHost = await options.identity.pdsOf(repo);
-        kem = extractKemKey(await options.identity.documentOf(repo)).publicKeyMultibase;
-      }
-    } catch {
-      return { ok: false as const, reason: "unavailable" as const };
+      return await authorize(notify);
+    } catch (error) {
+      if (notify === undefined || !isRefusal(error, NOT_CONFIRMED)) throw error;
+      options.unconfirmed?.(viewer, address);
+      return authorize();
     }
-    const held = await credential(viewer, space, host);
-    if (!held.ok) return held;
-    const { headers } = await createSpaceSigHeaders({
-      authorization: `Atproto-Space-Credential ${held.token}`,
-      audience: audience as `did:${string}:${string}`,
-      keypair: held.key,
-    });
-    if (kem !== undefined) {
-      const { keyShare } = await encapsulate(`did:key:${kem}`);
-      headers["accept-signature"] = formatMacRequest(RECORD_MAC_PROFILE, keyShare);
-    }
-    return { ok: true as const, headers, host, repoHost };
   }
 
-  /** One query to a space's or a writer's host; a refusal throws with its status and error name. */
-  const ask = (
-    auth: { readonly headers: Record<string, string> },
-    host: URL | undefined,
-    nsid: string,
-    query: Json,
-    signal?: AbortSignal,
-  ) =>
-    xrpcText(
-      {
-        fetchHandler: (path) =>
-          guarded(new URL(path, host), { headers: auth.headers, ...(signal === undefined ? {} : { signal }) }),
-      },
-      nsid,
-      { query },
-    );
+  type Held = { readonly answer: Promise<SpaceCredential>; given?: SpaceCredential };
+  const credentials = new Map<string, Held>();
 
-  /** Why a read failed. A host that throws, or asks to be tried later, fails as one that does not answer. */
-  const failed = (error: unknown) => {
-    const { status } = error as { readonly status?: unknown };
-    if (isNotFound(error)) return { ok: false, reason: "not_found" } as const;
-    if (typeof status !== "number" || status >= 500 || status === 429)
-      return { ok: false, reason: "unavailable" } as const;
-    return { ok: false, reason: "forbidden" } as const;
-  };
+  /**
+   * The viewer's credential for one space. Reads started together share one exchange, and each waits for it no longer
+   * than its own `signal`. `renew`: the host refused the one held.
+   */
+  function credentialOf(viewer: Did, space: SpaceRef, { signal, renew = false }: SpaceCredentialProviderOptions = {}) {
+    const key = `${viewer} ${space.toString()}`;
+    let held = credentials.get(key);
+    if (held === undefined || (held.given !== undefined && (renew || held.given.needsRenewal))) {
+      const made: Held = { answer: exchange(viewer, space, renew) };
+      made.answer.then(
+        (credential) => {
+          made.given = credential;
+        },
+        () => {
+          if (credentials.get(key) === made) credentials.delete(key);
+        },
+      );
+      credentials.set(key, made);
+      held = made;
+    }
+    return signal === undefined ? held.answer : untilAbort(held.answer, signal);
+  }
+
+  /** The official reader for one call, whose answers count against `left`; undefined for an address of no space of ours. */
+  function open(
+    viewer: Did,
+    space: string,
+    left: Allowance,
+    keep: (response: Response) => Promise<Response> = (response) => Promise.resolve(response),
+  ): SpaceReader | undefined {
+    const schema = SPACE_SCHEMAS.get(space.split("/")[2] ?? "");
+    if (spaceAuthority(space) === undefined || schema === undefined) return undefined;
+    let ref: SpaceRef;
+    try {
+      ref = SpaceRef.parse(space);
+    } catch {
+      return undefined;
+    }
+    return new RequestReader((asked) => credentialOf(viewer, ref, asked), schema, ref, {
+      didResolver,
+      fetch: asLibraryFetch(async (input, init) => keep(await charge(await guarded(input, init), left))),
+    });
+  }
 
   return {
     /**
@@ -180,13 +238,14 @@ export function createSpaceReader(options: SpaceReaderOptions) {
      */
     async watch(viewer: Did, space: string): Promise<boolean> {
       if (spaceAuthority(space) !== viewer || options.notify?.(space) === undefined) return false;
-      let host: URL;
+      const opened = open(viewer, space, listingAllowance());
+      if (opened === undefined) return false;
       try {
-        host = await options.identity.pdsOf(viewer);
+        await opened.authorize({ signal: AbortSignal.timeout(timeoutMs) });
+        return true;
       } catch {
         return false;
       }
-      return (await credential(viewer, space, host)).ok;
     },
 
     /** Public protocol discovery requires neither an Unset account nor the other person's OAuth grant. */
@@ -211,7 +270,8 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     },
 
     /**
-     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`.
+     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`, and when the
+     * record is not the one its writer's host vouches for.
      */
     async read(
       viewer: Did,
@@ -221,21 +281,27 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       rkey: string,
       left: Allowance = listingAllowance(),
     ): Promise<SpaceRead> {
-      const auth = await signed(viewer, space, repo, repo);
-      if (!auth.ok) return auth;
+      const opened = open(viewer, space, left);
+      if (opened === undefined) return { ok: false, reason: "not_found" };
       try {
-        const query = { space, repo, collection, rkey };
-        const body = parseWithin(await ask(auth, auth.repoHost, "com.atproto.space.getRecord", query), left);
-        return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
+        const { body } = await opened.getRecord(collection as Collection, rkey, {
+          ...UNCHECKED,
+          repo: repo as string as Repo,
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        return { ok: true, value: toJson(body.value), cid: body.cid };
       } catch (error) {
         // Someone else's record too large for any answer reads as absent, like one that breaks its lexicon: nobody will
         // ever read it. The viewer's own is unavailable, so nothing takes it for deleted; an export lists (`list`).
-        if (error instanceof BodyTooLargeError && repo !== viewer) return { ok: false, reason: "not_found" };
+        if (isTooLarge(error) && repo !== viewer) return { ok: false, reason: "not_found" };
         return failed(error);
       }
     },
 
-    /** Records of `collection` that `repo` wrote in `space`; `unavailable` when they do not fit in `left`, never a part of them. */
+    /**
+     * Records of `collection` that `repo` wrote in `space`; `unavailable` when they do not fit in `left`, never a part of
+     * them. The protocol gives a listing no MAC, so what it says rests on the writer's host alone.
+     */
     list: async (
       viewer: Did,
       space: string,
@@ -244,22 +310,25 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       left: Allowance = listingAllowance(),
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
-      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+      | { readonly ok: false; readonly reason: Failure }
     > => {
-      const auth = await signed(viewer, space, repo, repo);
-      if (!auth.ok) return auth;
+      const sent = asSent(LISTED);
+      const opened = open(viewer, space, left, (response) => sent.keep(response));
+      if (opened === undefined) return { ok: false, reason: "not_found" };
       const found: { rkey: string; value: unknown }[] = [];
-      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
-      const query = { space, repo, collection };
+      const signal = AbortSignal.timeout(timeoutMs);
+      const query = { repo: repo as string as Repo, collection: collection as Collection };
       try {
         const pages = pagesOf(
-          "records",
-          (page) => ask(auth, auth.repoHost, "com.atproto.space.listRecords", { ...query, ...page }, signal),
+          async (page) => {
+            await opened.listRecords({ ...UNCHECKED, ...query, ...page, signal });
+            const { records: entries, cursor } = sent.answer();
+            return { entries, cursor };
+          },
+          (entry) => isRecordVersion(collection, entry),
           left,
         );
-        for await (const page of pages) {
-          for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
-        }
+        for await (const page of pages) for (const { rkey, value } of page) found.push({ rkey: rkey as string, value });
         return { ok: true, records: found };
       } catch (error) {
         return failed(error);
@@ -277,35 +346,54 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       cursor?: string,
     ): Promise<
       | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
-      | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
+      | { readonly ok: false; readonly reason: Failure }
     > {
-      const authority = spaceAuthority(space);
-      if (authority === undefined) return { ok: false, reason: "not_found" };
-      const auth = await signed(viewer, space, authority, undefined);
-      if (!auth.ok) return auth;
+      const opened = open(viewer, space, listingAllowance());
+      if (opened === undefined) return { ok: false, reason: "not_found" };
       try {
-        const query = { space, limit, ...(cursor === undefined ? {} : { cursor }) };
-        const page = parseWithin(
-          await ask(auth, auth.host, "com.atproto.space.listWriters", query),
-          listingAllowance(),
-        );
-        const entries: unknown = page.repos;
-        const next = page.cursor;
+        const signal = AbortSignal.timeout(timeoutMs);
+        const { body } = await opened.listWriters({
+          ...UNCHECKED,
+          limit,
+          ...(cursor === undefined ? {} : { cursor }),
+          signal,
+        });
+        const { repos: entries, cursor: after } = body as Json;
+        const next = cursorOf(after);
         if (!Array.isArray(entries) || entries.length > limit) return { ok: false, reason: "unavailable" };
-        if (typeof next === "string" && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
-        const repos = (entries as readonly (Json | null)[]).flatMap((entry) =>
-          typeof entry?.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
-            ? [entry.repo as Did]
-            : [],
-        );
+        if (next !== undefined && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
+        const written = entries as readonly ({ $type?: unknown; repo?: unknown } | null)[];
+        const repos: Did[] = [];
+        for (const entry of written) {
+          // Left out, whoever it is about would be missing from a page taken for whole. Any DID will do, also one unset
+          // cannot resolve: anybody may write to an inbox, and must not cost its owner the page.
+          if (entry === null || !isDid(entry.repo)) return { ok: false, reason: "unavailable" };
+          if (entry.$type !== "com.atproto.space.defs#repoRemoved") repos.push(entry.repo as string as Did);
+        }
         // Entries behind the cursor they were asked with would come again for ever; an empty page there is the end.
         if (next === cursor && cursor !== undefined && entries.length > 0) return { ok: false, reason: "unavailable" };
-        return typeof next !== "string" || next === "" || next === cursor
-          ? { ok: true, repos }
-          : { ok: true, repos, cursor: next };
+        return next === undefined || next === cursor ? { ok: true, repos } : { ok: true, repos, cursor: next };
       } catch (error) {
         return failed(error);
       }
     },
+  };
+}
+
+export type SpaceReads = ReturnType<typeof createSpaceReader>;
+
+/**
+ * Reads that each stand alone, for what lives longer than a request: every call has a reader of its own. `visit` gives
+ * one reader for work that reads many records in one go.
+ */
+export function onePerCall(options: SpaceReaderOptions): SpaceReads & { readonly visit: () => SpaceReads } {
+  const visit = () => createSpaceReader(options);
+  return {
+    watch: (...asked) => visit().watch(...asked),
+    discoverInbox: (...asked) => visit().discoverInbox(...asked),
+    read: (...asked) => visit().read(...asked),
+    list: (...asked) => visit().list(...asked),
+    writers: (...asked) => visit().writers(...asked),
+    visit,
   };
 }

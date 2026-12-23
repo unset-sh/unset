@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { BodyTooLargeError, readCapped } from "./index.ts";
 
 const failure = (reading: Promise<unknown>) =>
@@ -53,6 +54,53 @@ describe("readCapped", () => {
   test("ignores_a_declared_length_that_understates_the_body", async () => {
     const response = new Response(chunk(64), { headers: { "content-length": "1" } });
     expect(await failure(readCapped(response, 32))).toBeInstanceOf(BodyTooLargeError);
+  });
+
+  test.each([
+    ["its_own", "24"],
+    ["no", undefined],
+    ["a_shorter", "1"],
+    ["a_longer", "32"],
+  ])("a_body_in_parts_that_declares_%s_length_is_read_whole_and_no_longer", async (_which, length) => {
+    const parts = [Uint8Array.of(1, 2, 3), new Uint8Array(20).fill(4), Uint8Array.of(5)];
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        const part = parts.shift();
+        if (part === undefined) controller.close();
+        else controller.enqueue(part);
+      },
+    });
+    const headers = new Headers(length === undefined ? {} : { "content-length": length });
+    const bytes = await readCapped({ body, headers }, 32);
+    expect([...bytes]).toEqual([1, 2, 3, ...Array<number>(20).fill(4), 5]);
+    expect(bytes.buffer.byteLength).toBe(24);
+  });
+
+  // In a process of its own, where nothing else moves the reading.
+  test("a_large_body_that_declares_its_length_is_held_once", async () => {
+    const script = `
+      const { readCapped } = await import(${JSON.stringify(join(import.meta.dirname, "read-capped.ts"))});
+      const SIZE = 60_000_000;
+      const peak = () => process.resourceUsage().maxRSS / 1e3;
+      let left = SIZE;
+      // Each part is let go once it is read, as a socket's are.
+      const body = new ReadableStream({
+        pull(controller) {
+          if (left === 0) return controller.close();
+          const size = Math.min(left, 500_000);
+          left -= size;
+          controller.enqueue(new Uint8Array(size).fill(7));
+          if (left % 5_000_000 === 0) Bun.gc(true);
+        },
+      }, { highWaterMark: 0 });
+      const before = peak();
+      const bytes = await readCapped({ body, headers: new Headers({ "content-length": String(SIZE) }) }, SIZE);
+      console.log(JSON.stringify({ size: bytes.byteLength, megabytes: peak() - before }));
+    `;
+    const run = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "inherit" });
+    const { size, megabytes } = (await new Response(run.stdout).json()) as { size: number; megabytes: number };
+    expect(size).toBe(60_000_000);
+    expect(megabytes).toBeLessThan(90);
   });
 
   test("rejects_with_the_signal_reason_when_aborted_mid_read", async () => {

@@ -33,6 +33,8 @@ export const PluginList = closed({
     }),
     { maxItems: 100 },
   ),
+  /** What the caller installed that Core offers no longer: it runs nothing, and can be removed. */
+  withdrawn: t.Array(closed({ name: t.String(), author: t.Optional(t.String()) })),
 });
 
 const Described = { label: t.String(), description: t.Optional(t.String()) };

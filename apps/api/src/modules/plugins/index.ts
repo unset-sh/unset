@@ -3,7 +3,8 @@
 import { Elysia, t } from "elysia";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import { consentOf, isOperation } from "@unset-sh/plugin-contract";
-import type { Plugins } from "./broker.ts";
+import type { Did } from "../../shared/identity/index.ts";
+import type { Plugins, PluginsWhenOff } from "./broker.ts";
 import { authz } from "../../shared/http/route-guards.ts";
 import { ALWAYS, problem } from "../../shared/http/problem.ts";
 import type { PasskeysPort } from "../security/passkey/contracts.ts";
@@ -31,13 +32,15 @@ export type PluginDeps = {
   readonly sessions: Pick<SessionsPort, "current">;
   readonly authorizer: Authorizer;
   readonly passkeys: Pick<PasskeysPort, "gate">;
-  /** Undefined where no plugin runner is configured: the routes answer an empty list and 404. */
+  /** Undefined where no plugin runner is configured: nothing is offered, and running anything answers 404. */
   readonly plugins?: Plugins | undefined;
+  /** What stands in then for the caller's own installations. */
+  readonly pluginsWhenOff: PluginsWhenOff;
 };
 
 const manage = { resource: "account", action: "manage_security" } as const;
 
-export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) {
+export function plugin({ sessions, authorizer, passkeys, plugins, pluginsWhenOff }: PluginDeps) {
   return new Elysia({ name: "plugins" })
     .use(authz({ sessions, authorizer }))
     .get(
@@ -55,7 +58,8 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           summary: "The plugins Core offers and the caller's installations",
           description:
             "Each plugin with its author and the operations it asks for, and what the caller installed and granted. " +
-            "An installation whose author changed since the caller consented runs nothing until they install it again.",
+            "An installation whose author changed since the caller consented runs nothing until they install it again. " +
+            "`withdrawn` names the caller's installations of plugins Core does not offer now: all of them while plugins are switched off.",
           tags: ["plugins"],
         },
       },
@@ -85,6 +89,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
                 }),
           }),
         ),
+        withdrawn: await (plugins ?? pluginsWhenOff).withdrawn(session.did),
       }),
     )
     .put(
@@ -146,6 +151,7 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           204: t.Undefined(),
           401: Refused[401],
           403: Refused[403],
+          404: Refused[404],
           503: RemoveUnavailable,
           ...ALWAYS,
         },
@@ -154,13 +160,20 @@ export function plugin({ sessions, authorizer, passkeys, plugins }: PluginDeps) 
           description:
             "Switches the plugin off, revokes every grant it held, deletes what it stored for the caller, then the " +
             "installation. On a 503 the plugin stays installed, switched off; removing again finishes. " +
-            "Removing one not installed is harmless.",
+            "One not installed is `not_found`.",
           tags: ["plugins"],
         },
       },
       async ({ session, params, status }) => {
-        const removed = plugins === undefined ? "removed" : await plugins.remove(session.did, params.name);
+        const { did } = session;
+        const removed =
+          plugins !== undefined
+            ? await plugins.remove(did, params.name)
+            : (await pluginsWhenOff.switchOff(did, params.name))
+              ? "data_unavailable"
+              : "not_installed";
         if (removed === "removed") return status(204, undefined);
+        if (removed === "not_installed") return status(404, problem(404, "not_found"));
         return status(503, problem(503, removed === "data_unavailable" ? "plugin_data_unavailable" : removed));
       },
     )

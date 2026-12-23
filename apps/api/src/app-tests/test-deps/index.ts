@@ -37,6 +37,7 @@ export function testDeps(overrides: Partial<Omit<InternalApiDeps, keyof PortOver
     webOrigin: WEB_ORIGIN,
     graphChanged: unused("graphChanged"),
     settingsChanged: unused("settingsChanged"),
+    pluginsWhenOff: { withdrawn: unused("withdrawn"), switchOff: unused("switchOff") },
     ...accountDefaults,
     ...communityDefaults,
     ...notificationDefaults,

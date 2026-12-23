@@ -15,8 +15,9 @@ export type RecordAddress = { readonly collection: string; readonly rkey: string
 export type StoredRecord = { readonly value: unknown; readonly cid: string | null };
 
 /**
- * One operation on the member's PDS, over one session: `client` for public records and files, `xrpc` for what the
- * official client has no typed call for here (spaces, service tokens, reports).
+ * One operation on the member's PDS, over one session: `client` for records and files, in the public repo and in spaces
+ * (space-client.ts), `xrpc` for what is still called through the old Agent (service tokens, reports, what an account's
+ * repo holds).
  */
 export type PdsOperation<T> = (xrpc: Agent, client: Client) => Promise<T>;
 
@@ -26,11 +27,6 @@ export type PdsCall = <T>(
   op: PdsOperation<T>,
   opts: CallOpts,
 ) => Promise<PdsResult<T>>;
-
-/** For what goes through the old Agent, whose errors carry the name alone; the official client's: `isRefusal`. */
-export function isXrpcError(error: unknown, name: string): boolean {
-  return typeof error === "object" && error !== null && (error as { error?: unknown }).error === name;
-}
 
 export function loadRecord(
   pdsCall: PdsCall,

@@ -7,6 +7,7 @@
 import { createHash, createHmac, pbkdf2Sync, randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { SQL } from "bun";
+import { sqlstateOf } from "./db.ts";
 import { type Connection, defineConfig, loadConfig, type Secret, secretFile } from "@unset-sh/server-kit";
 
 /** PostgreSQL 18's default scram_iterations. */
@@ -80,12 +81,6 @@ function readPasswords(roles: readonly RosterEntry[], dir: string): Map<string, 
   }
   return passwords;
 }
-
-/** A server error's SQLSTATE (Bun.sql puts it in `errno`), never its message, which can quote the statement. */
-const sqlstateOf = (error: unknown): string | undefined => {
-  const code = (error as { errno?: unknown } | null)?.errno;
-  return typeof code === "string" && /^[0-9A-Z]{5}$/.test(code) ? code : undefined;
-};
 
 /**
  * Sets every roster password, all or none: the roster is checked, every file read and every role found before the

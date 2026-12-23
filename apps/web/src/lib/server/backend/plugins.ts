@@ -40,13 +40,14 @@ const SETTINGS = { ...PLUGINS, plugin_data_unavailable: "plugins.settings_unavai
 
 export function createPlugins({ api, as }: BackendClient) {
   return {
-    /** The plugins Core offers and the member's installations of them. */
+    /** The plugins Core offers, the member's installations of them, and those of plugins it offers no longer. */
     plugins: (token: string, deadline: AbortSignal) =>
       answer(
         () => api.me.plugins.get(as(token, deadline)),
         PLUGINS,
         (data) => ({
           plugins: data.data,
+          withdrawn: data.withdrawn,
         }),
       ),
 

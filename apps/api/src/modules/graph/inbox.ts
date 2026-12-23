@@ -33,6 +33,7 @@ import {
   type Outcome,
   type Read,
   type Request,
+  type SpaceReading,
   stateOf,
 } from "./types.ts";
 
@@ -149,7 +150,7 @@ type Sent = {
 };
 
 export function createInbox(
-  { own, members, now, reader, ended, blocked: hasBlocked, followers: followersOf, watch, admit }: Context,
+  { own, members, now, reader, visit, ended, blocked: hasBlocked, followers: followersOf, watch, admit }: Context,
   friendships: Friendships,
   blocks: Blocks,
 ) {
@@ -303,12 +304,18 @@ export function createInbox(
   }
 
   /** What `writer` left in `space`. A host that fails, or takes longer than `patience`, costs only its own writer. */
-  async function readWriter(me: Did, space: string, writer: Did, patience: number | undefined): Promise<Left> {
+  async function readWriter(
+    from: SpaceReading,
+    me: Did,
+    space: string,
+    writer: Did,
+    patience: number | undefined,
+  ): Promise<Left> {
     const share = writerShare();
     const unreadable = { ok: false as const, reason: "unavailable" as const };
     const ask = async () => {
-      const request = await reader.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
-      const left = await reader.list(me, space, writer, NOTICE, share).catch(() => unreadable);
+      const request = await from.read(me, space, writer, FRIEND_REQUEST, "self", share).catch(() => unreadable);
+      const left = await from.list(me, space, writer, NOTICE, share).catch(() => unreadable);
       return {
         writer,
         // One of the notices may withdraw the request, so it waits until they can be read.
@@ -329,16 +336,17 @@ export function createInbox(
     const shut = await hidden(me);
     if (!shut.ok) return shut;
     const until = Date.now() + READ_BUDGET_MS;
+    const inbox = visit();
     const batches: Batch[] = [];
     let cursor = from;
     let read = 0;
     do {
-      const page = await reader.writers(me, space, READ_BATCH, cursor);
+      const page = await inbox.writers(me, space, READ_BATCH, cursor);
       if (!page.ok && batches.length > 0) break;
       if (!page.ok) return fail(page.reason === "unavailable" ? "pds_unreachable" : "failed");
       // A blocked account's records stay unread, written before the block or past a host that does not bar them.
       const open = page.repos.filter((writer) => writer !== me && !shut.value.blocked.has(writer));
-      const writers = await Promise.all(open.map((writer) => readWriter(me, space, writer, patience)));
+      const writers = await Promise.all(open.map((writer) => readWriter(inbox, me, space, writer, patience)));
       batches.push({ from: cursor, names: page.repos, writers });
       cursor = page.cursor;
       read += open.length;

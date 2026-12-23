@@ -16,6 +16,7 @@ import { pluginSource } from "../modules/preferences/notification-settings/setti
 import type { EventName } from "@unset-sh/plugin-contract";
 import {
   createPlugins,
+  createPluginsWhenOff,
   MAX_DATA_BYTES,
   NOTICES_PER_HOUR,
   type PackageStore,
@@ -81,6 +82,8 @@ export function wirePlugins(
     config.PLUGIN_SOURCE === "bundle"
       ? readPluginBundle(APPROVED_PLUGINS, log)
       : { catalog: createPluginCatalog(packages, config.PLUGIN_PACKAGES, log), packages };
+  const serializeInstall = <T>(key: string, work: () => Promise<T>): Promise<T> =>
+    withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, { keepAlive: true });
   const plugins =
     config.PLUGIN_RUNNER_URL === undefined || pluginStore === undefined || pluginData === undefined
       ? undefined
@@ -105,10 +108,7 @@ export function wirePlugins(
           // Read, merge and write of one member's values hold this lock, so API replicas never lose each other's writes.
           serialize: (key, work) =>
             withAdvisoryLock({ pool: pluginDataLockPool, log }, LockNamespace.pluginData, key, work),
-          serializeInstall: (key, work) =>
-            withAdvisoryLock({ pool: pluginInstallLockPool, log }, LockNamespace.pluginInstall, key, work, {
-              keepAlive: true,
-            }),
+          serializeInstall,
           // With Valkey, a member's places are counted across every API process.
           ...(queueValkey === undefined ? {} : { slots: createRunSlots(queueValkey) }),
           onRollbackFailed: () => log.error("plugin.install_rollback_failed"),
@@ -174,6 +174,7 @@ export function wirePlugins(
     plugins,
     raisePluginEvent,
     routes: {
+      pluginsWhenOff: createPluginsWhenOff({ store: pluginInstallations, serializeInstall }),
       // Removing a plugin also drops its notification settings entry; a failure leaves an entry nothing reads.
       plugins:
         plugins === undefined

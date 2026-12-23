@@ -28,7 +28,7 @@
     >
   </Card.Header>
   <Card.Content>
-    <form {@attach pending} method="POST" id="accessibility-form" class="flex flex-col gap-6">
+    <form {@attach pending} method="POST" autocomplete="off" id="accessibility-form" class="flex flex-col gap-6">
       <Field.Set>
         <Field.Legend>Text size</Field.Legend>
         <NativeRadioGroup.Root name="textSize" value={current.textSize} class="grid gap-3 sm:grid-cols-3">

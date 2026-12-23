@@ -560,9 +560,44 @@ export type PluginListing = CatalogEntry & {
   readonly authorHandle: string | null;
 };
 type Unknown = { readonly ok: false; readonly reason: "unknown" };
+/** A plugin the member installed that Core offers no longer, by the author they consented to, if one was recorded. */
+export type WithdrawnPlugin = { readonly name: string; readonly author?: string };
 
 /** Runs one member may have going at once; past it a run answers `unavailable`. */
 export const MAX_RUNS_PER_MEMBER = LIMITS.runsAtOnce;
+
+/** Switches an installation off, before anything else of its removal; false when there is none. */
+async function switchOff(store: InstallationStore, did: Did, name: string): Promise<boolean> {
+  const installation = await store.get(did, name);
+  if (installation === null) return false;
+  await store.save(did, name, { ...installation, enabled: false });
+  return true;
+}
+
+/** The member's installations of plugins that are not in `offered`, by name. */
+async function notOffered(store: Pick<InstallationStore, "list">, did: Did, offered: ReadonlySet<string>) {
+  return [...(await store.list(did))]
+    .filter(([name]) => !offered.has(name))
+    .map(([name, { author }]): WithdrawnPlugin => ({ name, ...(author === undefined ? {} : { author }) }))
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+/** What an API without a plugin runner still answers about a member's own installations. */
+export function createPluginsWhenOff(ports: Pick<PluginPorts, "store" | "serializeInstall">) {
+  const serializeInstall = ports.serializeInstall ?? localQueue();
+  return {
+    /** All of them: nothing is offered. */
+    withdrawn: (did: Did): Promise<WithdrawnPlugin[]> => notOffered(ports.store, did, new Set()),
+    /**
+     * The part of a removal it can do: the installation is switched off, so it runs nothing once plugins are on again.
+     * What the plugin stored is out of its reach, so the installation stays for the removal that finishes. False when
+     * there is none.
+     */
+    switchOff: (did: Did, name: string): Promise<boolean> =>
+      serializeInstall(`${did}/${name}`, () => switchOff(ports.store, did, name)),
+  };
+}
+export type PluginsWhenOff = ReturnType<typeof createPluginsWhenOff>;
 
 /** A member's plugins: what Core offers, what they installed, and running an installed one for them. */
 export function createPlugins(ports: PluginPorts) {
@@ -676,6 +711,11 @@ export function createPlugins(ports: PluginPorts) {
       });
     },
 
+    /** What the member installed that Core offers no longer: it runs nothing, and only removing it is left. */
+    async withdrawn(did: Did): Promise<WithdrawnPlugin[]> {
+      return notOffered(ports.store, did, new Set((await ports.catalog.list()).map((e) => e.manifest.name)));
+    },
+
     /**
      * Installs or changes the plugin with exactly these grants, consenting to `author`, the one the member was shown:
      * it is compared with the catalogue inside the lock, so a package swapped since is `author_changed`. Whether this
@@ -685,8 +725,9 @@ export function createPlugins(ports: PluginPorts) {
      * so the sign-in sync never projects an install the member was told had failed. Installs and removals of one plugin
      * for one member run one at a time, so a rollback never undoes another tab's change. A plugin is its author's: when
      * the member accepts another author, or the record names none, what was kept for them is deleted first, as a removal
-     * does, and while that fails the plugin stays off. One switched off for everyone is given nothing (`switched_off`);
-     * its grants can still be taken back.
+     * does, and while that fails the plugin stays off. What the member takes back stays taken back whatever else fails:
+     * a change that only takes away is done once it is recorded, and an earlier record put back is without it. One
+     * switched off for everyone is given nothing (`switched_off`); its grants can still be taken back.
      */
     async install(
       did: Did,
@@ -726,10 +767,19 @@ export function createPlugins(ports: PluginPorts) {
         try {
           await ports.projection.project(did, name, state);
           return { ok: true } as const;
-        } catch {
+        } catch (error) {
+          // The record alone keeps back what was taken away: every call asks it first.
+          if (!wider) {
+            ports.log?.logError(error);
+            return { ok: true } as const;
+          }
+          const left =
+            before === null
+              ? null
+              : { ...before, operations: before.operations.filter((op) => operations.includes(op)) };
           try {
-            await (before === null ? ports.store.remove(did, name) : ports.store.save(did, name, before));
-            await ports.projection.project(did, name, before);
+            await (left === null ? ports.store.remove(did, name) : ports.store.save(did, name, left));
+            await ports.projection.project(did, name, left);
           } catch {
             ports.onRollbackFailed?.();
           }
@@ -742,18 +792,22 @@ export function createPlugins(ports: PluginPorts) {
      * Switches the plugin off, revokes the grants, deletes its stored values and the places in its page among the
      * member's bookmarks, then the record. Records it bookmarked stay the member's. Off comes first, so whichever step
      * fails the plugin can do nothing more, whoever decides; it stays installed, and removing again finishes the job.
-     * Throws when the record cannot be read or written.
+     * Without a record it is `not_installed`, and anything still kept under the name is deleted all the same. Throws
+     * when the record cannot be read or written.
      */
-    async remove(did: Did, name: string): Promise<"removed" | "authorization_unavailable" | "data_unavailable"> {
+    async remove(
+      did: Did,
+      name: string,
+    ): Promise<"removed" | "not_installed" | "authorization_unavailable" | "data_unavailable"> {
       return oneChange(did, name, async () => {
-        const installation = await ports.store.get(did, name);
-        if (installation !== null) await ports.store.save(did, name, { ...installation, enabled: false });
+        const wasInstalled = await switchOff(ports.store, did, name);
         try {
           await ports.projection.project(did, name, null);
         } catch {
           return "authorization_unavailable";
         }
         if (!(await clearKept(did, name))) return "data_unavailable";
+        if (!wasInstalled) return "not_installed";
         await ports.store.remove(did, name);
         return "removed";
       });

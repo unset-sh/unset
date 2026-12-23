@@ -7,14 +7,28 @@ const raw = JSON.stringify({
   identity: { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "a.test", is_active: true, status: "active" },
 });
 const failing = (errno: string): Store => ({
-  apply: () => Promise.reject(Object.assign(new Error("db"), { errno })),
+  apply: () => Promise.reject(refusal(errno)),
 });
+/** What Bun.sql rejects with when the server refuses a statement. */
+const refusal = (errno: string) => new Bun.SQL.PostgresError("db", { errno, code: "ERR_POSTGRES_SERVER_ERROR" });
 
 test("an event the database rejects for its content is acked, so its repo does not stall", async () => {
   const logs: string[] = [];
   expect(await handle(raw, failing("22P05"), (event) => logs.push(event))).toBe('{"type":"ack","id":4}');
   expect(await handle(raw, failing("23505"), () => {})).toBe('{"type":"ack","id":4}');
   expect(logs).toEqual(["store_failed"]);
+});
+
+test("a refusal Drizzle wrapped is told apart the same way, so a bad event does not come back forever", async () => {
+  const wrapped = (errno: string): Store => ({
+    apply: () => Promise.reject(new Error("Failed query", { cause: refusal(errno) })),
+  });
+  const logs: unknown[] = [];
+  expect(await handle(raw, wrapped("22P05"), (event, fields) => logs.push([event, fields]))).toBe(
+    '{"type":"ack","id":4}',
+  );
+  expect(await handle(raw, wrapped("57P01"), () => {})).toBeNull();
+  expect(logs).toEqual([["store_failed", { sqlstate: "22P05" }]]);
 });
 
 test("a record refused by its lexicon is logged, its old copy dropped, and acked", async () => {

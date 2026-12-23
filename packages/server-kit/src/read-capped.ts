@@ -37,19 +37,18 @@ export function untilAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T>
   });
 }
 
-function concat(chunks: readonly Uint8Array[], total: number): Uint8Array<ArrayBuffer> {
-  const bytes = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return bytes;
+/** `bytes` with room for `needed`, and for as much again up to `most`, so a body in small parts is not copied for each. */
+function withRoom(bytes: Uint8Array<ArrayBuffer>, needed: number, most: number): Uint8Array<ArrayBuffer> {
+  if (needed <= bytes.byteLength) return bytes;
+  const larger = new Uint8Array(Math.min(most, needed * 2));
+  larger.set(bytes);
+  return larger;
 }
 
 /**
  * The whole body, at most `maxBytes` long. A declared length over the cap is refused before any byte is read;
- * otherwise bytes are counted as they stream and the read ends at the first byte past the cap. Throws
+ * otherwise bytes are counted as they stream and the read ends at the first byte past the cap. A body as long as it
+ * declares is written once, where it stays. Throws
  * `BodyTooLargeError` over the cap and the signal's reason when it aborts, and cancels the body either way. A missing
  * body reads as empty.
  */
@@ -61,18 +60,21 @@ export async function readCapped(
   if (!Number.isSafeInteger(maxBytes) || maxBytes < 0) throw new RangeError("maxBytes must be a whole number of bytes");
   const reader = message.body?.getReader();
   if (reader === undefined) return new Uint8Array(0);
-  const chunks: Uint8Array[] = [];
   let total = 0;
   try {
     signal?.throwIfAborted();
-    if (declaredLength(message.headers) > maxBytes) throw new BodyTooLargeError(maxBytes);
+    const declared = declaredLength(message.headers);
+    if (declared > maxBytes) throw new BodyTooLargeError(maxBytes);
+    let bytes = new Uint8Array(declared);
     while (true) {
       const { done, value } = await (signal === undefined ? reader.read() : untilAbort(reader.read(), signal));
       signal?.throwIfAborted();
-      if (done) return concat(chunks, total);
+      if (done) return total === bytes.byteLength ? bytes : bytes.slice(0, total);
+      const start = total;
       total += value.byteLength;
       if (total > maxBytes) throw new BodyTooLargeError(maxBytes);
-      chunks.push(value);
+      bytes = withRoom(bytes, total, maxBytes);
+      bytes.set(value, start);
     }
   } catch (error) {
     // Not awaited: a source that never answers holds up no caller.

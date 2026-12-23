@@ -14,7 +14,7 @@ import {
   createPublicRecords,
 } from "../libs/atproto/pds/space-repo.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
-import { createSpaceReader } from "../libs/atproto/space-reader.ts";
+import { createSpaceReader, onePerCall } from "../libs/atproto/space-reader.ts";
 import { callsTo } from "../libs/atproto/test-pds.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
@@ -275,13 +275,14 @@ export function realPorts(members: readonly Placed[], directory: number, pool: P
     const gate = members.find((member) => member.did === did)?.gate;
     return gate === undefined ? Promise.reject(new Error("unknown account")) : Promise.resolve(new URL(gate));
   };
-  const newReader = () => createSpaceReader({ pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } });
+  const reading = { pdsCall, fetch: loopbackFetch, identity: { documentOf, pdsOf } };
+  const newReader = () => createSpaceReader(reading);
   const ports: GraphPorts = {
     own: createPrivateRecords(pdsCall),
     published: createPublicRecords(pdsCall),
     foreign: createForeignSpaceWrites(pdsCall),
     members: createMemberLists(pdsCall, log),
-    reader: newReader(),
+    reader: onePerCall(reading),
     ended: createAccessEnded(pool),
     isMember: (did: Did) => Promise.resolve(calls.has(did)),
     tell: () => Promise.resolve(),

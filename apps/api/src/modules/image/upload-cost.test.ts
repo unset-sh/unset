@@ -131,3 +131,10 @@ test("a tiny file and one of nothing but markers cost next to nothing", async ()
   expect((await cost(tiny)).megabytes).toBeLessThan(10);
   expect((await cost("repeated([0xff, 0xd8], [0xff, 0xd0])")).megabytes).toBeLessThan(60);
 });
+
+test("a file of the largest size is copied once while its metadata is taken out", async () => {
+  // Markers around one long run of picture data, as a photo is laid out.
+  const { code, megabytes } = await cost(`repeated([0xff, 0xd8, 0xff, 0xda, 0, 2], [1], [0xff, 0xd9])`);
+  expect(code).toBe("busy");
+  expect(megabytes).toBeLessThan(45);
+});

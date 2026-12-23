@@ -64,15 +64,18 @@ describe("plugin installations", () => {
     await store.save(ALICE, "off", { ...state, enabled: false });
     await store.save(BOB, "hello", state);
     const raisedFor = (await store.get(ALICE, "hello"))?.version;
-    const reinstalling = (async (...query: Parameters<Pool>) => {
-      const rows: unknown = await backend(...query);
-      await store.remove(ALICE, "hello");
-      await store.save(ALICE, "hello", state);
-      return rows;
-    }) as unknown as Pool;
+    const reinstalling: typeof store = {
+      ...store,
+      held: async (did) => {
+        const read = await store.held(did);
+        await store.remove(ALICE, "hello");
+        await store.save(ALICE, "hello", state);
+        return read;
+      },
+    };
     const asked: (string | undefined)[] = [];
     const ports = {
-      installations: createPluginInstallations(reinstalling),
+      installations: reinstalling,
       release: async () => "p.0",
       enqueue: async (id: string) => void asked.push(parseOccurrence(id)?.version),
     };

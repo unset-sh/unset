@@ -34,6 +34,7 @@ export const load: PageServerLoad = async ({ locals, cookies }) => {
         by: authorLabel(plugin),
         openable: isOpenable(plugin),
       })),
+      withdrawn: read.withdrawn.map((plugin) => only(plugin, "name", "author")),
       confirm,
     };
   const code = refusalCode(read, cookies);

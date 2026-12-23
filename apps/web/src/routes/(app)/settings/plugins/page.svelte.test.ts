@@ -1,5 +1,5 @@
 // Settings › Plugins, for an installed plugin whose newer version asks for more.
-import { render, screen } from "@testing-library/svelte";
+import { render, screen, within } from "@testing-library/svelte";
 import { expect, test } from "vitest";
 import Page from "./+page.svelte";
 
@@ -35,6 +35,15 @@ test("a plugin switched off for everyone says so; it cannot be added, and an ins
   const absent = { ...off, installation: undefined };
   render(Page, { props: { data: { plugins: [absent] } as never, params: {}, form: null } });
   expect(screen.getByRole("button", { name: "Add Hello" })).toBeDisabled();
+});
+
+test("an installed plugin that is no longer offered can be removed, and not added or opened", () => {
+  const withdrawn = [{ name: "notes", author: "did:web:unset.sh" }];
+  render(Page, { props: { data: { plugins: [], withdrawn } as never, params: {}, form: null } });
+  const section = within(screen.getByRole("region", { name: /notes/ }));
+  expect(section.getByText(/isn't offered right now/)).toBeInTheDocument();
+  expect(section.getAllByRole("button").map((button) => button.textContent.trim())).toEqual(["Remove notes"]);
+  expect(section.queryByRole("link")).not.toBeInTheDocument();
 });
 
 test("a plugin with everything allowed shows no notice", () => {
