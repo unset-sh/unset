@@ -259,6 +259,11 @@ made once the PDS answers, replaces it as any other. A card's own level follows 
 - A card whose own level is its page's, or everyone, is kept in by the page alone. When the page opens while that card's
   change is unfinished, the card goes out with it (`card-visibility.ts` `rehomeCards`), unless a page names fewer people
   for that card: the member is asked then (`conflict`), as another app may have chosen that since.
+- The member's own list, and their own view of their page, read the repo and the space at their server, and a card may
+  move between them meanwhile. Both are read again until the space did not change during a read (`owned-stores.ts`), for
+  at most five reads and 15 seconds; then the answer is 503, never a short list. A sign-in that may not read the space
+  gets no list but `scope_missing`, and the editor asks for a new sign-in. A save names the cards it changes, so one
+  made from an older list leaves every other card as it is.
 - If Postgres cannot say what is unfinished, everyone but the member gets 503.
 - A request already on its way when the member closes a page or card does not show what was closed. Before anyone else is
   answered with cards or a picture, Postgres is asked whether a change began since the page was read, or the account is

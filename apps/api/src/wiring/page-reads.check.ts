@@ -21,7 +21,8 @@ import { createGroupMembership } from "../libs/atproto/group-host/membership.ts"
 import { createTabImages } from "../libs/atproto/group-host/tab-images.ts";
 import { createCommunityTabs, tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import { context, ensureSpace, putRecord } from "../libs/atproto/pds/space-client.ts";
-import { createPrivateImages, createPrivatePages } from "../libs/atproto/pds/space-repo.ts";
+import { createCardRepo } from "../libs/atproto/pds/card-repo.ts";
+import { createPrivateImages, createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPublicProfiles } from "../libs/atproto/public-profile.ts";
 import type { ServiceIdentity } from "../libs/atproto/service-identity.ts";
@@ -285,6 +286,8 @@ async function world() {
         handleOf: () => Promise.resolve({ status: "unknown" }),
       } as never),
       privatePages: createPrivatePages(pdsCall),
+      cards: createCardRepo(pdsCall),
+      privateCards: createSpaceCardRepo(pdsCall),
       privateImages: createPrivateImages(pdsCall),
       libraryImages,
       audiencePages: createAudiencePages(real.newReader),
@@ -415,6 +418,7 @@ test("what each page reads", async () => {
   await row("member page, signed-in stranger", () => ok(stranger, page));
   await row("member page, follower", () => ok(follower, page));
   await row("member page, its owner", () => ok(owner, page));
+  await row("the editor's list of cards, its owner", () => ok(owner, "/me/page/documents"));
   await row("public picture, visitor", () => ok(null, picture(open)));
   await row("public picture, follower", () => ok(follower, picture(open)));
   await row("followers' picture, follower", () => ok(follower, picture(kept)));
@@ -445,7 +449,10 @@ test("what each page reads", async () => {
     ["member page, visitor", 0, 0, 2, 6],
     ["member page, signed-in stranger", 9, 0, 2, 11],
     ["member page, follower", 15, 0, 2, 11],
-    ["member page, its owner", 4, 0, 2, 3],
+    // The owner's cards are read at their server from both places, and the space's revision before and after, so that a
+    // card on its way between the two is never missing: as many reads for one card as for a hundred.
+    ["member page, its owner", 8, 0, 2, 3],
+    ["the editor's list of cards, its owner", 8, 0, 0, 4],
     ["public picture, visitor", 2, 0, 3, 5],
     ["public picture, follower", 2, 0, 3, 7],
     ["followers' picture, follower", 18, 0, 3, 12],

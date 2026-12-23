@@ -3,6 +3,8 @@ import { type Authorizer, type Decision, ownProfile } from "../../shared/authz/i
 import type { Did } from "../../shared/identity/index.ts";
 import { showsImage, type PublicCard } from "../../shared/documents/public-page.ts";
 import type { Visibility } from "../../shared/documents/visibility.ts";
+import { testDeps } from "../../app-tests/test-deps/index.ts";
+import { storeOf } from "../../app-tests/test-deps/pages.ts";
 import { createVisibleCards, type VisibleCardsDeps } from "./visible-cards.ts";
 
 const OWNER = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -13,7 +15,7 @@ const FRIEND: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/friend`, ki
 const CLOSE: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/close`, kind: "text", text: "Close friends" };
 const OWN: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/own`, kind: "text", text: "Only me" };
 const SIGNED: PublicCard = { sourceUri: `at://${OWNER}/sh.unset.card/signed`, kind: "text", text: "Signed in" };
-const privateCards: readonly [Visibility, PublicCard][] = [
+const FOR_FEWER: readonly [Visibility, PublicCard][] = [
   ["signed-in", SIGNED],
   ["followers", FOLLOWER],
   ["friends", FRIEND],
@@ -44,7 +46,20 @@ function world(
     may: async (_principal, action) =>
       (action === "read" ? options.page : options.members) ?? (options.signedIn ? "allow" : "deny"),
   };
+  const store = (held: readonly PublicCard[]) =>
+    storeOf(
+      OWNER,
+      Object.fromEntries(
+        held.map((card) => [card.sourceUri?.split("/").at(-1) ?? "", "text" in card ? card.text : ""]),
+      ),
+    );
+  const { cards, privateCards } = testDeps({
+    cards: store([PUBLIC]),
+    privateCards: store(FOR_FEWER.map(([, card]) => card)),
+  });
   const deps: VisibleCardsDeps = {
+    cards,
+    privateCards,
     authorizer,
     publicPages: {
       mayOpen: async () => "allow",
@@ -53,7 +68,7 @@ function world(
     privatePages: {
       read: async (_owner, keep) => {
         if (options.listed === null) return { ok: false, listed: null };
-        const page = (options.listed ?? privateCards).map(([visibility, card]) => ({
+        const page = (options.listed ?? FOR_FEWER).map(([visibility, card]) => ({
           card,
           ref: { uri: card.sourceUri ?? "", rkey: visibility, visibility },
         }));
@@ -168,14 +183,45 @@ describe("cumulative audience reads", () => {
 
   test("the owner sees every level, including only-me, without relationship checks", async () => {
     const result = await world({ unavailable: true }).seen("only-me", OWNER);
-    expect(result).toMatchObject({ ok: true, cards: [SIGNED, FOLLOWER, FRIEND, CLOSE, OWN] });
+    expect(result).toMatchObject({ ok: true, cards: [PUBLIC, SIGNED, FOLLOWER, FRIEND, CLOSE, OWN] });
   });
 
   test("the owner is told when their private cards cannot be read, not shown a page without them", async () => {
     const w = world();
-    w.deps.privatePages.read = async () => ({ ok: false, listed: null });
+    w.deps.privateCards.loadPage = async () => ({ ok: false, failure: "pds_unreachable" });
     for (const visibility of ["public", "only-me"] as const)
       expect(await w.seen(visibility, OWNER)).toEqual({ ok: false, reason: "pds_unreachable" });
+  });
+
+  test("a card the owner's repo page still names, but which is in their space, is one card and none left out", async () => {
+    const w = world();
+    Object.assign(w.deps.cards, storeOf(OWNER, { public: "Public", own: undefined }));
+    const result = await w.seen("public", OWNER);
+    expect(result).toMatchObject({ ok: true, cards: [PUBLIC, SIGNED, FOLLOWER, FRIEND, CLOSE, OWN], open: [PUBLIC] });
+    expect(result).not.toHaveProperty("leftOut");
+    Object.assign(w.deps.cards, storeOf(OWNER, { public: "Public", nowhere: undefined }));
+    expect(await w.seen("public", OWNER)).toMatchObject({ leftOut: 1 });
+  });
+
+  test("a private card shows the owner no picture whose deletion is under way", async () => {
+    const cid = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
+    const picture = (rkey: string) => ({
+      image: { uri: `at://${OWNER}/sh.unset.embed.image/${rkey}`, cid },
+      alt: `Picture ${rkey}`,
+    });
+    const [kept, gone] = [picture("3jzfcijpj2z2a"), picture("3jzfcijpj2z2b")];
+    const value = {
+      $type: "sh.unset.card",
+      content: { $type: "sh.unset.card.pictures", images: [kept, gone] },
+    };
+    const w = world();
+    Object.assign(w.deps.privateCards, storeOf(OWNER, { own: value }));
+    const seen = (gonePictures: ReadonlyMap<string, undefined>) =>
+      w.visible.seen(OWNER, OWNER, { visibility: "public", cards: [PUBLIC], gonePictures });
+    expect(JSON.stringify(await seen(new Map()))).toContain(gone.alt);
+    const without = JSON.stringify(await seen(new Map([[gone.image.uri, undefined]])));
+    expect(without).toContain(kept.alt);
+    expect(without).not.toContain(gone.alt);
   });
 
   test("legacy signed-in cards remain visible alongside cumulative relationship cards", async () => {
@@ -238,7 +284,7 @@ describe("cumulative audience reads", () => {
     );
 
     test("is still shown to those its card is for, and while the private page cannot be read", async () => {
-      expect(await friend(privateCards)).toMatchObject({ cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED] });
+      expect(await friend(FOR_FEWER)).toMatchObject({ cards: [PUBLIC, FOLLOWER, FRIEND, SIGNED] });
       expect(await friend(null)).toEqual({ ok: true, cards: [PUBLIC, FOLLOWER, FRIEND] });
     });
   });

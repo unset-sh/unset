@@ -2,8 +2,9 @@
 import { createPublicPages, type PublicPages } from "../../shared/authz/public-page.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import { CARD_COLLECTION, cardRefs } from "../../shared/documents/public-page.ts";
+import { PAGE_COLLECTION, type Visibility } from "../../shared/documents/visibility.ts";
 import type { PagesPort } from "../../modules/page/contracts.ts";
 import type { PrivatePagesPort } from "../../modules/profile/contracts.ts";
 import type { InternalApiDeps } from "../../app.ts";
@@ -13,7 +14,7 @@ export type PageOverrides = {
   privatePages?: Partial<PrivatePagesPort>;
   pages?: Partial<PagesPort>;
   cards?: Partial<CardRepo>;
-  privateCards?: Partial<CardRepo>;
+  privateCards?: Partial<SpaceCardRepo>;
   authorizer?: Partial<Authorizer>;
   publicPages?: Partial<PublicPages>;
 };
@@ -29,6 +30,29 @@ async function listedCards(repo: CardRepo, did: Did, collection: string) {
     if (card.ok && card.cid !== null) records.push({ rkey: ref.rkey, cid: card.cid, value: card.value });
   }
   return { ok: true as const, records };
+}
+
+/** One of a member's two stores, with `cards` on its page: each a text, or a whole record, by record key. */
+export function storeOf(
+  did: string,
+  cards: Record<string, unknown>,
+  visibility: Visibility = "public",
+): Partial<CardRepo> {
+  const refs = Object.keys(cards).map((rkey) => ({ uri: `at://${did}/${CARD_COLLECTION}/${rkey}` }));
+  const records = Object.entries(cards)
+    .filter(([, card]) => card !== undefined)
+    .map(([rkey, card]) => ({
+      rkey,
+      cid: "bafycard",
+      value:
+        typeof card === "string"
+          ? { $type: CARD_COLLECTION, content: { $type: "sh.unset.md.defs#document", text: card } }
+          : card,
+    }));
+  return {
+    loadPage: () => Promise.resolve({ ok: true, value: { $type: PAGE_COLLECTION, visibility, cards: refs } }),
+    listRecords: () => Promise.resolve({ ok: true, records }),
+  };
 }
 
 export const pageDefaults = {
@@ -80,7 +104,9 @@ export function pageDeps(overrides: PageOverrides) {
     ...overrides.cards,
   };
   // No personal space unless a test gives one: no private cards.
-  const privateCards: CardRepo = {
+  const privateCards: SpaceCardRepo = {
+    revision: () => Promise.resolve({ ok: true, rev: "none" }),
+    asOne: (reads) => reads(),
     latestCommit: () => Promise.resolve({ ok: true, cid: "none" }),
     loadPage: () => Promise.resolve({ ok: true, value: null }),
     loadCard: unused("privateCards.loadCard"),
