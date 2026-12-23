@@ -6,14 +6,25 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { deployedGraceMs } from "@unset-sh/server-kit/test-grace";
+import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { TELEMETRY_VARIABLES } from "./libs/auth/index.ts";
 import { createSpaceNotify } from "./shared/ingestion/space-notify.ts";
 import { type Did, parseDid } from "./shared/identity/index.ts";
 import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
+import { clientOf } from "./libs/valkey/client.ts";
 import { Relay } from "./libs/valkey/test-relay.ts";
 
 const apiDir = `${import.meta.dir}/..`;
+
+// The indexer names no time of its own, so it has server-kit's nine seconds.
+test.each([
+  ["api", STOP_WITHIN_MS],
+  ["indexer", 9_000],
+])("%s's container waits for longer than a stop may take", async (service, takes) => {
+  expect(await deployedGraceMs(service)).toBeGreaterThan(takes);
+});
 
 describe("boot", () => {
   test.each(TELEMETRY_VARIABLES)("refuses_to_start_with_%s_set", async (name) => {
@@ -482,6 +493,155 @@ describe("boot with its services", () => {
     child.kill("SIGTERM");
     expect({ left, exit: await child.exited }).toEqual({ left: "0", exit: 0 });
     expect((await output).match(/"graph\.sync_done"/g)).toHaveLength(1);
+  }, 90_000);
+
+  test.each([
+    ["main.ts", () => env],
+    ["indexer.ts", () => indexerEnv],
+  ])(
+    "%s without Postgres is not ready but alive, and serves again once it is back",
+    async (entry, processEnv) => {
+      const relay = new Relay(`redis://${env.PG_HOST}:${env.PG_PORT}`);
+      await relay.up();
+      const probe = freePort();
+      const child = Bun.spawn(["bun", `src/${entry}`], {
+        cwd: apiDir,
+        env: {
+          ...processEnv(),
+          PG_DATABASE: env.PG_DATABASE ?? "",
+          PG_PORT: new URL(relay.url).port,
+          VALKEY_QUEUE_URL: `${valkeyUrl}/5`,
+          LISTEN_PORT: String(freePort()),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(freePort()),
+        },
+        stdout: "ignore",
+        stderr: "inherit",
+        timeout: 60_000,
+      });
+      const ask = async (path: string) => (await fetch(`http://127.0.0.1:${probe}${path}`)).status;
+      try {
+        expect(await healthWithin(child, 30_000, probe)).toBe(200);
+        await relay.down();
+        expect({ ready: await ask("/health"), alive: await ask("/health/live") }).toEqual({ ready: 503, alive: 200 });
+        await relay.up();
+        expect(await healthWithin(child, 15_000, probe)).toBe(200);
+        child.kill("SIGTERM");
+        expect(await child.exited).toBe(0);
+      } finally {
+        child.kill("SIGKILL");
+        await relay.down();
+      }
+    },
+    90_000,
+  );
+
+  test("a request still arriving when the process stops is answered, and the job it asks for waits for the next", async () => {
+    const database = await postgres.migratedDatabase();
+    const key = "k".repeat(32);
+    const did = `did:plc:${"j".repeat(24)}`;
+    const space = `at:space/${did}/sh.unset.space.inbox/self`;
+    const token = createSpaceNotify(new Uint8Array(Buffer.from(key)), "http://unused").registration(space)?.token;
+    const start = async () => {
+      const [listen, probe] = [freePort(), freePort()];
+      const child = Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          VALKEY_QUEUE_URL: `${valkeyUrl}/4`,
+          SPACE_NOTIFY_KEY_FILE: await secretFile("space-notify-key", key),
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(freePort()),
+        },
+        stdout: "ignore",
+        stderr: "inherit",
+        timeout: 60_000,
+      });
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      return { child, listen };
+    };
+    const queue = clientOf({ url: `${valkeyUrl}/4`, password: valkeyPassword ?? "", timeoutMs: 2_000 });
+    const waiting = () => postgres.sql(database, "SELECT count(*) FROM app.graph_due");
+    const first = await start();
+    const body = JSON.stringify({ space, update: {}, token });
+    const answer = Promise.withResolvers<string>();
+    const socket = await Bun.connect({
+      hostname: "127.0.0.1",
+      port: first.listen,
+      socket: { data: (_, bytes) => answer.resolve(bytes.toString()), close: () => answer.resolve("cut off") },
+    });
+    socket.write(
+      `POST /xrpc/com.atproto.space.notifySpaceUpdate HTTP/1.1\r\nhost: api\r\nconnection: close\r\ncontent-type: application/json\r\ncontent-length: ${body.length}\r\n\r\n${body.slice(0, 20)}`,
+    );
+    socket.flush();
+    await Bun.sleep(300);
+    first.child.kill("SIGTERM");
+    // Its own jobs have ended by now.
+    await Bun.sleep(1_000);
+    expect(await queue.send("KEYS", [`*${did}*`])).toEqual([]);
+    socket.write(body.slice(20));
+    socket.flush();
+    expect(await answer.promise).toStartWith("HTTP/1.1 200");
+    expect(await first.child.exited).toBe(0);
+    expect(await waiting()).toBe("1");
+    expect(await queue.send("KEYS", [`*:de:${did}`])).toHaveLength(1);
+    queue.close();
+    const second = await start();
+    const deadline = performance.now() + 10_000;
+    while ((await waiting()) !== "0" && performance.now() < deadline) await Bun.sleep(20);
+    expect(await waiting()).toBe("0");
+    second.child.kill("SIGTERM");
+    expect(await second.child.exited).toBe(0);
+  }, 90_000);
+
+  test("a job under way when the process stops is left to the next one", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(
+      database,
+      "INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES ('old', 's1.k1.AAAA', now() - interval '1 second')",
+    );
+    const start = () =>
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          VALKEY_QUEUE_URL: `${valkeyUrl}/3`,
+          LISTEN_PORT: String(freePort()),
+          PROBE_PORT: String(freePort()),
+          PLUGIN_CALLS_PORT: String(freePort()),
+        },
+        stdout: "ignore",
+        stderr: "inherit",
+        timeout: 60_000,
+      });
+    // The clean-up at the start waits for this row, for less long than it would wait before it gives up.
+    const held = await postgres.connectAs(database, "backend");
+    const row = Promise.withResolvers<void>();
+    const locked = held.begin(async (tx) => {
+      await tx`SELECT 1 FROM app.oauth_state FOR UPDATE`;
+      await row.promise;
+    });
+    const waits = () =>
+      postgres.sql(
+        database,
+        "SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+      );
+    const first = start();
+    const deadline = performance.now() + 30_000;
+    while ((await waits()) === "0" && performance.now() < deadline) await Bun.sleep(20);
+    first.kill("SIGTERM");
+    expect(await first.exited).toBe(0);
+    row.resolve();
+    await locked;
+    const left = () => postgres.sql(database, "SELECT count(*) FROM app.oauth_state");
+    const after = await left();
+    const second = start();
+    while ((await left()) !== "0" && performance.now() < deadline + 30_000) await Bun.sleep(50);
+    second.kill("SIGTERM");
+    expect({ after, left: await left(), exit: await second.exited }).toEqual({ after: "1", left: "0", exit: 0 });
   }, 90_000);
 
   test.each([

@@ -105,12 +105,17 @@ serve(
   stores.tls,
   async () => {
     await Promise.all([
-      Promise.resolve(jobs?.stop()).then(() => publicIndex?.stop()),
+      // The comparison is a job and uses the index's connections, so its work ends first.
+      Promise.resolve(jobs?.stopWork()).then(() => publicIndex?.stop()),
       housekeeping.stop(),
       stores.finishRenewals(),
     ]);
   },
-  stores.finishComparison,
+  // A request that finishes meanwhile can still ask for a job, so the queue is left last.
+  async () => {
+    await plugins.pluginEventsRaised();
+    await Promise.all([jobs?.stop(), stores.finishComparison()]);
+  },
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
