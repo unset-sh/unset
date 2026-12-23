@@ -743,6 +743,14 @@ signatures and structure, backfills a repo when it is added and resends each eve
   after it for that account alone; everyone else's events go on. Each try is logged (`index.store_failed`, with the
   SQLSTATE). Where the API reads, the account is compared with its PDS 30 seconds after the first failure,
   and again for as long as the event fails, however often Tap sends it.
+- Tap forgets a member who deleted their account. The deletion writes the DID to `appview.left_repo` in its own
+  transaction and never waits for Tap; twice a minute the reader has Tap remove the repos named there
+  (`libs/postgres/left-repos.ts`). Tap has no list of repos to leave out, and takes a repo again at that account's next
+  write to its PDS, in any app. The index stores nothing of it, and Tap is told again at the next look.
+- Once the member is back, and their row in `app.erased_member` gone, Tap is told to remove the repo and to follow it from
+  the start. Tap may carry out a removal long after the reader gave up on its answer, so the reader goes on asking Tap
+  about the repo (`/info/<did>`) and adds it again if it is gone. It stops ten minutes after the repo was added, and not
+  before Tap has read it whole and something of it has come in. A removal Tap refuses holds up nobody who is back.
 - Writes are idempotent and an older revision never replaces a newer one: Tap delivers at least once.
 - One process reads the channel at a time (`wiring/index-reader.ts`). It holds a lock in Postgres for as long as it
   reads. Any other one waits for the lock and takes over when the reader stops or its connection ends; what was not

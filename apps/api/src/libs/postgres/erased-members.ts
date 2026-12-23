@@ -2,10 +2,12 @@
 // by member-rows.ts) after. A retry holds the account's sign-in lock, then the erasure lock; a sign-in holds the same
 // sign-in lock from its callback to its session and takes the erasure lock inside it, so a member signing in again
 // never races the retry that would erase them.
+import { compile, createDb } from "@unset-sh/db";
 import type { ErasedMembers, ErasureKind } from "../../modules/account/erasure.ts";
 import { ENDED } from "../../shared/documents/narrowing.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { type LockPool, LockNamespace, withAdvisoryLock } from "./lock.ts";
+import { repoLeft } from "./left-repos.ts";
 import type { Pool } from "./pool.ts";
 
 /** How long after it began an erasure may still be running in its request, so the retry leaves it. */
@@ -40,6 +42,7 @@ const comeBack = (tx: Pool, did: Did) => tx`
 export type SignInExclusive = <T>(did: Did, work: (lost: AbortSignal) => Promise<T>) => Promise<T>;
 
 export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInExclusive): ErasedMembers {
+  const db = createDb(pool);
   const exclusive = <T>(did: Did, work: () => Promise<T>, onLost?: () => void) =>
     withAdvisoryLock(lock, LockNamespace.erasure, did, work, {
       waitMs: 30_000,
@@ -84,6 +87,7 @@ export function createErasedMembers(pool: Pool, lock: LockPool, signIns: SignInE
               await pool.begin(async (tx) => {
                 await tx`DELETE FROM app.erasure_pending WHERE did = ${did}`;
                 await tx`INSERT INTO app.erased_member (did) VALUES (${did}) ON CONFLICT (did) DO NOTHING`;
+                await compile(tx, db.execute(repoLeft(did)));
                 await tx`DELETE FROM app.profile_level WHERE did = ${did}`;
               });
             else if (outcome === "returned")

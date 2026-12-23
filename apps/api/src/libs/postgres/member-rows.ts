@@ -8,6 +8,7 @@
 import type { ErasedMember, MemberRows } from "../../modules/account/erasure.ts";
 import { compile, createDb } from "@unset-sh/db";
 import { holdingAccounts } from "./access-ended.ts";
+import { repoLeft } from "./left-repos.ts";
 import type { Pool } from "./pool.ts";
 
 /** The reasons about another member, whose topic shows their handle then, or their DID (wiring/graph.ts `tell`). */
@@ -53,6 +54,7 @@ export function createMemberRows(pool: Pool): MemberRows {
         await tx`DELETE FROM appview.page_change WHERE did = ${member.did}`;
         await tx`DELETE FROM app.graph_due WHERE did = ${member.did}`;
         await tx`INSERT INTO app.erased_member (did) VALUES (${member.did}) ON CONFLICT (did) DO NOTHING`;
+        await compile(tx, db.execute(repoLeft(member.did)));
       });
     },
   };
