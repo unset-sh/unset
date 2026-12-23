@@ -136,14 +136,14 @@ export type GraphPorts = {
   };
   /** Records the member writes into another account's space. */
   readonly foreign: {
-    /** Writes it where there is nothing. A key that is taken keeps what is there, and that is no failure. */
+    /** Writes it where there is nothing. A key that is taken keeps what is there: false, and that is no failure. */
     create(
       did: Did,
       space: string,
       collection: string,
       rkey: string,
       record: Readonly<Record<string, unknown>>,
-    ): Done<unknown>;
+    ): Done<boolean>;
     put(
       did: Did,
       space: string,

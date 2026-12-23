@@ -563,13 +563,13 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
  */
 export function createForeignSpaceWrites(pdsCall: PdsCall) {
   return {
-    /** Never over what is there, which counts as written. For a record that is not changed, whose grant has no update. */
+    /** Never over what is there: false then, which a second try after a lost answer gets too. For a record that is not changed, whose grant has no update. */
     create: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>
       pdsCall(context(), did, (_agent, client) => createRecord(client, space, { collection, rkey }, record), {
         idempotent: true,
       }).then((result) =>
         result.kind === "ok"
-          ? { ok: true as const, value: undefined }
+          ? { ok: true as const, value: result.value }
           : { ok: false as const, failure: failureOf(result) },
       ),
     put: (did: Did, space: string, collection: string, rkey: string, record: Readonly<Record<string, unknown>>) =>

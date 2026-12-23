@@ -189,11 +189,26 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     createdAt,
   });
 
-  /** Accepts `request` of `other`'s. A response that is there stays: the same one, or a no that came later. */
-  async function accept(me: Did, other: Did, request: Ref, createdAt: string): Promise<Outcome> {
+  /**
+   * Accepts `request` of `other`'s. A response that is there stays, and then this is false: it may be the same one, or a
+   * no that came later (`isAccepted`).
+   */
+  async function accept(me: Did, other: Did, request: Ref, createdAt: string): Promise<Outcome<boolean>> {
     const record = responseTo(request, "accepted", createdAt);
     const said = await foreign.create(me, spaceOf(other, INBOX), RESPONSE, keyOf(request), record);
-    return said.ok ? OK : fail(said.failure);
+    return said.ok ? { ok: true, value: said.value } : fail(said.failure);
+  }
+
+  /**
+   * Whether the response of `me`'s that lies there accepts exactly `request`. `me`'s own sign-in may not read in another
+   * person's inbox, so this takes `other`'s grant, and is unknown without it.
+   */
+  async function isAccepted(reader: SpaceReading, me: Did, other: Did, request: Ref): Promise<Outcome<boolean>> {
+    const there = await reader.read(other, spaceOf(other, INBOX), me, RESPONSE, keyOf(request));
+    if (!there.ok) return fail("pds_unreachable");
+    const [status, about] = [field(there.value, "status"), field(there.value, "request")];
+    const same = field(about, "uri") === request.uri && field(about, "cid") === request.cid;
+    return { ok: true, value: status === "accepted" && same };
   }
 
   /** Says no, or no longer, to each of `requests`, and takes those of `me`'s own back once that is said. */
@@ -218,7 +233,7 @@ export function createHandshake(ports: Pick<GraphPorts, "foreign" | "portable">)
     return OK;
   }
 
-  return { portable, readRequest, readNotices, restsOn, ask, accept, decline, takeBack };
+  return { portable, readRequest, readNotices, restsOn, ask, accept, isAccepted, decline, takeBack };
 }
 
 /** That of `refs` which is the request `id`. */

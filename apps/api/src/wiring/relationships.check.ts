@@ -493,7 +493,7 @@ test("in the records other apps read: asked, accepted, left again when lost, and
     const other = ender === "ana" ? p.ben : p.ana;
     const late = { ...no?.value, status: "accepted" };
     const sent = await p.ports.foreign.create(p[ender], spaceOf(other, INBOX), RESPONSE, request.rkey, late);
-    expect(sent).toMatchObject({ ok: true });
+    expect(sent).toEqual({ ok: true, value: false });
     expect(await p.left(p[ender], RESPONSE)).toMatchObject([{ value: { status: "declined" } }]);
   }
 }, 600_000);

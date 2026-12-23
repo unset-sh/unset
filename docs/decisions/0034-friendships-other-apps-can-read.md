@@ -96,7 +96,8 @@ To be decided with this record, before the lexicons are published. Each has our 
 
 1. **Two requests that crossed under the same key.** A response has its request's key, and one person's responses to both
    requests lie in the same place. Keys are made from the time, so two alike are very unlikely, but another app may choose
-   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in; a refusal is
+   one. The second response then finds the place taken. An acceptance is not written, so nobody is let in (unset reads the
+   response that is there with the asker's sign-in, and waits while it cannot); a refusal is
    written over the other. _Recommendation:_ keep the request's key, and make it a rule that readers compare the address
    and not only the key, as unset does. A key made from the address would rule it out, but a person looking at the records
    could no longer see which belong together.
