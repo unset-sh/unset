@@ -73,7 +73,7 @@ async function settleLevel(
 }
 
 /**
- * For a queued change (server/jobs/page-job.ts), before its page is read: settles a level narrower than the one
+ * For a queued change (modules/page/page-job.ts), before its page is read: settles a level narrower than the one
  * OpenFGA holds. Never a wider one: a process of a version that knows only
  * OpenFGA narrows a page there and leaves Postgres as it was, so only reading the page can show that it is open.
  */

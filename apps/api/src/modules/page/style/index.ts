@@ -1,11 +1,11 @@
 // The caller's look: an accent and a typeface pairing, public in their repo so any app can draw their pages with it.
 // Each route asks the authorizer about the caller's profile first.
 import { Elysia } from "elysia";
-import type { Authorizer } from "../../shared/authz/index.ts";
-import { authz } from "../../shared/http/route-guards.ts";
-import { ALWAYS, problem } from "../../shared/http/problem.ts";
-import { unreachable } from "../../utils/unreachable.ts";
-import type { SessionsPort } from "../session/contracts.ts";
+import type { Authorizer } from "../../../shared/authz/index.ts";
+import { authz } from "../../../shared/http/route-guards.ts";
+import { ALWAYS, problem } from "../../../shared/http/problem.ts";
+import { unreachable } from "../../../utils/unreachable.ts";
+import type { SessionsPort } from "../../session/contracts.ts";
 import type { StylesPort } from "./contracts.ts";
 import { OwnStyle, StyleConflict, StyleEditBody, StyleFailed, StyleRefused } from "./model.ts";
 

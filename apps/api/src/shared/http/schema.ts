@@ -16,7 +16,7 @@ export const Layout = closed({
   h: t.Integer({ minimum: 1, maximum: 999 }),
 });
 
-/** sh.unset.actor.style as the API answers it: the caller's own (modules/style) and a public page's (modules/profile). */
+/** sh.unset.actor.style as the API answers it: the caller's own (modules/page/style) and a public page's (modules/profile). */
 export const styleFields = { accent: t.UnionEnum(ACCENTS), typography: t.UnionEnum(TYPOGRAPHIES) };
 /** Every field given: a value this version does not know was already read as `default`. */
 export const Style = closed(styleFields);

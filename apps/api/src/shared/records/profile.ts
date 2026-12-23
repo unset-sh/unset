@@ -1,5 +1,5 @@
 // The sh.unset.actor.profile record as anyone reads it: its text fields, and its two pictures. Shape and limits come from
-// the generated lexicon (packages/lexicons); editing it is the profile's own (domains/profile/profile.ts).
+// the generated lexicon (packages/lexicons); editing it is the profile's own (modules/profile/profile.ts).
 import { sh } from "@unset-sh/lexicons";
 import { isPlainName, isPlainText } from "./member-text.ts";
 

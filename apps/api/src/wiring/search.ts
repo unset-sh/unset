@@ -9,7 +9,7 @@ import {
   createWebSearch,
   SEARCH_MEDIA_TYPES,
 } from "../libs/searxng/index.ts";
-import { personOf } from "../domains/profile/people.ts";
+import { personOf } from "../modules/search/people.ts";
 import {
   MAX_MEDIA_BYTES,
   MAX_PEOPLE,

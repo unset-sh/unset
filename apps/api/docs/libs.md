@@ -510,7 +510,7 @@ flowchart TD
 - **The page's lock is held throughout** (`shared/documents/page-lease.ts`), with two connections of its own per API copy,
   so page jobs never take a request's. A process that lost the lock is refused by the
   [spaces' fence](../../../docs/decisions/0024-a-fence-orders-writes-to-a-members-spaces.md).
-- **What one try does** (`server/jobs/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
+- **What one try does** (`modules/page/page-job.ts` `syncPage`): it copies the level Postgres holds to OpenFGA when that
   narrows the page, finishes unfinished changes, brings both stores to the level the page record holds, moves the cards
   that level puts elsewhere, reading public pictures through the same Ozone check as the API, and publishes the audiences'
   copies when a card moved or a publication is owed.

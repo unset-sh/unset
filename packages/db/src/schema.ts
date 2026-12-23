@@ -270,7 +270,7 @@ export const pageNarrowing = app.table(
 );
 
 /**
- * A page whose audiences may hold other copies than it says (apps/api domains/profile/copies.ts), written before the
+ * A page whose audiences may hold other copies than it says (apps/api modules/page/copies.ts), written before the
  * copies or their source change. `version` changes with each write, and only the publication that wrote it last ends it.
  */
 export const pageUnpublished = app.table("page_unpublished", {
@@ -752,7 +752,7 @@ export const appviewPageChange = appview.table("page_change", {
 });
 
 /**
- * Evidence packages for a known-abuse picture match (apps/api domains/image/evidence.ts), apart from member data and
+ * Evidence packages for a known-abuse picture match (apps/api modules/image/evidence.ts), apart from member data and
  * outside account deletion. `backend` may only insert a package; nothing it runs can read one back. The
  * `evidence_reader` group opens one through `evidence.open`, which logs the access first, and packages are destroyed
  * 21 days after the police were notified unless a court order holds them longer.

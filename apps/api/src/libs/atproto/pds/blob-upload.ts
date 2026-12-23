@@ -1,4 +1,4 @@
-// The profile domain's upload port (domains/profile/generated-avatar.ts `AvatarPorts.upload`): the generated avatar's
+// The profile domain's upload port (modules/profile/generated-avatar.ts `AvatarPorts.upload`): the generated avatar's
 // four PNGs to the member's own PDS, each with com.atproto.repo.uploadBlob (the body is the bytes, `encoding` the
 // content type). The four share one session restore and one deadline, and stop at
 // the first failure: a grant without `blob:image/png` (oauth/scopes.ts) answers scope_missing on the first. The egress
@@ -6,7 +6,7 @@
 import type { Client } from "@atproto/lex-client";
 import { toJson } from "@unset-sh/lexicons";
 import type { StoredBlob } from "../../../shared/records/profile.ts";
-import type { AvatarPorts } from "../../../domains/profile/generated-avatar.ts";
+import type { AvatarPorts } from "../../../modules/profile/generated-avatar.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import type { StoreFailure } from "../../../shared/store-failure.ts";
 import { failureOf, operationContext, RECORD_OPERATION_MS } from "./record-store.ts";

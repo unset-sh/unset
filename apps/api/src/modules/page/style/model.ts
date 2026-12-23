@@ -1,8 +1,8 @@
 // The style routes' request and response schemas (packages/lexicons/lexicons/sh/unset/actor/style.json).
 import { t } from "elysia";
-import { Problem } from "../../shared/http/problem.ts";
-import { CidOrNew } from "../../shared/http/document-schema.ts";
-import { closed, styleFields } from "../../shared/http/schema.ts";
+import { Problem } from "../../../shared/http/problem.ts";
+import { CidOrNew } from "../../../shared/http/document-schema.ts";
+import { closed, styleFields } from "../../../shared/http/schema.ts";
 
 /** The caller's own look and its version: the record's CID, empty while there is no record. */
 export const OwnStyle = closed({ ...styleFields, cid: CidOrNew });

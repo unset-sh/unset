@@ -6,7 +6,7 @@
 // as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
 // group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
 // meta space, and its avatar, a picture uploaded as the group that its about record holds.
-import { tabsReadBy } from "../../../domains/communities/tabs.ts";
+import { tabsReadBy } from "../../../modules/communities/tabs.ts";
 import type { Did } from "../../../shared/identity/index.ts";
 import { createVersionedRecord } from "../../../shared/documents/record-store.ts";
 import type {

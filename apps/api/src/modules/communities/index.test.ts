@@ -1,7 +1,7 @@
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
 import { describe, expect, test } from "bun:test";
 import { type Did, type Handle, type HandleVerdict, parseDid } from "../../shared/identity/index.ts";
-import { createCommunityNotices } from "../../domains/communities/notices.ts";
+import { createCommunityNotices } from "./notices.ts";
 import { internalApi } from "../../app.ts";
 import { testDeps } from "../../app-tests/test-deps/index.ts";
 import { problemOf } from "../../app-tests/test-deps/requests.ts";

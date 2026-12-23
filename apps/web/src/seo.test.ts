@@ -27,7 +27,7 @@ const backendState = {
 let backend: Server;
 let backendUrl = "";
 
-/** The API's answers for the two reads search makes (apps/api modules/discoverability and modules/profile). */
+/** The API's answers for the two reads search makes (apps/api modules/profile/discoverability and modules/profile). */
 function backendAnswer(path: string, query: URLSearchParams): { status: number; body: unknown } {
   if (path === "/discoverable-profiles") {
     if (backendState.listingBroken) {

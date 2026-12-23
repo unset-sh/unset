@@ -51,6 +51,7 @@ describe("dependency-cruiser rules", () => {
     expect(found.get("src/libs/demo/module-service.ts")).toEqual(["libs-through-contracts"]);
     expect(found.get("src/libs/demo/module-contract.ts")).toBeUndefined();
     expect(found.get("src/libs/demo/module-rules.ts")).toEqual(["libs-through-contracts"]);
+    expect(found.get("src/libs/image-worker/kept.ts")).toEqual(["libs-through-contracts"]);
     expect(found.get("src/modules/demo/uses-part-value.ts")).toEqual(["contracts-are-types"]);
     expect(found.get("src/modules/demo/uses-part-both.ts")).toEqual(["contracts-are-types"]);
     expect(found.get("src/modules/demo/uses-app.ts")).toEqual(["features-below-app"]);
@@ -76,12 +77,12 @@ describe("dependency-cruiser rules", () => {
 
   test("profiles, pages and pictures import one another only as their rules allow", async () => {
     const found = await violations();
-    expect(found.get("src/domains/profile/profile.ts")).toBeUndefined();
-    expect(found.get("src/domains/page/page.ts")).toBeUndefined();
-    expect(found.get("src/domains/image/upload.ts")).toBeUndefined();
+    expect(found.get("src/modules/page/page.ts")).toBeUndefined();
+    expect(found.get("src/modules/image/upload.ts")).toBeUndefined();
     expect(found.get("src/shared/records/picture.ts")).toBeUndefined();
-    expect(found.get("src/domains/page/uses-profile.ts")).toEqual(["page-below-profile"]);
-    expect(found.get("src/domains/page/uses-upload.ts")).toEqual(["page-below-profile"]);
-    expect(found.get("src/domains/image/uses-page.ts")).toEqual(["image-stands-alone"]);
+    expect(found.get("src/modules/profile/profile.ts")).toEqual(["modules-meet-through-contracts"]);
+    expect(found.get("src/modules/page/uses-profile.ts")).toEqual(["modules-meet-through-contracts"]);
+    expect(found.get("src/modules/page/uses-upload.ts")).toEqual(["modules-meet-through-contracts"]);
+    expect(found.get("src/modules/image/uses-page.ts")).toEqual(["modules-meet-through-contracts"]);
   });
 });

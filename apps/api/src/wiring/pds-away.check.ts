@@ -13,7 +13,7 @@ import type { Did } from "../shared/identity/index.ts";
 import { CARD_COLLECTION } from "../shared/documents/public-page.ts";
 import { IMAGE_COLLECTION } from "../shared/documents/page-commit.ts";
 import { PAGE_COLLECTION } from "../shared/documents/visibility.ts";
-import { DISCOVERABILITY_OFF } from "../domains/profile/discoverability.ts";
+import { DISCOVERABILITY_OFF } from "../modules/profile/discoverability/discoverability.ts";
 import { PROFILE_COLLECTION } from "../shared/records/profile.ts";
 import { STYLE_COLLECTION } from "../shared/documents/style.ts";
 import { internalApi } from "../app.ts";

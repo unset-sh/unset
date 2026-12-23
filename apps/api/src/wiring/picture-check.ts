@@ -4,7 +4,7 @@
 import { createOzoneCheck } from "../libs/ozone/index.ts";
 import { guardedFetch, internalPolicy, type NetGuard } from "../libs/egress/index.ts";
 import type { BackendConfig } from "../config.ts";
-import { type PictureCheck, skipCheckForTestAccounts, uploadsAllowed } from "../domains/image/upload.ts";
+import { type PictureCheck, skipCheckForTestAccounts, uploadsAllowed } from "../modules/image/upload.ts";
 
 export function createPictureCheck(
   config: Pick<BackendConfig, "OZONE_URL" | "OZONE_DID" | "WEB_ORIGIN" | "PICTURE_CHECK">,
