@@ -75,7 +75,7 @@ The [workspace manifests](../package.json) and [stack guide](stack.md) record de
 
 Changing a display name crosses the web, API and PDS boundaries. This example describes the existing source path, not a runtime test performed for this page.
 
-1. [`settings/profile/+page.server.ts`](../apps/web/src/routes/%28app%29/settings/profile/+page.server.ts) decodes the form and calls the accounts port. The backend’s `profile.ts` sends `PATCH /me/profile` with Eden.
+1. [`settings/profile/+page.server.ts`](../apps/web/src/routes/%28app%29/settings/profile/+page.server.ts) decodes the form and calls the backend client, whose `profile.ts` sends `PATCH /me/profile` with Eden.
 2. [`modules/profile/index.ts`](../apps/api/src/modules/profile/index.ts) validates the request and requires the caller’s session and profile-update permission before calling `ProfilesPort.edit`.
 3. [`domains/profile/operations.ts`](../apps/api/src/domains/profile/operations.ts) checks the edit and preserves fields it does not change. If the profile lacks a generated avatar, it attempts to draw and upload one; that failure does not discard the name edit.
 4. [`libs/atproto/pds/profile-store.ts`](../apps/api/src/libs/atproto/pds/profile-store.ts) writes `sh.unset.actor.profile/self` with a compare-and-swap. The save names the version (`cid`) of the profile the form was opened on, so a change made since, in another tab or app, returns `conflict` rather than being overwritten, and the page shows what the profile has now; unavailable authorization or PDS access refuses the operation.

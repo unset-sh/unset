@@ -36,12 +36,15 @@ how it is done today; [what changes, and when](current-status.md#rules-that-are-
 8. **OAuth scope.** A record written to the member's own PDS repo needs a `repo:` scope in
    `apps/api/src/libs/atproto/oauth/scopes.ts` (`scopes.test.ts` covers it). Records in a space type already in
    `packages/lexicons/lexicons/sh/unset/authSpaces.json` are covered by step 1. A missing scope fails only against a real PDS.
-9. **Web call.** `apps/web/src/lib/server/backend/<area>.ts` calls the route through Eden and maps its codes
-   (see `relationships.ts`), with a test beside it.
+9. **Web call.** A named function in `apps/web/src/lib/server/backend/<area>.ts` calls the route through Eden with the
+   request's deadline and maps its codes (see `relationships.ts`), with a test beside it. Its answer has the route's own
+   type; never write that type out again.
 10. **Web page.** `apps/web/src/routes/(app)/<path>/` with `+page.server.ts` and `+page.svelte`, using the
     shadcn-svelte components from `packages/ui` and the brand tokens. The page must work without JavaScript: a form
     posting to an action, not a fetch. Give the route a row in `apps/web/src/lib/server/http/routes.ts`: its session,
     rate limits and largest form body (`maxBody`); the web type check fails until it has one.
+    Page data and action results name the fields the browser gets with `only` (`apps/web/src/lib/server/only.ts`); a
+    field the page does not name stays on the server.
 11. **Check.** `bun run check` in each package you touched (`packages/lexicons`, `apps/api`, `apps/web`), then
     `bun run check` at the root with `docker compose up -d` running.
 
