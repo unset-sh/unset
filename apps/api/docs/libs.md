@@ -506,7 +506,9 @@ The status is for the whole host, so between steps 2 and 4 the host also takes a
 the host does not answer step 4, or not who let the member in, or the process stops before it, a job ends the status
 later (`community-founder-ends`, every five minutes): it asks the host for its founders
 (`org.atgrp.internal.listFounders`) and ends each that unset's own admission made more than two minutes ago. unset
-stores nothing for this, and leaves those an invite code or another operator admitted.
+stores nothing for this, and leaves those an invite code or another operator admitted. Of a list longer than 1,000 the
+rest is not read, and the log says so (`community.founder_kept`, kind `FounderListCut`). Limit: reading who let someone
+in and ending it are two calls, so a status another operator gives in between goes too.
 
 The DPoP proof and client assertion come from the OAuth library's own `OAuthServerAgent`, extended only to post to the
 XRPC route and answer its nonce challenge. Its token set is checked as `exchangeCode` checks one: the group's DID must
