@@ -167,6 +167,7 @@ describe("a notice held up while the member's settings are read", () => {
   };
   afterEach(async () => {
     await backend`DELETE FROM app.erased_member`;
+    await backend`DELETE FROM app.erasure_pending`;
   });
 
   test("arrives when neither member leaves", async () => {

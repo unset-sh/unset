@@ -678,14 +678,14 @@ export type Accounts = {
     did: string,
     deadline: AbortSignal,
   ): Promise<{ ok: true; follow: Relation; friend: Relation; blocked: boolean; muted: boolean } | Refusal>;
-  /** Blocks or mutes `did` (`on: true`), or lifts it. */
+  /** Blocks or mutes `did` (`on: true`), or lifts it; `waiting` as in `setChosen`. */
   setSafety(
     token: string,
     did: string,
     which: "block" | "mute",
     on: boolean,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; on: boolean } | Refusal>;
+  ): Promise<{ ok: true; on: boolean; waiting?: true } | Refusal>;
   /** The accounts the member blocked and muted, named where their profiles read. */
   hidden(
     token: string,
@@ -857,14 +857,14 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it; `waiting` as in `setChosen`. */
   relate(
     token: string,
     did: string,
     kind: "follow" | "friend",
     ask: boolean,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; state: Relation } | Refusal>;
+  ): Promise<{ ok: true; state: Relation; waiting?: true } | Refusal>;
   /** Any account's DID and handle, by handle or DID; it need not use unset. */
   identity(
     actor: string,
@@ -873,8 +873,16 @@ export type Accounts = {
   ): Promise<{ ok: true; did: string; handle?: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
-  /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
-  setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. `waiting`: it holds on
+   * unset, and the member's data server is still to be told.
+   */
+  setChosen(
+    token: string,
+    did: string,
+    on: boolean,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; waiting?: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
   /** One part of the member's inbox: the first, or the one `cursor` asks for. */
   inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;

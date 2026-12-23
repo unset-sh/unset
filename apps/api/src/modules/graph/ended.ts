@@ -1,0 +1,108 @@
+// Access a member took back, from the moment they asked until every record says the same. A removal is several writes to
+// data servers that may be away, so it is recorded in Postgres before the first of them, and while it stands the person
+// gets nothing through that relationship, whatever the records say. It only ever takes access away: no row, state or
+// retry gives any (docs/decisions/0025). The records stay the only place that says who is connected to whom.
+import type { Did } from "../../shared/identity/index.ts";
+import type { Audience } from "../../shared/records/audience.ts";
+import type { Closing, Ended, Seen, StaleGrant } from "./contracts.ts";
+import { field, idOf } from "./types.ts";
+
+export function seenOf(record: unknown): Seen {
+  if (record === undefined) return null;
+  const id = idOf(record);
+  return { at: String(field(record, "createdAt")), ...(id === undefined ? {} : { id }) };
+}
+/** Whether `record` is the one `seen` names: a friendship by its request, which stays while the rest is brought up to date. */
+export const isSeen = (record: unknown, seen: Seen): boolean =>
+  seen !== null &&
+  (seen.id === undefined
+    ? idOf(record) === undefined && String(field(record, "createdAt")) === seen.at
+    : ofAttempt(record, seen.id));
+/**
+ * Whether `record` is another than the one the member meant, so another app made it. Where there was none, or it could
+ * not be read, only one made since they asked is.
+ */
+export const madeElsewhere = (record: unknown, { askedAt, record: meant }: Ended): boolean =>
+  record !== undefined &&
+  (meant === undefined || meant === null ? madeSince(field(record, "createdAt"), askedAt) : !isSeen(record, meant));
+
+const GRANTED = { admit_followers: "followers", admit_friends: "friends", admit_chosen: "chosen" } as const;
+export const isEnded = (each: Closing): each is Ended => !(each.action in GRANTED);
+
+/** What finishing one came to: its records say it too, or the row stands without anything left to try. */
+export type Finished = "done" | "stands";
+export const DONE = { ok: true as const, value: "done" as const };
+export const STANDS = { ok: true as const, value: "stands" as const };
+
+/** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
+export const madeSince = (at: unknown, askedAt: string): boolean =>
+  typeof at === "string" && Date.parse(at) > Date.parse(askedAt);
+
+/**
+ * Whether `me`'s follow of `other`, made at `createdAt`, has ended whatever the record says: `me` ended it, or `other`
+ * took them off or blocked them. After the latter two a new follow is a new one: anyone may follow anyone, and one who
+ * is blocked is not told.
+ */
+export const followEndedBy = (ended: readonly Closing[], me: Did, other: string, createdAt: unknown): boolean =>
+  ended.some(
+    (each) =>
+      (each.action === "unfollow" &&
+        each.actor === me &&
+        each.other === other &&
+        // Settling, the follow that ended is gone, and only the other's list is left.
+        (each.state !== "settling" || !madeSince(createdAt, each.askedAt))) ||
+      ((each.action === "remove_follower" || each.action === "block") &&
+        each.actor === other &&
+        each.other === me &&
+        !madeSince(createdAt, each.askedAt)),
+  );
+
+/** Whether `record` belongs to the friendship `attempt`, by its own request id or by the one the other person sent. */
+export const ofAttempt = (record: unknown, attempt: string | null): boolean =>
+  attempt === null || idOf(record) === attempt || field(record, "peerRequestId") === attempt;
+
+/**
+ * Whether `me`'s friendship with `other`, as `record` has it, has ended whatever the record says. Until it is known which
+ * one was ended, any between them has; after that a new one is not touched. A request `me` waits on is only over when
+ * `me` withdrew it.
+ */
+export const friendEndedBy = (ended: readonly Closing[], me: Did, other: string, record: unknown): boolean =>
+  ended.some(
+    (each) =>
+      each.action === "end_friendship" &&
+      ((each.actor === me && each.other === other) ||
+        (each.actor === other && each.other === me && field(record, "state") === "accepted")) &&
+      ofAttempt(record, each.attempt),
+  );
+
+/** Whether `me` blocked `other` and their records do not say so yet. */
+export const blockEnded = (ended: readonly Closing[], me: Did, other: string): boolean =>
+  ended.some((each) => each.action === "block" && each.actor === me && each.other === other);
+
+/** Who is still on `me`'s followers list and is a follower no more. */
+export const lostFollowers = (ended: readonly Closing[], me: Did): ReadonlySet<string> =>
+  new Set(
+    ended.flatMap(({ actor, other, action }) =>
+      (action === "remove_follower" || action === "block" || action === "admit_followers") && actor === me
+        ? [other]
+        : action === "unfollow" && other === me
+          ? [actor]
+          : [],
+    ),
+  );
+
+/**
+ * The audiences of `owner` whose pages `viewer` may not read, whatever the member lists still say. What the viewer ended
+ * shows in their own side (`followEndedBy`), which a page for followers or friends asks as well, and whom the owner
+ * blocked is asked first of all (`safety`).
+ */
+export function closedAudiences(ended: readonly Closing[], owner: Did, viewer: Did): ReadonlySet<Audience> {
+  const closed = new Set<Audience>();
+  for (const { actor, other, action } of ended) {
+    if (actor !== owner || other !== viewer) continue;
+    if (action === "remove_chosen") closed.add("chosen");
+    if (action === "remove_follower") closed.add("followers");
+    if (action in GRANTED) closed.add(GRANTED[action as StaleGrant["action"]]);
+  }
+  return closed;
+}

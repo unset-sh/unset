@@ -9,10 +9,11 @@ import {
   createPublicRecords,
   newRecordKey,
 } from "../libs/atproto/pds/space-repo.ts";
+import { createSpaceReader, type SpaceReaderOptions } from "../libs/atproto/space-reader.ts";
 import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
-import { createSpaceReader } from "../libs/atproto/space-reader.ts";
 import { libraryFetch } from "../libs/egress/index.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createMembers } from "../libs/postgres/members.ts";
@@ -77,7 +78,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       if (asked !== null) await graphDue.finished(asked);
     });
   });
-  const spaceReader = createSpaceReader({
+  const readerOptions: SpaceReaderOptions = {
     pdsCall,
     fetch: (input, init) => timedStep("space-fetch", () => spaceFetch(input, init)),
     identity,
@@ -90,13 +91,15 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
               void graphDue.within(did, UNNOTIFIED_SWEEP_MS).catch(warnOf(log, "graph.requeue_failed"));
           },
         }),
-  });
+  };
+  const spaceReader = createSpaceReader(readerOptions);
   // Which senders' notifications the member wants shown and counted, from their private space; delivery reads the
   // copy, which every copy of the API shares.
   const notificationSettings = memberNotificationSettings(pdsCall, valkey, { pool: graphLockPool, log }, spaceReader);
   const ports: GraphJobPorts = {
     ...spaces,
     reader: spaceReader,
+    ended: createAccessEnded(pool),
     isMember: (did) => createMembers(pool).has(did),
     ...graphNotices({ log, memberUser, identity, settings: notificationSettings, store: notificationStore }),
     pending: warnOnFailure(log, "graph.pending_failed", changed),
@@ -131,8 +134,10 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
     () => new Date().toISOString(),
   );
+  // Only `graph` puts anyone on a list: it records that first, and checks the list after.
+  const { add: _admits, ...listsOnly } = spaces.members;
   return {
-    memberLists: spaces.members,
+    memberLists: listsOnly,
     spaceNotify,
     spaceReader,
     notificationSettings,
@@ -143,7 +148,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       graphChanged: changed,
       settingsChanged: (did: Did) => notificationSettings.changedElsewhere(did),
       graph,
-      audiencePages: createAudiencePages(spaceReader),
+      audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
       preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
     },
   };

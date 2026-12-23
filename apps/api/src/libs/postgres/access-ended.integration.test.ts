@@ -1,0 +1,156 @@
+// What members ended, beside the erasure of either of them: an erased account is named by no row, whichever of the two
+// comes first, and what the store keeps to order two asks by. Real Postgres, as `backend`. Fails, never skips, without it.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { Did } from "../../shared/identity/index.ts";
+import { createAccessEnded } from "./access-ended.ts";
+import { createErasedMembers } from "./erased-members.ts";
+import type { Pool } from "./pool.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+import { eraseRows } from "./test-erasure.ts";
+
+const ACTOR = `did:plc:${"a".repeat(24)}` as Did;
+const OTHER = `did:plc:${"b".repeat(24)}` as Did;
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+const sql = (text: string) => postgres.sql(database, text);
+const rows = async () => Number(await sql("SELECT count(*) FROM app.access_ended"));
+const ask = () => ({
+  actor: ACTOR,
+  other: OTHER,
+  actions: ["remove_chosen"] as const,
+  askedAt: new Date().toISOString(),
+});
+const erase = (did: Did) => eraseRows(pool, { did });
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+}, 60_000);
+afterAll(() => postgres?.stop());
+beforeEach(() => postgres.empty(database));
+
+test.each([
+  ["whoever asks", "erased", ACTOR],
+  ["whoever it is about", "erased", OTHER],
+  ["whoever asks", "being erased", ACTOR],
+  ["whoever it is about", "being erased", OTHER],
+])("%s being %s, nothing is recorded, and the caller is told", async (_who, how, did) => {
+  await sql(
+    how === "erased"
+      ? `INSERT INTO app.erased_member (did) VALUES ('${did}')`
+      : `INSERT INTO app.erasure_pending (did, next_at) VALUES ('${did}', now())`,
+  );
+  expect((await createAccessEnded(pool).begin(ask())).kept).toBe(false);
+  expect(await rows()).toBe(0);
+});
+
+test.each([ACTOR, OTHER])(
+  "an erasure and an ask about the same person leave no row, whichever is first: %s",
+  async (did) => {
+    // The ask's own transaction, held open after it wrote: the erasure's delete would not see that row.
+    const [wrote, commit] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const slow = {
+      begin: (work: (tx: Pool) => Promise<unknown>) =>
+        pool.begin(async (tx) => {
+          const done = await work(tx);
+          wrote.resolve();
+          await commit.promise;
+          return done;
+        }),
+    } as unknown as Pool;
+    const asking = createAccessEnded(slow).begin(ask());
+    await wrote.promise;
+    const erasing = erase(did);
+    while ((await sql("SELECT count(*) FROM pg_locks WHERE NOT granted")) === "0") {
+      if ((await sql(`SELECT count(*) FROM app.erased_member`)) === "1") break;
+      await Bun.sleep(5);
+    }
+    commit.resolve();
+    await Promise.all([asking, erasing]);
+    expect(await rows()).toBe(0);
+  },
+);
+
+test("the version of who asked is new after each ask, and stays when the row is gone", async () => {
+  const ended = createAccessEnded(pool);
+  const before = await ended.versions(ACTOR, OTHER);
+  const begun = await ended.begin(ask());
+  for (const each of begun.ended) await ended.clear(each);
+  const after = await ended.versions(ACTOR, OTHER);
+  expect(after).not.toBe(before);
+  expect(await ended.versions(OTHER, ACTOR)).toBe(after);
+});
+
+const admission = (since: string) =>
+  ({ owner: OTHER, person: ACTOR, list: "sh.unset.space.followers", made: null, since }) as const;
+
+test.each([ACTOR, OTHER])(
+  "nobody is let in from before an erasure, nor after the account came back: %s",
+  async (did) => {
+    const ended = createAccessEnded(pool);
+    const since = await ended.versions(ACTOR, OTHER);
+    await erase(did);
+    expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
+    expect(await ended.admitting(admission(since))).toBe(null);
+    const lock = { pool, log };
+    await createErasedMembers(pool, lock, (_did, work) => work(new AbortController().signal)).returned(did, true);
+    expect(await sql("SELECT count(*) FROM app.erased_member")).toBe("0");
+    expect(await ended.versions(ACTOR, OTHER)).not.toBe(since);
+    expect(await ended.admitting(admission(since))).toBe(null);
+    expect(await rows()).toBe(0);
+  },
+);
+
+test("a write to a list is noted before it and forgotten after, and leaves no visit to make", async () => {
+  const ended = createAccessEnded(pool);
+  const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
+  expect(await asked?.stands(true)).toBe(true);
+  expect([await rows(), await sql("SELECT count(*) FROM app.graph_due")]).toEqual([0, "0"]);
+});
+
+test("one that overlaps another leaves the list to be looked at, and what ended the first holds for it", async () => {
+  const ended = createAccessEnded(pool);
+  const first = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
+  const second = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect([await first?.stands(true), await second?.stands(true)]).toEqual([false, true]);
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: false }]);
+});
+
+test("a visit that read a note before it was ended does not forget it", async () => {
+  const ended = createAccessEnded(pool);
+  await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  const [read] = await ended.admissions(OTHER);
+  if (read === undefined) throw new Error("no note");
+  await ended.begin({ actor: OTHER, other: ACTOR, actions: ["remove_follower"], askedAt: new Date().toISOString() });
+  expect(await ended.forget(read)).toBe(false);
+  expect(await ended.admissions(OTHER)).toMatchObject([{ person: ACTOR, stale: true }]);
+  const [stale] = await ended.admissions(OTHER);
+  expect(stale !== undefined && (await ended.forget(stale))).toBe(true);
+});
+
+test("a list is looked at again after a minute, ten minutes and a day, and then the note may go", async () => {
+  const ended = createAccessEnded(pool);
+  await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  const againS = async (age: string) => {
+    await sql(`UPDATE app.access_ended SET asked_at = now() - interval '${age}'`);
+    const [note] = await ended.admissions(OTHER);
+    return note?.againMs === null ? null : Math.round((note?.againMs ?? NaN) / 1000);
+  };
+  expect(await againS("0 seconds")).toBe(45);
+  expect(await againS("1 minute")).toBe(9 * 60);
+  expect(await againS("10 minutes")).toBe(86_400 - 600);
+  expect(await againS("1 day")).toBe(null);
+});
+
+test("a write that was sent twice leaves its note, although the list is right", async () => {
+  const ended = createAccessEnded(pool);
+  const asked = await ended.admitting(admission(await ended.versions(ACTOR, OTHER)));
+  expect(await asked?.stands(false)).toBe(true);
+  expect([await rows(), await sql("SELECT did FROM app.graph_due")]).toEqual([1, OTHER]);
+});

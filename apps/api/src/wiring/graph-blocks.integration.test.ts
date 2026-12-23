@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did, Handle } from "../shared/identity/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -63,7 +64,10 @@ function servers(): Pick<GraphPorts, "own" | "foreign" | "members" | "reader"> {
     },
     members: {
       ensure: () => ok(""),
-      add: (did, type, dids) => ok(dids.forEach((one) => list(did, type).add(one))),
+      add: (did, type, dids) => {
+        dids.forEach((one) => list(did, type).add(one));
+        return ok({ repeated: false });
+      },
       remove: (did, type, dids) => ok(dids.forEach((one) => list(did, type).delete(one))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((one) => list(did, "barred").add(one))),
@@ -130,6 +134,7 @@ beforeEach(async () => {
       notifications: createNotifications(store, (headers) => members.sessions.viewer(headers), handleOf),
       graph: createGraph({
         ...servers(),
+        ended: createAccessEnded(pool),
         serialize: (did, work) => lockOn({ pool: lockPool, log }, LockNamespace.graph)(did, work),
         isMember: async () => true,
         ...graphNotices({

@@ -434,18 +434,22 @@ export function createMemberLists(pdsCall: PdsCall, log: Pick<Logger, "warn">) {
         },
         true,
       ),
-    add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) =>
-      call(
+    add: (did: Did, type: Exclude<SpaceType, typeof PRIVATE_SPACE>, members: readonly string[]) => {
+      let sent = 0;
+      return call(
         did,
         async (agent) => {
           const space = await ensureSpace(agent, did, type);
-          if (members.length === 0) return;
+          if (members.length === 0) return { repeated: false };
+          sent += 1;
           await xrpc(agent, "com.atproto.memberspace.putMembers", {
             body: { space, members: members.map((member) => ({ did: member, read: true, write: false })) },
           });
+          return { repeated: sent > 1 };
         },
         true,
-      ),
+      );
+    },
     /** Blocked accounts: listed in the inbox with neither read nor write (packages/lexicons/lexicons/sh/unset/space/inbox.json). */
     bar: (did: Did, members: readonly string[]) =>
       call(

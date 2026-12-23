@@ -247,7 +247,7 @@ async function world() {
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },
       privatePages: createPrivatePages(pdsCall),
-      audiencePages: createAudiencePages(createSpaceReader({ pdsCall, fetch: plainFetch, identity })),
+      audiencePages: createAudiencePages(() => createSpaceReader({ pdsCall, fetch: plainFetch, identity })),
       graph: {
         ...testDeps().graph,
         safety: () => Promise.resolve({ ok: true, value: { blocked: false, muted: false } }),

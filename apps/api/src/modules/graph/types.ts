@@ -2,6 +2,7 @@
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
+import type { AccessEnded } from "./contracts.ts";
 
 const lex = sh.unset.graph;
 export const FOLLOW = lex.follow.$nsid;
@@ -75,7 +76,12 @@ export type GraphPorts = {
   /** The member's list spaces, with their own grant. */
   readonly members: {
     ensure(did: Did, type: ListSpace): Done<string>;
-    add(did: Did, type: Exclude<ListSpace, typeof INBOX>, dids: readonly string[]): Done<unknown>;
+    /** `repeated`: it was sent more than once, so an earlier one may still land. */
+    add(
+      did: Did,
+      type: Exclude<ListSpace, typeof INBOX>,
+      dids: readonly string[],
+    ): Done<{ readonly repeated: boolean }>;
     remove(did: Did, type: ListSpace, dids: readonly string[]): Done<unknown>;
     /** Lists `dids` in the member's inbox with neither read nor write, so its host refuses what they write there. */
     bar(did: Did, dids: readonly string[]): Done<unknown>;
@@ -124,6 +130,8 @@ export type GraphPorts = {
     put(did: Did, collection: string, rkey: string, record: Readonly<Record<string, unknown>>): Done<unknown>;
     remove(did: Did, collection: string, rkey: string): Done<unknown>;
   };
+  /** What members ended and is not finished; everything here holds to it before the records do. */
+  readonly ended: AccessEnded;
   /** Whether the account uses unset, so it has an inbox a request can reach. */
   readonly isMember: (did: Did) => Promise<boolean>;
   /**
@@ -169,7 +177,6 @@ export type Notice = { readonly did: Did; readonly kind: NoticeKind; readonly cr
 /** Whom the member blocked and muted, by DID. */
 export type Hidden = { readonly blocked: ReadonlySet<string>; readonly muted: ReadonlySet<string> };
 
-export const REQUEST = { follow: FOLLOW_REQUEST, friend: FRIEND_REQUEST } as const;
 export const SIDE = { follow: FOLLOW, friend: FRIEND } as const;
 
 export const idOf = (value: unknown): string | undefined => {

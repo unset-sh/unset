@@ -238,7 +238,9 @@ export const erasurePending = app.table(
  * outside reads take the stricter of `level` and the record. `card` is a card's record key, or empty for the whole
  * page. `own_level` is what the card's page entry gets, null to follow the page; `with_page` when the card only moved
  * because its page did. `version` changes with each ask. `source_cid` is the public version an unfinished change
- * started from; a `finished` row hides what the index has up to the repo revision `rev`. No card content is kept.
+ * started from; a `finished` row hides what the index has up to the repo revision `rev`. Two rows hold
+ * nobody to anything and only carry a version: `/`, and `/ended` for the last time the member ended something with
+ * someone. No card content is kept.
  */
 export const pageNarrowing = app.table(
   "page_narrowing",
@@ -300,6 +302,43 @@ export const pageUnpublished = app.table("page_unpublished", {
     .notNull()
     .default(sql`now()`),
 });
+
+/**
+ * Access a member has taken back and whose records may still say otherwise (apps/api modules/graph/ended.ts): written
+ * before any of those records changes, and gone once they say the same. It only ever takes access away and never says
+ * that two people are connected. `actor` asked for it about `other`; `version` names one ask. `attempt` is the
+ * friendship it ends, once that is known, and `record` names the record they meant, by its time and request.
+ *
+ * An `admit_*` row is the other half: `other` is being put on a list of `actor`'s, so it stands from before that write
+ * until the list was checked. It takes nothing away until an ending makes it `stale`. `attempt` is then when the follow
+ * it is for was made.
+ */
+export const accessEnded = app.table(
+  "access_ended",
+  {
+    actor: did().notNull(),
+    other: did().notNull(),
+    action: text().notNull(),
+    version: uuid()
+      .notNull()
+      .default(sql`pg_catalog.gen_random_uuid()`),
+    askedAt: timestamp("asked_at", { withTimezone: true, mode: "date" }).notNull(),
+    state: text().notNull().default("pending"),
+    attempt: text(),
+    record: text(),
+  },
+  (table) => [
+    primaryKey({ name: "access_ended_key", columns: [table.actor, table.other, table.action] }),
+    index("access_ended_other").on(table.other, table.actor),
+    check(
+      "access_ended_action",
+      sql`${table.action} IN ('remove_chosen', 'remove_follower', 'unfollow', 'end_friendship', 'block', 'admit_followers', 'admit_friends', 'admit_chosen')`,
+    ),
+    check("access_ended_record", sql`length(${table.record}) <= 512`),
+    check("access_ended_state", sql`${table.state} IN ('pending', 'settling', 'conflict', 'stale')`),
+    check("access_ended_attempt", sql`length(${table.attempt}) <= 128`),
+  ],
+);
 
 /**
  * A member's standing as a new account (apps/api shared/trust.ts): limited, held by a report, restricted by a moderator,

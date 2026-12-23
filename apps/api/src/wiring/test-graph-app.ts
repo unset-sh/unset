@@ -2,9 +2,10 @@
 // Postgres are the real ones. The members' spaces, inboxes and lists are the test's (modules/graph/test-world.ts), asked
 // over HTTP, so processes share them and the test can hold a call or take their hosts away.
 import type { Connection } from "@unset-sh/server-kit";
-import type { GraphPorts } from "../modules/graph/graph.ts";
+import { createGraph, type GraphPorts } from "../modules/graph/graph.ts";
 import type { Did } from "../shared/identity/index.ts";
 import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue } from "../libs/postgres/graph-due.ts";
 import { LockNamespace, lockOn } from "../libs/postgres/lock.ts";
 import { createPool } from "../libs/postgres/pool.ts";
@@ -24,12 +25,18 @@ export type GraphAppOptions = {
   readonly copy: string;
   /** Whether hosts tell of changes. */
   readonly notified: boolean;
+  /** What one member asks of this process, as over HTTP, instead of it having the graph job. */
+  readonly ask?: {
+    readonly step: "ask" | "choose" | "unblock" | "answer";
+    readonly me: Did;
+    readonly other: Did;
+  };
   /** How far this process's clock is wrong. */
   readonly clockMs?: number;
 };
 
 /** The ports of the world at `hosts`; a host that does not answer is unreachable, as the adapters say it. */
-export function portsAt(hosts: string): GraphPorts {
+export function portsAt(hosts: string): Omit<GraphPorts, "ended"> {
   const call =
     (path: string) =>
     async (...args: unknown[]) => {
@@ -53,7 +60,7 @@ export function portsAt(hosts: string): GraphPorts {
     tell: call("tell"),
     newKey: () => crypto.randomUUID(),
     now: () => new Date().toISOString(),
-  } as unknown as GraphPorts;
+  } as unknown as Omit<GraphPorts, "ended">;
 }
 
 if (import.meta.main) {
@@ -72,6 +79,19 @@ if (import.meta.main) {
     max: 2,
     connectTimeoutS: 5,
   });
+  const ports: GraphPorts = { ...portsAt(options.hosts), ended: createAccessEnded(pool) };
+  if (options.ask !== undefined) {
+    const { step, me, other } = options.ask;
+    const graph = createGraph({
+      ...ports,
+      serialize: (did, work) => lockOn({ pool: locks, log }, LockNamespace.graph)(did, work),
+    });
+    if (step === "ask") await graph.ask(me, other, "follow");
+    if (step === "choose") await graph.choose(me, other, true);
+    if (step === "unblock") await graph.unblock(me, other);
+    if (step === "answer") await graph.answer(me, other, true);
+    process.exit(0);
+  }
   const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
   const { prompt } = wireGraphJob(
     {
@@ -79,7 +99,7 @@ if (import.meta.main) {
       pool,
       graphDue: createGraphDue(pool),
       notified: options.notified,
-      ports: () => portsAt(options.hosts),
+      ports: () => ports,
       hold: lockOn({ pool: locks, log }, LockNamespace.graph),
       pdsOf: () => Promise.resolve(new URL(options.hosts)),
     },
