@@ -17,6 +17,9 @@ import { silent } from "./test-member-grants.ts";
 
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
 const THIRD = "did:plc:kkkkkkkkkkkkkkkkkkkkkkkk" as Did;
+/** Ends every connection that holds an advisory lock, as a database that restarts would. */
+const CUT_LOCKS = `SELECT count(pg_terminate_backend(pid)) FROM pg_locks WHERE locktype = 'advisory' AND granted
+  AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`;
 let members = 0;
 
 let postgres: TestPostgres;
@@ -195,6 +198,24 @@ test("an unblock that arrives late does not lift a newer block", async () => {
   expect(await second.memberLists.barred(me)).toEqual({ ok: true, value: [OTHER] });
   expect(await second.graph.safety(me, OTHER)).toMatchObject({ value: { blocked: true } });
   expect(ended).toMatchObject([OK, OK]);
+});
+
+test("an unblock whose lock was cut before it looked does not lift a newer block", async () => {
+  const world = servers();
+  const [first, second] = [copy(world), copy(world)];
+  const me = newMember();
+  expect(await first.graph.block(me, OTHER)).toMatchObject(OK);
+  const look = world.hold("com.atproto.space.listSpaces");
+  const lifting = first.graph.unblock(me, OTHER).catch((error: unknown) => error);
+  await look.left;
+  expect(Number(await postgres.sql(name, CUT_LOCKS))).toBeGreaterThan(0);
+  // Its copy hears that the connection is gone a moment later.
+  await Bun.sleep(300);
+  expect(await second.graph.block(me, OTHER)).toMatchObject(OK);
+  look.arrive();
+  await lifting;
+  expect(await second.memberLists.barred(me)).toEqual({ ok: true, value: [OTHER] });
+  expect(await second.graph.safety(me, OTHER)).toMatchObject({ value: { blocked: true } });
 });
 
 test.each([
