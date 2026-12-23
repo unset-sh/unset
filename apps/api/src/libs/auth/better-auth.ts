@@ -16,8 +16,10 @@ import { jwt } from "better-auth/plugins/jwt";
 import { twoFactor } from "better-auth/plugins/two-factor";
 import { inArray, like, or } from "drizzle-orm";
 import { CONSENT_SCOPES } from "../../modules/agents/contracts.ts";
+import { SESSION_USE } from "../../modules/session/contracts.ts";
 import type { Fetch } from "../egress/index.ts";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
+import { StoreError } from "../../shared/store-error.ts";
 import type { Secret } from "@unset-sh/server-kit";
 import type { Logger } from "../../shared/log/index.ts";
 import type { Grant } from "../atproto/oauth/grant.ts";
@@ -293,3 +295,43 @@ const registrationExtensions = { credProps: true, prf: {} };
 export const PASSKEY_ALGORITHMS = [-8, -7, -257];
 
 export type Auth = ReturnType<typeof createAuth>;
+
+/**
+ * The caller's session, or null when there is none. Always read from the database, so one that ended elsewhere is seen
+ * on the next request. Throws StoreError when the database cannot say, which is not "no session": Better Auth 1.7.30
+ * answers whatever its adapter threw with a server error of its own (dist/api/routes/session.mjs, `getSession`).
+ * `disableRefresh` answers before the write there that moves the session's end.
+ */
+export async function readSession(auth: Auth, headers: Headers) {
+  try {
+    return await auth.api.getSession({
+      headers,
+      query: { disableCookieCache: true, disableRefresh: headers.get(SESSION_USE) === "none" },
+    });
+  } catch (error) {
+    if (error instanceof APIError && error.status === "INTERNAL_SERVER_ERROR") {
+      throw new StoreError("store.unavailable", { cause: error });
+    }
+    throw error;
+  }
+}
+
+/** The codes Better Auth 1.7.30 and its plugins refuse a call with when they found no session. */
+const SESSIONLESS = new Set<unknown>(["UNAUTHORIZED", "SESSION_REQUIRED", "INVALID_TWO_FACTOR_COOKIE"]);
+
+/**
+ * Runs a Better Auth call that finds the caller's session for itself. When its own read fails it says there is none
+ * (dist/api/routes/session.mjs, `getSessionFromCtx`), which would sign the member out while the database is away. So
+ * that refusal stands only once the database says so too; otherwise this throws StoreError.
+ */
+export async function asCaller<T>(auth: Auth, headers: Headers, call: () => Promise<T>): Promise<T> {
+  try {
+    return await call();
+  } catch (error) {
+    const refused = error instanceof APIError && SESSIONLESS.has((error.body as { code?: unknown } | undefined)?.code);
+    if (refused && (await readSession(auth, headers)) !== null) {
+      throw new StoreError("store.unavailable", { cause: error });
+    }
+    throw error;
+  }
+}

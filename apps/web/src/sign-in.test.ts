@@ -106,8 +106,8 @@ const freshState = () => ({
   callbackResult: undefined as Record<string, unknown> | undefined,
   /** When every session ends, as `/me/session` answers it: 3 days from each test. */
   expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString(),
-  /** Set to make every route answer 500, as a backend that has failed. */
-  broken: false,
+  /** Set to make every route refuse: 500 as a backend that has failed, 503 as one whose database is away. */
+  broken: false as false | 500 | 503,
   profileWriteBroken: false,
   profileReadBroken: false,
   profileWriteDropped: false,
@@ -188,7 +188,7 @@ function answer(
   body: Record<string, string>,
   query = new URLSearchParams(),
 ) {
-  if (state.broken) return problem(500, "failed");
+  if (state.broken) return problem(state.broken, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
     if (body.handle === "gone.example.com") return problem(400, "handle_not_found");
@@ -867,7 +867,7 @@ describe("public OAuth metadata", () => {
   });
 
   test("metadata_failure_is_not_a_cached_registration_or_a_login_redirect", async () => {
-    state.broken = true;
+    state.broken = 500;
     const response = await new Browser().call("/oauth-client-metadata.json");
     expect(response.status).toBe(503);
     expect(response.headers.location).toBeUndefined();
@@ -1150,7 +1150,7 @@ describe("signing in", () => {
   });
 
   test("a_backend_that_fails_says_so_and_starts_nothing", async () => {
-    state.broken = true;
+    state.broken = 500;
     const browser = new Browser();
     const answer = await browser.call("/login", { form: { handle: "alice.example.com" } });
     expect(answer.headers.location).toBe("/login?error=login.failed");
@@ -1229,13 +1229,18 @@ describe("the profile", () => {
     expect(browser.jar.has("__Host-sid")).toBe(false);
   });
 
-  test("a_backend_that_fails_is_unavailable_and_keeps_the_cookie", async () => {
-    const browser = await signedIn();
-    state.broken = true;
-    const answer = await browser.call("/settings/profile");
-    expect(answer.status).toBe(503);
-    expect(browser.jar.has("__Host-sid")).toBe(true);
-  });
+  test.each([500, 503] as const)(
+    "a_backend_that_answers_%i_is_unavailable_and_keeps_the_member_signed_in",
+    async (status) => {
+      const browser = await signedIn();
+      state.broken = status;
+      const answer = await browser.call("/settings/profile");
+      expect(answer.status).toBe(503);
+      expect(browser.jar.has("__Host-sid")).toBe(true);
+      state.broken = false;
+      expect((await browser.call("/settings/profile")).status).toBe(200);
+    },
+  );
 });
 
 describe("who sees the profile", () => {
@@ -1351,7 +1356,8 @@ describe("first-run setup", () => {
     // A new member agrees to the terms first, then the roadmap leads on to the profile.
     expect((await browser.call("/setup/continue")).headers.location).toBe("/setup/terms");
     expect((await browser.call("/setup/terms")).body).toContain("A few things to agree to");
-    expect((await browser.call(naming("/setup/terms", DID), { form: {} })).headers.location).toBe("/setup/profile");
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
+    expect(agreed.headers.location).toBe("/setup/profile");
     const roadmap = await browser.call("/setup");
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
@@ -1378,7 +1384,7 @@ describe("first-run setup", () => {
       return { browser, landed, next };
     };
     const { browser } = await back();
-    await browser.call(naming("/setup/terms", DID), { form: {} });
+    await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
     const named = await back();
     expect(named).toMatchObject({ landed: "/setup", next: "/setup/profile" });
     await named.browser.send("/setup/profile", { form: { displayName: "River", description: "", cidWas: "" } });
@@ -1423,10 +1429,26 @@ describe("first-run setup", () => {
     const page = await browser.call("/setup/terms");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Our terms have changed");
-    const agreed = await browser.call(naming("/setup/terms", DID), { form: {} });
+    const agreed = await browser.call(naming("/setup/terms", DID), { form: CURRENT_LEGAL });
     expect(agreed.status).toBe(303);
     expect(state.legal).toEqual(CURRENT_LEGAL);
     expect((await browser.call("/settings/profile")).status).toBe(200);
+  });
+
+  test("a page opened before the terms changed records no agreement and shows the new ones", async () => {
+    state.legal = null;
+    const browser = await signedIn();
+    const page = parsed(await browser.call("/setup/terms"));
+    const valueOf = (name: string) => page.querySelector(`form input[name="${name}"]`)?.getAttribute("value") ?? "";
+    const shown = { terms: valueOf("terms"), privacy: valueOf("privacy") };
+    expect(shown).toEqual(CURRENT_LEGAL);
+    for (const form of [{ ...shown, terms: "2000-01-01" }, { ...shown, privacy: "2000-01-01" }, {}]) {
+      const answer = await browser.call(naming("/setup/terms", DID), { form });
+      expect(answer.status).toBe(409);
+      expect(answer.body).toContain("changed while this page was open");
+      expect(answer.body).toContain(`value="${CURRENT_LEGAL.terms}"`);
+      expect(state.legal).toBeNull();
+    }
   });
 
   test("home_reminds_a_member_with_setup_left_and_the_email_page_links_their_server", async () => {
@@ -1893,12 +1915,15 @@ describe("signing out", () => {
     expect((await here.call("/signed-out")).body).toContain("You are signed out of unset");
   });
 
-  test("a_failed_sign_out_is_a_retryable_503_and_keeps_the_cookie", async () => {
+  test.each([
+    [500, "This is unavailable right now. Try again soon."],
+    [503, messageOf("logout.failed")],
+  ] as const)("a_sign_out_answered_%i_is_a_retryable_503_and_keeps_the_cookie", async (status, title) => {
     const browser = await signedIn();
-    state.broken = true;
+    state.broken = status;
     const answer = await browser.call("/logout", { form: {} });
     expect(answer.status).toBe(503);
-    expect(answer.body).toContain("<title>This is unavailable right now. Try again soon.</title>");
+    expect(answer.body).toContain(`<title>${title}</title>`);
     expect(browser.jar.has("__Host-sid")).toBe(true);
   });
 
@@ -2374,10 +2399,12 @@ describe("a window opened for one member, after another signed in", () => {
       ?.getAttribute("action");
     const agree = new URL(action ?? "", `${ORIGIN}/setup/terms`);
     state.sessionDid = SECOND;
-    expect((await browser.call(agree.pathname + agree.search, { form: {} })).status).toBe(409);
+    const refused = await browser.call(agree.pathname + agree.search, { form: CURRENT_LEGAL });
+    expect(refused.status).toBe(409);
     expect(state.legal).toBeNull();
     state.sessionDid = DID;
-    expect((await browser.call(agree.pathname + agree.search, { form: {} })).headers.location).toBe("/setup/profile");
+    const agreed = await browser.call(agree.pathname + agree.search, { form: CURRENT_LEGAL });
+    expect(agreed.headers.location).toBe("/setup/profile");
     expect(state.legal).not.toBeNull();
   });
 

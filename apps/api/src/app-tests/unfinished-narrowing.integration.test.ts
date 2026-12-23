@@ -945,9 +945,9 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     finish,
     /** The page job some hours on: it looks for what was left undone, and works only on a page it finds. */
     look: async () => {
-      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours';
-        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours';
-        UPDATE appview.page_change SET due_at = due_at - interval '2 hours'`);
+      await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours' WHERE did = '${owner}';
+        UPDATE app.page_narrowing SET due_at = due_at - interval '2 hours' WHERE did = '${owner}';
+        UPDATE appview.page_change SET due_at = due_at - interval '2 hours' WHERE did = '${owner}'`);
       await stored.wake();
       await unpublished.wake();
       const queue = createPageChanges(pool);

@@ -46,6 +46,8 @@
   {/if}
   {#snippet actions()}
     <form method="POST" autocomplete="off" action={asOpened("")} class="grid">
+      <input type="hidden" name="terms" value={data.versions.terms} />
+      <input type="hidden" name="privacy" value={data.versions.privacy} />
       <Button type="submit" class="h-12">Agree and continue</Button>
     </form>
     <form method="POST" autocomplete="off" action={asOpened("/logout")} class="grid">
