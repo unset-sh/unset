@@ -12,6 +12,7 @@ export const ERROR_CODES = {
   "http.misdirected": { status: 421, public: true },
   "http.rate_limited": { status: 429, public: true },
   "http.deadline": { status: 503, public: true },
+  "http.outcome_unknown": { status: 503, public: true },
   "csrf.denied": { status: 403, public: true },
   "login.attempt_missing": { status: 403, public: true },
   "internal.error": { status: 500, public: true },
@@ -63,6 +64,8 @@ export const ERROR_CODES = {
   "pictures.unavailable": { status: 503, public: true },
   "pictures.not_found": { status: 404, public: true },
   "pictures.changed": { status: 409, public: true },
+  /** Another change to the same page, a community's tab included, kept its turn (the page's lease in the API); nothing was changed. */
+  "page.busy": { status: 503, public: true },
   // Who sees the profile (Settings › Privacy).
   "privacy.conflict": { status: 409, public: true },
   "privacy.unavailable": { status: 503, public: true },

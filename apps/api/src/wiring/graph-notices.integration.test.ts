@@ -2,7 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { Did, Handle, HandleVerdict } from "../shared/identity/index.ts";
 import { createNotifications } from "../modules/notifications/service.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createNotificationStore } from "../libs/postgres/notification-store.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -53,7 +53,7 @@ test("a member who changes handle and then leaves is in nobody's notifications",
   };
   // Both of their entries carry the handle they have now, and none the one they gave up.
   expect((await topics()).toSorted()).toEqual(["second.test", "second.test", "stays.test"]);
-  await createMemberRows(backend).forget({ did: leaving, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(backend, { did: leaving });
   expect(await topics()).toEqual(["stays.test"]);
 });
 
@@ -178,10 +178,10 @@ describe("a notice held up while the member's settings are read", () => {
     ["the member it is about", about],
     ["the member it is for", reader],
   ])("is not kept once %s was erased, or that has begun", async (_who, did) => {
-    const rows = createMemberRows(backend);
     const userId = did === reader ? readerId : crypto.randomUUID();
-    expect(await after(() => rows.forget({ did, userId, sessionIds: [] }))).toEqual([]);
+    expect(await after(() => eraseRows(backend, { did, userId }))).toEqual([]);
     await backend`DELETE FROM app.erased_member`;
+    await backend`DELETE FROM app.erasure_pending`;
     expect(await after(() => backend`INSERT INTO app.erasure_pending (did, next_at) VALUES (${did}, now())`)).toEqual(
       [],
     );
@@ -225,7 +225,7 @@ describe("a community's notice held up while the member's settings are read", ()
     });
 
     test("is not kept once the member was erased", async () => {
-      const erase = () => createMemberRows(backend).forget({ did: member, userId, sessionIds: [] });
+      const erase = () => eraseRows(backend, { did: member, userId });
       expect(await after(reason, erase)).toEqual([]);
     });
   });
@@ -253,7 +253,7 @@ test("an erasure waits for a notice being written, and then takes it", async () 
     about,
   ]);
   await written.promise;
-  const erased = createMemberRows(backend).forget({ did: about, userId: crypto.randomUUID(), sessionIds: [] });
+  const erased = eraseRows(backend, { did: about });
   await Bun.sleep(300);
   go.resolve();
   expect(await kept).toBe(true);

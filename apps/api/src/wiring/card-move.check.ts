@@ -77,6 +77,7 @@ async function member(start: Place) {
     files: { read: () => Promise.resolve(WEBP) },
     narrowings,
     withdraw: () => Promise.resolve(true),
+    held: () => true,
     now: () => NOW,
   };
 

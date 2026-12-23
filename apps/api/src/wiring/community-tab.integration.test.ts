@@ -12,9 +12,10 @@ import { tabSpace } from "../libs/atproto/group-host/tabs.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { LockNamespace } from "../libs/postgres/lock.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import type { Logger } from "../shared/log/index.ts";
-import { wirePageLease } from "./page-cards.ts";
+import { wireTabLease } from "./communities.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
 
@@ -24,23 +25,20 @@ const BEA = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
 const GROUP = parseDid("did:plc:cccccccccccccccccccccccc") as Did;
 
 let postgres: TestPostgres;
-/** Two owners of the locks, each with a connection pool of its own, as two processes of the API have. */
+/** Two holders of locks, each with a connection pool of its own, as two processes of the API have. */
 let leases: ReturnType<typeof createPageLease>[];
-/** Cuts the connections the turns are held by; Postgres then gives a turn to whoever asks next. */
+/** Ends the turns, as when their holder lost its connection; whoever asks next has one. */
 let cutTurns: () => Promise<unknown>;
+/** Ends every lease, as a sleep of their holder would. */
+let sleepOutLeases: () => Promise<unknown>;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   const database = await postgres.migratedDatabase();
-  cutTurns = () =>
-    postgres.sql(
-      database,
-      `SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2
-        AND classid = ${LockNamespace.pageAudience}
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`,
-    );
-  leases = await Promise.all(
-    [0, 1].map(async () => wirePageLease({ log: silent, pageLockPool: await postgres.connectAs(database, "backend") })),
-  );
+  sleepOutLeases = () => postgres.sql(database, END_LEASES);
+  cutTurns = () => postgres.sql(database, endHolders(LockNamespace.pageAudience));
+  // One after the other: the first gives the role its password for this run.
+  const pools = [await postgres.connectAs(database, "backend"), await postgres.connectAs(database, "backend")];
+  leases = pools.map((memberServerLockPool) => wireTabLease({ log: silent, memberServerLockPool }));
 }, 60_000);
 afterAll(() => postgres?.stop());
 
@@ -123,7 +121,7 @@ function groupHost(
     void records.set(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`, { value, cid: await recordCid(value) });
   const stored = (tab: "public" | "members", path: string) =>
     records.get(`${tabSpace(GROUP, tab)}/${GROUP}/${path}`)?.value;
-  /** `admin` saves `document` on `tab` with the locks of pool `at`. */
+  /** `admin` saves `document` on `tab` with the leases of pool `at`. */
   const save = async (admin: Did, at: 0 | 1, tab: "public" | "members", document: object) => {
     const api = internalApi(
       testDeps({
@@ -163,6 +161,26 @@ test("each admin's new card is on the tab's page, though both were saved at once
   expect(answers.map(({ saved }) => saved.length)).toEqual([1, 1, 1]);
   expect(shown("public").toSorted()).toEqual(["Ada's", "Bea's"]);
   expect(shown("members")).toEqual(["Members'"]);
+});
+
+test("a save that arrives late, its process having slept, leaves a newer one on the tab's page", async () => {
+  const [left, arrives] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+  const { save, shown } = groupHost({
+    answer: async (nsid, token) => {
+      if (nsid !== "applyWrites" || token !== 1) return undefined;
+      left.resolve();
+      await arrives.promise;
+      return undefined;
+    },
+  });
+  const late = save(ADA, 0, "public", newCard("3jzfcijpj2z2a", "Ada's"));
+  await left.promise;
+  await sleepOutLeases();
+  const newer = save(BEA, 1, "public", newCard("3jzfcijpj2z2b", "Bea's"));
+  await Promise.race([newer, Bun.sleep(1_500)]);
+  arrives.resolve();
+  expect((await Promise.all([late, newer])).map(({ saved }) => saved.length)).toEqual([1, 1]);
+  expect(shown("public").toSorted()).toEqual(["Ada's", "Bea's"]);
 });
 
 test("one of two admins who edit the same card at once saves it, and the other is told of the conflict", async () => {

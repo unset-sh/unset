@@ -160,6 +160,7 @@ function member(credentials: Credentials = "gone") {
     narrowings,
     withdraw: async () => true,
     now: () => NOW,
+    held: () => true,
   };
   const pages = createProfileVisibility({
     store: theirs.repo,

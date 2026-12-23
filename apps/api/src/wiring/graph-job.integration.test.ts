@@ -13,9 +13,11 @@ import { renewingPds, sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createGraphDue, type GraphDue } from "../libs/postgres/graph-due.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { endHolders } from "../libs/postgres/test-locks.ts";
 import { clientOf } from "../libs/valkey/client.ts";
 import { createLogger } from "../shared/log/index.ts";
 import { memberSpaces } from "./graph.ts";
@@ -504,7 +506,7 @@ test("a member erased during a visit has nothing more sent or written for them, 
   const app = start("only");
   await held.reached;
   await beginErasure(A);
-  await createMemberRows(pool).forget({ did: A, userId: crypto.randomUUID(), sessionIds: [] });
+  await eraseRows(pool, { did: A });
   const [before, left] = [hosts.writes().length, [...hosts.world.own.keys()].filter((at) => at.startsWith(A))];
   held.release();
   // The visit goes on with what it had read, and then everyone is looked at by another process.
@@ -564,7 +566,7 @@ test("a visit whose lock went to another while its process slept writes nothing 
   const held = hosts.holdNext("before", "own.put");
   await held.reached;
   slow.pause();
-  await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name LIKE 'slow%'");
+  await sql(endHolders(LockNamespace.graph));
   expect((await graph.block(A, B)).ok).toBe(true);
   await due.changed(A);
   const quick = start("quick");

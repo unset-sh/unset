@@ -12,11 +12,13 @@ import { createAuthDatabase } from "../libs/auth/index.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
 import { createErasedMembers } from "../libs/postgres/erased-members.ts";
-import { createRequestLock } from "../libs/postgres/lock.ts";
 import { createOAuthSessionStore } from "../libs/postgres/oauth-stores.ts";
 import { createPluginInstallations } from "../libs/postgres/plugin-installations.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
+import { END_LEASES, endHolders } from "../libs/postgres/test-locks.ts";
+import { createRequestLock, createSignInTurn } from "../libs/postgres/work-lease.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
@@ -26,7 +28,7 @@ const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError:
 const keyring = parseKeyring(JSON.stringify({ active: "k1", keys: { k1: Buffer.alloc(32, 7).toString("base64") } }));
 if (keyring === undefined) throw new Error("test keyring did not parse");
 const sealer = createSealer(keyring);
-const members = [..."abcdefghijkl"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
+const members = [..."abcdefghijklmnopqrstuvwxy"].map((name) => parseDid(`did:plc:${name.repeat(24)}`) as Did);
 
 let postgres: TestPostgres;
 let name: string;
@@ -64,15 +66,29 @@ function database(LOCK_POOL_MAX: number): Database {
   return made;
 }
 
+/** The members' sign-in lock over `pools`, as atproto-runtime.ts makes it. */
+const signInLockOf = ({ pool, lockPool, signInLockPool }: Database) =>
+  createSignInLock({
+    store: { ...createOAuthSessionStore<SavedSession>({ pool, sealer, log }), keyOf: keyOfSet },
+    lock: createRequestLock({ pool: lockPool, log }),
+    turn: createSignInTurn({ pool: signInLockPool, log }, { pool: lockPool, log }),
+  });
+
 /** What `work` gave, or "stuck" when it has not ended in time. */
 const ends = <T>(work: Promise<T>) => Promise.race([work, Bun.sleep(5_000).then(() => "stuck" as const)]);
 
-test("more members than there are lock connections save at once, others still sign in, and every save ends", async () => {
+test("25 members save at once over 4 lock connections, others still sign in, and every save ends", async () => {
   const pools = database(4);
   const oauthLock = createRequestLock({ pool: pools.lockPool, log });
   const lockFor = (did: string) => oauthLock(`@atproto-oauth-client-${did}`, () => did);
   const { pageLease } = wirePageCards(
-    { ...pools, log, pdsCall: () => Promise.reject(new Error("not reached")), facts: {} } as never,
+    {
+      ...pools,
+      log,
+      sessionStore: { get: async () => undefined },
+      pdsCall: () => Promise.reject(new Error("not reached")),
+      facts: {},
+    } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   let holding = 0;
@@ -80,15 +96,19 @@ test("more members than there are lock connections save at once, others still si
   const goOn = Promise.withResolvers<void>();
   const saves = members.map((did) =>
     pageLease.run(did, async () => {
-      // Every save that can get a page lock has it before the first one asks for its OAuth lock.
-      if (++holding >= 4) full.resolve();
+      // Every save has its page before the first one asks for its OAuth lock.
+      if (++holding === members.length) full.resolve();
       await goOn.promise;
       return lockFor(did);
     }),
   );
-  await full.promise;
+  expect(await ends(full.promise)).toBeUndefined();
   const visitor = `did:plc:${"z".repeat(24)}`;
   expect(await ends(lockFor(visitor))).toBe(visitor);
+  const [connections] = await pools.pool<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM pg_stat_activity
+     WHERE datname = current_database() AND application_name LIKE '%backend-lock%'`;
+  expect(connections?.n).toBeWithin(1, 5);
   goOn.resolve();
   expect(await ends(Promise.all(saves))).toEqual(members);
 }, 15_000);
@@ -106,11 +126,7 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
   try {
     const pools = database(1);
     const [member] = members as [Did];
-    const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
-    const signIns = createSignInLock({
-      store: { ...createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log }), keyOf: keyOfSet },
-      lock,
-    });
+    const signIns = signInLockOf(pools);
     const erased = createErasedMembers(pools.pool, { pool: pools.erasureLockPool, log }, signIns.exclusive);
     const key = new Secret("local-only-plugin-key");
     const { plugins } = wirePlugins(
@@ -168,7 +184,6 @@ test.each([
       `INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${member}', 'public', true)`,
     );
     const sessionStore = createOAuthSessionStore<SavedSession>({ pool: pools.pool, sealer, log });
-    const lock = createRequestLock({ pool: pools.lockPool, log }, { keepAlive: true });
     const { routes } = wireAuth(
       {
         ...pools,
@@ -177,8 +192,8 @@ test.each([
         config: { WEB_ORIGIN: webOrigin, BETTER_AUTH_SECRET: new Secret("s".repeat(48)), UNSET_ENV: "test" },
         client: { revoke: () => sessionStore.del(member) },
         sessionStore,
-        signInLock: createSignInLock({ store: { ...sessionStore, keyOf: keyOfSet }, lock }),
-        groupGrants: { groupsOf: async () => [] },
+        signInLock: signInLockOf(pools),
+        groupGrants: { toEnd: async () => ({ groups: [], store: {} }) },
         identity: { forget: () => undefined },
         facts: { forgetMember: async () => undefined },
       } as never,
@@ -187,12 +202,7 @@ test.each([
           // The erasure's first step.
           find: async () => {
             if (loses) {
-              await postgres.sql(
-                name,
-                `SELECT pg_terminate_backend(pid) FROM pg_stat_activity
-                  WHERE usename = 'backend' AND state = 'idle in transaction' AND datname = current_database()`,
-              );
-              await Bun.sleep(100);
+              await postgres.sql(name, endHolders(LockNamespace.signIn));
             }
             return null;
           },
@@ -241,7 +251,7 @@ test("a page save that finds its lock gone while it looks at the space writes no
     log,
   });
   const { pageLease, pageCards } = wirePageCards(
-    { ...pools, log, pdsCall, facts: {} } as never,
+    { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   const record = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Later" } };
@@ -261,4 +271,26 @@ test("a page save that finds its lock gone while it looks at the space writes no
   loses = true;
   expect((await save()).ok).toBe(false);
   expect(writes).toHaveLength(1);
+}, 15_000);
+
+test("a change to fewer people is not recorded by a save that slept after its last question", async () => {
+  const pools = database(4);
+  const did = members[1] as Did;
+  const { pageLease, narrowings } = wirePageCards(
+    { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall: undefined, facts: {} } as never,
+    { libraryImages: {}, privateImages: {} } as never,
+  );
+  const narrow = (asked: () => Promise<unknown>) =>
+    pageLease.run(
+      did,
+      () => narrowings.begin(did, { card: "self", level: "friends", ownLevel: null, withPage: false, sourceCid: null }),
+      async () => {
+        await asked();
+        return true;
+      },
+    );
+  await expect(narrow(() => postgres.sql(name, END_LEASES))).rejects.toMatchObject({ code: "lease.lost" });
+  expect(await narrowings.of(did)).toEqual([]);
+  await narrow(async () => undefined);
+  expect((await narrowings.of(did)).map(({ level }) => level)).toEqual(["friends"]);
 }, 15_000);

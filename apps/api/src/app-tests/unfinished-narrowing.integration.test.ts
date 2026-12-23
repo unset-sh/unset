@@ -37,11 +37,13 @@ import { memberClient } from "../libs/atproto/pds/repo-client.ts";
 import { createPrivatePages, createSpaceCardRepo } from "../libs/atproto/pds/space-repo.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
 import { createIndexWriter } from "../libs/postgres/appview-ingest.ts";
-import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { LockNamespace, queuesFor, takePlace } from "../libs/postgres/lock.ts";
+import { leaseOn } from "../libs/postgres/work-lease.ts";
 import { createStandings } from "../libs/postgres/authorizer.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import { createPageChanges } from "../libs/postgres/page-changes.ts";
-import { createPageNarrowings } from "../libs/postgres/page-narrowings.ts";
+import { createPageNarrowings, recordLevel } from "../libs/postgres/page-narrowings.ts";
+import { createLevelTurns } from "../modules/page/level-turns.ts";
 import { createPageUnpublished } from "../libs/postgres/page-unpublished.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -425,7 +427,8 @@ function memoryStore(gate: Faults, name: string) {
       return { kind: "transient", code: "pds_unavailable" };
     }
   };
-  const space = createSpaceCardRepo(call);
+  // Whether their turn holds the page's lock is wiring/page-cards.ts's to know; here, those who may write none do.
+  const space = createSpaceCardRepo(call, undefined, () => ungranted.has("sh.unset.fence"));
   const inSpace: CardRepo = {
     ...repo,
     latestCommit: (did) => space.latestCommit(did),
@@ -627,12 +630,25 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     chosen: memoryStore(gate, "chosen"),
   };
   let locks = lockPool;
-  const lease = createPageLease((member, work, onLost) =>
-    withAdvisoryLock({ pool: locks, log: silent }, LockNamespace.pageAudience, member, work, {
-      keepAlive: true,
+  const levelTimes = { turnMs: 15_000, waitMs: 18_000, answerMs: 22_000, leaseMs: 3_000 };
+  /** Those who asked for the page's lease and do not have it yet. */
+  let waiting = 0;
+  const lease = createPageLease((member, work, onLost) => {
+    waiting += 1;
+    const hold = leaseOn({ pool: locks, log: silent }, LockNamespace.pageAudience, {
+      waitMs: 10_000,
+      // A holder that lost its lease keeps this process's line until it notices, within a third of this.
+      leaseMs: levelTimes.leaseMs,
+    });
+    return hold(
+      member,
+      (ask) => {
+        waiting -= 1;
+        return work(ask);
+      },
       onLost,
-    }),
-  );
+    );
+  });
   /** `repo` as the page's own code reaches it: it may stop before a write, and only then asks whether it holds the lock. */
   const guarded = (repo: CardRepo): CardRepo => {
     const held = lease.guard(repo);
@@ -689,12 +705,18 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     await gate.come("a write to our own stores");
     return gate.write(write, noAnswer);
   };
-  const narrowings: Narrowings = {
-    ...stored,
-    begin: lease.only((...args: Parameters<Narrowings["begin"]>) => ours(() => stored.begin(...args))),
-    update: (...args) => ours(() => stored.update(...args)),
-    clear: (...args) => ours(() => stored.clear(...args)),
-  };
+  const levelTurns = createLevelTurns({
+    lease,
+    narrowings: stored,
+    write: (change) => ours(() => change(stored)),
+    record: (...asked) => ours(() => recordLevel(pool, ...asked)),
+    taken: async (member) =>
+      ((await pool`SELECT 1 FROM app.work_lease WHERE key = ${member} AND expires_at > clock_timestamp()`) as unknown[])
+        .length > 0,
+    times: levelTimes,
+    shownLevel: (member, card) => profiles.shownLevel(member, card),
+  });
+  const narrowings: Narrowings = { ...levelTurns.narrowings, begin: lease.only(levelTurns.narrowings.begin) };
   const pages = createProfileVisibility({
     store: cardStores.public,
     facts: {
@@ -719,7 +741,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     withdraw: (member) => withdrawAudience(member, audiences),
   });
   const { publish, withdraw } = copies;
-  if (!(await publish(owner))) throw new Error("not published");
+  if (!(await lease.run(owner, () => publish(owner)))) throw new Error("not published");
 
   const meanwhile = interruptions();
   /** The member's profile record, at the same PDS. */
@@ -812,7 +834,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
       pages,
       cards: cardStores.public,
       privateCards: cardStores.private,
-      audiences: { ...copies, run: lease.run },
+      audiences: { ...copies, run: lease.run, choose: levelTurns.choose, held: lease.held },
       pageChanges: { enqueue: async () => undefined },
       libraryImages: {
         read: meanwhile.at("the picture's file", open.image),
@@ -875,7 +897,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
   /** One pass of the page job. */
   const finish = () => {
     locks = workerLockPool;
-    const pass = lease.run(owner, () =>
+    const pass = levelTurns.run(owner, () =>
       finishPage(
         {
           moves: {
@@ -884,6 +906,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
             narrowings,
             withdraw,
             now: () => NOW,
+            held: lease.held,
           },
           pages,
           ...copies,
@@ -943,6 +966,17 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     /** The changes on record, each as its card and the level it holds others to. */
     recorded: async () => (await stored.of(owner)).map((each) => [each.card, each.level, each.state]),
     finish,
+    levelTimes,
+    /** Takes every connection leases are asked for on, until the function it gives is called. */
+    noLeases: async () => {
+      const { connections } = queuesFor(lockPool);
+      const taken = await Promise.all(
+        Array.from({ length: lockPool.options.max ?? 0 }, () => takePlace(connections, 1_000)),
+      );
+      return () => {
+        for (const leave of taken) leave();
+      };
+    },
     /** The page job some hours on: it looks for what was left undone, and works only on a page it finds. */
     look: async () => {
       await sql(`UPDATE app.page_unpublished SET since = since - interval '2 hours' WHERE did = '${owner}';
@@ -969,19 +1003,10 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     },
     /** Resolves once someone waits for the page's lock. */
     lockWanted: async () => {
-      for (;;) {
-        const [{ waiting }] = (await pool`
-          SELECT count(*)::int AS waiting FROM pg_locks
-           WHERE locktype = 'advisory' AND NOT granted AND classid = ${LockNamespace.pageAudience}
-             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) as [{ waiting: number }];
-        if (waiting > 0) return;
-      }
+      while (waiting === 0) await Bun.sleep(5);
     },
-    /** Cuts the connection the page's lock is held by; Postgres then gives the lock to whoever asks next. */
-    cutLock: () =>
-      sql(`SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND objsubid = 2
-        AND classid = ${LockNamespace.pageAudience}
-        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`),
+    /** Ends the page's lease, as when its holder slept for longer than it lasts; whoever asks next has it. */
+    cutLock: () => sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${owner}'`),
   };
 }
 type World = Awaited<ReturnType<typeof world>>;
@@ -1050,6 +1075,16 @@ const CHANGES: readonly Change[] = [
     cards: [
       { rkey: SECRET, text: SECRET, picture: true },
       { rkey: OTHER, text: OTHER, level: "followers" },
+    ],
+    ask: (w) => setPage(w, "only-me"),
+    holds: async (w) => (await w.own()).page.visibility === "only-me",
+    after: { visitor: [], stranger: [], follower: [], friend: [] },
+  },
+  {
+    name: "a public page whose cards leave together, now only for the member",
+    cards: [
+      { rkey: SECRET, text: SECRET },
+      { rkey: OTHER, text: OTHER },
     ],
     ask: (w) => setPage(w, "only-me"),
     holds: async (w) => (await w.own()).page.visibility === "only-me",
@@ -1568,6 +1603,56 @@ describe("while a change to fewer people is unfinished", () => {
     expect((await w.everyone()).visitor).toEqual([OTHER, SECRET]);
   });
 
+  test.each([
+    { at: 2, picture: false },
+    { at: 3, picture: false },
+    // A card with a picture moves by itself.
+    { at: 2, picture: true },
+    { at: 3, picture: true },
+    { at: 4, picture: true },
+  ])(
+    "a page whose turn ends at write $at is closed all the same, and its member is told it goes on (pictures: $picture)",
+    async ({ at, picture }) => {
+      const w = await world(
+        [SECRET, OTHER, "third", "fourth"].map((text) => ({ rkey: text, text, ...(picture ? { picture } : {}) })),
+      );
+      const stop = w.gate.stopAt("before a write", at);
+      const closing = setPage(w, "only-me");
+      await stop.reached;
+      await w.cutLock();
+      stop.resume();
+      const answer = await closing;
+      expect(answer).toMatchObject({ status: 200, body: { visibility: "only-me", unfinished: "moving" } });
+      expect(answer.body.unmoved).toBeGreaterThan(0);
+      expect(await w.everyone()).toEqual({ visitor: [], stranger: [], follower: [], friend: [] });
+      await settle(w);
+      expect(await unfinished(w)).toEqual([]);
+      expect([...w.open.records.keys()].filter((path) => path.startsWith(CARD_COLLECTION))).toEqual([]);
+      expect((await texts(w)).toSorted()).toEqual(["fourth", OTHER, SECRET, "third"]);
+    },
+    20_000,
+  );
+
+  test("a page's cards leave the repo in one commit, once the member's space holds every one", async () => {
+    const names = [SECRET, OTHER, "third", "fourth", "fifth"];
+    const w = await world(names.map((text) => ({ rkey: text, text })));
+    const cardsIn = (store: Store) =>
+      [...store.records.keys()].filter((path) => path.startsWith(`${CARD_COLLECTION}/`)).length;
+    // The page's own level is the first write to the repo.
+    const stop = w.gate.stopAt("a write to the repo", 2);
+    const closing = setPage(w, "only-me");
+    await stop.reached;
+    expect([cardsIn(w.open), cardsIn(w.closed)]).toEqual([5, 5]);
+    const next = w.gate.stopAt("a write to the repo", 1);
+    stop.resume();
+    expect(await Promise.race([closing.then(() => "answered"), next.reached.then(() => "another commit")])).toBe(
+      "answered",
+    );
+    expect([cardsIn(w.open), cardsIn(w.closed)]).toEqual([0, 5]);
+    expect((await closing).body.unfinished).toBeUndefined();
+    expect((await texts(w)).toSorted()).toEqual(names.toSorted());
+  });
+
   test("what another app writes to the page while it is being closed is kept, and the page still closes", async () => {
     const w = await world(CARDS);
     const stop = w.gate.stopAt("a write to our own stores", 1);
@@ -1643,6 +1728,240 @@ describe("while a change to fewer people is unfinished", () => {
     } finally {
       await sql("GRANT SELECT ON app.page_narrowing TO backend");
     }
+  });
+});
+
+describe("choices of who sees the page that overlap", () => {
+  const PRIVATE: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER },
+  ];
+  /** Its leases last as long as the API's, so a busy machine ends none of them. */
+  const slowMachine = async () => {
+    const w = await world(PRIVATE);
+    w.levelTimes.leaseMs = 15_000;
+    return w;
+  };
+  const nobody: Views = { visitor: [], stranger: [], follower: [], friend: [] };
+  const all = [OTHER, SECRET];
+  const everybody: Views = { visitor: all, stranger: all, follower: all, friend: all };
+  const inRepo = (w: World) => [...w.open.records.keys()].filter((path) => path.startsWith(CARD_COLLECTION));
+  /** Resolves, once called, when another choice is on record than now. */
+  const nextChoice = async (w: World) => {
+    const version = async () =>
+      (
+        (await pool`SELECT version FROM app.page_narrowing WHERE did = ${w.owner} AND card = ''`) as {
+          version: string;
+        }[]
+      )[0]?.version;
+    const before = await version();
+    return async () => {
+      while ((await version()) === before) await Bun.sleep(20);
+    };
+  };
+  /** A page the member closed, with nothing left to do. */
+  const closedPage = async () => {
+    const w = await slowMachine();
+    await setPage(w, "only-me");
+    await settle(w);
+    expect(await unfinished(w)).toEqual([]);
+    return w;
+  };
+
+  /** Every write an opening asks for its turn before, one after the other, until one goes by untouched. */
+  const eachStep = async (check: (w: World, opening: ReturnType<typeof setPage>, go: () => void) => Promise<void>) => {
+    let at = 1;
+    for (; at < 30; at += 1) {
+      const w = await closedPage();
+      const stop = w.gate.stopAt("before a write", at);
+      const opening = setPage(w, "public");
+      if ((await Promise.race([stop.reached.then(() => "stopped"), opening.then(() => "over")])) === "over") break;
+      await check(w, opening, stop.resume);
+    }
+    expect(at).toBeGreaterThan(3);
+    expect(at).toBeLessThan(30);
+  };
+
+  test("closing during an opening holds at once, with no lease to be had, and the opening stops", async () => {
+    await eachStep(async (w, opening, go) => {
+      await w.index();
+      const free = await w.noLeases();
+      const asked = await nextChoice(w);
+      const closing = setPage(w, "only-me");
+      await asked();
+      // Nothing of the closing has a turn yet, and nobody is shown the page any more.
+      expect(await w.everyone()).toEqual(nobody);
+      free();
+      const before = inRepo(w).length;
+      go();
+      const opened = await opening;
+      expect([opened.status, opened.body.visibility]).toEqual([409, undefined]);
+      expect(inRepo(w).length).toBeLessThanOrEqual(before);
+      const closed = await closing;
+      expect([closed.status, closed.body.visibility]).toEqual([200, "only-me"]);
+      await w.index();
+      expect(await w.everyone()).toEqual(nobody);
+      await settle(w);
+      expect(await w.everyone()).toEqual(nobody);
+      expect([inRepo(w), await unfinished(w), (await texts(w)).toSorted()]).toEqual([[], [], all]);
+    });
+  }, 120_000);
+
+  test("closing that never gets its turn is answered with the level in force, and the job writes it", async () => {
+    const w = await slowMachine();
+    const free = await w.noLeases();
+    const { status, body } = await setPage(w, "only-me");
+    expect([status, body]).toEqual([200, { visibility: "only-me", unfinished: "moving" }]);
+    expect(await w.everyone()).toEqual(nobody);
+    free();
+    await settle(w);
+    expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
+  }, 30_000);
+
+  test("an opening that never gets its turn changes nothing, and says busy", async () => {
+    const w = await closedPage();
+    const free = await w.noLeases();
+    expect((await setPage(w, "public")).status).toBe(503);
+    free();
+    await settle(w);
+    expect([await w.everyone(), await unfinished(w)]).toEqual([nobody, []]);
+  }, 30_000);
+
+  test("a card closed during a long page change is refused with nothing begun, or hidden before the answer", async () => {
+    const ofCard = async (w: World) =>
+      ((await pool`SELECT 1 FROM app.page_narrowing WHERE did = ${w.owner} AND card = ${SECRET}`) as unknown[]).length;
+    for (const ends of [false, true]) {
+      const w = await slowMachine();
+      await setPage(w, "public");
+      await settle(w);
+      const stop = w.gate.stopAt("before a write", 1);
+      const paging = setPage(w, "signed-in");
+      await stop.reached;
+      const during = await w.everyone();
+      expect(during).toEqual({ ...everybody, visitor: [] });
+      const began = performance.now();
+      const closing = setCard(w, "only-me");
+      await w.lockWanted();
+      if (ends) stop.resume();
+      const { status, body } = await closing;
+      // Well before web gives the request up.
+      expect(performance.now() - began).toBeLessThan(15_000);
+      if (ends) {
+        expect(status).toBe(200);
+        const hidden: Views = { visitor: [], stranger: [OTHER], follower: [OTHER], friend: [OTHER] };
+        expect(await w.everyone()).toEqual(hidden);
+        await paging;
+        await settle(w);
+        expect(await w.everyone()).toEqual(hidden);
+      } else {
+        expect([status, body.code, await ofCard(w)]).toEqual([503, "busy", 0]);
+        expect(await w.everyone()).toEqual(during);
+        stop.resume();
+        await paging;
+      }
+    }
+  }, 60_000);
+
+  test("an opening that still waits for its turn does not win over a closing asked after it", async () => {
+    const w = await closedPage();
+    const stop = w.gate.stopAt("before a write", 1);
+    const first = setPage(w, "public");
+    await stop.reached;
+    const second = setPage(w, "public");
+    await w.lockWanted();
+    const asked = await nextChoice(w);
+    const closing = setPage(w, "only-me");
+    await asked();
+    stop.resume();
+    expect([(await first).status, (await second).status, (await closing).status]).toEqual([409, 409, 200]);
+    await settle(w);
+    expect([await w.everyone(), inRepo(w)]).toEqual([nobody, []]);
+  });
+
+  test("an opening whose process dies at any write leaves the page as it was, and nothing unfinished", async () => {
+    let at = 1;
+    let opened = 0;
+    for (; at < 40; at += 1) {
+      const w = await closedPage();
+      w.gate.plan(at, "is the process's last");
+      await setPage(w, "public").catch(() => undefined);
+      w.gate.clear();
+      if (!w.gate.hit()) break;
+      const now = await w.everyone().catch((error: unknown) => {
+        throw new Error(`write ${at}: ${String(error)}`);
+      });
+      await w.cutLock();
+      await w.look();
+      await settle(w);
+      const after = await w.everyone();
+      // Once it was open for certain the job brings the rest of the cards; until then it is closed, now and later.
+      if (now.visitor.length === 0 && after.visitor.length === 0) expect(after).toEqual(nobody);
+      else {
+        opened += 1;
+        expect(after).toEqual(everybody);
+      }
+      expect([at, await unfinished(w), (await texts(w)).toSorted()]).toEqual([at, [], all]);
+      expect((await setPage(w, "public")).body.visibility).toBe("public");
+      await settle(w);
+      expect(await w.everyone()).toEqual(everybody);
+    }
+    expect(at).toBeGreaterThan(5);
+    expect(opened).toBeGreaterThan(0);
+  }, 120_000);
+
+  test("opening the page after a closing opens it, whether that closing had finished or not", async () => {
+    for (const passes of [0, 1]) {
+      const w = await slowMachine();
+      await setPage(w, "only-me");
+      if (passes > 0) await settle(w);
+      const { status, body } = await setPage(w, "public");
+      expect([status, body]).toEqual([200, { visibility: "public" }]);
+      await settle(w);
+      expect([await w.everyone(), await unfinished(w)]).toEqual([everybody, []]);
+    }
+  });
+
+  test("a closing that runs out of time is answered as unfinished while its last write is still out", async () => {
+    const w = await slowMachine();
+    Object.assign(w.levelTimes, { turnMs: 200, waitMs: 400 });
+    const stop = w.gate.stopAt("a write to the repo", 1);
+    const asked = performance.now();
+    const { status, body } = await setPage(w, "only-me");
+    expect(performance.now() - asked).toBeLessThan(5_000);
+    expect([status, body]).toEqual([200, { visibility: "only-me", unfinished: "moving" }]);
+    expect(await w.everyone()).toEqual(nobody);
+    stop.resume();
+    await settle(w);
+    expect([await w.everyone(), inRepo(w), await unfinished(w)]).toEqual([nobody, [], []]);
+  });
+
+  test("an opening whose time is over at any step is answered with what the page is then", async () => {
+    const answers = new Set<number>();
+    await eachStep(async (w, opening, go) => {
+      w.levelTimes.turnMs = 0;
+      go();
+      const { status, body } = await opening;
+      answers.add(status);
+      await w.index();
+      const open = status === 200;
+      expect([status, body.visibility]).toEqual(open ? [200, "public"] : [503, undefined]);
+      if (!open) expect(await w.everyone()).toEqual(nobody);
+      await settle(w);
+      expect([await w.everyone(), await unfinished(w)]).toEqual([open ? everybody : nobody, []]);
+    });
+    expect([...answers].toSorted()).toEqual([200, 503]);
+  }, 120_000);
+
+  test("an opening that runs out of time is not saved, also when its last write still lands", async () => {
+    const w = await closedPage();
+    Object.assign(w.levelTimes, { turnMs: 200, waitMs: 400 });
+    const stop = w.gate.stopAt("a write to the repo", 1);
+    expect((await setPage(w, "public")).status).toBe(503);
+    expect((await w.own()).page.visibility).toBe("only-me");
+    stop.resume();
+    await settle(w);
+    expect([await w.everyone(), await unfinished(w)]).toEqual([nobody, []]);
+    expect(w.open.records.get(`${PAGE_COLLECTION}/self`)).toMatchObject({ visibility: "only-me" });
   });
 });
 
@@ -2662,7 +2981,7 @@ describe("a reader whose answer is not sent yet when the member makes a change",
     return w.ask(`/me/page/cards/${OTHER}/visibility`, "PUT", { cid, visibility: "only-me" });
   };
   const forget = async (w: World) => {
-    await createMemberRows(pool).forget({ did: w.owner, userId: crypto.randomUUID(), sessionIds: [] });
+    await eraseRows(pool, { did: w.owner });
     return { status: 200 };
   };
   const profileOf = (w: World, viewer: Viewer) => w.askAs(viewer, `/users/${w.owner}/profile`);
@@ -3209,7 +3528,7 @@ describe("a picture another app replaced under the same address", () => {
   });
 });
 
-describe("when a process loses the page's lock and another takes it", () => {
+describe("when a process loses the page's lease and another takes it", () => {
   const CARDS: readonly Card[] = [
     { rkey: SECRET, text: SECRET, picture: true },
     { rkey: OTHER, text: OTHER },
@@ -3446,8 +3765,10 @@ describe("when a member closes their page while the worker syncs it", () => {
       // Without the page's lock the other one would be through by now.
       await Promise.race([w.lockWanted(), other]);
       stop.resume();
-      expect((await one).status).toBe(200);
+      // The member's choice holds before its turn comes. A worker under way then stops, and its next try finds the rest.
+      expect((await one).status).toBe(first === "the worker" ? 503 : 200);
       expect((await other).status).toBe(200);
+      if (first === "the worker") expect((await worker()).status).toBe(200);
 
       expect(await may(null)).toBe("deny");
       expect(await may(VIEWERS.stranger)).toBe("deny");

@@ -13,7 +13,7 @@ import { createImageUploads, type PictureCheck } from "../modules/image/upload.t
 import { createTrust, DAILY_LIMITS } from "../shared/trust.ts";
 import { startTestMembers } from "../libs/auth/test-members.ts";
 import { createEvidenceStore } from "../libs/postgres/evidence-store.ts";
-import { createMemberRows } from "../libs/postgres/member-rows.ts";
+import { eraseRows } from "../libs/postgres/test-erasure.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
 import { sealedContext } from "../libs/postgres/sealed-columns.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
@@ -210,7 +210,7 @@ describe("a picture on the known-abuse list", () => {
   test("keeps its evidence when the member's account is erased", async () => {
     hash = LISTED;
     await upload();
-    await createMemberRows(backend).forget({ did: ME, userId: crypto.randomUUID(), sessionIds: [] });
+    await eraseRows(backend, { did: ME });
     expect([await count("evidence.package"), await count("app.member_trust")]).toEqual([1, 0]);
   });
 });

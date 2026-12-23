@@ -63,7 +63,12 @@ function world() {
     testDeps({
       cards: watched("repo", repo),
       privateCards: watched("own", own),
-      audiences: { ...copies, run: async (_did, operation) => operation() },
+      audiences: {
+        ...copies,
+        run: async (_did, operation) => operation(),
+        choose: async (_did, _visibility, change) => ({ kind: "done", value: await change() }),
+        held: () => true,
+      },
       sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" },
     }),

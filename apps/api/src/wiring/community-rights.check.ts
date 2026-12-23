@@ -16,7 +16,7 @@ import type { Did } from "../shared/identity/index.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { internalApi } from "../app.ts";
 import { testDeps } from "../app-tests/test-deps/index.ts";
-import { wirePageLease } from "./page-cards.ts";
+import { wireTabLease } from "./communities.ts";
 import { startGroupHost } from "./test-group-host.ts";
 
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
@@ -46,7 +46,7 @@ type Answered = {
 
 /** The API as `who` uses it; `between` sees each request to the host first. */
 function api(between?: Parameters<typeof host.through>[0]) {
-  const lease = wirePageLease({ log: silent, pageLockPool: locks });
+  const lease = wireTabLease({ log: silent, memberServerLockPool: locks });
   const fetch = host.through(between);
   const options = { url: host.url, did: host.did, identity: host.identity, pdsCall: host.pdsCall, fetch };
   const acting = { ...options, asGroup: host.asGroup(fetch), stillHeld: lease.stillHeld };

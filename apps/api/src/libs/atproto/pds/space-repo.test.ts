@@ -37,6 +37,8 @@ function pds() {
     rev: 0,
     records: new Map<string, unknown>(),
     created: 0,
+    /** How often the member's spaces were asked for. */
+    looked: 0,
     /** Awaited before a batch arrives. */
     arrives: undefined as (() => Promise<void>) | undefined,
     /** Whether the sign-in is older than the fence. */
@@ -59,6 +61,7 @@ function pds() {
         state.puts += 1;
         return json({ uri: `${SPACE}/x`, cid: CID });
       case "com.atproto.space.listSpaces":
+        state.looked += 1;
         // An OAuth grant for one space type lists only that type's spaces of its own authority.
         if (url.searchParams.get("spaceType") !== "sh.unset.space.private" || url.searchParams.get("spaceDid") !== DID)
           return json({ error: "ScopeMissingError", message: "Missing required scope" }, 403);
@@ -128,13 +131,16 @@ function pds() {
     pdsCall(context(), DID, (_agent, client) => applyWrites(client, SPACE, writes.map(spaceWrite)), {
       idempotent: false,
     });
-  const unfenced = { batches: 0 };
+  const unfenced = { batches: 0, allowed: true };
   const repo = createSpaceCardRepo(pdsCall, undefined, () => {
     unfenced.batches += 1;
+    return unfenced.allowed;
   });
   return {
     state,
     repo,
+    /** The same repo, which keeps the space's address in `turn`. */
+    inTurn: (turn: Map<string, string>) => createSpaceCardRepo(pdsCall, undefined, undefined, () => turn),
     older,
     unfenced,
     pdsCall,
@@ -176,6 +182,35 @@ describe("a member's private space", () => {
     expect(await remove(repo, before)).toEqual({ ok: false, failure: "conflict" });
     expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true });
     expect(state.created).toBe(1);
+  });
+
+  test("is asked for until it is there, and then once in a turn, by whatever the turn does", async () => {
+    const { state, inTurn } = pds();
+    const repo = inTurn(new Map());
+    await repo.loadPage(DID);
+    await create(repo, await headOf(repo));
+    // The page and the head found none, and the first write looks once more before it makes one.
+    expect([state.looked, state.created]).toEqual([3, 1]);
+    await update(repo, await headOf(repo), "second");
+    expect(await repo.loadCard(DID, KEY)).toMatchObject({ ok: true, value: withText("second") });
+    expect(await repo.listRecords(DID, CARD)).toMatchObject({ ok: true });
+    expect(state.looked).toBe(3);
+    await inTurn(new Map()).loadCard(DID, KEY);
+    expect(state.looked).toBe(4);
+  });
+
+  test("is asked for each time outside a turn, and another member's is never taken for it", async () => {
+    const { state, repo, inTurn } = pds();
+    await create(repo, await headOf(repo));
+    const before = state.looked;
+    await repo.loadCard(DID, KEY);
+    await repo.loadCard(DID, KEY);
+    expect(state.looked).toBe(before + 2);
+    const turn = new Map<string, string>();
+    await inTurn(turn).loadCard(DID, KEY);
+    expect([...turn]).toEqual([[`sh.unset.space.private ${DID}`, SPACE]]);
+    await inTurn(turn).loadCard("did:plc:cccccccccccccccccccccccc" as Did, KEY);
+    expect(state.looked).toBe(before + 4);
   });
 });
 
