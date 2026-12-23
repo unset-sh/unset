@@ -3,7 +3,7 @@ import { Elysia, status as answer, t } from "elysia";
 import { authz } from "../../shared/http/route-guards.ts";
 import type { Authorizer } from "../../shared/authz/index.ts";
 import type { Did } from "../../shared/identity/index.ts";
-import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import type { CardRepo, SpaceCardRepo } from "../../shared/documents/card-repo.ts";
 import {
   type CardMoves,
   dropLeftCopy,
@@ -21,7 +21,7 @@ import {
   type DraftPictures,
   holdDeletes,
   inReadingOrder,
-  readOwnedDocuments,
+  readOwnedPages,
   saveOwnedPages,
 } from "../../shared/documents/own-documents.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
@@ -69,7 +69,7 @@ export type PageDeps = {
   readonly shownLevel: ShownLevel;
   readonly cards: CardRepo;
   /** The same over the member's personal space, where their private cards live (libs/atproto/pds/space-repo.ts). */
-  readonly privateCards: CardRepo;
+  readonly privateCards: SpaceCardRepo;
   /** The member's uploaded drafts (modules/image/upload.ts), which a content write may publish. */
   readonly images: DraftPictures;
   readonly authorizer: Authorizer;
@@ -178,21 +178,22 @@ export function plugin({
             "the typed body, `layout`), each with its record key and the CID a later save must swap on. `unfinished` marks " +
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
-            "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that.",
+            "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
+            "when that cannot be told the answer is `busy` (503). `scope_missing` (403): the sign-in has no permission for " +
+            "the caller's private cards, so they cannot be listed; sign in again.",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
-        const [read, spaceRead, unfinished] = await Promise.all([
-          readOwnedDocuments(cards, session.did),
-          readOwnedDocuments(privateCards, session.did),
-          narrowings.of(session.did),
-        ]);
-        // A grant without the space permission has no private cards to show: it could never have made one.
-        const space = read.ok ? spaceRead : read;
-        const result = !space.ok && space.reason === "scope_missing" ? read : space;
+        const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
+        if (owned === "busy") return status(503, problem(503, "busy"));
+        if (owned === "late") return status(503, problem(503, "pds_unreachable"));
+        const { open: read, closed: spaceRead, changes: unfinished } = owned;
+        // A sign-in without the space permission cannot tell whether an earlier one left private cards there, so it gets
+        // no list without them: the member signs in again.
+        const result = read.ok ? spaceRead : read;
         if (read.ok && result.ok) {
-          const own = space.ok ? space.cards : [];
+          const own = result.cards;
           const moved = new Set(own.map((card) => card.rkey));
           const marked = (card: (typeof own)[number]) => {
             const change = heldFor(unfinished, card.rkey);
