@@ -72,8 +72,8 @@ export function createGraph(ports: GraphPorts) {
     },
 
     /** Answers a friend request the member received: approving makes them friends and tells the asker. */
-    answer: async (me: Did, other: Did, _watching: Watch, approved: boolean): Promise<Outcome> => {
-      const answered = await friendships.answer(me, other, approved, inbox.sync);
+    answer: async (me: Did, other: Did, watching: Watch, approved: boolean): Promise<Outcome> => {
+      const answered = await friendships.answer(me, other, approved, inbox.sync, watching);
       // The request is no longer waiting, so its pointer goes too; a new request from them is announced again.
       if (answered.ok) await ctx.untell(me, other);
       return answered;

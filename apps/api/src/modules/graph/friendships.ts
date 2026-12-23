@@ -1,7 +1,7 @@
 // Friendships: asking, answering and ending one, and the journal that finishes each step after a failure part way.
 import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
-import type { Context } from "./context.ts";
+import type { Context, Watch } from "./context.ts";
 import type { Ended, Seen } from "./contracts.ts";
 import { DONE, type Finished, friendEndedBy, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
 import {
@@ -90,7 +90,12 @@ export function createFriendships({
   }
 
   /** A pending local write intent stays in the owner's PDS until local effects and delivery both finish. */
-  async function deliver(me: Did, key: string, value: unknown): Promise<{ local: Outcome; delivered: boolean }> {
+  async function deliver(
+    me: Did,
+    key: string,
+    value: unknown,
+    asked?: Watch,
+  ): Promise<{ local: Outcome; delivered: boolean }> {
     const other = field(value, "subject");
     const kind = field(value, "kind");
     const at = field(value, "createdAt");
@@ -109,7 +114,7 @@ export function createFriendships({
       return { local: fail("failed"), delivered: false };
     }
     const did = other as Did;
-    const watching = await watch(me, did);
+    const watching = asked ?? (await watch(me, did));
     const held = await own.get(me, FRIEND, did);
     if (!held.ok) return { local: fail(held.failure), delivered: false };
     const current = held.value?.value;
@@ -248,8 +253,8 @@ export function createFriendships({
     return settle(me, job.key, job.value);
   }
 
-  async function settle(me: Did, key: string, value: unknown): Promise<Outcome> {
-    const { local, delivered } = await deliver(me, key, value);
+  async function settle(me: Did, key: string, value: unknown, asked?: Watch): Promise<Outcome> {
+    const { local, delivered } = await deliver(me, key, value, asked);
     // The port logs its own failure; the graph job's look at everyone finds the delivery anyway.
     // ast-grep-ignore: no-silent-catch
     if (!local.ok || !delivered) await ports.pending?.(me).catch(() => undefined);
@@ -273,6 +278,21 @@ export function createFriendships({
     return mine !== undefined && theirs !== undefined ? [mine, theirs].sort()[0] : mine;
   }
 
+  /**
+   * Whether `other` accepted the request `me` waits on, by `other`'s own record, read with their grant: the notice that
+   * tells may be lost, with a data server or a repo that was moved. Then `me`'s side is brought in line with it.
+   */
+  async function acceptedBy(me: Did, other: Did, request: unknown): Promise<Outcome<boolean>> {
+    const mine = idOf(request);
+    if (mine === undefined || !(await ports.isMember(other))) return { ok: true, value: false };
+    // Taken first: what they end after their record was read is not in it.
+    const watching = await watch(me, other);
+    const held = await own.get(other, FRIEND, me);
+    const at = held.ok ? field(held.value?.value, "createdAt") : undefined;
+    if (!held.ok || typeof at !== "string" || !holdsAttempt(held.value?.value, mine)) return { ok: true, value: false };
+    return applyFriend(me, other, "friend-accepted", at, idOf(held.value?.value), mine, watching);
+  }
+
   /** Asks `other` to be friends; the friendship holds once they approve, and the member's side waits as pending. */
   async function ask(me: Did, other: Did): Promise<Outcome<State>> {
     const blocked = await hasBlocked(me, other);
@@ -289,6 +309,11 @@ export function createFriendships({
     const over = friendEndedBy(await endings.between(me, other), me, other, value);
     const state = over ? "ended" : field(value, "state");
     if (state === "accepted") return { ok: true, value: "accepted" };
+    if (state === "pending") {
+      const accepted = await acceptedBy(me, other, value);
+      if (!accepted.ok) return accepted;
+      if (accepted.value) return { ok: true, value: "accepted" };
+    }
     if (blockedBy.ok && blockedBy.value) {
       if (state === "pending") return { ok: true, value: "pending" };
       const kept = await own.put(me, FRIEND, other, {
@@ -352,7 +377,25 @@ export function createFriendships({
     if (attempt === undefined || !(await ports.isMember(other))) return DONE;
     const theirs = await own.get(other, FRIEND, me);
     if (theirs.ok && !holdsAttempt(theirs.value?.value, attempt)) return DONE;
+    // They accepted, so a request of their own that crossed this one is spent, and is not there to be answered later.
+    const spent = await spend(me, other);
+    if (!spent.ok) return spent;
     return (await endings.update(ended, { state: "settling", attempt })) ? STANDS : fail("failed");
+  }
+
+  /** Marks the request `other` left in `me`'s inbox as answered, with a no. */
+  async function spend(me: Did, other: Did): Promise<Outcome> {
+    const left = await reader.read(me, spaceOf(me, INBOX), other, FRIEND_REQUEST, "self");
+    if (!left.ok) return left.reason === "unavailable" ? fail("pds_unreachable") : OK;
+    const kept = await own.put(me, ANSWER, `friend:${other}`, {
+      $type: ANSWER,
+      subject: other,
+      kind: "friend",
+      answer: "denied",
+      createdAt: now(),
+      ...version(idOf(left.value)),
+    });
+    return kept.ok ? OK : fail(kept.failure);
   }
 
   const holdsAttempt = (record: unknown, attempt: string | null) =>
@@ -378,6 +421,7 @@ export function createFriendships({
     other: Did,
     approved: boolean,
     sync: (me: Did, other: Did) => Promise<Outcome<readonly { readonly value: unknown }[]>>,
+    watching: Watch,
   ): Promise<Outcome> {
     if (me === other) return fail("self");
     const blocked = await hasBlocked(me, other);
@@ -419,7 +463,7 @@ export function createFriendships({
         field(record.value, "kind") === kind &&
         sameAttempt(record.value, approved ? requestId : incomingId),
     );
-    if (existing) return settle(me, existing.rkey, existing.value);
+    if (existing) return settle(me, existing.rkey, existing.value, watching);
     if (already) return OK;
     // Journal the user's decision before any access or notification writes; the worker can finish it after a crash.
     const createdAt = now();
@@ -434,7 +478,7 @@ export function createFriendships({
       ...version(incomingId),
     });
     if (!answered.ok) return fail(answered.failure);
-    return settle(me, job.key, job.value);
+    return settle(me, job.key, job.value, watching);
   }
 
   async function applyFriend(
@@ -444,8 +488,9 @@ export function createFriendships({
     at: string,
     requestId?: string,
     peerRequestId?: string,
+    asked?: Watch,
   ): Promise<Outcome<boolean>> {
-    const watching = await watch(me, from);
+    const watching = asked ?? (await watch(me, from));
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
     if (held.value === null) {
@@ -519,7 +564,7 @@ export function createFriendships({
     return added.ok ? { ok: true, value: true } : fail(added.failure);
   }
 
-  return { admits, ask, finishEnd, see, settleEnd, answer, applyFriend, deliver, sendRequest };
+  return { admits, acceptedBy, ask, finishEnd, see, settleEnd, answer, applyFriend, deliver, sendRequest };
 }
 
 export type Friendships = ReturnType<typeof createFriendships>;

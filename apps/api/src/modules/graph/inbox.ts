@@ -155,7 +155,7 @@ export function createInbox(
   blocks: Blocks,
 ) {
   const { hidden } = blocks;
-  const { applyFriend, deliver, sendRequest } = friendships;
+  const { acceptedBy, applyFriend, deliver, sendRequest } = friendships;
   /**
    * Brings the member's records in line with one notice from `from`, sent at `at`. Answers whether the notice is one
    * this version knows and that matches something the member did; any other is ignored, as the lexicon says. A
@@ -513,6 +513,9 @@ export function createInbox(
       const id = idOf(record.value);
       const at = field(record.value, "createdAt");
       if (id !== undefined && typeof at === "string") {
+        const accepted = await acceptedBy(me, record.rkey as Did, record.value);
+        if (!accepted.ok) return accepted;
+        if (accepted.value) continue;
         waiting.push(`${record.rkey}:${id}`);
         const sent = await sendRequest(me, record.rkey as Did, id, at);
         if (!sent.ok && grantGone(sent.failure)) return sent;
