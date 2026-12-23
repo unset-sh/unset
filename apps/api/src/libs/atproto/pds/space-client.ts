@@ -175,6 +175,7 @@ export const spaceRecords = (
   collection: string | undefined,
   left?: Allowance,
   excludeValues = false,
+  clearEnd = false,
 ) =>
   pages(
     client,
@@ -187,6 +188,7 @@ export const spaceRecords = (
       return reading.xrpc(spaces.listRecords, { ...UNCHECKED, params });
     },
     left,
+    clearEnd,
   );
 
 /** Every page of a member space's list. */

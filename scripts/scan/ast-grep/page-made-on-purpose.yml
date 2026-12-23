@@ -1,0 +1,40 @@
+id: page-made-on-purpose
+language: typescript
+severity: error
+message: Write a member's page with a literal "update" or "delete"; only a first page or a choice of who sees it makes one.
+note: |
+  A page that some other write makes names no level, and the next save takes it for a page the member has.
+  page-commit.ts makes the first page (own-documents.ts asks whether it is), profile/operations.ts the one the member
+  chose the readers of, and audience-copies.ts those in the audiences' spaces. card-visibility.ts `pageWrite` makes
+  the one in the member's own space, never the repo's.
+files:
+  - apps/api/src/**/*.ts
+ignores:
+  - apps/api/src/shared/documents/page-commit.ts
+  - apps/api/src/modules/profile/operations.ts
+  - apps/api/src/modules/page/audience-copies.ts
+  - apps/api/src/**/*.test.ts
+  - apps/api/src/**/*.check.ts
+  - apps/api/src/**/test-*.ts
+rule:
+  kind: object
+  all:
+    - has:
+        kind: pair
+        all:
+          - has: { field: key, regex: ^collection$ }
+          - has: { field: value, regex: ^PAGE_COLLECTION$ }
+    - has:
+        any:
+          - kind: shorthand_property_identifier
+            regex: ^op$
+          - kind: pair
+            all:
+              - has: { field: key, regex: ^op$ }
+              - not:
+                  has: { field: value, regex: ^"(update|delete)"$ }
+    - not:
+        inside:
+          kind: variable_declarator
+          stopBy: end
+          has: { field: name, regex: ^pageWrite$ }

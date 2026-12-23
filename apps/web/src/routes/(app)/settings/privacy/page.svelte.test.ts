@@ -17,6 +17,8 @@ const data = {
   search: null,
   searchError: null,
   siteListed: true,
+  moving: false,
+  undecided: 0,
 };
 type Props = Parameters<typeof Page>[1];
 const draw = (form: unknown) => render(Page, { props: { data, form } as unknown as Props });
@@ -43,11 +45,75 @@ test("a choice refused while the page's level cannot be read says so, not that n
 });
 
 test("a page opened to more people whose cards reach them later says it is saved, and that nothing is left to do", () => {
-  const { container } = draw({ saved: "public", unmoved: 0, finishing: false, late: true });
+  const { container } = draw({ saved: "public", unmoved: 0, finishing: false, late: true, undecided: 0 });
   expect(container.querySelector("#result")).toHaveTextContent(
     "Saved. Cards for followers, friends or close friends may take a little longer to reach them. You don't have to do anything.",
   );
 });
+
+test("a page closed while a picture of it is still public says so", () => {
+  const { container } = draw({
+    saved: "only-me",
+    unmoved: 0,
+    finishing: false,
+    late: false,
+    undecided: 0,
+    picturesPublic: true,
+  });
+  expect(container.querySelector("#result")).toHaveTextContent(
+    "Saved. Some of your pictures can still be opened outside unset, though unset finds no public card that shows them. unset makes them private as soon as it can.",
+  );
+});
+
+const MOVING =
+  "unset is still moving your cards, and others may see them until then. If a card needs a choice from you, the editor asks you.";
+
+test.each([
+  ["only-me", "Your page: not only me yet."],
+  ["friends", "Your page: not only friends yet."],
+])(
+  "a page being closed to %s never says that it is saved or in effect, now and when it is opened again",
+  (level, says) => {
+    const { container } = draw({ saved: level, unmoved: 2, finishing: true, late: false, undecided: 0 });
+    expect(container.querySelector("#result")).toHaveTextContent(`${says} ${MOVING}`);
+    expect(container.querySelector("#result")).not.toHaveTextContent(/Saved|in effect/);
+    document.body.replaceChildren();
+    const show = (moving: boolean) =>
+      render(Page, { props: { data: { ...data, visibility: level, moving }, form: null } as unknown as Props });
+    show(true);
+    expect(screen.getByRole("status")).toHaveTextContent(`${says} ${MOVING}`);
+    document.body.replaceChildren();
+    show(false);
+    expect(screen.queryByRole("status")).toBeNull();
+  },
+);
+
+const ONE =
+  "One card needs a choice from you, and others may see it and its pictures outside unset until then. The editor asks you.";
+const TWO =
+  "2 cards need a choice from you, and others may see them and their pictures outside unset until then. The editor asks you.";
+
+test.each([
+  ["only-me", 1, false, `Your page: not only me yet. ${ONE}`],
+  ["friends", 2, false, `Your page: not only friends yet. ${TWO}`],
+  [
+    "only-me",
+    1,
+    true,
+    `Your page: not only me yet. unset is still moving your cards, and others may see them until then. ${ONE}`,
+  ],
+  ["public", 1, false, `Saved. ${ONE}`],
+])(
+  "a page set to %s over %i cards that wait for a choice says so, still moving: %s",
+  (level, undecided, moving, says) => {
+    const { container } = draw({ saved: level, unmoved: 0, finishing: moving, late: false, undecided });
+    expect(container.querySelector("#result")?.textContent?.replace(/\s+/g, " ").trim()).toBe(says);
+    document.body.replaceChildren();
+    const opened = { ...data, visibility: level, moving, undecided };
+    render(Page, { props: { data: opened, form: null } as unknown as Props });
+    expect(screen.getByRole("status")).toHaveTextContent(says.replace("Saved. ", ""));
+  },
+);
 
 test("each Save button has its own name", () => {
   const { container } = draw(null);

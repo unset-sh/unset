@@ -667,7 +667,7 @@ Four tables remember what is left; the queue holds DIDs and nothing else.
 | ---------------------- | ---------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | `appview.page_change`  | Look at this page                                                                              | A try that began after the last ask found it right                 |
 | `app.page_narrowing`   | A change to fewer people is unfinished, or was finished                                        | [Its own states](domains.md#changes-to-fewer-people)               |
-| `app.page_unpublished` | The audiences' copies may differ from the page                                                 | [A publication finished](domains.md#copies-the-audiences-are-owed) |
+| `app.page_unpublished` | The audiences' copies may differ from the page, or a picture is still to leave the repo        | [A publication finished](domains.md#copies-the-audiences-are-owed) |
 | `app.access_ended`     | What a member ended is not in the records yet, or a list someone was put on is not checked yet | [The records say the same](#what-a-member-ended)                   |
 
 ```mermaid
@@ -691,6 +691,12 @@ flowchart TD
 - **Nothing is let go.** From the eighth try `page.stuck` is logged as an error at each one, and `pagesStuck` in `/health`
   counts the pages that have come that far. The page is done as soon as what stood in its way is gone. `owed_since` says
   since when it is owed something, and `pagesOldestS` is the age of the oldest, so looks that fail show too.
+- **A page with only pictures left** to take out of the public repo ([Pictures of a moved
+  card](domains.md#pictures-of-a-moved-card)) is tried like any other for a day, as the cause may pass. From the 30th try
+  it is tried a day later, then twice as long each time up to 32 days, and is no longer in `pagesStuck` and
+  `pagesOldestS`. It never logs `page.stuck`; `page.pictures_public` says how many pictures stay and why, and
+  `page.sync_failed` for how long. A save or anything
+  else that asks for the page has it tried at once. The member's pictures page says which picture is still public.
 - **A member with no session** has nothing done with their grant. Their page's level is read in public, and when nothing
   private is left to do the row goes. A change to fewer people or a publication that is owed waits for their next sign-in,
   logged as `page.sync_waits`. The try notes that in `sign_in_awaited`, and only then are `pagesStuck` and `pagesOldestS`

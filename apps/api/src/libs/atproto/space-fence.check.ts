@@ -99,6 +99,7 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     files: { read: () => Promise.resolve(WEBP) },
     narrowings,
     withdraw: (owner) => withdrawAudience(owner, audiences),
+    expect: () => Promise.resolve(true),
     now: () => NOW,
     held: () => true,
   };
@@ -124,6 +125,12 @@ async function member(start: "private" | "public", level: Visibility = "only-me"
     },
   ]);
   if (!made.ok) throw new Error(made.failure);
+  if (start === "private") {
+    // A card is private on a page that everyone sees; without one it could not be opened.
+    const record = { $type: PAGE_COLLECTION, createdAt: NOW, visibility: "public", cards: [] };
+    const paged = await batch("public", () => [{ op: "create", collection: PAGE_COLLECTION, rkey: "self", record }]);
+    if (!paged.ok) throw new Error(paged.failure);
+  }
   const move = (level: Visibility | null) => setCardVisibility(moves, did, KEY, null, level);
   return {
     did,
@@ -501,7 +508,11 @@ rounds("a picture is copied between the stores as the version its card names, an
     expect(await m.open()).toMatchObject({ ok: true });
     expect(await published()).toMatchObject({ ok: true, records: [{ value: { createdAt: NOW } }] });
     expect(await m.close()).toMatchObject({ ok: true });
-    expect(await published()).toEqual({ ok: true, records: [] });
+    // The page job takes it out of the repo once it was read back from the space (wiring/card-move.check.ts).
+    expect(await published()).toMatchObject({ ok: true, records: [{ rkey: OTHER, value: { createdAt: NOW } }] });
+    expect(await m.batch("public", () => [{ op: "delete", collection: IMAGE_COLLECTION, rkey: OTHER }])).toMatchObject({
+      ok: true,
+    });
   }
 
   const kept = await m.stores.private.listRecords(m.did, IMAGE_COLLECTION);

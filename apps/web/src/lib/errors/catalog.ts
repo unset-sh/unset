@@ -13,6 +13,7 @@ export const ERROR_CODES = {
   "http.rate_limited": { status: 429, public: true },
   "http.deadline": { status: 503, public: true },
   "http.outcome_unknown": { status: 503, public: true },
+  "http.page_outdated": { status: 409, public: true },
   "csrf.denied": { status: 403, public: true },
   "login.attempt_missing": { status: 403, public: true },
   "internal.error": { status: 500, public: true },

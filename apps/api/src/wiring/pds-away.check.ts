@@ -198,7 +198,8 @@ async function world() {
     readingNow: () => levels.readingNow(),
     recordProfileVisibility: (...asked: Parameters<typeof levels.record>) => levels.record(...asked),
   };
-  const noPicture = { read: () => Promise.resolve({ ok: false, reason: "not_found" }) };
+  const notFound = () => Promise.resolve({ ok: false, reason: "not_found" });
+  const noPicture = { read: notFound, readStored: notFound };
   const images = { libraryImages: noPicture, privateImages: noPicture };
   const reads = { fetch: plainFetch, identity: { ...identity, resolve: resolved } } as never;
   function resolved(actor: string) {

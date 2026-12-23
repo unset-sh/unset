@@ -80,7 +80,8 @@ function apiOf(placed: readonly Placed[], tokens: ReadonlyMap<Did, string>) {
   });
   const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
   const gateOf = (did: string) => new URL(placed.find((member) => member.did === did)?.gate ?? "http://nobody.test");
-  const noPicture = { read: () => Promise.resolve({ ok: false, reason: "not_found" } as const) };
+  const notFound = () => Promise.resolve({ ok: false, reason: "not_found" } as const);
+  const noPicture = { read: notFound, readStored: notFound };
   const levels = createProfileLevels(pool);
   const facts = {
     readingNow: () => levels.readingNow(),

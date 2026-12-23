@@ -97,6 +97,17 @@ describe("a library image read", () => {
     ]);
   });
 
+  test("for the member's own space it is the stored file, and only if a reader could be given it", async () => {
+    const { images } = network();
+    expect(await images.readStored(DID, RKEY, VERSION)).toEqual({
+      ok: true,
+      bytes: new Uint8Array(WEBP),
+      pixels: { width: 1, height: 1 },
+    });
+    const other = network({ file: () => new Response(new TextEncoder().encode("RIFF\x08\x00\x00\x00WEBPVP8X")) });
+    expect(await other.images.readStored(DID, RKEY, VERSION)).toEqual({ ok: false, reason: "failed" });
+  });
+
   test("a_pds_that_answers_another_version_is_not_found", async () => {
     const other = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
     const { images, asked } = network({

@@ -40,6 +40,8 @@ const dataNow = () => ({
   name: "Ada",
   cards: [...store.values()].map((card) => ({ ...card })),
   publicCards: [],
+  noPage,
+  pageGone,
   asPublic: false,
   previewAs: null,
   restricted: false,
@@ -52,6 +54,11 @@ let store: Map<string, Card>;
 /** Who may see the page, as stored: another window can change it, or a card's own level, at any time. */
 let level: Visibility;
 let sent: Entry[][];
+/** Whether the member has no page yet, and what each save said of that. */
+let noPage: boolean;
+/** Whether the page was deleted elsewhere: it takes no card. */
+let pageGone: boolean;
+let firstPages: boolean[];
 let version: number;
 /**
  * What becomes of the next saves, in order: answered (the default); written with the answer lost; written once the
@@ -92,7 +99,7 @@ function write(entries: readonly Entry[]) {
   entries.forEach((entry, index) => {
     const create = entry.rkey === "";
     const rkey = create ? entry.key || `3jzfcijpj2z${version + 22}` : entry.rkey;
-    if (create ? store.has(rkey) : store.get(rkey)?.cid !== entry.cid) {
+    if (pageGone || (create ? store.has(rkey) : store.get(rkey)?.cid !== entry.cid)) {
       answer.conflicts.push({ rkey: entry.rkey, index });
     } else if (
       (entry.op === "edit" || entry.op === "content") &&
@@ -117,6 +124,9 @@ beforeEach(() => {
   store = new Map();
   level = "public";
   sent = [];
+  noPage = true;
+  pageGone = false;
+  firstPages = [];
   version = 1;
   fates = [];
   readable = true;
@@ -125,6 +135,7 @@ beforeEach(() => {
     const fate = fates.shift() ?? "answer";
     const entries = entriesOf(form);
     sent.push(entries);
+    firstPages.push(form.get("firstPage") === "1");
     const before = writing;
     const letGo = fate === "hold" || fate === "late" ? new Promise<void>((give) => (release = give)) : undefined;
     const writes = (async () => {
@@ -135,6 +146,7 @@ beforeEach(() => {
     writing = writes;
     if (fate === "late") return { result: { type: "error" }, update: () => Promise.resolve() };
     const written = await writes;
+    noPage = false;
     if (fate !== "answer" && fate !== "unconfirmed")
       return { result: { type: "error" }, update: () => Promise.resolve() };
     const conflicts = entries.map(({ rkey }, index) => ({ rkey, index }));
@@ -743,4 +755,28 @@ test("unanswered: a page read from before that save settles nothing", async () =
   readable = true;
   await pressSave();
   await waitFor(() => expect(cards()).toEqual([]));
+});
+
+test("only the save of an editor that found no page says that it makes the first one", async () => {
+  await addSkills("Clay");
+  await pressSave();
+  await screen.findByText("Saved");
+  await addSkills("Glaze");
+  await pressSave();
+  await waitFor(() => expect(cards()).toEqual(["Clay", "Glaze"]));
+  expect(firstPages).toEqual([true, false]);
+});
+
+test("while the page is missing the card says where to choose who sees it, and is saved from here once that is done", async () => {
+  await addSkills("Clay");
+  pageGone = true;
+  await pressSave();
+  await screen.findAllByText(
+    /^Your page isn't there: open Settings › Privacy in another tab, choose who can see your page/,
+  );
+  expect(screen.queryByText(/changed somewhere else/)).toBeNull();
+  pageGone = false;
+  await pressSave();
+  await screen.findByText("Saved");
+  expect(cards()).toEqual(["Clay"]);
 });

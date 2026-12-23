@@ -886,6 +886,7 @@ describe("cards the public repo holds for fewer people", () => {
         files: { read: async () => undefined },
         narrowings: createPageNarrowings(pool),
         withdraw: async () => true,
+        expect: async () => true,
         now: () => "2026-12-02T12:00:00.000Z",
         held: () => true,
       },

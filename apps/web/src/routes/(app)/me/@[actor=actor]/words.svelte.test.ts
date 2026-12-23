@@ -5,15 +5,17 @@
 import { render, screen, waitFor } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
 import Page from "./+page.svelte";
 
 vi.mock("$app/state", () => ({
   page: { url: new URL("https://unset.test/me/@ada.unset.test"), params: { actor: "ada.unset.test" }, route: {} },
 }));
 
-const server = vi.hoisted(() => ({
-  sent: [] as FormData[],
-  answer: (): Promise<unknown> => Promise.resolve(),
+const server = vi.hoisted((): { sent: FormData[]; result: object; answer: () => Promise<unknown> } => ({
+  sent: [],
+  result: { type: "success" },
+  answer: () => Promise.resolve(),
 }));
 // use:enhance, as SvelteKit runs it: the form's fields are read as it is submitted.
 vi.mock("$app/forms", () => ({
@@ -24,7 +26,7 @@ vi.mock("$app/forms", () => ({
       server.sent.push(formData);
       const done = await submit({ formData, cancel: () => undefined } as never);
       await server.answer();
-      await done?.({ result: { type: "success" }, update: () => server.answer() } as never);
+      await done?.({ result: server.result, update: () => server.answer() } as never);
     };
     const listener = (event: SubmitEvent) => void send(event);
     form.addEventListener("submit", listener);
@@ -58,6 +60,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = scrolled;
   server.sent = [];
   server.answer = () => Promise.resolve();
+  server.result = { type: "success" };
 });
 
 /** The owner's page holding one text card, once its editor is there. */
@@ -117,6 +120,20 @@ test("the save key pressed right after the last letter saves that letter, and th
   first.unmount();
   const again = await opened(server.sent[0]?.get("text") as string);
   expect(again.words).toHaveTextContent("A day on the coast.");
+}, 60_000);
+
+test("a save refused for a page from before an update keeps the words, and says to reload", async () => {
+  const { words, rerender } = await opened("A day.");
+  await type(words, "A day on the coast.");
+  const error = messageOf("http.page_outdated");
+  const form = { error, save: null };
+  server.result = { type: "failure", status: 409, data: form };
+  server.answer = () => rerender({ form });
+  await press(words, "s", { ctrlKey: true });
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(error));
+  expect(error).toContain("reload the page");
+  expect(words).toHaveTextContent("A day on the coast.");
+  expect(words.isConnected).toBe(true);
 }, 60_000);
 
 test("leaving the words for the Save button takes them at once", async () => {

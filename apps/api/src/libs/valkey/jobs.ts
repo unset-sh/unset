@@ -14,7 +14,8 @@ export type Job = {
    * worker took the job over). Runs for one id never overlap while Valkey can be reached. `elsewhere`: this copy of the
    * API cannot do it and another may, as while a new image is rolled out. It then waits, longer each time, for any copy
    * to take it again, and each start counts as one of its `attempts`. `busy`: its turn has not come. It is asked again
-   * every BUSY_MS and holds no worker meanwhile, which uses up no attempt until it has waited as long as `elsewhere` may.
+   * every BUSY_MS and holds no worker meanwhile, which uses up no attempt until it has waited as long as `elsewhere` may,
+   * or was asked for BUSY_AGE times that long ago.
    */
   readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere" | "busy">;
   /**
@@ -85,6 +86,8 @@ const ATTEMPTS = 5;
 const FIRST_RETRY_MS = 1_000;
 /** How soon a job whose turn had not come asks again. */
 const BUSY_MS = 1_000;
+/** How old a job may be and still wait for its turn, in times it may wait: an hour, as it may wait seven and a half minutes. */
+const BUSY_AGE = 8;
 const KEEP_COMPLETED = 120_000;
 const KEEP_FAILED = 100;
 const STOP_WITHIN_MS = 5_000;
@@ -93,8 +96,8 @@ const SILENT_MS = 15_000;
 /** The name of the jobs a scheduler makes. */
 const TICK = "tick";
 
-/** `waited`: how many of the job's starts found that its turn had not come. */
-type Data = { readonly id: string; readonly waited?: number };
+/** `waited`: how many of the job's starts found that its turn had not come; `busySince`: when the first of them did. */
+type Data = { readonly id: string; readonly waited?: number; readonly busySince?: number };
 
 /** Every start of a job was by a copy of the API that could not do it. */
 class NoCopyCould extends Error {
@@ -301,9 +304,12 @@ export function createJobs(options: Options): Jobs {
           throw new JobFailure(scheduled ? "schedule" : "run", error, reason, last);
         }
         if (done === "busy") {
-          if (Date.now() - job.timestamp >= busyForMs) throw new JobFailure("run", new NoTurnCame(), "error", last);
+          const now = Date.now();
+          const { waited = 0, busySince = now } = job.data;
+          if (now - busySince >= busyForMs || now - job.timestamp >= busyForMs * BUSY_AGE)
+            throw new JobFailure("run", new NoTurnCame(), "error", last);
           // Counted before it is put back: a process that dies in between leaves the job one attempt more, not less.
-          await job.updateData({ ...job.data, waited: (job.data.waited ?? 0) + 1 });
+          await job.updateData({ ...job.data, waited: waited + 1, busySince });
           await job.moveToDelayed(Date.now() + BUSY_MS, token);
           throw new DelayedError();
         }

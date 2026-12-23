@@ -139,10 +139,12 @@ test("a community's picture limit is said as such", () => {
   expect(reasonOf("image_limit", false)).toContain("as many pictures as it can today");
 });
 
-test("a deletion that did not finish says that nobody else sees the card, and what happens next", () => {
+test("a deletion that did not finish says that unset shows the card to nobody else, and what happens next", () => {
   expect(undeletedText([])).toBe("");
-  expect(undeletedText([{ again: true }])).toMatch(/^Nobody else sees .*hasn't deleted it yet.*keeps trying/);
+  expect(undeletedText([{ again: true }])).toMatch(
+    /^unset shows what you deleted to nobody else\. .*hasn't deleted it yet.*keeps trying/,
+  );
   expect(undeletedText([{ again: true }, { again: false }])).toMatch(
-    /^Nobody else sees .*refused.*Save to delete it again/,
+    /^unset shows what you deleted to nobody else, .*refused.*Save to delete it again/,
   );
 });

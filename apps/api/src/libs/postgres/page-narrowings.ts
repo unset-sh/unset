@@ -47,14 +47,19 @@ const DOUBLINGS = 7;
  * know the word reads the strictest level (`levelOf`).
  */
 const DELETED = "deleted";
-const ownLevelOf = (change: { readonly ownLevel: Narrowing["ownLevel"]; readonly deletes?: true | undefined }) =>
-  change.deletes === true ? DELETED : change.ownLevel;
+/** The same, while no server was asked to delete it (`Narrowing.unsent`). */
+const DELETED_UNSENT = "deleted-unsent";
+const ownLevelOf = (
+  change: Pick<Narrowing, "ownLevel"> & { readonly [K in "deletes" | "unsent"]?: true | undefined },
+) => (change.deletes !== true ? change.ownLevel : change.unsent === true ? DELETED_UNSENT : DELETED);
+const deletes = (ownLevel: string | null) => ownLevel === DELETED || ownLevel === DELETED_UNSENT;
 
 const narrowingOf = (row: Row): Narrowing => ({
   card: row.card,
   level: levelOf(row.level),
-  ownLevel: row.own_level === null || row.own_level === DELETED ? null : levelOf(row.own_level),
-  ...(row.own_level === DELETED ? { deletes: true as const } : {}),
+  ownLevel: row.own_level === null || deletes(row.own_level) ? null : levelOf(row.own_level),
+  ...(deletes(row.own_level) ? { deletes: true as const } : {}),
+  ...(row.own_level === DELETED_UNSENT ? { unsent: true as const } : {}),
   withPage: row.with_page,
   version: row.version,
   state: row.state,
@@ -123,6 +128,8 @@ export function createPageNarrowings(pool: Pool): Narrowings & {
             source_cid = EXCLUDED.source_cid, version = pg_catalog.gen_random_uuid(), state = EXCLUDED.state,
             due_at = EXCLUDED.due_at, attempts = 0
           WHERE ${over === undefined}
+            AND NOT (page_narrowing.state = 'finished' AND page_narrowing.own_level IS NOT DISTINCT FROM ${DELETED}
+                     AND EXCLUDED.own_level IS DISTINCT FROM ${DELETED})
         RETURNING card, level, own_level, with_page, version, state, source_cid, rev`);
       if (row === undefined) throw new NarrowingReplaced();
       return narrowingOf(row);
