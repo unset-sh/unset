@@ -138,7 +138,8 @@ export type Grant = {
    * Completes a sign-in: checks the answer, asks `enter` to prepare the account of the DID the server vouched for or to
    * refuse it, lets the `admit` it gives make the browser's session, and stores the new grant. Everything that can refuse or fail comes before the account's stored grant is replaced, and
    * that one is ended last, so a sign-in that fails leaves the member's other browsers as they were and ends the new
-   * grant alone. It is refused for another browser than the one holding `nonce` (the sign-in stays open for that one),
+   * grant alone. It is refused for another browser than the one holding `nonce`, and for one that has none (empty): that
+   * ends the sign-in too, as its answer went where the server sent the member and is not to be used anywhere else. So is
    * another account than the handle named, and a grant without private spaces. It holds the account's lock from before
    * `enter` until both are stored (sign-in-lock.ts `during`), so no sign-out can end the grant in between.
    */
@@ -180,6 +181,8 @@ export type GrantOptions = {
   readonly client: Pick<Client, "authorize">;
   /** The `appState` of a sign-in under way, which stays under way; undefined when there is none. */
   readonly pending: (state: string) => Promise<string | undefined>;
+  /** Ends a sign-in under way, whose state nobody can finish it with any more. */
+  readonly abandon: (state: string) => Promise<unknown>;
   /** Completes an authorization, spending its state, and stores nothing (oauth-client.ts). */
   readonly exchange: (query: URLSearchParams) => Promise<NewGrant>;
   /** Ends a token set no longer in use at its server; throws when the server did not say that it did. */
@@ -299,11 +302,14 @@ export function createGrant(options: GrantOptions): Grant {
       log.warn("oauth.callback_failed", { kind });
       return { ok: false, reason } as const;
     };
-    const appState = await options.pending(query.get("state") ?? "");
+    const key = query.get("state") ?? "";
+    const appState = await options.pending(key);
     if (appState === undefined) return { ok: false, reason: "expired" } as const;
     const state = openState(appState);
-    if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce))
+    if (state === null || !BROWSER_NONCE.test(nonce) || !sameNonce(state.nonce, nonce)) {
+      await options.abandon(key);
       return refuse("state_mismatch", "app_state");
+    }
 
     const result = await completeAuthorization(options.exchange, query, log);
     if (!result.ok) {

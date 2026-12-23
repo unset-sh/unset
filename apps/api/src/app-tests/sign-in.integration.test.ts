@@ -178,6 +178,7 @@ function standInGrant(lock: ReturnType<typeof createSignInLock<SavedSession>>): 
     },
     // Without a start it is a browser of its own, whose nonce the state names; NONCE's otherwise. It starts now, so one
     // beside a deletion starts after that was asked for (wiring/sign-in-races.integration.test.ts has the earlier ones).
+    abandon: async () => undefined,
     pending: async (state) =>
       reconnecting ??
       JSON.stringify({

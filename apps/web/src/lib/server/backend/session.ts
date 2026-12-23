@@ -141,14 +141,15 @@ export function createSession(client: BackendClient) {
       ),
 
     /**
-     * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with.
+     * The opaque token and expiry for the callback's `query`, when `nonce` is the one the sign-in started with. Any other,
+     * or none, ends that sign-in.
      * `browser.userAgent`: the member's browser's, named with the session so Settings › Security can tell it apart.
      * `browser.address`: the address the sign-in came from, where web knows the visitor's own.
      * `browser.held`: the session token it already has: while that is another account's, the sign-in is refused.
      */
     completeSignIn: (
       query: string,
-      nonce: string,
+      nonce: string | null,
       {
         userAgent,
         address,
@@ -159,7 +160,7 @@ export function createSession(client: BackendClient) {
       call(async () => {
         // The member's browser's User-Agent goes as this call's own; backend keeps its name with the session.
         const result = await api.auth["sign-in"].atproto.callback.post(
-          { query, nonce, ...(address === null ? {} : { address }) },
+          { query, ...(nonce === null ? {} : { nonce }), ...(address === null ? {} : { address }) },
           {
             fetch: { signal: deadline },
             headers: {

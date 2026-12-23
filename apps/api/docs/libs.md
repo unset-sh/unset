@@ -372,7 +372,9 @@ only store is its own memory, holding the one set to end (`oauth-client.ts` `end
 the stored set is touched:
 
 1. Read the sign-in's state without spending it. None: `expired`.
-2. Compare the browser's nonce. Another browser: `state_mismatch`, and the one that started it can still finish.
+2. Compare the browser's nonce. Another browser, or one without a nonce: `state_mismatch`, and the state is deleted, so
+   that sign-in is over everywhere. The server sent the answer to one browser; whoever is handed its address must not
+   finish it in the browser that started it. Only who knows the state, 128 random bits, can end a sign-in so.
 3. Take the state in one statement, so of two equal answers one goes on, and exchange the code. The new set is in memory.
 4. The account is the one the handle named, else `account_mismatch`.
 5. Ask the member's PDS, with the new set, to list their private space, which membership needs. Left out by the member:
@@ -397,7 +399,9 @@ the stored set is touched:
 whichever lands last. Web keeps one nonce for the browser (an hour after its last visit to the form), and
 every start names itself under the nonce's hash in `auth.verification`. A start ends the sign-in open before it. When
 that one has made a session the start does not bring, its form was sent before the browser had the session, and nothing
-in it says whether the browser has it by now. The session's first use does (`auth.session` `arrived`). One not used yet
+in it says whether the browser has it by now. The session's first use that names the browser does (`auth.session`
+`arrived`): the header `browser-nonce`, which web sends when it asks who is there. A read of the API itself and a request
+without the header change nothing here (`made` and `used` in `auth/index.ts`). One not used yet
 ends there: its answer was still on the way. One in use stays, and a start without any session is refused as
 `already_signed_in`: it was late, and whoever is signed in signs out first. Between the answer and its first use lies
 one redirect (`/auth/callback` to `/setup/continue`), and a start that lands just then still wins, before anyone was
@@ -413,7 +417,8 @@ nothing of each other. The first use of a session settles it (`arrive`), as web 
   it was shown first, and a start that comes late is refused as `already_signed_in`.
 - When a session of that nonce is in use already, this one's answer has just taken its place in the browser. For another
   account both end, and the browser is signed out; for the same member the earlier one ends. A start keeps the session it
-  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission.
+  comes from beside its name (`using`), so this holds while the member reconnects or signs in again for a permission. The
+  session a member signed in again from ends so too: web signs it out at the callback, and this does when that failed.
 
 What remains: an answer that lands before the other session's first use replaces it unseen, and one whose session
 ended leaves the browser signed out. The session whose cookie was replaced then has no browser. It is listed

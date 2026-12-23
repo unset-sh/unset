@@ -88,7 +88,7 @@ function withNonce<K extends string>(key: K, max: number): StandardSchemaV1<Reco
 /** The longest browser name a session keeps (utils/device-label.ts). */
 const DEVICE_MAX = 100;
 
-type CallbackBody = { query: string; nonce: string; device?: string; address?: string; held?: string };
+type CallbackBody = { query: string; nonce?: string; device?: string; address?: string; held?: string };
 /** The longest session token looked at; a real one is under 100 characters. */
 const HELD_MAX = 512;
 /** What is wrong with the session token a browser says it holds. */
@@ -114,17 +114,23 @@ const signInBody: StandardSchemaV1<{ handle: string; nonce: string; held?: strin
 };
 
 /**
- * The callback's body: `withNonce("query")`, the browser's name, the address web saw it sign in from, a literal IP
- * address with no port, and the session token the browser already holds. Web sends an address only where it knows the
- * visitor's own.
+ * The callback's body: the query, the browser's nonce unless it has none, its name, the address web saw it sign in from,
+ * a literal IP address with no port, and the session token it already holds. Web sends an address only where it knows
+ * the visitor's own.
  */
 const callbackBody: StandardSchemaV1<CallbackBody> = {
   "~standard": {
     version: 1,
     vendor: "unset",
-    async validate(value) {
-      const checked = await withNonce("query", QUERY_MAX)["~standard"].validate(value);
-      if (checked.issues) return checked;
+    validate(value) {
+      const query = (value as { query?: unknown }).query;
+      if (typeof query !== "string" || query === "" || query.length > QUERY_MAX) {
+        return { issues: [{ message: `query: 1 to ${QUERY_MAX} characters` }] };
+      }
+      const { nonce } = value as { nonce?: unknown };
+      if (nonce !== undefined && (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce))) {
+        return { issues: [{ message: "nonce: 32 bytes of base64url" }] };
+      }
       const body = value as Record<string, unknown>;
       const { device, address } = body;
       const { held } = value as { held?: string };
@@ -138,7 +144,8 @@ const callbackBody: StandardSchemaV1<CallbackBody> = {
       }
       return {
         value: {
-          ...checked.value,
+          query,
+          ...(nonce === undefined ? {} : { nonce }),
           ...(held === undefined ? {} : { held }),
           ...(device === undefined ? {} : { device }),
           ...(address === undefined ? {} : { address }),
@@ -179,16 +186,18 @@ const nonceOnly: StandardSchemaV1<{ nonce: string }> = {
   },
 };
 
-/** A session's id, and the nonce of the browser that sent it, if it sent one. */
-const arrivedBody: StandardSchemaV1<{ session: string; nonce?: string }> = {
+/** A session's id, and the nonce of the browser that sent it. */
+const arrivedBody: StandardSchemaV1<{ session: string; nonce: string }> = {
   "~standard": {
     version: 1,
     vendor: "unset",
     validate(value) {
       const { session, nonce } = value as { session?: unknown; nonce?: unknown };
       if (typeof session !== "string") return { issues: [{ message: "session: an id" }] };
-      // Any other text names no browser that started anything.
-      return { value: typeof nonce === "string" && BROWSER_NONCE.test(nonce) ? { session, nonce } : { session } };
+      if (typeof nonce !== "string" || !BROWSER_NONCE.test(nonce)) {
+        return { issues: [{ message: "nonce: 32 bytes of base64url" }] };
+      }
+      return { value: { session, nonce } };
     },
   },
 };
@@ -274,7 +283,8 @@ export function atproto(
         { method: "POST", body: callbackBody },
         async (ctx): Promise<CompleteResult> => {
           const adapter = ctx.context.internalAdapter;
-          const { nonce } = ctx.body;
+          // Without one no browser is named, and the grant refuses before it asks for the account.
+          const { nonce = "" } = ctx.body;
           /** The session this browser already has. */
           const heldSession = () => liveSession(ctx.context, ctx.body.held);
           const unfinishedDeletion = (did: Did) => deleting(did).catch(warnOf(log, "auth.deletion_unread"));

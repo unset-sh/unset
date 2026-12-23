@@ -13,7 +13,7 @@ import { askedBy, type Did, parseDid } from "../../shared/identity/index.ts";
 import { BROWSER_NONCE_HEADER, type SessionSummary } from "../../modules/session/contracts.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { StoreError } from "../../shared/store-error.ts";
-import type { StartResult } from "../atproto/oauth/grant.ts";
+import { BROWSER_NONCE, type StartResult } from "../atproto/oauth/grant.ts";
 import type { CompleteResult } from "./atproto-plugin.ts";
 import { asCaller, type Auth, readSession } from "./better-auth.ts";
 
@@ -55,7 +55,7 @@ export type Sessions = {
   reconnect(headers: Headers, nonce: string): Promise<StartResult | "no_session">;
   complete(
     query: string,
-    nonce: string,
+    nonce: string | undefined,
     userAgent: string | undefined,
     address: string | undefined,
     held?: string,
@@ -135,15 +135,17 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
   // request's Headers object. Each asks the database, so a session ended elsewhere is seen on the next request.
   const reads = new WeakMap<Headers, ReturnType<typeof readSession>>();
   /**
-   * The session a browser's request brings. Its first use marks it as arrived and ends what else this browser has open,
-   * or finds that it is over itself (sign-in-attempts.ts `arrive`).
+   * The session a browser's request brings. The first use that names the browser marks it as arrived and ends what else
+   * this browser has open, or finds that it is over itself (sign-in-attempts.ts `arrive`). One that names none, or by
+   * text that is no nonce, settles nothing: web sends the nonce when it asks who is there, before any page.
    */
   const used = async (headers: Headers) => {
     const found = await readSession(auth, headers);
     if (found === null || found.session.arrived) return found;
-    const nonce = headers.get(BROWSER_NONCE_HEADER) ?? undefined;
+    const nonce = headers.get(BROWSER_NONCE_HEADER);
+    if (nonce === null || !BROWSER_NONCE.test(nonce)) return found;
     const lives = await auth.api
-      .atprotoArrived({ body: { session: found.session.id, ...(nonce === undefined ? {} : { nonce }) } })
+      .atprotoArrived({ body: { session: found.session.id, nonce } })
       .catch((cause: unknown) => Promise.reject(new StoreError("store.unavailable", { cause })));
     return lives ? found : null;
   };
@@ -221,7 +223,7 @@ export function createSessions(auth: Auth, options: SessionsOptions): Sessions {
       const result = await auth.api.atprotoCallback({
         body: {
           query,
-          nonce,
+          ...(nonce === undefined ? {} : { nonce }),
           device,
           ...(address === undefined ? {} : { address }),
           ...(held === undefined ? {} : { held }),

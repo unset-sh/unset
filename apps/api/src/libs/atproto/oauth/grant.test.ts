@@ -55,6 +55,7 @@ const admit = async (did: Did) => ({
 const deps = {
   replaced,
   pending: nothing,
+  abandon: async () => undefined,
   exchange: nothing,
   endSaved: nothing,
   askForSpaces: nothing,

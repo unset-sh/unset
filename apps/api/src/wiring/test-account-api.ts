@@ -91,6 +91,7 @@ export async function startAccountApi(
   const namedGrant = createGrant({
     client: {} as never,
     // Each sign-in starts as its answer comes.
+    abandon: () => Promise.resolve(),
     pending: async () => {
       const [clock] = (await backend`SELECT clock_timestamp()::text AS at`) as { at: string }[];
       return JSON.stringify({ v: 1, nonce: NONCE, did: null, startedAt: clock?.at });

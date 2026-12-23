@@ -38,7 +38,7 @@ export type SignInAttempts = {
    * the one a member signed in again from. False
    * when `id` is over; one that was over before ends nothing.
    */
-  arrive(id: string, nonce: string | undefined): Promise<boolean>;
+  arrive(id: string, nonce: string): Promise<boolean>;
   /**
    * For a browser that signs out: the open sign-in can sign in no more, and a session it made or started from that the
    * browser does not send ends, used or not.
@@ -92,7 +92,7 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
     return live?.did;
   };
   /** Marks the session `id` as used, and says whose it is. Undefined when it is over. */
-  const markUsed = async (tx: Pick<Tx, "update">, id: string): Promise<string | undefined> => {
+  const markUsed = async (tx: Tx, id: string): Promise<string | undefined> => {
     // Its time stays: that it arrived is no renewal, and a question that counts as no use can be the first.
     const used = { arrived: true, updatedAt: sql`${session.updatedAt}` };
     const lasts = and(eq(session.id, id), gt(session.expiresAt, sql`now()`));
@@ -103,7 +103,6 @@ export function createSignInAttempts({ db }: AuthDatabase): SignInAttempts {
   const others = (open: Open | undefined, id: string | undefined): string[] =>
     [...new Set([open?.session, open?.using])].filter((other) => other !== undefined && other !== id) as string[];
   const arrive: SignInAttempts["arrive"] = async (id, nonce) => {
-    if (nonce === undefined) return (await markUsed(db, id)) !== undefined;
     const key = browserKey(nonce);
     return locked(key, async (tx) => {
       // First, as it holds the row: nothing ends for a session that is over, and none ends it while this decides.
