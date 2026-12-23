@@ -65,6 +65,7 @@ const exportBody = (held: MemberExport) => ({
     updatedAt: iso(c.updatedAt),
   })),
   notifications: held.notifications.map((n) => ({ ...n, createdAt: n.createdAt.toISOString(), seenAt: iso(n.seenAt) })),
+  notificationSettings: held.notificationSettings.map((each) => ({ ...each })),
   searchAndAi:
     held.searchAndAi === null ? null : { ...held.searchAndAi, updatedAt: held.searchAndAi.updatedAt.toISOString() },
   newMemberLimits:

@@ -182,6 +182,18 @@
   />
 {/if}
 
+{#if inbox?.heldBack}
+  <Alert.Root class="mb-4" role="status">
+    <Alert.Title>Some notifications are waiting</Alert.Title>
+    <Alert.Description>
+      <p>We couldn't read which senders you hide, so we're holding the rest back. Security notices always show.</p>
+      <a href={resolve("/(app)/settings/notifications")} class="underline underline-offset-4"
+        >Check notification settings</a
+      >
+    </Alert.Description>
+  </Alert.Root>
+{/if}
+
 {#if inbox === null && listedRequests.length === 0}
   {#if filter === "requests" && data.requests !== null}
     <p class="text-sm text-muted-foreground">{NO_REQUESTS}.</p>
@@ -189,7 +201,7 @@
 {:else if shown.length === 0 && listedRequests.length === 0}
   {#if filter === "unread"}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">You’re all caught up</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "You’re all caught up"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         No unread notifications. You can still find read notifications in All.
       </p>
@@ -224,7 +236,7 @@
     </section>
   {:else}
     <section class="max-w-md rounded-lg border p-5">
-      <h2 class="text-lg font-medium">No notifications yet</h2>
+      <h2 class="text-lg font-medium">{inbox?.heldBack ? "Nothing to list yet" : "No notifications yet"}</h2>
       <p class="mt-2 text-sm text-muted-foreground">
         Friend requests, answers to yours and account alerts show up here.
       </p>

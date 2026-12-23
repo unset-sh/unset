@@ -16,6 +16,8 @@ import { within } from "../../utils/within.ts";
 export type InboxViewer = NotificationViewer & { readonly did: Did };
 
 export type InboxList = {
+  /** Entries wait unlisted: the member's notification settings could not be read yet, so what they hide is not known. */
+  readonly waiting: boolean;
   readonly entries: readonly Entry[];
   readonly count: number;
   readonly more: boolean;
@@ -40,11 +42,15 @@ export type NotificationsPort = {
 
 /** How long the inbox waits for a member's name: anyone can put a slow host behind theirs. */
 const NAME_PATIENCE_MS = 2_000;
+/** How long it waits for their server to say which senders they hide; the read goes on for the next look. */
+const CHOICES_PATIENCE_MS = 2_000;
 
 export function createNotifications(
   store: NotificationStore,
   viewerOf: (headers: Headers) => Promise<InboxViewer | null>,
   handleOf: (did: Did) => Promise<HandleVerdict>,
+  /** Whether which senders the member hides is known, read now if it is due. */
+  choicesKnown: (member: { readonly did: Did; readonly userId: string }) => Promise<boolean>,
 ): NotificationsPort {
   /**
    * An entry about a member names them as they are called now, or by their DID: the handle they had when it was sent
@@ -59,9 +65,14 @@ export function createNotifications(
     async list(headers, limit, after) {
       const viewer = await viewerOf(headers);
       if (viewer === null) return { ok: false, reason: "no_session" };
+      const known = await within(choicesKnown(viewer), CHOICES_PATIENCE_MS, false);
       const read = await store.list(viewer, readSize(limit), parseNotificationId(after ?? null) ?? undefined);
       const list = listOf(read, limit);
-      return { ok: true, list: { ...list, entries: await Promise.all(list.entries.map(named)) } };
+      const [entries, waiting] = await Promise.all([
+        Promise.all(list.entries.map(named)),
+        known ? false : store.hasWaiting(viewer),
+      ]);
+      return { ok: true, list: { ...list, entries, waiting } };
     },
     async markSeen(headers, upTo) {
       const viewer = await viewerOf(headers);

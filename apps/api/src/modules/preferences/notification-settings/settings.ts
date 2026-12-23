@@ -1,29 +1,24 @@
 // Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
-// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). Delivery reads a cached copy, never the PDS on each send; a
-// mute is a preference, so settings that cannot be read deliver as if nothing were muted.
+// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). The inbox lists and counts by the choices as last
+// read (ChoicesStore), never by asking the member's server for each notice. A read that fails changes nothing: what was
+// last read stands. With nothing read yet, or not since the record may have changed, what the member hides is not known,
+// and their notices wait unlisted.
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
-import type { StoreFailure } from "../../../shared/store-failure.ts";
-import { isCommunityReason, type Notification } from "../../../shared/notifications.ts";
+import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
+import type { ChoicesStore, Change, Choice, HeldChoices, Member, Settings, Source } from "./contracts.ts";
+import { changeRecord, failureOf, fieldsOf, type PrivateRecordStore, type ReadFailure } from "../private-record.ts";
 
 export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
 export const SETTINGS_KEY = "self";
 
-/** A sender: the account's own security, people (follows and friendships), or one plugin by its manifest name. */
-export type Source = "security" | "people" | "communities" | `community:${Did}` | `plugin:${string}`;
-
 /** Sign-in and Messages key alerts: always shown and counted (Alex, 2026-12-10). */
 export const LOCKED: Source = "security";
 
-export type Choice = { readonly show: boolean; readonly badge: boolean };
 export const DEFAULT_CHOICE: Choice = { show: true, badge: true };
-
-/** The member's choices, only for senders they changed. */
-export type Settings = ReadonlyMap<Source, Choice>;
 
 const PLUGIN = /^plugin:[a-z][a-z0-9-]{1,39}$/;
 const COMMUNITY = /^community:did:plc:[a-z2-7]{24}$/;
-const SECURITY_REASONS: ReadonlySet<string> = new Set(["sign_in", "chat_key_reset", "chat_history_deleted"]);
 const MAX_SOURCES = 500;
 
 /** A sender a member may change: people or a plugin. Security, and anything else, is null. */
@@ -40,7 +35,7 @@ export const communitySource = (group: Did): `community:${Did}` => `community:${
 
 /** Who sent a notification. */
 export function sourceOf(notification: Pick<Notification, "reason" | "plugin" | "community">): Source {
-  if (SECURITY_REASONS.has(notification.reason)) return "security";
+  if (SECURITY_REASONS.includes(notification.reason)) return "security";
   if (isCommunityReason(notification.reason))
     return notification.community === undefined ? "communities" : communitySource(notification.community);
   if (notification.reason === "plugin") return pluginSource(notification.plugin ?? "");
@@ -56,177 +51,306 @@ export const choiceFor = (settings: Settings, source: Source): Choice => {
 };
 
 const entriesOf = (stored: unknown): readonly unknown[] => {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return [];
-  const sources = (stored as Record<string, unknown>).sources;
-  return Array.isArray(sources) ? sources.slice(0, MAX_SOURCES) : [];
+  const { sources } = fieldsOf(stored);
+  return Array.isArray(sources) ? sources : [];
 };
 
-/** The settings a stored record (or null) holds, as the lexicon reads it: the first entry for a sender wins. */
-export function readSettings(stored: unknown): Settings {
+const sourceIn = (entry: unknown): Source | null => parseSource(fieldsOf(entry)["source"]);
+
+/** What `entries` choose: the first entry for a sender wins. */
+function settingsIn(entries: readonly unknown[]): Settings {
   const settings = new Map<Source, Choice>();
-  for (const entry of entriesOf(stored)) {
-    if (typeof entry !== "object" || entry === null) continue;
-    const { source, show, badge } = entry as Record<string, unknown>;
-    const parsed = parseSource(source);
-    if (parsed === null || settings.has(parsed)) continue;
-    settings.set(parsed, { show: show !== false, badge: badge !== false });
+  for (const entry of entries) {
+    const source = sourceIn(entry);
+    if (source === null || settings.has(source)) continue;
+    const { show, badge } = fieldsOf(entry);
+    settings.set(source, { show: show !== false, badge: badge !== false });
   }
   return settings;
 }
 
-/** One change a save asks for: the fields given are set, the others kept. */
-export type Change = { readonly source: string; readonly show?: boolean; readonly badge?: boolean };
+/** The settings a stored record (or null) holds, as the lexicon reads it: no more senders than it allows. */
+export const readSettings = (stored: unknown): Settings => settingsIn(entriesOf(stored).slice(0, MAX_SOURCES));
 
-/**
- * The record to write over `existing` with `changes` applied, keeping fields this version does not know, or null when a
- * change names a sender the member cannot change. A sender back to the defaults leaves the record.
- */
-export function withChanges(existing: unknown, changes: readonly Change[], now: string) {
-  const settings = new Map(readSettings(existing));
+/** The entries of `sources` with `changes` applied, or null when one names a sender the member cannot change. */
+function entriesWith(sources: readonly unknown[], changes: readonly Change[]): readonly unknown[] | null {
+  const before = settingsIn(sources);
+  let after = sources;
   for (const change of changes) {
     const source = parseSource(change.source);
     if (source === null) return null;
-    const before = settings.get(source) ?? DEFAULT_CHOICE;
-    settings.set(source, { show: change.show ?? before.show, badge: change.badge ?? before.badge });
+    if (change.reset === true) {
+      after = after.filter((entry) => sourceIn(entry) !== source);
+      continue;
+    }
+    const applies = choiceFor(before, source);
+    const choice = { show: change.show ?? applies.show, badge: change.badge ?? applies.badge };
+    // The first entry for a sender is the one that counts.
+    const at = after.findIndex((entry) => sourceIn(entry) === source);
+    after = at === -1 ? [...after, { source, ...choice }] : after.with(at, { ...fieldsOf(after[at]), ...choice });
   }
-  return recordOf(existing, settings, now);
+  return after;
 }
 
-/** The record without `source`'s entry, or null when it holds none. */
-export function withoutSource(existing: unknown, source: Source, now: string) {
-  const settings = new Map(readSettings(existing));
-  if (!settings.delete(source)) return null;
-  return recordOf(existing, settings, now);
+/**
+ * The record to write over `existing` with the senders `waiting` to be hidden, and `changes` after them; or null when a
+ * change names a sender the member cannot change, or one whose choice would not be read back since the list is full.
+ * Every entry no change names stays as it was written, and so do the fields this version does not know, since other
+ * apps write here too. What a change leaves out stays as it applies now, so a community taken off the badge while all
+ * communities are hidden stays hidden. A choice stays the member's own when it equals the default, until it is reset.
+ * In a full list no change fails for those who wait: they are left out, and so is one of them who is only shown again.
+ * A sender hidden by name is never left out for being hidden with others, since those may be shown again.
+ */
+export function withChanges(
+  existing: unknown,
+  changes: readonly Change[],
+  now: string,
+  waiting: readonly Source[] = [],
+) {
+  const before = entriesOf(existing);
+  const hidden = entriesWith(
+    before,
+    waiting.map((source) => ({ source, show: false })),
+  );
+  let sources = hidden && entriesWith(hidden, changes);
+  if (sources === null) return null;
+  const had = new Set<Source | null>(before.map(sourceIn));
+  const changed = new Set<Source | null>(changes.map(({ source }) => parseSource(source)));
+  const without = (source: Source) => (sources ?? []).filter((entry) => sourceIn(entry) !== source);
+  for (const source of waiting.toReversed()) {
+    if (sources.length <= MAX_SOURCES) break;
+    if (had.has(source)) continue;
+    if (changed.has(source)) {
+      const other = without(source);
+      const [own, applies] = [choiceFor(settingsIn(sources), source), choiceFor(settingsIn(other), source)];
+      if (!own.show || !applies.show || own.badge !== applies.badge) continue;
+    }
+    sources = without(source);
+  }
+  if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
+  if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
+  return { ...fieldsOf(existing), $type: SETTINGS_COLLECTION, sources, updatedAt: now };
 }
 
-function recordOf(existing: unknown, settings: Settings, now: string) {
-  const kept = typeof existing === "object" && existing !== null && !Array.isArray(existing) ? existing : {};
-  const sources = [...settings]
-    .filter(([source, choice]) => {
-      const fallback = source.startsWith("community:")
-        ? (settings.get("communities") ?? DEFAULT_CHOICE)
-        : DEFAULT_CHOICE;
-      return choice.show !== fallback.show || choice.badge !== fallback.badge;
-    })
-    .map(([source, choice]) => ({ source, show: choice.show, badge: choice.badge }));
-  if (sources.length > MAX_SOURCES) return null;
-  return { ...kept, $type: SETTINGS_COLLECTION, sources, updatedAt: now };
-}
-
-/** The record in the member's private space, read with its CID and written only over the CID read. */
-export type SettingsStore = {
-  load(did: Did): Promise<{ ok: true; value: unknown; cid: string | null } | { ok: false; failure: StoreFailure }>;
-  saveOver(
-    did: Did,
-    record: Readonly<Record<string, unknown>>,
-    cid: string | null,
-  ): Promise<{ ok: true } | { ok: false; failure: StoreFailure | "conflict" }>;
+/** Whether a reset would take away another choice than the one the member was shown. */
+const isStale = (settings: Settings, { source, reset, was }: Change): boolean => {
+  const own = settings.get(source as Source);
+  if (reset !== true || was === undefined || own === undefined) return false;
+  return own.show !== was.show || own.badge !== was.badge;
 };
 
-/** The cached copy delivery reads: the settings, or that they could not be read. */
-export type Cached = { readonly kind: "read"; readonly settings: Settings } | { readonly kind: "unreadable" };
+const isSame = (one: Settings, other: Settings): boolean =>
+  one.size === other.size &&
+  [...one].every(([source, { show, badge }]) => {
+    const now = other.get(source);
+    return now?.show === show && now.badge === badge;
+  });
 
-export type SettingsCache = {
-  readonly get: (did: Did) => Promise<Cached | null>;
-  /** Replaces the copy: a save's, made under the member's lock. */
-  readonly put: (did: Did, value: Cached) => Promise<void>;
-  /** Stores the copy unless one is there, so a read made outside the lock never replaces a save's. */
-  readonly fill: (did: Did, value: Cached) => Promise<void>;
-  /** Drops the copy, and keeps a read already in flight from filling it again with what it read. */
-  readonly drop: (did: Did) => Promise<void>;
-};
+/** `settings` with what was hidden here on top, as the inbox applies them. */
+export function applied(settings: Settings | null, muted: readonly Source[]): Settings {
+  const now = new Map(settings);
+  for (const source of muted) now.set(source, { ...choiceFor(settings ?? new Map(), source), show: false });
+  return now;
+}
 
-type Failure = "session_ended" | "scope_missing" | "pds_unreachable" | "failed";
-const failureOf = (failure: StoreFailure): Failure =>
-  failure === "session_ended" || failure === "scope_missing" || failure === "pds_unreachable" ? failure : "failed";
+const isHide = ({ show, reset }: Change): boolean => show === false && reset !== true;
+const isLift = ({ show, reset }: Change): boolean => show === true || reset === true;
+/** What a change says besides hiding its sender. */
+const rest = ({ source, badge }: Change): Change[] => (badge === undefined ? [] : [{ source, badge }]);
 
 export type SettingsPorts = {
-  readonly store: SettingsStore;
-  readonly cache: SettingsCache;
+  readonly store: PrivateRecordStore;
+  readonly choices: ChoicesStore;
   /** Runs one member's read, change and write alone, across API processes. */
   readonly serialize: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
-  /** Asks the member's space host to report changes to their private space, so a copy is dropped when it changes. */
+  /** Asks the member's space host to report changes to their private space. */
   readonly watch: (did: Did) => Promise<void>;
   readonly now: () => string;
 };
 
-export function createNotificationSettings({ store, cache, serialize, watch, now }: SettingsPorts) {
-  // The cache and the watch log their own failures (wiring/notification-settings.ts); the record stays the truth.
-  // ast-grep-ignore: no-silent-catch
-  const remember = (did: Did, value: Cached) => cache.put(did, value).catch(() => undefined);
-  const fill = (did: Did, value: Cached) => {
+/** The settings as they apply: `saving` names what is hidden here and not saved yet. */
+export type Standing = {
+  readonly settings: Settings;
+  readonly saving: readonly Source[];
+  /** Their server did not answer, so this is what was last read. */
+  readonly old?: true;
+};
+
+export type SettingsRead = ({ readonly ok: true } & Standing) | { readonly ok: false; readonly reason: ReadFailure };
+export type SettingsSaved =
+  | ({ readonly ok: true } & Standing)
+  | { readonly ok: false; readonly reason: ReadFailure | "invalid_request" | "full" | "conflict" };
+
+export function createNotificationSettings({ store, choices, serialize, watch, now }: SettingsPorts) {
+  // The watch logs its own failures (wiring/notification-settings.ts); without it a change elsewhere is read later.
+  const watched = (did: Did) => {
     // ast-grep-ignore: no-silent-catch
-    if (value.kind === "read") void watch(did).catch(() => undefined);
-    // ast-grep-ignore: no-silent-catch
-    return cache.fill(did, value).catch(() => undefined);
+    void watch(did).catch(() => undefined);
   };
-  const rewrite = (did: Did, build: (existing: unknown) => Record<string, unknown> | null | "invalid") =>
+
+  /**
+   * Writes `changes`, and with them what was hidden here before. For a save `asked` by a member, its place among the
+   * others is when it came and not when its turn did: a hide of its own that a later save ended is not written, and one
+   * that came since is not lifted.
+   */
+  const write = (
+    { did, userId }: Member,
+    asked: readonly Change[],
+    came?: { readonly request: string; readonly hides: number },
+  ): Promise<SettingsSaved> =>
     serialize(did, async () => {
-      const loaded = await store.load(did);
-      if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
-      const record = build(loaded.value);
-      if (record === "invalid") return { ok: false as const, reason: "invalid_request" as const };
-      if (record === null) return { ok: true as const, settings: readSettings(loaded.value) };
-      const saved = await store.saveOver(did, record, loaded.cid);
-      if (!saved.ok) {
-        // ast-grep-ignore: no-silent-catch
-        if (saved.failure === "conflict") await cache.drop(did).catch(() => undefined);
-        return {
-          ok: false as const,
-          reason: saved.failure === "conflict" ? ("conflict" as const) : failureOf(saved.failure),
-        };
-      }
-      const settings = readSettings(record);
-      // ast-grep-ignore: no-silent-catch
-      void watch(did).catch(() => undefined);
-      await remember(did, { kind: "read", settings });
-      return { ok: true as const, settings };
+      const { muted, holds, hides, version } = await choices.of(userId);
+      const isEnded = ({ source }: Change) =>
+        !holds.some((hold) => hold.source === source && hold.by === came?.request);
+      const changes =
+        came === undefined
+          ? asked
+          : asked.flatMap((change) => (isHide(change) && isEnded(change) ? rest(change) : [change]));
+      const isOvertaken = (now: Settings, change: Change) =>
+        came !== undefined && hides > came.hides && isLift(change) && !choiceFor(now, change.source as Source).show;
+      const changed = await changeRecord(store, did, {
+        over: (existing) => {
+          const record = withChanges(existing, changes, now(), muted);
+          if (record === null) return "invalid";
+          const applies = applied(readSettings(existing), muted);
+          if (changes.some((change) => isStale(applies, change) || isOvertaken(applies, change))) return "conflict";
+          return isSame(readSettings(existing), readSettings(record)) ? null : record;
+        },
+        touches: (existing) => {
+          const settings = readSettings(existing);
+          return changes.map(({ source }) => settings.get(source as Source) ?? null);
+        },
+      });
+      // Its senders are known ones by now, so what cannot be written is one more than the list holds.
+      if (!changed.ok) return changed.reason === "invalid_request" ? { ok: false, reason: "full" } : changed;
+      const settings = readSettings(changed.record);
+      watched(did);
+      // One the full list had no room for waits on.
+      const settled = holds.filter(
+        ({ source }) => settings.get(source)?.show === false || changes.some((change) => change.source === source),
+      );
+      await choices.saved(userId, settings, settled, version);
+      const { muted: left } = await choices.of(userId);
+      return { ok: true, settings: applied(settings, left), saving: left };
     });
 
+  /** Reads the record again and holds what it says, with what was hidden here saved first. */
+  const read = async (member: Member, held: HeldChoices): Promise<SettingsRead> => {
+    if (held.muted.length > 0) {
+      const saved = await write(member, []);
+      if (saved.ok) {
+        // What still waits is not tried again on each notice.
+        if (saved.saving.length > 0) await choices.failed(member.userId);
+        return saved;
+      }
+      await choices.failed(member.userId);
+      return { ok: false, reason: refused(saved.reason) };
+    }
+    const loaded = await store.load(member.did);
+    if (!loaded.ok) {
+      await choices.failed(member.userId);
+      return { ok: false, reason: failureOf(loaded.failure) };
+    }
+    const settings = readSettings(loaded.value);
+    watched(member.did);
+    await choices.read(member.userId, settings, held.version);
+    return { ok: true, settings, saving: [] };
+  };
+
+  /** The reads under way in this process, by user. */
+  const reading = new Map<string, Promise<unknown>>();
+
+  /** Asked again here: another notice's read may have ended since this one was found due. */
+  const readIfDue = async (member: Member): Promise<void> => {
+    const held = await choices.of(member.userId);
+    if (held.due) await read(member, held);
+  };
+
+  /**
+   * Brings what is held up to date when it is due; a failure leaves it as it was. Notices that come together wait for
+   * one read. If the record changed during it, what it found is not held, so it is read once more.
+   */
+  const refresh = async (member: Member): Promise<HeldChoices> => {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const held = await choices.of(member.userId);
+      if (!held.due) return held;
+      let underway = reading.get(member.userId);
+      if (underway === undefined) {
+        // Another change to their settings that holds the lock too long counts as a server that did not answer.
+        underway = readIfDue(member)
+          .catch(() => choices.failed(member.userId))
+          .finally(() => reading.delete(member.userId));
+        reading.set(member.userId, underway);
+      }
+      await underway;
+    }
+    return await choices.of(member.userId);
+  };
+
   return {
-    /** The member's settings, read from their space; the cache takes what was read. */
-    async get(did: Did) {
-      const loaded = await store.load(did);
-      if (!loaded.ok) return { ok: false as const, reason: failureOf(loaded.failure) };
-      const settings = readSettings(loaded.value);
-      await fill(did, { kind: "read", settings });
-      return { ok: true as const, settings };
-    },
-
-    /** Applies the changes over the stored record. A change to security or an unknown sender is refused. */
-    edit(did: Did, changes: readonly Change[]) {
-      return rewrite(did, (existing) => withChanges(existing, changes, now()) ?? "invalid");
-    },
-
-    /** Drops a sender's entry, as its plugin is removed. */
-    forget(did: Did, source: Source) {
-      return rewrite(did, (existing) => withoutSource(existing, source, now()));
+    /** The member's settings, read from their space; as last read while their server does not answer. */
+    async get(member: Member): Promise<SettingsRead> {
+      const held = await choices.of(member.userId);
+      const found = await read(member, held);
+      if (found.ok || found.reason !== "pds_unreachable" || held.settings === null) return found;
+      return { ok: true, settings: applied(held.settings, held.muted), saving: held.muted, old: true };
     },
 
     /**
-     * What to do with a notification for `did`: from the cache, filled from their space once on a miss. Settings that
-     * cannot be read, or a cache that cannot answer, mean shown and counted.
+     * Applies the changes over the stored record. A sender to hide is hidden here first, so it stays hidden while the
+     * member's server is away and is saved once it answers; every other change waits for that server. A refusal takes
+     * back what this call hid, unless another call hid it too. A change to security or an unknown sender is refused.
      */
-    choose: async (did: Did, notification: Pick<Notification, "reason" | "plugin" | "community">): Promise<Choice> => {
-      const source = sourceOf(notification);
-      if (source === LOCKED) return DEFAULT_CHOICE;
-      let cached: Cached | null;
-      try {
-        cached = await cache.get(did);
-      } catch {
-        return DEFAULT_CHOICE;
+    async edit(member: Member, changes: readonly Change[]): Promise<SettingsSaved> {
+      if (!changes.every(({ source }) => parseSource(source) !== null)) return { ok: false, reason: "invalid_request" };
+      const hiding = changes.filter(isHide);
+      const hides = [...new Set(hiding.map(({ source }) => source as Source))];
+      const request = crypto.randomUUID();
+      const came =
+        hides.length > 0
+          ? await choices.mute(member.userId, hides, request)
+          : changes.some(isLift)
+            ? (await choices.of(member.userId)).hides
+            : 0;
+      const saved = await write(member, changes, { request, hides: came });
+      if (saved.ok || hides.length === 0) return saved;
+      if (saved.reason !== "pds_unreachable") {
+        await choices.unmute(member.userId, request);
+        return saved;
       }
-      if (cached === null) {
-        const loaded = await store.load(did).catch(() => null);
-        cached = loaded?.ok === true ? { kind: "read", settings: readSettings(loaded.value) } : { kind: "unreadable" };
-        await fill(did, cached);
-      }
-      return cached.kind === "read" ? choiceFor(cached.settings, source) : DEFAULT_CHOICE;
+      await choices.wait(member.userId, request);
+      if (hiding.length < changes.length) return saved;
+      const held = await choices.of(member.userId);
+      return { ok: true, settings: applied(held.settings, held.muted), saving: held.muted, old: true };
     },
 
-    /** Forgets the cached copy, so the next notification reads the space again. */
-    changedElsewhere: (did: Did) => cache.drop(did),
+    /** Takes a sender's own choice away: a community the member left. */
+    forget: (member: Member, source: Source): Promise<SettingsSaved> => write(member, [{ source, reset: true }]),
+
+    /**
+     * Whether to store a notification for the member: not one from a sender they hide. One stored while their choices are
+     * not known waits unlisted, as the inbox reads the same choices; the store still keeps out who is hidden here.
+     */
+    wants: async (
+      member: Member,
+      notification: Pick<Notification, "reason" | "plugin" | "community">,
+    ): Promise<boolean> => {
+      const source = sourceOf(notification);
+      if (source === LOCKED) return true;
+      const { known, settings, muted } = await refresh(member);
+      return !known || choiceFor(applied(settings, muted), source).show;
+    },
+
+    /** Whether the member's choices are known, read now if they are due. Until they are, their notices wait. */
+    known: async (member: Member): Promise<boolean> => (await refresh(member)).known,
+
+    /** The record may have changed elsewhere, so it is read again before anything is listed by it. */
+    changedElsewhere: (userId: string): Promise<void> => choices.changed(userId),
   };
 }
+
+/** A save of nothing but what was hidden before is never invalid; a conflict is tried again. */
+const refused = (reason: ReadFailure | "invalid_request" | "full" | "conflict"): ReadFailure =>
+  reason === "invalid_request" || reason === "full" || reason === "conflict" ? "failed" : reason;
 
 export type NotificationSettings = ReturnType<typeof createNotificationSettings>;
