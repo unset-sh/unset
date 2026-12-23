@@ -31,6 +31,9 @@ spaces use the same functions.
 - **The copy that stays is written first.** Before a move takes a card's other copy away, it writes the page of the copy
   that stays, also when nothing changes there. That ends the fence every older batch was built on.
 
+- **Relationship records use it too.** A block, follow, friendship and the rest of what `modules/graph` keeps in the private
+  space go in such a batch each. Ending something ends the fence before it reads, so an older write cannot arrive later and
+  bring back what was not there to end. A refused one is built again, up to five times, while its lock is held.
 - **An audience's space gets an empty page before its first copies,** in a batch of its own. Taking copies away writes
   nothing in a space that holds none, so without that page a first publish on its way would meet no change. Now it
   brings an empty page, which shows nobody anything, or it is refused.
