@@ -21,7 +21,7 @@ import {
   type DraftPictures,
   holdDeletes,
   inReadingOrder,
-  readOwnedDocuments,
+  readOwnedPages,
   saveOwnedPages,
 } from "../../shared/documents/own-documents.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
@@ -178,16 +178,15 @@ export function plugin({
             "the typed body, `layout`), each with its record key and the CID a later save must swap on. `unfinished` marks " +
             "a card others are already kept from while its move is written (`moving`), or until the caller chooses " +
             "(`conflict`); `deleting` says that the change is a deletion. `versions` holds the public copy of a card whose private one differs; " +
-            "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that.",
+            "`PUT /me/page/cards/:rkey/visibility` with `keep` ends that. No card is left out because it is being moved: " +
+            "when that cannot be told the answer is `busy` (503).",
           tags: ["page"],
         },
       },
       async ({ session, status }) => {
-        const [read, spaceRead, unfinished] = await Promise.all([
-          readOwnedDocuments(cards, session.did),
-          readOwnedDocuments(privateCards, session.did),
-          narrowings.of(session.did),
-        ]);
+        const owned = await readOwnedPages({ public: cards, private: privateCards, narrowings }, session.did);
+        if (owned === undefined) return status(503, problem(503, "busy"));
+        const { open: read, closed: spaceRead, changes: unfinished } = owned;
         // A grant without the space permission has no private cards to show: it could never have made one.
         const space = read.ok ? spaceRead : read;
         const result = !space.ok && space.reason === "scope_missing" ? read : space;

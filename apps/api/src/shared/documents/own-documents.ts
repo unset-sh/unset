@@ -195,6 +195,42 @@ export async function readOwnedDocuments(repo: CardRepo, did: Did): Promise<Owne
   return { ok: true, cards };
 }
 
+/** How often both stores are read before the member is told to ask again. */
+const LIST_READS = 5;
+
+/**
+ * The member's cards in both stores and the changes on record, with no card missing because it was between the two. A
+ * move writes the card where it goes before it deletes it where it was, and one commit of each move is in the space. So
+ * when the space is as it was, nothing moved; otherwise both are read again until a read has every card the one before
+ * it had. A card that one read missed had moved, and the next finds it. Undefined when no read could tell.
+ */
+export async function readOwnedPages(
+  stores: { readonly public: CardRepo; readonly private: CardRepo; readonly narrowings: Pick<Narrowings, "of"> },
+  did: Did,
+): Promise<
+  | { readonly open: OwnedRead; readonly closed: OwnedRead; readonly changes: Awaited<ReturnType<Narrowings["of"]>> }
+  | undefined
+> {
+  let head = await stores.private.latestCommit(did);
+  let before: readonly string[] | undefined;
+  for (let reads = 0; reads < LIST_READS; reads += 1) {
+    const [open, closed, changes] = await Promise.all([
+      readOwnedDocuments(stores.public, did),
+      readOwnedDocuments(stores.private, did),
+      stores.narrowings.of(did),
+    ]);
+    // Without one of them the caller answers why, and gives no list; with no space at all nothing can be in it.
+    if (!open.ok || !closed.ok) return { open, closed, changes };
+    const now = await stores.private.latestCommit(did);
+    const listed = new Set([...open.cards, ...closed.cards].map((card) => card.rkey));
+    if (head.ok && now.ok && now.cid === head.cid) return { open, closed, changes };
+    if (before?.every((rkey) => listed.has(rkey)) === true) return { open, closed, changes };
+    before = [...listed];
+    head = now;
+  }
+  return undefined;
+}
+
 function textOf(value: unknown): string {
   if (typeof value !== "object" || value === null) return "";
   const content = (value as { content?: { text?: unknown } }).content;

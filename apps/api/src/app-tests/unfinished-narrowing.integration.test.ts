@@ -258,8 +258,9 @@ function memoryStore(gate: Faults, name: string) {
       if (closedTo) return { ok: false, failure: "scope_missing" };
       if (tooLarge.has(`${PAGE_COLLECTION}/self`)) return { ok: false, failure: "pds_unreachable" };
       const value = copy(`${PAGE_COLLECTION}/self`);
-      afterPage?.();
+      const change = afterPage;
       afterPage = undefined;
+      change?.();
       return { ok: true, value };
     },
     loadCard: async (_did, rkey) => {
@@ -4238,5 +4239,111 @@ describe("a card shown again while its deletion waits", () => {
     expect((await setCard(w, null, undefined, cid)).status).toBe(200);
     await settle(w);
     expect(await w.seen("visitor")).toEqual([OTHER, SECRET]);
+  });
+});
+
+describe("the member's own list while a card is between its two places", () => {
+  const CARDS: readonly Card[] = [
+    { rkey: SECRET, text: SECRET },
+    { rkey: OTHER, text: OTHER, level: "only-me" },
+  ];
+  const PAGE = `${PAGE_COLLECTION}/self`;
+  /** The card's record and its page entry leave `from` once `to` has both, as a move writes them. */
+  const move = (rkey: string, from: Store, to: Store) => {
+    const entriesOf = (store: Store) => (store.records.get(PAGE)?.cards ?? []) as { uri: string }[];
+    const mine = (entry: { uri: string }) => entry.uri.endsWith(`/${rkey}`);
+    const path = `${CARD_COLLECTION}/${rkey}`;
+    const record = from.records.get(path);
+    if (record === undefined) throw new Error("no card to move");
+    to.records.set(path, record);
+    to.put(PAGE, {
+      ...to.records.get(PAGE),
+      $type: PAGE_COLLECTION,
+      cards: [...entriesOf(to), ...entriesOf(from).filter(mine)],
+    });
+    from.records.delete(path);
+    from.put(PAGE, { ...from.records.get(PAGE), cards: entriesOf(from).filter((entry) => !mine(entry)) });
+  };
+  const read = async (w: World) => {
+    const { status, body } = await w.ask("/me/page/documents");
+    return { status, code: body.code, cards: (body.cards as Shown[] | undefined)?.map((card) => card.rkey).toSorted() };
+  };
+  const BOTH = [OTHER, SECRET];
+
+  test.each([
+    ["to the public repo", OTHER, "closed", "open"],
+    ["to the member's space", SECRET, "open", "closed"],
+  ] as const)("has a card that moves %s while the list is read", async (_where, rkey, from, to) => {
+    const w = await world(CARDS);
+    // Just after the page it moves to is read, and before the card is looked for where it was.
+    w[to].afterNextPage(() => move(rkey, w[from], w[to]));
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: BOTH });
+    expect(w[to].records.has(`${CARD_COLLECTION}/${rkey}`)).toBe(true);
+  });
+
+  test("has every card when another one moves during each read", async () => {
+    const w = await world([...CARDS, { rkey: "third", text: "third", level: "only-me" }]);
+    w.open.afterNextPage(() => {
+      move(OTHER, w.closed, w.open);
+      w.open.afterNextPage(() => move("third", w.closed, w.open));
+    });
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [...BOTH, "third"] });
+  });
+
+  test("leaves out a card that was deleted while the list was read", async () => {
+    const w = await world(CARDS);
+    w.open.afterNextPage(() => {
+      w.closed.records.delete(`${CARD_COLLECTION}/${OTHER}`);
+      w.closed.put(PAGE, { ...w.closed.records.get(PAGE), cards: [] });
+    });
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [SECRET] });
+  });
+
+  test("is given when the space changes at every read and no card is missing", async () => {
+    const w = await world(CARDS);
+    const change = () => {
+      w.closed.put(PAGE, { ...w.closed.records.get(PAGE) });
+      w.open.afterNextPage(change);
+    };
+    w.open.afterNextPage(change);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: BOTH });
+  });
+
+  test("is refused as busy, never given short, when every read misses another card on the move", async () => {
+    const moving = Array.from({ length: 8 }, (_, at) => `moving${at}`);
+    const w = await world([...CARDS, ...moving.map((rkey) => ({ rkey, text: rkey, level: "only-me" }))]);
+    let reads = 0;
+    const next = () => {
+      const rkey = moving[reads];
+      reads += 1;
+      if (rkey === undefined) return;
+      move(rkey, w.closed, w.open);
+      w.open.afterNextPage(next);
+    };
+    w.open.afterNextPage(next);
+    expect(await read(w)).toEqual({ status: 503, code: "busy", cards: undefined });
+    expect(reads).toBeLessThan(moving.length);
+    w.open.afterNextPage(() => undefined);
+    expect(await read(w)).toEqual({ status: 200, code: undefined, cards: [...moving, ...BOTH] });
+  });
+
+  test("a save made from a list without the card neither removes nor changes it", async () => {
+    for (const level of [undefined, "only-me"]) {
+      const w = await world([
+        { rkey: SECRET, text: SECRET, ...(level === undefined ? {} : { level }) },
+        { rkey: OTHER, text: OTHER },
+      ]);
+      const before = await secretOf(w);
+      const other = (await w.own()).cards.find((card) => card.rkey === OTHER);
+      const saved = await w.ask("/me/page/documents", "PATCH", {
+        documents: [
+          { rkey: OTHER, cid: other?.cid, text: "new words", audience: "public", layout: { x: 0, y: 0, w: 2, h: 2 } },
+          { rkey: "", cid: "", text: "new card", audience: "public", layout: { x: 0, y: 4, w: 2, h: 2 } },
+        ],
+      });
+      expect(saved.body).toMatchObject({ saved: [{ rkey: OTHER }, {}], conflicts: [], refused: [], unsaved: [] });
+      expect(await secretOf(w)).toEqual(before as Shown);
+      expect((await texts(w)).toSorted()).toEqual(["new card", "new words", SECRET]);
+    }
   });
 });
