@@ -35,7 +35,8 @@ someone is being put on a list which has not been checked since.
   and writes the note in one transaction, then writes to the list, and forgets the note once neither person ended it
   meanwhile. An ending marks the note of the same two people, and from then on that list counts for nothing. A process
   that dies in between leaves the note, and the graph job looks at the list: it takes off someone who is not wanted there
-  by both people's records, and never adds anyone.
+  by both people's records, and never adds anyone. Apart from the note, a visit compares the member's friends list with
+  their own friend records and mends it both ways: a friendship both accepted and nobody ended belongs on the list.
 - **A write that was not answered may still land.** A PDS goes on with a write whose sender is gone, and tells nobody. So
   the note of a write that got no answer, or was sent twice, stays, and an ending of it keeps that person out, while the
   list is looked at after 45 seconds, ten minutes and a day. After the look at a day the note is forgotten, once that
@@ -47,7 +48,7 @@ someone is being put on a list which has not been checked since.
 - **A notice is given up after seven days.** When the other person's server has not answered for that long, unset stops
   telling them. The list is right by then, and the row still ends on what the records say.
 - **A block is more than one ending.** The block and the end of the member's own follow and friendship are recorded
-  together. What a block hides, and what an unblock brings back, stay as they were.
+  together. An unblock first finishes the block, another app's too, then removes it and brings nothing back.
 - **Losing the grant keeps it.** The member is asked to sign in again as for any other write, and the row is finished once they have.
 - **The member is told what is true.** When their data server does not answer, unset says that it holds and that the
   server is still to be told, not that it failed.

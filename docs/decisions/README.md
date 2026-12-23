@@ -34,6 +34,7 @@ line names it. New records for this repository go only in this folder.
 | [0026](0026-long-work-holds-a-lease.md)                         | A lease where late writes are refused, a held lock elsewhere      |
 | [0027](0027-the-chat-door-gets-its-own-api-listener.md)         | The chat door gets its own API listener                           |
 | [0030](0030-a-card-keeps-the-store-it-came-from.md)             | A card keeps the store it came from                               |
+| [0032](0032-a-look-is-part-of-its-page.md)                      | A look is part of its page                                        |
 
 ## Rules at a glance
 
@@ -89,6 +90,7 @@ corrected on 2026-12-22 and describe where the refactor goes. What binds until e
   it is.
 - 0030: a picture is given only through a card its asker is shown, and a member's is read from that card's store alone, so
   no protected card's picture is looked for in public.
+- 0032: a member's look is part of their page's record; the earlier record of its own is read only while the page has none.
 
 ## Organisation records
 

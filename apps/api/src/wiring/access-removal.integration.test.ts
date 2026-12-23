@@ -553,7 +553,7 @@ describe("blocks", () => {
     expect(lists()).toEqual([]);
   });
 
-  test("what the blocked person asks before the block is finished looks sent, and reaches the owner on the unblock", async () => {
+  test("what the blocked person asks before the block is finished looks sent, and lets them in nowhere, after the unblock either", async () => {
     const api = copy();
     await api.send(READER, "PUT", `/users/${OWNER}/follow`);
     servers.away.add(OWNER);
@@ -573,8 +573,12 @@ describe("blocks", () => {
       requests: [],
     });
     expect((await unblock(api)).body).toEqual({ on: false });
-    expect(await api.shown()).toEqual(["followers"]);
-    expect((await api.send(OWNER, "GET", "/me/inbox")).body.requests).toHaveLength(1);
+    await visits(api);
+    expect({ lists: lists(), requests: (await api.send(OWNER, "GET", "/me/inbox")).body.requests }).toEqual({
+      lists: [],
+      requests: [],
+    });
+    expect(await api.shown()).toEqual([]);
   });
 
   test("the member sees who they are blocking at once, and only they have it in their data", async () => {
@@ -631,20 +635,6 @@ describe("what was asked last holds, however long the other took", () => {
     lock.resolve();
     expect(await adding).toEqual({ ok: false, failure: "failed" });
     expect({ listed: listed("chosen"), shown: await one.shown() }).toEqual({ listed: false, shown: [] });
-  });
-
-  test("an unblock that is letting a follower in when they unfollow lets nobody in", async () => {
-    const [one, two] = [copy(), copy(1)];
-    await one.send(OWNER, "PUT", `/users/${READER}/block`);
-    await follow(one);
-    const held = servers.hold("members.add", OWNER);
-    const lifting = one.send(OWNER, "DELETE", `/users/${READER}/block`);
-    await held.reached;
-    await two.send(READER, "DELETE", `/users/${OWNER}/follow`);
-    expect(await unfinished()).toBe(0);
-    held.release();
-    await lifting;
-    expect(listed("followers")).toBe(false);
   });
 
   test("what other people end meanwhile does not stop a follow", async () => {
@@ -733,13 +723,14 @@ describe("two members changing one list at once, each under their own lock", () 
     { before: ["follow"], first: "remove", second: "unfollow", ends: false },
     { before: ["follow"], first: "block", second: "follow", ends: false },
     { before: ["follow"], first: "block", second: "unfollow", ends: false },
-    { before: ["follow", "block"], first: "unblock", second: "unfollow", ends: false },
-    { before: ["follow", "block"], first: "unblock", second: "follow", ends: true },
+    // The second follow is made while blocked, and the third before the block is gone: an unblock lets nobody in.
+    { before: ["follow", "block", "follow"], first: "unblock", second: "unfollow", ends: false },
+    { before: ["follow", "block", "follow"], first: "unblock", second: "follow", ends: false },
   ];
   test.each(PAIRS)("$first held at the list, then $second: on it is $ends", async ({ before, first, second, ends }) => {
     const [one, two] = [copy(), copy(1)];
     for (const act of before) await ACTS[act](one);
-    const held = servers.hold(first === "follow" || first === "unblock" ? "members.add" : "members.remove", OWNER);
+    const held = servers.hold(first === "follow" ? "members.add" : "members.remove", OWNER);
     const going = ACTS[first](one);
     await held.reached;
     await ACTS[second](two);
