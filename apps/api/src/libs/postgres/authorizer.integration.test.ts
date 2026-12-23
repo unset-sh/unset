@@ -34,7 +34,12 @@ const admin = (text: string) => postgres.sql(database, text);
 
 const VISITOR = principalOf(null);
 let made = 0;
-const newDid = () => parseDid(`did:plc:${"abcdefghijklmnopqrstuvwxyz"[made++] ?? ""}${"a".repeat(23)}`) as Did;
+const LETTERS = "abcdefghijklmnopqrstuvwxyz";
+const newDid = () => {
+  const own = `${LETTERS[made % 26] ?? ""}${LETTERS[Math.floor(made / 26)] ?? ""}`;
+  made += 1;
+  return parseDid(`did:plc:${own}${"a".repeat(22)}`) as Did;
+};
 const record = async (did: Did, level: ProfileVisibility, on = levels) => on.record(did, level, await on.readingNow());
 const forget = (did: Did) => eraseRows(pool, { did });
 /** A member who signed in and whose page is recorded at `level`. */
@@ -283,6 +288,40 @@ describe("a member being erased", () => {
   });
 });
 
+/** The member's page as the index has it. */
+const index = (did: Did, page: object) =>
+  admin(`INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+    VALUES ('${did}', 'sh.unset.actor.page', 'self', 'c', '3n3nteahpxc2o', '${JSON.stringify(page)}')`);
+
+describe("a page held to the index", () => {
+  test.each([
+    { recorded: "public", page: { visibility: "signed-in" }, held: "signed-in" },
+    { recorded: "public", page: { visibility: "friends" }, held: "owner-only" },
+    { recorded: "signed-in", page: { visibility: "only-me" }, held: "owner-only" },
+    { recorded: "public", page: { visibility: "" }, held: "owner-only" },
+    { recorded: "signed-in", page: { visibility: "public" }, held: "signed-in" },
+    { recorded: "owner-only", page: { visibility: "public" }, held: "owner-only" },
+    { recorded: "owner-only", page: { visibility: "signed-in" }, held: "owner-only" },
+    { recorded: "signed-in", page: {}, held: "signed-in" },
+    { recorded: "public", page: undefined, held: "public" },
+  ] as const)("$recorded with $page there is $held", async ({ recorded, page, held }) => {
+    const did = await member(recorded);
+    if (page !== undefined) await index(did, page);
+    await levels.closeAsIndexed(did);
+    expect((await levels.held(did))?.visibility).toBe(held);
+  });
+
+  test("the page counts as unread since it was last read, not since it was held to the index", async () => {
+    const did = await member("public");
+    const from = (await levels.held(did))?.from;
+    await index(did, { visibility: "signed-in" });
+    await levels.closeAsIndexed(did);
+    expect(await levels.held(did)).toEqual({ visibility: "signed-in", from: from ?? "" });
+    await admin(`UPDATE app.profile_level SET read_at = read_at - interval '25 hours' WHERE did = '${did}'`);
+    expect(await levels.closeUnread(did)).toBe(true);
+  });
+});
+
 describe("a level copied from the index", () => {
   const copied = async (level: ProfileVisibility) => {
     const did = await member();
@@ -307,7 +346,7 @@ describe("a level copied from the index", () => {
   test("is counted apart from those confirmed and those missing, erased members and outsiders in none", async () => {
     const before = await countProfileLevels(pool);
     await copied("public");
-    await member("public");
+    await index(await member("public"), {});
     await member();
     await forget(await member("public"));
     await admin(`INSERT INTO app.profile_level (did, visibility, verified) VALUES ('${newDid()}', 'public', true)`);
@@ -316,7 +355,8 @@ describe("a level copied from the index", () => {
       verified: after.verified - before.verified,
       unverified: after.unverified - before.unverified,
       missing: after.missing - before.missing,
-    }).toEqual({ verified: 1, unverified: 1, missing: 1 });
+      unindexed: after.unindexed - before.unindexed,
+    }).toEqual({ verified: 1, unverified: 1, missing: 1, unindexed: 2 });
   });
 });
 

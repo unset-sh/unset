@@ -89,10 +89,14 @@ test("a member is due until a cleaning succeeded a day after they were erased, a
   await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${GONE}')`);
   expect([await pass(), await pass()]).toEqual([[GONE], [GONE]]);
   down = true;
+  await aged(24 * 7 - 1);
+  expect([await pass(), await erased.overdue()]).toEqual([[GONE], 0]);
   await aged(24 * 90);
   expect([await pass(), await pass()]).toEqual([[GONE], [GONE]]);
+  expect(await erased.overdue()).toBe(1);
   down = false;
   expect([await pass(), await pass()]).toEqual([[GONE], []]);
+  expect(await erased.overdue()).toBe(0);
   await createDb(pool).transaction((tx) => recordErased(tx, GONE));
   expect(await pass()).toEqual([GONE]);
 });

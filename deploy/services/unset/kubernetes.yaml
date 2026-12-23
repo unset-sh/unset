@@ -68,8 +68,9 @@ metadata:
   labels: { unset.sh/phase: app }
   # How its copies keep out of each other's work on one member. Copies that differ in it must not run together, so a
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
-  # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032).
-  annotations: { unset.sh/member-locks: leases-page-look }
+  # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
+  # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031).
+  annotations: { unset.sh/member-locks: leases-page-look-inbox-choices }
 spec:
   replicas: 2
   # The `backend` role may hold 112 connections, enough for four copies: two new ones and two that are still stopping,

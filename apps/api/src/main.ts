@@ -63,7 +63,7 @@ const bookmarks = createBookmarks({
     }),
 });
 const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
-const pageJob = wirePageJob(stores, images, jobs);
+const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
@@ -119,13 +119,14 @@ serve(
   STOP_WITHIN_MS,
   async () => {
     const away = await stores.valkeys.queueAway();
-    const [jobsExhausted, pages, graphOldestS, grantsOverdue] = await Promise.all([
+    const [jobsExhausted, pages, graphOldestS, grantsOverdue, leftoversOverdue] = await Promise.all([
       // Not asked during an outage: a silent queue would make every number late.
       away === false ? jobs?.exhausted() : undefined,
       // Postgres knows these, and they are what shows that an outage leaves work undone.
       pageJob.waiting(),
       graph.graphOldestS(),
       housekeeping.grantsOverdue(),
+      housekeeping.leftoversOverdue(),
     ]);
     return {
       ...(away === undefined ? {} : { queueAway: Number(away) }),
@@ -133,6 +134,7 @@ serve(
       ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
       ...(graphOldestS === undefined ? {} : { graphOldestS }),
       ...(grantsOverdue === undefined ? {} : { grantsOverdue }),
+      ...(leftoversOverdue === undefined ? {} : { leftoversOverdue }),
       ...publicIndex?.counts(),
     };
   },

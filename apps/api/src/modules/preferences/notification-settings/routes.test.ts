@@ -21,6 +21,7 @@ function heldChoices(): ChoicesStore {
       muted: holds.map(({ source }) => source),
       holds,
       hides: 0,
+      known: false,
       due: true,
       version: 0,
     }),

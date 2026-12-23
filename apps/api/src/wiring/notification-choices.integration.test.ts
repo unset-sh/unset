@@ -467,6 +467,51 @@ describe("settings that cannot be read", () => {
     expect(await list()).toMatchObject({ count: 0 });
   });
 
+  describe("after they may have changed", () => {
+    test("list nothing by the old ones, and all of it once they are read", async () => {
+      const { at, asked, follow, list, settings, store } = server();
+      await follow(ASKER);
+      await store.insert(me.userId, { reason: "account_deletion_requested" }, undefined);
+      expect(await list()).toMatchObject({ from: ["account_deletion_requested", ASKER], waiting: false });
+      at.change(hiding("people"));
+      at.fails = "pds_unreachable";
+      await settings.changedElsewhere(me.userId);
+      await follow(OTHER);
+      await asked(GROUP);
+      expect(await list()).toEqual({ from: ["account_deletion_requested"], count: 1, waiting: true });
+      await later(60 * 24);
+      expect(await list()).toEqual({ from: ["account_deletion_requested"], count: 1, waiting: true });
+      at.fails = null;
+      await later(2);
+      expect(await list()).toEqual({ from: [GROUP, "account_deletion_requested"], count: 2, waiting: false });
+    });
+
+    test("keep a notice from a sender the old ones hid, who may be shown by now", async () => {
+      const { at, follow, list, settings } = server(hiding("people"));
+      await list();
+      at.change(null);
+      at.fails = "pds_unreachable";
+      await settings.changedElsewhere(me.userId);
+      await follow(ASKER);
+      expect(await list()).toEqual({ from: [], count: 0, waiting: true });
+      at.fails = null;
+      await later(2);
+      expect(await list()).toEqual({ from: [ASKER], count: 1, waiting: false });
+    });
+
+    test("still keep out a sender hidden here meanwhile", async () => {
+      const { at, asked, follow, list, save, settings } = server();
+      await list();
+      at.fails = "pds_unreachable";
+      await settings.changedElsewhere(me.userId);
+      await save({ source: "people", show: false });
+      await follow(ASKER);
+      expect(await list()).toEqual({ from: [], count: 0, waiting: false });
+      await asked(GROUP);
+      expect(await list()).toEqual({ from: [], count: 0, waiting: true });
+    });
+  });
+
   test("are not asked for again on each notice", async () => {
     const { at, follow } = server();
     at.fails = "pds_unreachable";

@@ -83,11 +83,14 @@ const CHOSEN = sql`
                     CASE WHEN n.reason = ANY(${sql.param(COMMUNITY_REASONS)}::text[]) THEN 'community:' || n.about
                          END AS community) AS k
    ) AS s`;
-/** Whether that sender is shown; null while the member's choices were never read. */
+/**
+ * Whether that sender is shown; null while the member's choices are not known: never read, or not since they may have
+ * changed. One hidden here is hidden all the same.
+ */
 const LISTED = sql`
   CASE WHEN s.name IS NULL THEN true
        WHEN coalesce(s.own, s.name) = ANY(c.muted) THEN false
-       WHEN c.choices IS NULL THEN NULL
+       WHEN c.read_at IS NULL THEN NULL
        ELSE coalesce((c.choices -> coalesce(s.own, s.name) ->> 'show')::boolean, true) END`;
 
 /**
@@ -106,7 +109,7 @@ async function isHidden(tx: Tx, userId: string, notification: Notification): Pro
     SELECT ${LISTED} IS FALSE AS hidden
       FROM (SELECT ${notification.reason}::text AS reason, ${aboutOf(notification)}::text AS about,
                    ${notification.plugin ?? null}::text AS plugin) AS n
-     CROSS JOIN (SELECT choices, muted FROM app.notification_choices WHERE user_id = ${userId}::uuid FOR SHARE) AS c
+     CROSS JOIN (SELECT choices, muted, read_at FROM app.notification_choices WHERE user_id = ${userId}::uuid FOR SHARE) AS c
      ${CHOSEN}`);
   return found?.hidden !== false;
 }
@@ -268,7 +271,7 @@ async function isPermitted(tx: Tx, { did, plugin, operation, version }: NoticePe
 /**
  * The member's entries that are not for another browser or past the keep window, each with what the member chose for its
  * sender, read in the same statement so a sender hidden a moment ago is hidden here. `listed` is null while their
- * choices were never read: the entry waits.
+ * choices are not known: the entry waits.
  */
 const entriesFor = (viewer: NotificationViewer) => sql`
   SELECT n.*, ${LISTED} AS listed,

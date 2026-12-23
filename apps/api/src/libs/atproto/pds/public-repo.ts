@@ -6,6 +6,10 @@ import { listingAllowance, UnclearEndError } from "../listing.ts";
 import { type DidString, memberClient, type MemberSession } from "./repo-client.ts";
 import { publicRecords } from "./space-client.ts";
 
+/** Whether `value` is a record at all: an object that names its type (atproto.com/specs/data-model, "$type"). */
+const isRecord = (value: unknown): boolean =>
+  typeof value === "object" && value !== null && typeof (value as { readonly $type?: unknown }).$type === "string";
+
 export type PublicRepo =
   | {
       readonly ok: true;
@@ -23,7 +27,8 @@ export type PublicRepo =
  * Every record `did` has in `collections` at `service`, and the revision they all belong to. The caller takes what is
  * not listed for deleted, so a list that is partial, failed or read across a commit is no answer: `changed` when the
  * repo's revision moved meanwhile (it only grows, atproto.com/specs/repository), `unclear_end` when a list does not say
- * that it ended, which a PDS may do each time, else `unavailable`. `signal` ends what is being asked.
+ * that it ended, which a PDS may do each time, else `unavailable`, an entry without a whole record included. `signal`
+ * ends what is being asked.
  */
 export async function readPublicRepo(
   guarded: Fetch,
@@ -48,6 +53,8 @@ export async function readPublicRepo(
     for (const collection of collections)
       for await (const page of publicRecords(client, collection, left, true))
         records.push(...page.map((record) => ({ collection, ...record })));
+    // Read on, one without its record would pass for a record the index refuses, and its copy would go.
+    if (!records.every(({ value }) => isRecord(value))) return { ok: false, reason: "unavailable" };
     // A repo holds one record at each key, so a list that names one twice is not the list of a repo.
     const named = new Set(records.map(({ collection, rkey }) => `${collection}/${rkey}`));
     if (named.size < records.length) return { ok: false, reason: "unavailable" };
