@@ -64,7 +64,7 @@ function world() {
       cards: watched("repo", repo),
       privateCards: watched("own", own),
       audiences: { ...copies, run: async (_did, operation) => operation() },
-      sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) as never },
+      sessions: { current: async () => ({ did: DID, expiresAt: new Date() }) },
       authorizer: { may: async () => "allow" },
     }),
   );

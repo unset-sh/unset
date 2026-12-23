@@ -371,8 +371,9 @@ describe("draftsAfterDelete", () => {
 });
 
 describe("where a moved card was", () => {
-  const [opened, now, later] = [0, 1, 2].map((x) => ({ x, y: 0, w: 2, h: 2 }));
-  const moved = { ...openedDraft(first), openedLayout: opened ?? null, layout: now ?? null };
+  const at = (x: number) => ({ x, y: 0, w: 2, h: 2 });
+  const [opened, now, later] = [at(0), at(1), at(2)];
+  const moved = { ...openedDraft(first), openedLayout: opened, layout: now };
 
   test("goes with its new place, also when it had none", () => {
     expect(toSend([moved], [first])).toMatchObject([{ layout: now, from: [opened] }]);
@@ -381,11 +382,9 @@ describe("where a moved card was", () => {
 
   test("names the place an unanswered save may have put it at too", () => {
     const out = new Map([
-      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true as const, layout: now! }],
+      [first.rkey, { id: first.rkey, rkey: first.rkey, cid: first.cid, place: true as const, layout: now }],
     ]);
-    expect(toSend([{ ...moved, layout: later ?? null }], [first], out)).toMatchObject([
-      { layout: later, from: [opened, now] },
-    ]);
+    expect(toSend([{ ...moved, layout: later }], [first], out)).toMatchObject([{ layout: later, from: [opened, now] }]);
   });
 
   test("is not said of a card that is new or stays", () => {

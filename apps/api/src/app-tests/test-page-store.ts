@@ -20,32 +20,36 @@ export function pageStore(
   const cidOf = (rkey: string) => (versions.has(rkey) ? `c${versions.get(rkey)}` : "c");
   const controls = { failWrites: false, loseAnswers: false, rev: "rev", onHead: () => {} };
   const repo: CardRepo = {
-    latestCommit: async () => {
+    latestCommit: () => {
       controls.onHead();
-      return { ok: true, cid: controls.rev };
+      return Promise.resolve({ ok: true, cid: controls.rev });
     },
-    loadPage: async () => ({ ok: true, value: currentPage }),
-    loadCard: async (_did, rkey) =>
-      cards.has(rkey) ? { ok: true, value: cards.get(rkey), cid: cidOf(rkey) } : { ok: false, failure: "not_found" },
-    listRecords: async (_did, collection) => ({
-      ok: true,
-      records: collection === CARD ? [...cards].map(([rkey, value]) => ({ rkey, value, cid: cidOf(rkey) })) : [],
-    }),
+    loadPage: () => Promise.resolve({ ok: true, value: currentPage }),
+    loadCard: (_did, rkey) =>
+      Promise.resolve(
+        cards.has(rkey) ? { ok: true, value: cards.get(rkey), cid: cidOf(rkey) } : { ok: false, failure: "not_found" },
+      ),
+    listRecords: (_did, collection) =>
+      Promise.resolve({
+        ok: true,
+        records: collection === CARD ? [...cards].map(([rkey, value]) => ({ rkey, value, cid: cidOf(rkey) })) : [],
+      }),
     allocateRkey: () => {
       throw new Error("not used");
     },
-    uploadPicture: async () => {
+    uploadPicture: () => {
       throw new Error("not used");
     },
-    recordCid: async () => "cid",
-    applyWrites: async (_did, batch) => {
+    recordCid: () => Promise.resolve("cid"),
+    applyWrites: (_did, batch) => {
       events.push(`${name}:${batch.every((write) => write.op === "delete") ? "remove" : "publish"}`);
       writes.push([...batch]);
-      if (controls.failWrites) return { ok: false, failure: "pds_unreachable" };
+      if (controls.failWrites) return Promise.resolve({ ok: false, failure: "pds_unreachable" });
       // A space refuses the whole batch when one write names a record that is gone, or creates one that is there.
       const there = (write: DocumentWrite) =>
         write.collection === PAGE ? currentPage !== null : cards.has(write.rkey);
-      if (batch.some((write) => there(write) === (write.op === "create"))) return { ok: false, failure: "conflict" };
+      if (batch.some((write) => there(write) === (write.op === "create")))
+        return Promise.resolve({ ok: false, failure: "conflict" });
       for (const write of batch) {
         if (write.collection === PAGE) currentPage = write.op === "delete" ? null : write.record;
         else if (write.op === "delete") cards.delete(write.rkey);
@@ -54,8 +58,8 @@ export function pageStore(
           versions.set(write.rkey, (versions.get(write.rkey) ?? 0) + 1);
         }
       }
-      if (controls.loseAnswers) return { ok: false, failure: "unconfirmed" };
-      return { ok: true, records: batch.map(({ rkey }) => ({ rkey, cid: cidOf(rkey) })) };
+      if (controls.loseAnswers) return Promise.resolve({ ok: false, failure: "unconfirmed" });
+      return Promise.resolve({ ok: true, records: batch.map(({ rkey }) => ({ rkey, cid: cidOf(rkey) })) });
     },
   };
   return { repo, writes, controls, cards, keys: () => [...cards.keys()].sort(), page: () => currentPage };
