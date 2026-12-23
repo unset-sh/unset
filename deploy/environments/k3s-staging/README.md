@@ -328,9 +328,21 @@ target. Each stops when its database or volume already holds something, so nothi
 1. Save the list of deleted accounts, if the database answers: `create job last-list --from=cronjob/backup-deletions`.
 2. Stop what writes: set `suspend: true` on the backup's CronJobs, and scale the API, web, the indexer, Ozone, the PLC
    server, the PDS, the group host and RustFS to 0, as far as they use what you restore.
-3. Make room. For the app's Postgres, [a new database](#start-a-new-database) beside the old one: steps 1 and 2 there. For the
-   PLC directory, Ozone and a volume the name is fixed, so an empty one takes the place of the old: that deletes the old
-   data for good. Copy it first if there is any doubt.
+3. Make room. For the app's Postgres, [a new database](#start-a-new-database) beside the old one: steps 1 and 2 there. For
+   the PLC directory, Ozone and a volume the name is fixed, so an empty one takes the place of the old. **That deletes the
+   old data for good:** copy it first if there is any doubt.
+   - A database: delete its `Cluster`, and apply it again from `local/app.yaml`.
+   - A volume: the pods of finished backup Jobs hold it, so delete those Jobs first, or the deletion waits for ever.
+     Nothing makes the empty one until its service starts, which is too early, so make it from the old one's claim:
+
+   ```sh
+   ./cluster.sh kubectl -n unset get pvc data-pds-0 -o json |
+     jq '{apiVersion, kind, metadata: {name: .metadata.name, namespace: .metadata.namespace},
+       spec: {accessModes: .spec.accessModes, resources: .spec.resources}}' > local/claim.json
+   ./cluster.sh kubectl -n unset delete pvc data-pds-0
+   ./cluster.sh kubectl create -f local/claim.json
+   ```
+
 4. Name that database, and the day if it is not the newest you want:
    `create configmap restore --from-literal=database=<name> --from-literal=day=2026-12-24`.
 5. `./restore.sh databases pds > local/restore.yaml`, with the targets you want, and apply that file. It fills in the
@@ -341,8 +353,16 @@ target. Each stops when its database or volume already holds something, so nothi
    `suspend` back.
 8. Tap keeps what it had confirmed to the old database. Delete its volume, so that it reads the PDS again.
 
-`bun test --timeout 600000 ./scripts/k3s-backup.check.ts`, from the repository root, tries it all in Docker with
-made-up members and a PDS that goes on writing. Run it after a change to the backup.
+#### What has been tried
+
+- **In Docker, all of it,** restic included: `bun test --timeout 600000 ./scripts/k3s-backup.check.ts`, from the repository
+  root, with made-up members and a PDS that goes on writing. Run it after a change to the backup.
+- **On this cluster, all but restic,** whose image no node had: in a namespace of its own on 23 December 2026, with a
+  plain copy in restic's place. The databases, the PDS and the group host were deleted with their volumes. Once
+  empty ones stood, the Jobs took 17 seconds: 93 tables with the same rows and rights, 8 accounts with their passwords and pictures, and the
+  group host with its keys. An account deleted after the backup was due for deletion again, and its sessions had ended.
+- **Not tried:** restic's own steps and the store on this cluster, RustFS's volume, a community on the group host, the API
+  deleting those accounts after a restore, and any amount of data like a real site's.
 
 ## Open it
 

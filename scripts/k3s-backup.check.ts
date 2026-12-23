@@ -486,7 +486,7 @@ test("what is restored from the store alone is what was saved, and who left sinc
   });
   // As the Job does last: no plugin runs until it is approved again.
   await Bun.write(join(local, "migrator"), PASSWORDS.migrator);
-  const hold = await $`bun --no-env-file packages/db/src/plugin-restore-cli.ts`
+  const hold = await $`bun --no-env-file ${join(root, "packages/db/src/plugin-restore-cli.ts")}`
     .cwd(root)
     .env({
       ...{ PATH: process.env.PATH ?? "", UNSET_ENV: "test", UNSET_COMMIT: "a".repeat(40) },
