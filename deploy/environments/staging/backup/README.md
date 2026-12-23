@@ -29,6 +29,10 @@ plain S3 settings, so moving the backups somewhere else changes configuration on
 | `rustfs-data`      | files | the app's objects (chat media, plugin packages, caches)      |
 | `personas-*-state` | files | each tester's sign-in, passkeys, browser profiles and memory |
 
+The list is for the release in this commit. While a release with OpenFGA still runs on staging, keep the `targets`
+already in `/opt/unset-backup/`: this one leaves out the `openfga` database, and going back to that release needs it.
+Copy this one after the first deploy without OpenFGA.
+
 A run makes one snapshot tagged `nightly`, with host `unset-staging`. Dumps sit under `/data/dumps` and each `files`
 volume under `/data/<name>`. Then the run keeps 7 daily and 4 weekly snapshots (about 5 weeks) and prunes the rest.
 On Sundays it also reads back 5% of the stored data (`restic check --read-data-subset=5%`). When the run succeeds it
