@@ -1,9 +1,9 @@
 // A member's follows: the follow itself, their side of it, ending it and the notices to the other account.
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context, Watch } from "./context.ts";
+import type { Ended, Closing, Seen } from "./contracts.ts";
 import {
   DONE,
-  type Ended,
   type Finished,
   followEndedBy,
   friendEndedBy,
@@ -11,8 +11,6 @@ import {
   madeSince,
   isEnded,
   isSeen,
-  type Closing,
-  type Seen,
   seenOf,
   STANDS,
 } from "./ended.ts";

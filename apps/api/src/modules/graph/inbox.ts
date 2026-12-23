@@ -4,7 +4,8 @@ import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Blocks } from "./blocks.ts";
 import type { Context } from "./context.ts";
-import { type LeftAdmission, type Ended, ofAttempt } from "./ended.ts";
+import type { LeftAdmission, Ended } from "./contracts.ts";
+import { ofAttempt } from "./ended.ts";
 import type { Friendships } from "./friendships.ts";
 import {
   ANSWER,

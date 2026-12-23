@@ -3,7 +3,8 @@
 import { within } from "../../utils/within.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import type { Context } from "./context.ts";
-import { type Ended, type EndedAction, type Finished, isEnded, type Seen } from "./ended.ts";
+import type { Ended, EndedAction, Seen } from "./contracts.ts";
+import { type Finished, isEnded } from "./ended.ts";
 import { fail, grantGone, OK, type Outcome } from "./types.ts";
 
 /** How long an ask waits to read which record it is about. */

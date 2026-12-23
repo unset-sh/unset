@@ -1,7 +1,8 @@
 // The ports every graph step shares, with the inbox reader that drops records off their lexicon, and `tell`.
 import { fromJson, sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
-import { type AdmittingList, blockEnded, lostFollowers } from "./ended.ts";
+import type { AdmittingList } from "./contracts.ts";
+import { blockEnded, lostFollowers } from "./ended.ts";
 import {
   BLOCK,
   fail,

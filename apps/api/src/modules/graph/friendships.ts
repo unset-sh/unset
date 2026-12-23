@@ -2,17 +2,8 @@
 import type { Did } from "../../shared/identity/index.ts";
 import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../../shared/records/preferences.ts";
 import type { Context } from "./context.ts";
-import {
-  DONE,
-  type Ended,
-  type Finished,
-  friendEndedBy,
-  madeElsewhere,
-  ofAttempt,
-  type Seen,
-  seenOf,
-  STANDS,
-} from "./ended.ts";
+import type { Ended, Seen } from "./contracts.ts";
+import { DONE, type Finished, friendEndedBy, madeElsewhere, ofAttempt, seenOf, STANDS } from "./ended.ts";
 import {
   ANSWER,
   DECLINED,

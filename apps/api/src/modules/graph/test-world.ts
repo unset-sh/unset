@@ -1,6 +1,6 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import type { Did } from "../../shared/identity/index.ts";
-import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./ended.ts";
+import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./contracts.ts";
 import { createGraph, type GraphPorts } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;

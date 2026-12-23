@@ -1,4 +1,4 @@
-// What members ended and is not finished (modules/graph/ended.ts), in app.access_ended as `backend`. An ask, the graph
+// What members ended and is not finished (modules/graph/contracts.ts), in app.access_ended as `backend`. An ask, the graph
 // job's visit that finishes it and the new version of each page it closes for someone are one transaction: none of them
 // is there without the others. Every later change names the version it read, so one that comes late touches no newer ask.
 import {
@@ -10,7 +10,7 @@ import {
   type EndedAction,
   GIVES_UP,
   type Seen,
-} from "../../modules/graph/ended.ts";
+} from "../../modules/graph/contracts.ts";
 import { ENDED, REOPENED } from "../../shared/documents/narrowing.ts";
 import type { Did } from "../../shared/identity/index.ts";
 import { askAhead, createGraphDue } from "./graph-due.ts";

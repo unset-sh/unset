@@ -585,7 +585,7 @@ is kept out by a row, `modules/graph/removals.ts` finishes it, and `libs/postgre
   In one transaction it compares the versions once more, sees that neither account is erased, and writes a row
   `admit_followers`, `admit_friends` or `admit_chosen` with the list's owner as `actor`. After the write to the list it
   forgets the row, or takes the person off again when the row is `stale`.
-- Each ending makes the rows it contradicts `stale`, in its own transaction (`GIVES_UP` in `ended.ts`). A `stale` row
+- Each ending makes the rows it contradicts `stale`, in its own transaction (`GIVES_UP` in `contracts.ts`). A `stale` row
   closes that list to that person like an ending. One that is not stale changes nothing for readers.
 - A row that stays was left by a process that died, by an answer that never came or by a write that was sent twice. The
   owner's next visit reads the list and both people's records and takes off who is not wanted. The write may still land,

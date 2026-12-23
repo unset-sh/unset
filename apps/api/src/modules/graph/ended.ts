@@ -3,35 +3,10 @@
 // gets nothing through that relationship, whatever the records say. It only ever takes access away: no row, state or
 // retry gives any (docs/decisions/0025). The records stay the only place that says who is connected to whom.
 import type { Did } from "../../shared/identity/index.ts";
-import { type Audience, AUDIENCE_SPACES } from "../../shared/records/audience.ts";
+import type { Audience } from "../../shared/records/audience.ts";
+import type { Closing, Ended, Seen, StaleGrant } from "./contracts.ts";
 import { field, idOf } from "./types.ts";
 
-/** What the member asked for. Each says who loses what, which an "unfollow" and a "remove follower" do differently. */
-export type EndedAction = "remove_chosen" | "remove_follower" | "unfollow" | "end_friendship" | "block";
-
-/**
- * `pending`: writes of the member's own are left. `settling`: theirs are done, and the other person's records are still
- * to follow. `conflict`: a record was made anew elsewhere meanwhile, so only the member asking again ends it.
- */
-export type EndedState = "pending" | "settling" | "conflict";
-
-export type Ended = {
-  readonly actor: Did;
-  readonly other: Did;
-  readonly action: EndedAction;
-  /** Names this ask: whatever finishes an earlier one leaves it alone. */
-  readonly version: string;
-  /** When they asked, written as records write times. */
-  readonly askedAt: string;
-  readonly state: EndedState;
-  /** The friendship it ends, by its request id, once that is known. */
-  readonly attempt: string | null;
-  /** The record they meant, read before this was recorded; undefined when it could not be read in time. */
-  readonly record: Seen | undefined;
-};
-
-/** The record a relationship is in, by when it was made and its request id; null for none. */
-export type Seen = { readonly at: string; readonly id?: string } | null;
 export function seenOf(record: unknown): Seen {
   if (record === undefined) return null;
   const id = idOf(record);
@@ -51,100 +26,13 @@ export const madeElsewhere = (record: unknown, { askedAt, record: meant }: Ended
   record !== undefined &&
   (meant === undefined || meant === null ? madeSince(field(record, "createdAt"), askedAt) : !isSeen(record, meant));
 
-/** The lists of a member's that let the people on them in. */
-export type AdmittingList = (typeof AUDIENCE_SPACES)[Audience];
-/** `person` being put on `list` of `owner`. `made`: when the follow that this is for was made; null when it was there before. */
-export type Admission = {
-  readonly owner: Did;
-  readonly person: Did;
-  readonly list: AdmittingList;
-  readonly made: string | null;
-};
-/**
- * One whose list is not checked yet: `stale` once either ended what it gives. The write may still be on its way, so the
- * list is looked at again in `againMs`; null when this look is the last.
- */
-export type LeftAdmission = Admission & {
-  readonly version: string;
-  readonly stale: boolean;
-  readonly againMs: number | null;
-};
-/** A list that may still name someone who was let in before that was ended, so it counts for nothing. */
-export type StaleGrant = {
-  readonly actor: Did;
-  readonly other: Did;
-  readonly action: "admit_followers" | "admit_friends" | "admit_chosen";
-};
-/** Everything recorded that takes access away. */
-export type Closing = Ended | StaleGrant;
 const GRANTED = { admit_followers: "followers", admit_friends: "friends", admit_chosen: "chosen" } as const;
-const FOLLOWERS = AUDIENCE_SPACES.followers;
-/** The lists each takes someone off: of whoever ended it, or of the other person. */
-export const GIVES_UP: Readonly<
-  Record<EndedAction, { readonly own: readonly AdmittingList[]; readonly theirs: readonly AdmittingList[] }>
-> = {
-  remove_chosen: { own: [AUDIENCE_SPACES.chosen], theirs: [] },
-  remove_follower: { own: [FOLLOWERS], theirs: [] },
-  unfollow: { own: [], theirs: [FOLLOWERS] },
-  end_friendship: { own: [AUDIENCE_SPACES.friends], theirs: [AUDIENCE_SPACES.friends] },
-  block: { own: Object.values(AUDIENCE_SPACES), theirs: [] },
-};
 export const isEnded = (each: Closing): each is Ended => !(each.action in GRANTED);
 
 /** What finishing one came to: its records say it too, or the row stands without anything left to try. */
 export type Finished = "done" | "stands";
 export const DONE = { ok: true as const, value: "done" as const };
 export const STANDS = { ok: true as const, value: "stands" as const };
-
-/** Every method throws when the store cannot answer. */
-export type AccessEnded = {
-  /** What either of two people ended with the other, and what lets one of them in no more. */
-  readonly between: (one: Did, other: Did) => Promise<readonly Closing[]>;
-  /** The same for `did` and anyone. */
-  readonly of: (did: Did) => Promise<readonly Closing[]>;
-  /**
-   * Records what `actor` asks for now, all of `actions` or none, over an earlier ask for the same, with a visit by the
-   * graph job in case the caller is cut off, and tells answers already on their way that the pages it closes have
-   * changed. What lets the person in and is not checked yet is `stale` from then on (`GIVES_UP`). `records` names what they meant, where it is known; asked again with nothing left there, it stays what it
-   * was. `finished` takes the visit back. `kept` is false when either account is erased or being erased: no row
-   * names it then, so the caller has to finish `ended` itself.
-   */
-  readonly begin: (
-    ask: Pick<Ended, "actor" | "other" | "askedAt"> & {
-      readonly actions: readonly EndedAction[];
-      readonly records?: Readonly<Partial<Record<EndedAction, Seen | undefined>>>;
-    },
-  ) => Promise<{ readonly ended: readonly Ended[]; readonly kept: boolean; readonly finished: () => Promise<void> }>;
-  /**
-   * Names the last time either of two people ended anything, with anyone. It stays when what they ended is finished, so
-   * someone who lets the other in compares it with the one from before they began, and what was ended since then wins.
-   * An erasure counts as well, and so does coming back after one.
-   */
-  readonly versions: (one: Did, other: Did) => Promise<string>;
-  /**
-   * Records that `person` is about to be put on a list, with a visit to `owner` by the graph job in case the caller is
-   * cut off; null, and nothing recorded, when either ended something since `since` (`versions`) or their account is
-   * being erased. `stands`, asked once the list was written, is whether neither ended it meanwhile. If so it is
-   * forgotten, as it is by `takenOff`, once the person is off the list again. Where another attempt at the same is under
-   * way or was left behind, or this one is not `settled` because a write of it may still land, it stays, and the graph
-   * job looks at the list.
-   */
-  readonly admitting: (ask: Admission & { readonly since: string }) => Promise<{
-    readonly stands: (settled: boolean) => Promise<boolean>;
-    readonly takenOff: () => Promise<void>;
-  } | null>;
-  /** What was left behind of the lists of `owner`. */
-  readonly admissions: (owner: Did) => Promise<readonly LeftAdmission[]>;
-  /** Forgets `admission`; false when it is gone, was made anew, or has become `stale` since it was read. */
-  readonly forget: (admission: LeftAdmission) => Promise<boolean>;
-  /** Moves `ended` along; false when it is gone or was asked for again. */
-  readonly update: (ended: Ended, now: Pick<Ended, "state" | "attempt">) => Promise<boolean>;
-  /** Forgets `ended`; false when it is gone or was asked for again. */
-  readonly clear: (ended: Ended) => Promise<boolean>;
-};
-
-/** Whether the page of the other person shows whoever ended this less from now on too; the asker's own always counts. */
-export const closesTheirs = (action: EndedAction): boolean => action === "unfollow" || action === "end_friendship";
 
 /** Whether `at`, a record's `createdAt`, is after `askedAt`. A record that does not say is taken for an older one. */
 export const madeSince = (at: unknown, askedAt: string): boolean =>

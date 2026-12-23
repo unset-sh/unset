@@ -2,7 +2,7 @@
 import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
-import type { AccessEnded } from "./ended.ts";
+import type { AccessEnded } from "./contracts.ts";
 
 const lex = sh.unset.graph;
 export const FOLLOW = lex.follow.$nsid;
