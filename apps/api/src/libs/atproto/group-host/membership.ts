@@ -24,6 +24,7 @@ import type { Fetch } from "../../egress/index.ts";
 import type { PdsResult } from "../pds/pds-call.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { sessionAsking } from "../write-check.ts";
 import { refusalOf } from "../pds/pds-errors.ts";
 import { memberClient } from "../pds/repo-client.ts";
 import { applyWrites, putRecord } from "../pds/space-client.ts";
@@ -62,10 +63,10 @@ export type GroupMembershipOptions = {
     member: Did,
     group: Did,
     space: string,
-  ) => Promise<MemberResult<Parameters<typeof memberClient>[0]>>;
+  ) => Promise<MemberResult<Parameters<typeof sessionAsking>[0]>>;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
-  /** Whether the caller's turn is held at this moment (shared/documents/page-lease.ts), asked before the about is written. */
+  /** Whether the caller's turn is held at this moment (shared/documents/page-lease.ts), asked as each write for the about leaves. */
   readonly stillHeld: () => Promise<boolean>;
 };
 
@@ -192,7 +193,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
 
   /**
    * A group's about record, read as `member` and written with `session`, as versions (shared/documents/record-store.ts). A space
-   * write takes no swap, so a save is one only inside the caller's turn (modules/communities), and it stops without it.
+   * write takes no swap, so a save is one only inside the caller's turn (modules/communities): `session` asks for it.
    */
   const aboutAs = (member: Did, session?: Parameters<typeof memberClient>[0]) => {
     const load = async (group: Did) => {
@@ -217,7 +218,7 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
         if (!read.ok) return read;
         const built = build(read.value, read.cid);
         if (!built.ok) return built;
-        if (session === undefined || !(await options.stillHeld())) return { ok: false, failure: "host_unreachable" };
+        if (session === undefined) return { ok: false, failure: "host_unreachable" };
         try {
           const at = { collection: ABOUT, rkey: "self" };
           const written = await putRecord(memberClient(session, group), metaSpace(group), at, built.record);
@@ -352,15 +353,18 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
     },
 
     async setAvatar(member, group, webp, cid) {
-      const session = await options.asGroup(member, group, metaSpace(group));
-      if (!session.ok) return session;
+      const asked = await options.asGroup(member, group, metaSpace(group));
+      if (!asked.ok) return asked;
+      const session = sessionAsking(asked.value, async () => {
+        if (!(await options.stillHeld())) throw new Error("the about's turn is lost");
+      });
       let avatar: Record<string, unknown> | undefined;
       if (webp !== null) {
-        const uploaded = await uploadAsGroup(session.value, webp);
+        const uploaded = await uploadAsGroup(session, webp);
         if (!uploaded.ok) return "code" in uploaded ? uploaded : failed(hostFailure(uploaded.failure));
         avatar = { ...uploaded.file };
       }
-      const saved = await aboutAs(member, session.value).save(group, { cid, fields: ["avatar"] }, (existing) => {
+      const saved = await aboutAs(member, session).save(group, { cid, fields: ["avatar"] }, (existing) => {
         const { avatar: _old, ...about } = existing as AboutRecord;
         return { ...about, ...(avatar === undefined ? {} : { avatar }) };
       });
