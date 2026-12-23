@@ -68,7 +68,7 @@ describe("a Tap message", () => {
       id: 7,
       reason: "bad_record",
     });
-    expect(parseEvent(record({ action: "create", cid: CID, record: { $type: "sh.unset.actor.page" } }))).toEqual({
+    expect(parseEvent(record({ action: "create", cid: CID, record: { $type: "sh.unset.actor.page" } }))).toMatchObject({
       ok: false,
       id: 7,
       reason: "type_mismatch",
@@ -201,9 +201,61 @@ describe("a Tap message", () => {
 
   test("a message over MAX_MESSAGE_BYTES is refused before it is parsed", () => {
     const big = record({ action: "create", cid: CID, record: { ...CARD, pad: "x".repeat(MAX_MESSAGE_BYTES) } });
-    expect(parseEvent(big)).toEqual({ ok: false, id: 7, reason: "too_large" });
+    expect(parseEvent(big)).toMatchObject({ ok: false, id: 7, reason: "too_large" });
     const wide = JSON.stringify({ type: "record", id: 7, pad: "é".repeat(MAX_MESSAGE_BYTES / 2) });
     expect(parseEvent(wide)).toEqual({ ok: false, reason: "too_large" });
+  });
+
+  // Tap's own order of fields (indigo cmd/tap/types.go at 4f47add4, RecordEvt): the record and its CID come last.
+  const PAD = "x".repeat(MAX_MESSAGE_BYTES);
+  const PAGE = { collection: "sh.unset.actor.page", rkey: "self" };
+  test.each([
+    ["of another type", "type_mismatch", { cid: CID, record: { $type: "sh.unset.actor.page" } }],
+    ["whose CID is none", "bad_write", { cid: "x", record: CARD }],
+    ["Tap could not read", "bad_write", { cid: CID }],
+    ["too large to parse", "too_large", { record: { ...CARD, pad: PAD }, cid: CID }],
+  ])("a card's write %s drops the earlier copy", (_, reason, fields) => {
+    expect(parseEvent(record({ action: "update", ...fields }))).toEqual({
+      ok: false,
+      id: 7,
+      reason,
+      instead: dropped("sh.unset.card"),
+    });
+  });
+
+  test("a main page of another type is kept as written, so its visibility applies", () => {
+    const value = { $type: "sh.unset.card", visibility: "only-me" };
+    expect(parseEvent(record({ ...PAGE, action: "update", cid: CID, record: value }))).toMatchObject({
+      reason: "type_mismatch",
+      instead: { ...PAGE, write: { action: "update", cid: CID, value } },
+    });
+  });
+
+  test.each([
+    ["whose CID is none", "bad_write", { cid: "x", record: { visibility: "everyone" } }],
+    ["Tap could not read", "bad_write", { cid: CID }],
+    ["too large to parse", "too_large", { record: { visibility: "everyone", pad: PAD }, cid: CID }],
+  ])("a main page %s is the owner's alone until it can be read", (_, reason, fields) => {
+    expect(parseEvent(record({ ...PAGE, action: "update", ...fields }))).toMatchObject({
+      reason,
+      instead: { ...PAGE, rev: "3n3pfgfshrz2d", write: { action: "update", value: { visibility: "" } } },
+    });
+  });
+
+  test("a message too large to parse names a record only when Tap's own fields do", () => {
+    const named = (fields: object) => parseEvent(record({ action: "update", ...fields, record: { pad: PAD } }));
+    expect(named({ collection: "app.bsky.feed.post" })).toEqual({ ok: false, id: 7, reason: "too_large" });
+    expect(named({ rkey: 'a","rkey":"b' })).toEqual({ ok: false, id: 7, reason: "too_large" });
+    expect(named({ rev: "later" })).toEqual({ ok: false, id: 7, reason: "too_large" });
+    expect(named({ did: "did:plc:no" })).toEqual({ ok: false, id: 7, reason: "too_large" });
+  });
+
+  test("a handle that does not verify is kept as none", () => {
+    const identity = (handle: string) =>
+      parseEvent(
+        JSON.stringify({ id: 8, type: "identity", identity: { did: DID, handle, is_active: true, status: "active" } }),
+      );
+    for (const handle of ["handle.invalid", ""]) expect(identity(handle)).toMatchObject({ event: { handle: null } });
   });
 
   test("a message without an id cannot be acked", () => {
