@@ -228,7 +228,10 @@ module.exports = {
       severity: "error",
       comment:
         "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points, and tests of the whole app, call it.",
-      from: { path: "^src/", pathNot: "^src/(wiring/|(main|count-duplicates)\\.ts$|app-tests/.+\\.test\\.ts$)" },
+      from: {
+        path: "^src/",
+        pathNot: "^src/(wiring/|(main|indexer|count-duplicates)\\.ts$|app-tests/.+\\.test\\.ts$)",
+      },
       to: { path: "^src/wiring/" },
     },
     {

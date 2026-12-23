@@ -17,6 +17,8 @@ export type TapEvent =
       readonly collection: string;
       readonly rkey: string;
       readonly rev: string;
+      /** Read with the account's whole repo, not as it was written. */
+      readonly reread?: true;
       readonly write:
         | { readonly action: "create" | "update"; readonly cid: string; readonly value: object }
         | {
@@ -92,7 +94,11 @@ export function parseEvent(
     if (!isObject(r) || !str(r.did, DID) || !str(r.collection, COLLECTION) || !str(r.rkey, RKEY) || !str(r.rev, TID))
       return refuse("bad_record");
     const at = { id, type: "record" as const, did: r.did as string, collection: r.collection as string };
-    const key = { rkey: r.rkey as string, rev: r.rev as string };
+    const key = {
+      rkey: r.rkey as string,
+      rev: r.rev as string,
+      ...(r.live === false ? { reread: true as const } : {}),
+    };
     if (r.action === "delete") return { ok: true, event: { ...at, ...key, write: { action: "delete" } } };
     if ((r.action !== "create" && r.action !== "update") || !str(r.cid, CID) || !isObject(r.record))
       return refuse("bad_write");
