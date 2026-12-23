@@ -26,7 +26,10 @@ export type Job = {
   readonly attempts?: number;
   /**
    * An id names one delivery, not a thing to look at again: asking for it while it waits, runs or is still kept after
-   * it ended (at least 15 minutes) changes nothing. Not a guarantee: a queue that lost its data has forgotten it.
+   * it ended changes nothing. How long it is kept has no guaranteed minimum: a job that was done goes after 15 minutes
+   * or once KEEP_COMPLETED others are done, one that gave up after a day or once KEEP_FAILED others gave up, and a queue
+   * that lost its data has forgotten all. Asked for after that it runs again, as it may after a crash, so an effect that
+   * must not repeat is held off in Postgres.
    */
   readonly once?: boolean;
 };

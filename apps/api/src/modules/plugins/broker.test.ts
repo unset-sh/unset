@@ -647,7 +647,7 @@ describe("notify", () => {
 describe("an event run", () => {
   const CHANGED = "sh.unset.plugin.event.profileChanged";
   const notes = { name: "notes", title: "Notes", operations: [CHANGED] } as unknown as Manifest;
-  const raised = { did: ALICE, plugin: "notes", event: CHANGED, version: "1" } as const;
+  const raised = { did: ALICE, plugin: "notes", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version: "1" } as const;
   const setup = (granted: string[], fga = "allow") => {
     const inputs: unknown[] = [];
     /** What Core answers the plugin when it calls the event itself. */
@@ -1095,7 +1095,12 @@ describe("an author change", () => {
     const changed = { enabled: true, operations: [READ, CHANGED], author: OLD } as InstallationState;
     const { plugins } = setup(changed);
     const { version = "" } = heldAs(changed) ?? {};
-    expect(await plugins.runEvent({ did: ALICE, plugin: "hello", event: CHANGED, version }, null)).toBeNull();
+    expect(
+      await plugins.runEvent(
+        { did: ALICE, plugin: "hello", event: CHANGED, at: "2026-12-08T01:02:03.000Z", version },
+        null,
+      ),
+    ).toBeNull();
     expect(await plugins.settings(ALICE, "hello")).toBeNull();
 
     let answer: unknown;

@@ -136,6 +136,10 @@ type Run = {
   readonly version: string;
   /** Epoch milliseconds. */
   readonly expires: number;
+  /** The event it was started for, by name and time; absent for a member's own run. */
+  readonly event?: string;
+  /** How many times it asked to send a notice. */
+  notices: number;
   calls: number;
   ended: boolean;
 };
@@ -177,6 +181,12 @@ export type StillAllowed = () => Promise<boolean>;
 /** The installation a run began under, for a write that checks it in its own transaction. */
 export type RunPermission = { readonly allowed: StillAllowed; readonly version: string };
 
+/**
+ * A notice's run. `once` names the notice within the event the run is for: Core may run an event again, and the notice
+ * is then kept once. Absent for a member's own run.
+ */
+export type NoticeRun = RunPermission & { readonly once?: string };
+
 /** What Core does for each operation once every check allows; the member is the installation's. */
 export type CoreOperations = {
   /** As sh.unset.plugin.profile.read answers it; null when there is no profile Core can read at that DID. */
@@ -196,7 +206,7 @@ export type CoreOperations = {
     member: Did,
     plugin: { readonly name: string; readonly title: string },
     notice: PluginNotice,
-    permission: RunPermission,
+    run: NoticeRun,
   ): Promise<"sent" | "rate_limited" | "no_inbox" | "denied">;
   /**
    * As sh.unset.plugin.bookmark.add saves it: a record, or a place in the plugin's page, marked as the plugin's.
@@ -442,7 +452,12 @@ export const broker =
         const decision = await granted;
         if (decision !== "allow") return refusal(decision);
         const from = { name: manifest.name, title: manifest.title };
-        const sent = await core.notify(member, from, body, { allowed, version: run.version }).catch(() => null);
+        // By its place among the run's notices: the text may differ when the event is run again.
+        run.notices += 1;
+        const once = run.event === undefined ? {} : { once: `${run.event}/${run.notices}` };
+        const sent = await core
+          .notify(member, from, body, { allowed, version: run.version, ...once })
+          .catch(() => null);
         if (sent === null) return { ok: false, error: "unavailable" };
         if (sent === "no_inbox") return { ok: false, error: "not_found" };
         return sent === "sent" ? { ok: true, value: undefined } : { ok: false, error: sent };
@@ -549,6 +564,7 @@ export function createPlugins(ports: PluginPorts) {
     found: CatalogEntry & { readonly state: HeldInstallation },
     input: unknown,
     signal?: AbortSignal,
+    event?: string,
   ): Promise<RunOutcome> => {
     const deadline = ports.runner.timeoutMs + RUN_GRACE_MS;
     const place = await slots.take(did, deadline).catch(() => null);
@@ -563,6 +579,8 @@ export function createPlugins(ports: PluginPorts) {
         operations: found.state.operations.filter((op) => found.manifest.operations.includes(op)),
         version: found.state.version,
         expires: now() + deadline,
+        ...(event === undefined ? {} : { event }),
+        notices: 0,
         calls: 0,
         ended: false,
       };
@@ -770,7 +788,13 @@ export function createPlugins(ports: PluginPorts) {
      * member's installation, or it is off or does not hold the event, as read now. Once `signal` aborts the run is stopped and answers `unavailable`.
      */
     async runEvent(
-      raised: { readonly did: Did; readonly plugin: string; readonly event: EventName; readonly version: string },
+      raised: {
+        readonly did: Did;
+        readonly plugin: string;
+        readonly event: EventName;
+        readonly at: string;
+        readonly version: string;
+      },
       input: unknown,
       signal?: AbortSignal,
     ): Promise<RunOutcome | null> {
@@ -784,7 +808,7 @@ export function createPlugins(ports: PluginPorts) {
       });
       if (decision === "deny") return null;
       if (decision === "unavailable") return { ok: false, error: "unavailable" };
-      return await start(did, found, input, signal);
+      return await start(did, found, input, signal, `${event}/${raised.at}`);
     },
   };
 }

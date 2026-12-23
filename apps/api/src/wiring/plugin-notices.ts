@@ -19,7 +19,7 @@ export type PluginNoticePorts = {
 };
 
 export function pluginNotices({ memberUser, store, limit, choose }: PluginNoticePorts): CoreOperations["notify"] {
-  return async (member, plugin, notice, { allowed, version }) => {
+  return async (member, plugin, notice, { allowed, version, once }) => {
     const userId = await memberUser(member);
     if (userId === null) return "no_inbox";
     let topic = notice.topic === undefined ? plugin.title : `${plugin.title} · ${notice.topic}`;
@@ -56,7 +56,12 @@ export function pluginNotices({ memberUser, store, limit, choose }: PluginNotice
         plugin: plugin.name,
         ...(notice.href === undefined ? {} : { place: notice.href }),
         // Keys are the plugin's own: another plugin's same key names another entry.
-        ...(notice.dedupeKey === undefined ? {} : { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }),
+        // Without one, an event's notice is kept under its place in the event, so running the event again adds none.
+        ...(notice.dedupeKey !== undefined
+          ? { dedupeKey: `plugin/${plugin.name}/${notice.dedupeKey}` }
+          : once !== undefined
+            ? { dedupeKey: `event/${plugin.name}/${once}`, once: true }
+            : {}),
       },
     );
     if (!sent.ok) throw new Error("plugin notice refused");
