@@ -52,6 +52,37 @@ test("traefik routes to neither metrics port", () => {
   for (const planted of ["url: http://openfga:2112", "url: http://synapse:9000"]) expect(routed(planted)).toBe(true);
 });
 
+test("traefik routes to the public services alone, and the API takes no caller without a certificate", () => {
+  type Servers = { loadBalancer?: { servers?: { url?: string; address?: string }[] } };
+  type Routes = Partial<Record<"http" | "tcp" | "udp", { services?: Record<string, Servers> }>>;
+  const folder = join(staging, "traefik");
+  const targets = new Set<string>();
+  for (const file of readdirSync(folder)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()) {
+    const routes = Bun.YAML.parse(readFileSync(join(folder, file), "utf8")) as Routes;
+    for (const part of [routes.http, routes.tcp, routes.udp])
+      for (const service of Object.values(part?.services ?? {}))
+        for (const { url, address } of service.loadBalancer?.servers ?? [])
+          targets.add(new URL(url ?? `tcp://${address}`).hostname);
+  }
+  // The API shares two networks with Traefik (chat, pds-api), so these files and its certificate keep it private.
+  expect([...targets].sort()).toEqual([
+    "127.0.0.1",
+    "chat-door",
+    "group-host",
+    "group-host-console",
+    "ozone",
+    "pds",
+    ...["amara", "jordan", "kenji", "maya"].map((name) => `personas-${name}`),
+    "synapse",
+    "web",
+  ]);
+  // Outside dev and test the API refuses to start without this CA (apps/api/src/config.ts).
+  expect(services.api?.environment?.UNSET_ENV).toBe("prod");
+  expect(services.api?.environment?.INTERNAL_TLS_CLIENT_CA_FILE).toBe("/run/secrets/api_client_ca");
+});
+
 test("the health stack runs openfga with staging's metrics flags", () => {
   const flags = (command: string[] | undefined) => (command ?? []).filter((arg) => arg.startsWith("--metrics-"));
   const tested = read(join(import.meta.dir, "compose.yaml")).services.openfga?.command;

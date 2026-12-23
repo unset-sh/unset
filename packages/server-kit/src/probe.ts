@@ -1,6 +1,9 @@
 // The container image's health probe answer, and the heartbeat a worker loop keeps so a stuck loop reads as down.
 import { X509Certificate } from "node:crypto";
 
+/** The body cap of a listener that answers GET /health and reads no body; Bun's own default is 128 MiB. */
+export const NO_BODY_BYTES = 1_024;
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 /** Well under the 3 s the image's HEALTHCHECK waits for the whole answer. */
 const COUNTS_WITHIN_MS = 1_000;

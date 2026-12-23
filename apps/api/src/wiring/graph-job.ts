@@ -1,6 +1,7 @@
 // The graph job: retries deliveries, takes in what others left in members' inboxes and repairs lists and public copies,
 // inside the API (modules/graph/graph-visit.ts). It is prompted by a space host's callback and by a request that left
 // something undone, and looks every few seconds for the members who are due.
+import { createAccessEnded } from "../libs/postgres/access-ended.ts";
 import { createEligibility } from "../libs/postgres/eligibility.ts";
 import type { GraphDue } from "../libs/postgres/graph-due.ts";
 import type { Pool } from "../libs/postgres/pool.ts";
@@ -100,6 +101,7 @@ export function wireGraphJob(
   jobs: JobsWiring,
 ): GraphJob {
   const eligibility = createEligibility(pool);
+  const ended = createAccessEnded(pool);
   const visit = visitMember(
     {
       begin: graphDue.begin,
@@ -122,6 +124,8 @@ export function wireGraphJob(
   );
   // Like the page job's, a look that fails is made again seconds later and is no job that gave up.
   const look = async (signal: AbortSignal) => {
+    // Someone who ended something and then lost their grant is visited once they have one again.
+    await ended.wake();
     for (const did of await graphDue.due(LOOK)) {
       if (signal.aborted) return;
       await started?.enqueue(did);

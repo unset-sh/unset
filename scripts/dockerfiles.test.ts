@@ -244,7 +244,7 @@ const brandBuilders = apps
   .sort();
 
 test("finds the images that build brand", () => {
-  expect(brandBuilders).toEqual(["api", "chat-door", "web"]);
+  expect(brandBuilders).toEqual(["chat-door", "web"]);
   expect(brandInputs.length).toBeGreaterThan(6);
 });
 

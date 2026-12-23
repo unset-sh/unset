@@ -21,6 +21,11 @@ describe("route policy table", () => {
     expect(policyOf("/(app)/nowhere")).toBeUndefined();
   });
 
+  test("a page that runs SvelteKit's client reads the session, so its data is refused to another member's window", () => {
+    const open = Object.entries(ROUTES).filter(([, policy]) => policy.group === "app" && !("session" in policy));
+    expect(open).toEqual([]);
+  });
+
   test("a member's post names whose window it came from, except where the wrong account changes nothing that matters", () => {
     const exempt = {
       "/": "keeps the theme in this browser alone",
@@ -31,10 +36,8 @@ describe("route policy table", () => {
       "/login": "signs in",
       "/login/again": "signs in",
       "/login/create": "signs in",
-      "/report": "a report about somebody else's page, which publishes and changes nothing",
       "/setup/confirm": "links to the ways to confirm; it posts nothing itself",
       "/setup/email": "asks again whether the signed-in member's address is confirmed",
-      "/setup/terms": "a member who has not agreed is sent to agree again",
     };
     const unnamed = Object.entries(ROUTES).filter(
       ([, policy]) => "session" in policy && "maxBody" in policy && !("openedFor" in policy),

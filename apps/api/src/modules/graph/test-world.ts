@@ -1,5 +1,6 @@
 // Test support: an in-memory stand-in for members' private spaces, inboxes, lists and public repos, as the graph's ports.
 import type { Did } from "../../shared/identity/index.ts";
+import { type AccessEnded, type Closing, type Ended, GIVES_UP, type LeftAdmission } from "./contracts.ts";
 import { createGraph, type GraphPorts } from "./graph.ts";
 
 export const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -46,7 +47,11 @@ export function world(chatKeeps = true) {
     },
     members: {
       ensure: (did, type) => ok(`at:space/${did}/${type}/self`),
-      add: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).add(d)))),
+      add: (did, type, dids) => {
+        if (gone.has(did)) return ended;
+        dids.forEach((d) => list(did, type).add(d));
+        return ok({ repeated: false });
+      },
       remove: (did, type, dids) => (gone.has(did) ? ended : ok(dids.forEach((d) => list(did, type).delete(d)))),
       list: (did, type) => ok([...list(did, type)]),
       bar: (did, dids) => ok(dids.forEach((d) => list(did, "barred").add(d))),
@@ -87,6 +92,7 @@ export function world(chatKeeps = true) {
       put: (did, c, r, v) => ok(repo.set(`${did} ${c} ${r}`, v)),
       remove: (did, c, r) => ok(repo.delete(`${did} ${c} ${r}`)),
     },
+    ended: endedInMemory(ahead),
     isMember: (did) => Promise.resolve(localMembers.has(did)),
     tell: (to, reason, about) => {
       told.push(`${reason} ${about} -> ${to}`);
@@ -129,6 +135,89 @@ export function world(chatKeeps = true) {
     discoveryFailures,
     pending,
     ahead,
+  };
+}
+
+/** What members ended, for a test that needs no Postgres (libs/postgres/access-ended.ts is the real one). */
+export function endedInMemory(ahead = new Set<Did>()): AccessEnded {
+  const rows = new Map<string, Ended>();
+  const versions = new Map<Did, string>();
+  const keyOf = ({ actor, other, action }: Pick<Ended, "actor" | "other" | "action">) => `${actor} ${other} ${action}`;
+  const admissions = new Map<string, LeftAdmission>();
+  const versionsOf = (one: Did, other: Did) =>
+    [one, other]
+      .sort()
+      .map((did) => versions.get(did))
+      .join(" ");
+  const holding = (did: Did): Closing[] => [
+    ...[...rows.values()].filter((row) => row.actor === did || row.other === did),
+    ...[...admissions.values()]
+      .filter(({ stale, owner, person }) => stale && (owner === did || person === did))
+      .map(({ owner, person, list }) => ({
+        actor: owner,
+        other: person,
+        action: list.replace("sh.unset.space.", "admit_") as "admit_followers",
+      })),
+  ];
+  return {
+    of: (did) => Promise.resolve(holding(did)),
+    between: (one, other) => Promise.resolve(holding(one).filter((row) => row.actor === other || row.other === other)),
+    begin: ({ actions, records = {}, ...ask }) => {
+      for (const [key, each] of admissions)
+        for (const action of actions) {
+          const { own, theirs } = GIVES_UP[action];
+          const [mine, others] = [
+            each.owner === ask.actor && each.person === ask.other && own.includes(each.list),
+            each.owner === ask.other && each.person === ask.actor && theirs.includes(each.list),
+          ];
+          if (mine || others) admissions.set(key, { ...each, stale: true });
+        }
+      const ended = actions.map((action): Ended => ({
+        ...ask,
+        action,
+        version: crypto.randomUUID(),
+        state: "pending",
+        attempt: null,
+        record: records[action] === null ? (rows.get(keyOf({ ...ask, action }))?.record ?? null) : records[action],
+      }));
+      for (const each of ended) rows.set(keyOf(each), each);
+      versions.set(ask.actor, crypto.randomUUID());
+      ahead.add(ask.actor);
+      const finished = () => Promise.resolve(void ahead.delete(ask.actor));
+      return Promise.resolve({ ended, kept: true, finished });
+    },
+    versions: (one, other) => Promise.resolve(versionsOf(one, other)),
+    admitting: ({ since, ...ask }) => {
+      if (since !== versionsOf(ask.owner, ask.person)) return Promise.resolve(null);
+      const key = `${ask.owner} ${ask.person} ${ask.list}`;
+      const version = crypto.randomUUID();
+      admissions.set(key, { ...ask, version, stale: false, againMs: null });
+      return Promise.resolve({
+        takenOff: () => {
+          if (admissions.get(key)?.version === version) admissions.delete(key);
+          return Promise.resolve();
+        },
+        stands: (settled) => {
+          const held = admissions.get(key);
+          const stands = held?.version === version && !held.stale;
+          if (stands && settled) admissions.delete(key);
+          return Promise.resolve(stands);
+        },
+      });
+    },
+    admissions: (owner) => Promise.resolve([...admissions.values()].filter((each) => each.owner === owner)),
+    forget: ({ owner, person, list, version, stale }) => {
+      const key = `${owner} ${person} ${list}`;
+      const held = admissions.get(key);
+      const same = held?.version === version && held.stale === stale;
+      return Promise.resolve(same && admissions.delete(key));
+    },
+    update: (ended, now) => {
+      const same = rows.get(keyOf(ended))?.version === ended.version;
+      if (same) rows.set(keyOf(ended), { ...ended, ...now });
+      return Promise.resolve(same);
+    },
+    clear: (ended) => Promise.resolve(rows.get(keyOf(ended))?.version === ended.version && rows.delete(keyOf(ended))),
   };
 }
 

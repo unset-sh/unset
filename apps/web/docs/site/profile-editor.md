@@ -365,7 +365,8 @@ The route's work is in `receive.ts`, with its numbers in `limits.ts`:
   second is refused at once with `picture.busy`, and anyone's past the four with `picture.crowded` ("Pictures are busy
   right now"), so web holds at most four pictures (about 120 MB) at a time. A claim lasts as long as its body can be in
   memory: until the API answers, or, for a body past its deadline, until it is cut off, a second after the answer. The
-  answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied.
+  answer's `connection: close` alone does not end the read. The file is passed on as it came, not copied. A member who
+  leaves ends the call to the API too, so its places are free again.
 - **Two deadlines.** Receiving the picture may take 66 seconds: a 30 MB picture and its envelope over an uplink of at
   least 4 Mbit/s, with 5 seconds to spare. A slower connection gets `http.deadline` for a full-size picture and can
   send a smaller one. The API then has 40 seconds from when the body has arrived, for its conversion (30 seconds by

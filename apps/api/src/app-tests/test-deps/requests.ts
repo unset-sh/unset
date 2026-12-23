@@ -2,6 +2,9 @@
 import { expect } from "bun:test";
 import type { internalApi } from "../../app.ts";
 
+/** A browser nonce: 32 bytes, base64url. */
+export const NONCE = `${"A".repeat(42)}Q`;
+
 /** A picture upload's body is the picture's bytes; every other body is JSON. */
 export const PICTURE = new Uint8Array([0xff, 0xd8, 0xff]);
 export const requestBody = (body: unknown): { headers?: Record<string, string>; body?: Uint8Array | string } =>
