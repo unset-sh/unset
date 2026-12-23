@@ -120,6 +120,30 @@ test("someone put out reads nothing of the community on their next request", asy
   });
 });
 
+test("the host says where everyone stands, whoever asks, and each is offered the tabs they may read", async () => {
+  const { admin, second, member, stranger, group, send } = await community("approval");
+  const [waiting, demoted] = await Promise.all([1, 2].map(() => host.newPerson()));
+  if (!waiting || !demoted) throw new Error("unreachable");
+  await host.joins(demoted, group);
+  expect((await send(admin, "PUT", `/communities/${group}/members/${demoted}`)).status).toBe(204);
+  await host.setRoles(admin, group, demoted, ["member", "admin"]);
+  await host.setRoles(admin, group, demoted, ["member"]);
+  await host.joins(waiting, group);
+  await host.putOut(admin, group, second);
+  const standings = {
+    outsider: [stranger, "none", ["public"]],
+    waiting: [waiting, "pending", ["public"]],
+    member: [member, "member", ["public", "members"]],
+    admin: [admin, "member", ["public", "members", "admins"]],
+    "former admin, now a member": [demoted, "member", ["public", "members"]],
+    "former admin who left": [second, "none", ["public"]],
+  } as const;
+  for (const [name, [who, status, tabs]] of Object.entries(standings)) {
+    const answer = await send(who, "GET", `/me/communities/${group}`);
+    expect([name, answer.status, answer.body.status, answer.body.tabs]).toEqual([name, 200, status, tabs]);
+  }
+});
+
 test("an admin made a member again changes nothing, on any route", async () => {
   const { admin, second, group, send, at, stranger } = await community("approval");
   await host.joins(stranger, group);
