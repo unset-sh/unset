@@ -120,20 +120,33 @@ async function change({ params, locals, cookies }: Parameters<Actions[string]>[0
   return { changed: to };
 }
 
+/**
+ * The community the page was opened for, which its form's address names, while its handle still leads there: a handle
+ * can move to another community meanwhile.
+ */
+async function openedCommunity({
+  params,
+  locals,
+  url,
+}: Pick<Parameters<Actions[string]>[0], "params" | "locals" | "url">) {
+  const now = await services().accounts.community(params.actor, locals.deadline);
+  if (!now.ok) return now;
+  const { did } = now.community;
+  return did === url.searchParams.get("community")
+    ? ({ ok: true, did } as const)
+    : ({ ok: false, code: "community.moved" } as const);
+}
+
 /** Lets in, or turns down, someone who asked to join; the API refuses anyone whose roles do not admit people. */
-async function answer({ params, locals, cookies, request }: Parameters<Actions[string]>[0], admit: boolean) {
+async function answer({ params, locals, cookies, request, url }: Parameters<Actions[string]>[0], admit: boolean) {
   const member = locals.member;
   if (member === undefined) redirect(303, withErrorParam("/login", "login.session_ended"));
   const did = (await request.formData()).get("did");
   const requester = typeof did === "string" ? did : "";
   if (!requester.startsWith("did:")) return fail(400, { error: messageOf("community.request_gone") });
-  const done = await services().accounts.answerJoinRequest(
-    member.token,
-    params.actor,
-    requester,
-    admit,
-    locals.deadline,
-  );
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code) });
+  const done = await services().accounts.answerJoinRequest(member.token, opened.did, requester, admit, locals.deadline);
   if (!done.ok) {
     const code = refusalCode(done, cookies);
     return fail(ERROR_CODES[code].status, { error: messageOf(code) });
@@ -158,14 +171,10 @@ async function saveTab({ params, locals, request, url }: Parameters<Actions[stri
   const tab = COMMUNITY_TABS.find((each) => each === asked);
   if (tab === undefined)
     return fail(ERROR_CODES["community.changed"].status, { error: messageOf("community.changed"), save: null });
-  // A handle can move to another community while the editor is open, so the save names the one it was opened for.
-  const opened = url.searchParams.get("community");
-  const now = await services().accounts.community(params.actor, locals.deadline);
-  if (!now.ok) return fail(ERROR_CODES[now.code].status, { error: messageOf(now.code), save: null });
-  if (now.community.did !== opened)
-    return fail(ERROR_CODES["community.moved"].status, { error: messageOf("community.moved"), save: null });
+  const opened = await openedCommunity({ params, locals, url });
+  if (!opened.ok) return fail(ERROR_CODES[opened.code].status, { error: messageOf(opened.code), save: null });
   return savePage(request, TAB_CODES, (documents) =>
-    services().accounts.saveCommunityTab(member.token, opened, tab, documents, locals.deadline),
+    services().accounts.saveCommunityTab(member.token, opened.did, tab, documents, locals.deadline),
   );
 }
 
