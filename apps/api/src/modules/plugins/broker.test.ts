@@ -698,6 +698,70 @@ describe("an event run", () => {
   });
 });
 
+describe("a run whose member no longer has the plugin", () => {
+  const CHANGED = "sh.unset.plugin.event.profileChanged";
+  const notes = { name: "notes", author: AUTHOR, title: "Notes", operations: [CHANGED] } as unknown as Manifest;
+  const setup = () => {
+    let state: InstallationState | null = { enabled: true, operations: [CHANGED], author: AUTHOR };
+    let ran = 0;
+    /** What the member does while the run waits for its place, and while it goes on. */
+    const does: { waiting?: () => Promise<unknown>; running?: () => Promise<unknown> } = {};
+    const plugins = createPlugins({
+      catalog: { list: async () => [{ package: "p", manifest: notes, backend: "b", ui: "u" }] },
+      packages: { file: async () => "export default () => null;" },
+      store: {
+        list: async () => new Map(),
+        get: async () => heldAs(state),
+        save: async (_did, _name, next) => void (state = next),
+        remove: async () => void (state = null),
+      },
+      slots: { take: async () => (await does.waiting?.(), "a place"), give: async () => {} },
+      runner: {
+        timeoutMs: 1_000,
+        run: async () => {
+          ran += 1;
+          await does.running?.();
+          return { ok: true, value: "what it worked out" };
+        },
+      },
+      data: memoryData(new Map()),
+      authorizer: { may: async () => "allow" },
+      core: { readProfile: async () => null, notify: async () => "sent", ...noBookmarks },
+      blockedBy: async () => false,
+      mayOpen: async () => "allow",
+    });
+    const remove = () => plugins.remove(ALICE, "notes");
+    const again = async () => (await remove(), await plugins.install(ALICE, "notes", [CHANGED], AUTHOR, true));
+    const event = async () => {
+      const version = heldAs(state)?.version ?? "";
+      return await plugins.runEvent({ did: ALICE, plugin: "notes", event: CHANGED, at: "t", version }, {});
+    };
+    return {
+      does,
+      starts: { page: () => plugins.invoke(ALICE, "notes", null), event },
+      changes: { remove, again },
+      ran: () => ran,
+    };
+  };
+  const cases = (["page", "event"] as const).flatMap((from) =>
+    (["remove", "again"] as const).map((to) => [from, to] as const),
+  );
+
+  test.each(cases)("does not start: from the %s, after %s while it waited for its place", async (from, to) => {
+    const { does, starts, changes, ran } = setup();
+    does.waiting = changes[to];
+    expect(await starts[from]()).toBeNull();
+    expect(ran()).toBe(0);
+  });
+
+  test.each(cases)("has its answer dropped: from the %s, after %s while it went on", async (from, to) => {
+    const { does, starts, changes, ran } = setup();
+    does.running = changes[to];
+    expect(await starts[from]()).toBeNull();
+    expect(ran()).toBe(1);
+  });
+});
+
 describe("bookmarks", () => {
   const ADD = "sh.unset.plugin.bookmark.add";
   const LIST = "sh.unset.plugin.bookmark.list";

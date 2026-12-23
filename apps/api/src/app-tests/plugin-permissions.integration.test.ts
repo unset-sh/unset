@@ -104,6 +104,10 @@ let beforeNotice: () => Promise<void> = async () => {};
 let beforeInsert: () => Promise<void> = async () => {};
 /** What the plugin does with its way to call Core, and the clock its deadline is read from. */
 let plugin: (core: RunCall) => Promise<unknown>;
+/** What the plugin's last run worked out, whether or not its caller was given it. */
+let workedOut: unknown;
+/** What a caller is told whose installation changed while the plugin ran. */
+const DROPPED = "404 not_found";
 let now: () => number;
 let authorizer: Record<"up" | "down", Pick<Authorizer, "may">>;
 /** A database nothing answers for. */
@@ -208,7 +212,10 @@ beforeAll(async () => {
     },
     runner: {
       timeoutMs: 1_000,
-      run: async (_package, _module, _input, core) => ({ ok: true, value: await plugin(core) }),
+      run: async (_package, _module, _input, core) => {
+        workedOut = await plugin(core);
+        return { ok: true, value: workedOut };
+      },
     },
     authorizer: { may: (...asked) => decides.may(...asked) },
     blockedBy: async () => false,
@@ -322,7 +329,8 @@ describe("an installed plugin", () => {
       ]) {
         await install(ME, [operation]);
         plugin = async (core) => [await call(core), await change(), await call(core)];
-        expect(await run(ME)).toEqual(["ok", null, "denied"]);
+        expect(await run(ME)).toBe(DROPPED);
+        expect(workedOut).toEqual(["ok", undefined, "denied"]);
       }
     });
 
@@ -334,7 +342,8 @@ describe("an installed plugin", () => {
       ]) {
         await install(ME, [operation]);
         plugin = async (core) => [await call(core), await taken(), await install(ME, [operation]), await call(core)];
-        expect(await run(ME)).toEqual(["ok", null, null, "denied"]);
+        expect(await run(ME)).toBe(DROPPED);
+        expect(workedOut).toEqual(["ok", undefined, undefined, "denied"]);
         plugin = call;
         expect(await run(ME)).toBe("ok");
       }
@@ -540,7 +549,8 @@ describe("a notice on its way when its plugin is taken away", () => {
     const running = run(ME);
     await reached.promise;
     await change().finally(release.resolve);
-    return running;
+    await running;
+    return workedOut;
   };
 
   test.each([
@@ -691,7 +701,8 @@ describe("a read under way when its permission is taken back", () => {
       await change();
     };
     plugin = (core) => core(READ, { key: "diary" });
-    expect(await run(ME)).toEqual({ ok: false, error: "denied" });
+    expect(await run(ME)).toBe(DROPPED);
+    expect(workedOut).toEqual({ ok: false, error: "denied" });
   });
 });
 
