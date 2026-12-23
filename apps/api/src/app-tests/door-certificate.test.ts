@@ -29,7 +29,7 @@ const AS_A_VISITOR: Readonly<Record<string, readonly string[]>> = {
   // A sign-in starts here, and ends only with the code the member's own PDS gave and the nonce of their browser.
   "POST /auth/sign-in/atproto": [`sessions.start alice.example.com ${NONCE}`],
   "POST /auth/sign-up/atproto": [`sessions.create ${NONCE}`],
-  "POST /auth/sign-in/atproto/callback": [`sessions.complete code=x&state=y ${NONCE} test nobody`],
+  "POST /auth/sign-in/atproto/callback": [`sessions.complete code=x&state=y ${NONCE} test nobody nobody`],
   "GET /users/:actor/profile": ["sessions.current", `publicProfiles.read ${ACTOR} nobody`],
   "GET /discoverable-profiles": ["discoverability.listed ai-search"],
   "GET /users/:actor/images/:rkey/:cid": [
