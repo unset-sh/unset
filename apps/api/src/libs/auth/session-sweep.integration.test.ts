@@ -147,6 +147,34 @@ test("a grant that fails to end does not stop the others, and the run reports it
   expect(reached.sort()).toEqual([GONE, C, D]);
 });
 
+test("more grants that never end than a run takes keep no other waiting", async () => {
+  const did = (kind: string, n: number) =>
+    `did:plc:${kind}${String.fromCharCode(97 + (n % 26))}${"abc"[Math.floor(n / 26)]}${"2".repeat(21)}`;
+  const never = Array.from({ length: 60 }, (_, n) => did("n", n));
+  const [unnamed] = [did("u", 0)];
+  await admin(`
+    INSERT INTO app.oauth_session (did, sealed, client_kid, updated_at)
+      SELECT did, 's1.k1.x', 'k1', now() - interval '2 hours' FROM unnest(ARRAY['${[...never, unnamed].join("','")}']) AS did;
+    INSERT INTO auth."session" ("expiresAt", token, "updatedAt", "userId", did)
+      SELECT now() - interval '1 day', 'old ' || did, now(), u.id, did
+        FROM auth."user" u, unnest(ARRAY['${never.join("','")}']) AS did`);
+  const reached = new Set<string>();
+  const stuck = createSessionSweep(
+    authDatabase,
+    {
+      async endIfLast(member) {
+        reached.add(member);
+        if (never.includes(member)) throw new Error("no answer");
+      },
+    },
+    noGrantsDue,
+    log,
+  );
+  // One is missed by chance in a sixth of the runs.
+  for (let run = 0; run < 30 && !(reached.has(GONE) && reached.has(unnamed)); run += 1) await stuck().catch(() => 0);
+  expect([reached.has(GONE), reached.has(unnamed)]).toEqual([true, true]);
+});
+
 test("a live session's sign-in address is cleared once it is 30 days old, and a younger one keeps its", async () => {
   const E = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
   await admin(
