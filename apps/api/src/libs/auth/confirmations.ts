@@ -290,19 +290,18 @@ export function createConfirmations(
 
   /** Checks this session's email code for `purpose`; a wrong one is kept with one more try, up to five. */
   async function checkEmailCode(found: Found, code: string, purpose: EmailCode["purpose"]) {
-    const adapter = (await context).internalAdapter;
-    const kept = await adapter.consumeVerificationValue(emailCodeKey(found.session.id));
-    if (kept === null || new Date(kept.expiresAt).getTime() <= Date.now()) return "code_expired" as const;
-    const value = JSON.parse(kept.value) as EmailCode;
-    if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return "code_expired" as const;
-    if ((await codes()).same(value.hash, { sessionId: found.session.id, purpose }, code))
-      return { email: value.email, first: value.first === true };
-    await keepVerification(adapter, {
-      identifier: emailCodeKey(found.session.id),
-      value: JSON.stringify({ ...value, tries: value.tries + 1 }),
-      expiresAt: new Date(kept.expiresAt),
-    });
-    return "code_refused" as const;
+    const { same } = await codes();
+    return attempts.judge<"code_expired" | "code_refused" | { email: string; first: boolean }>(
+      emailCodeKey(found.session.id),
+      (kept) => {
+        if (kept === undefined) return { result: "code_expired" };
+        const value = JSON.parse(kept) as EmailCode;
+        if (value.purpose !== purpose || value.tries >= EMAIL_CODE_TRIES) return { result: "code_expired" };
+        if (same(value.hash, { sessionId: found.session.id, purpose }, code))
+          return { result: { email: value.email, first: value.first === true } };
+        return { result: "code_refused", keep: JSON.stringify({ ...value, tries: value.tries + 1 }) };
+      },
+    );
   }
 
   /**

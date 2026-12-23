@@ -294,7 +294,8 @@ profile; the rest need only a session or are public by design.
   its code works. The five a day are counted per feature, so proving a new address (`setup`, shared by every account that
   tries that address) and confirming with a proven one (`confirm`) each have their own: using up one leaves the other.
   Judging a code and changing a member's methods take turns, across processes: once an address is removed or replaced,
-  a code sent to it confirms nothing. No mail is sent while that lock is held.
+  a code sent to it confirms nothing, and an older code never returns after a newer one was sent. No mail is sent while
+  either lock is held.
 - **Discoverability:** the choices are the caller's own settings, so both routes ask for `update` on the caller's
   profile; reading them is no wider than changing them. The listing names only pages that are public and whose members
   opted in, which robots.txt and the sitemap publish anyway, so it is public to call. A page is listed

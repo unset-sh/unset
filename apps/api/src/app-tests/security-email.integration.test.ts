@@ -400,3 +400,93 @@ describe("a code and a change of address at the same moment", () => {
     },
   );
 });
+
+describe("a wrong try and a new code at the same moment", () => {
+  const send = (browser: string, to?: Api) => ask("POST", "/me/confirmation-codes", undefined, browser, to);
+  const confirm = (browser: string, code: string, to?: Api) =>
+    ask("POST", "/me/confirmations", { method: "email", code }, browser, to);
+  /** A browser whose code went out over a minute ago and has `tries` wrong tries behind it, and that code. */
+  async function sent(tries: number) {
+    await proven("member@x.example");
+    const browser = await signIn();
+    await send(browser);
+    const code = lastCode();
+    for (let at = 0; at < tries; at += 1) await confirm(browser, wrong(code));
+    await admin(`UPDATE auth.verification SET "expiresAt" = "expiresAt" - interval '61 seconds'
+      WHERE identifier LIKE 'email-code:%'`);
+    return { browser, code };
+  }
+  const written = (tries: number) => ({
+    table: "verification" as const,
+    when: `NEW.identifier LIKE 'email-code:%' AND NEW.value LIKE '%"tries":${tries},%'`,
+  });
+  /** A code that is neither of the two. */
+  const neither = (...codes: string[]) => ["000000", "111111", "222222"].find((code) => !codes.includes(code)) ?? "";
+
+  test(
+    "the older code never comes back once the new one is sent",
+    async () => {
+      const { browser, code } = await sent(0);
+      const result = await overlapping(
+        written(1),
+        () => confirm(browser, wrong(code)),
+        (to) => send(browser, to),
+      );
+      expect([result.first, result.second]).toEqual([{ status: 400, code: "code_refused" }, { status: 204 }]);
+      expect(lastCode()).not.toBe(code);
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_refused" });
+      expect(await confirm(browser, lastCode())).toEqual({ status: 204 });
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "a try that waits for the new code is counted against it",
+    async () => {
+      const { browser, code } = await sent(0);
+      const result = await overlapping(
+        written(0),
+        () => send(browser),
+        (to) => confirm(browser, code, to),
+      );
+      expect([result.first, result.second]).toEqual([{ status: 204 }, { status: 400, code: "code_refused" }]);
+      const guess = neither(code, lastCode());
+      for (let tries = 1; tries < 5; tries += 1)
+        expect(await confirm(browser, guess)).toEqual({ status: 400, code: "code_refused" });
+      expect(await confirm(browser, lastCode())).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "each code gets five wrong tries, however the last one and the new code meet",
+    async () => {
+      const { browser, code } = await sent(4);
+      await overlapping(
+        written(5),
+        () => confirm(browser, wrong(code)),
+        (to) => send(browser, to),
+      );
+      const guess = neither(code, lastCode());
+      await admin(`DELETE FROM auth.verification WHERE identifier LIKE 'code-failures:%'`);
+      const answers: unknown[] = [];
+      for (let tries = 0; tries < 6; tries += 1) answers.push((await confirm(browser, guess)).code);
+      expect(answers).toEqual([...Array.from({ length: 5 }, () => "code_refused"), "code_expired"]);
+    },
+    FORCED_MS,
+  );
+
+  test(
+    "wrong tries sent at once are five in all",
+    async () => {
+      const { browser, code } = await sent(0);
+      const answers = await Promise.all(
+        Array.from({ length: 8 }, (_, at) => confirm(browser, wrong(code), at % 2 === 0 ? api : replica)),
+      );
+      expect(answers.filter((answer) => answer.code === "code_refused")).toHaveLength(5);
+      expect(await confirm(browser, code)).toEqual({ status: 400, code: "code_expired" });
+    },
+    FORCED_MS,
+  );
+});
