@@ -185,3 +185,12 @@ test("what plugins stored is listed whether or not the plugin is there, and can 
   });
   expect(screen.getByText(/can't be read right now/)).toBeInTheDocument();
 });
+
+test("a list of what plugins stored that is not all of it says so", () => {
+  const data = { stored: [], moreStored: true, valuesStay: true, plugins: [], withdrawn: [] };
+  const { unmount } = render(Page, { props: { data: data as never, params: {}, form: null } });
+  expect(screen.getByText(/There is more in your account than this list/)).toBeInTheDocument();
+  unmount();
+  render(Page, { props: { data: { ...data, moreStored: false } as never, params: {}, form: null } });
+  expect(screen.queryByText(/There is more in your account/)).toBeNull();
+});

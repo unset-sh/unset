@@ -114,8 +114,8 @@ export function createRateLimiter(table: PolicyTable, options: RateLimiterOption
     return bucket;
   }
 
-  /** Steps 1–4: deny if any of the subject's buckets is empty, consuming from none; else take one token from each. */
-  function take(policy: PolicyName, subject: RateSubject): RateVerdict {
+  /** Steps 1–4: deny if any of the subject's buckets holds less than `cost`, consuming from none; else take it from each. */
+  function take(policy: PolicyName, subject: RateSubject, cost: number): RateVerdict {
     const at = now();
     const entries = policies[policy] ?? [];
     const held = entries.flatMap((entry, i) => {
@@ -125,22 +125,22 @@ export function createRateLimiter(table: PolicyTable, options: RateLimiterOption
     });
     // The longest wait, since a retry after a shorter one would find another bucket still empty.
     const waits = held
-      .filter((bucket) => bucket.tokens < 1)
-      .map((bucket) => Math.ceil((1 - bucket.tokens) / bucket.refillPerSec));
+      .filter((bucket) => bucket.tokens < cost)
+      .map((bucket) => Math.ceil((cost - bucket.tokens) / bucket.refillPerSec));
     if (waits.length > 0) return { ok: false, retryAfterS: Math.max(1, ...waits) };
     for (const bucket of held) {
-      bucket.tokens -= 1;
+      bucket.tokens -= cost;
       bucket.lastSeen = at;
     }
     return { ok: true };
   }
 
   return {
-    /** One request by `subject` under `policy`. An unknown policy name is a bug and throws; any other error denies. */
-    consume(policy: PolicyName, subject: RateSubject): RateVerdict {
+    /** One request by `subject` under `policy`, worth `cost` tokens. An unknown policy name is a bug and throws; any other error denies. */
+    consume(policy: PolicyName, subject: RateSubject, cost = 1): RateVerdict {
       if (!Object.hasOwn(policies, policy)) throw new Error(`unknown rate-limit policy: ${policy}`);
       try {
-        return take(policy, subject);
+        return take(policy, subject, cost);
       } catch {
         options.onError();
         return { ok: false, retryAfterS: 1 }; // fail closed (OWASP A10)

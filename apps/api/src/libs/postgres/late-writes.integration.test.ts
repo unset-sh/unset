@@ -110,7 +110,8 @@ const WRITES: readonly Write[] = [
   {
     name: "a change to a new member's limits",
     into: "app.member_trust.did",
-    write: (pool) => createTrustStore(pool).put(DID, TRUST),
+    before: () => createTrustStore(backend).start(DID, TRUST),
+    write: (pool) => createTrustStore(pool).move(DID, ["held"], "lifted"),
   },
   {
     name: "a notification",
@@ -263,7 +264,7 @@ const within = (tx: Pool): Pool =>
         ? (work: (sql: Pool) => Promise<unknown>) => work(target)
         : (Reflect.get(target, key, target) as unknown),
   });
-/** Until `work` is over, or waits for the member's lock. */
+/** Until `work` is over, or waits for the member's lock or for a row another transaction changed. */
 async function settledOrWaiting(work: Promise<unknown>) {
   let over = false;
   // How it ended is the caller's to see.
@@ -271,7 +272,7 @@ async function settledOrWaiting(work: Promise<unknown>) {
   while (
     !over &&
     (await admin(
-      "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database())",
+      "SELECT count(*) FROM pg_locks WHERE NOT granted AND (locktype = 'transactionid' OR (locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())))",
     )) === "0"
   )
     await Bun.sleep(5);

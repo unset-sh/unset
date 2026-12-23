@@ -22,6 +22,8 @@ import type { Logger } from "../shared/log/index.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePageJob } from "./page-job.ts";
+import { type AuthDatabase, createAuthDatabase } from "../libs/auth/database.ts";
+import { createMemberUser } from "../libs/auth/member-user.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createAccountChecks } from "../libs/postgres/account-checks.ts";
 import { createAppviewIndex } from "../libs/postgres/appview-index.ts";
@@ -86,14 +88,24 @@ let database: string;
 let pool: Pool;
 let lockPool: Pool;
 let indexer: Pool;
+let authDatabase: AuthDatabase;
 beforeAll(async () => {
   postgres = await startTestPostgres();
   database = await postgres.migratedDatabase();
   pool = await postgres.connectAs(database, "backend");
   lockPool = await postgres.connectAs(database, "backend");
   indexer = await postgres.connectAs(database, "indexer");
+  authDatabase = createAuthDatabase({
+    connection: await postgres.connectionAs(database, "backend_auth"),
+    max: 2,
+    connectTimeoutS: 5,
+    log: silent,
+  });
 }, 60_000);
-afterAll(() => postgres?.stop());
+afterAll(async () => {
+  await authDatabase?.close();
+  await postgres?.stop();
+});
 
 /** A member with a public page of two cards, a follower the PDS admits, and someone it does not. */
 async function world() {
@@ -218,7 +230,7 @@ async function world() {
     },
   };
   wirePageJob(
-    // `satisfies` refuses a name the job does not take, which `as never` alone would let pass as a store it never gets.
+    // `satisfies` refuses a store the job lacks or does not take, which `as never` alone would let pass.
     {
       log: silent,
       ...stores,
@@ -227,11 +239,12 @@ async function world() {
       identity,
       facts,
       accountChecks: createAccountChecks(pool),
-    } satisfies Partial<Record<keyof Parameters<typeof wirePageJob>[0], unknown>> as never,
+      memberUser: createMemberUser(authDatabase),
+    } satisfies Record<keyof Parameters<typeof wirePageJob>[0], unknown> as never,
     images as never,
     jobs as never,
   );
-  const synced = await api.pageLease.run(owner, () => api.pages.sync(owner));
+  const synced = await api.levelTurns.run(owner, () => api.pages.sync(owner));
   if (!synced) throw new Error("no level");
   const app = internalApi(
     testDeps({
@@ -250,7 +263,7 @@ async function world() {
       dropAvatar: api.dropAvatar,
       cards: api.pageCards.public,
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
+      audiences: { ...api.copies, ...api.levelTurns },
       pageChanges: { enqueue: api.pageChanges.enqueue },
       members: { has: () => Promise.resolve(true), standing: () => Promise.resolve("known") },
       discoverability: { get: () => Promise.resolve(DISCOVERABILITY_OFF) },

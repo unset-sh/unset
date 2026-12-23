@@ -4,8 +4,8 @@
 import { blobCid, bytesMatchCid } from "@unset-sh/lexicons";
 import { stripMetadata } from "@unset-sh/picture-metadata";
 import { IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
-import { isRecordFile, isWebpFile, parseImageRecord } from "../../shared/records/image.ts";
-import type { ImageConverter } from "../../modules/image/upload.ts";
+import { isRecordFile, parseImageRecord } from "../../shared/records/image.ts";
+import type { FoundPictureScreen } from "../../modules/image/contracts.ts";
 import { chosenAvatar, MAX_AVATAR_BYTES, PROFILE_COLLECTION } from "../../shared/records/profile.ts";
 import { MAIN_PAGE } from "../../shared/documents/visibility.ts";
 import { parseDid } from "../../shared/identity/index.ts";
@@ -25,8 +25,8 @@ export type PublicImageOptions = {
   /** The guarded fetch for the file, whose response cap is the lexicon's largest file. */
   readonly fileFetch: Fetch;
   readonly identity: Pick<Identity, "pdsOf">;
-  /** The image worker, which re-encodes a PNG or JPEG avatar another app wrote; without it only a WebP is served. */
-  readonly convert?: ImageConverter | undefined;
+  /** What of an avatar's file may be shown, as WebP. */
+  readonly avatar: FoundPictureScreen;
 };
 
 export function createPublicImages(options: PublicImageOptions) {
@@ -63,10 +63,11 @@ export function createPublicImages(options: PublicImageOptions) {
 
     /**
      * The picture `did` chose as their avatar (profile.ts `chosenAvatar`), only when its blob CID is `expected` if
-     * given: within the lexicon's `avatar.maxSize`, the very file its CID names, served as WebP (a PNG or JPEG is
-     * re-encoded by the image worker). A generated avatar, or another picture than `expected`, is not_found.
+     * given: within the lexicon's `avatar.maxSize`, the very file its CID names, screened and served as WebP. A generated avatar, or another picture than `expected`, is not_found.
      */
     readAvatar: async (did: string, expected: string | undefined): Promise<PublicImageResult> => {
+      const parsed = parseDid(did);
+      if (parsed === null) return { ok: false, reason: "not_found" };
       const service = await serviceOf(did);
       if (!(service instanceof URL)) return service;
       const stored = await readPublicRecord(fetch, service, did, PROFILE_COLLECTION, MAIN_PAGE);
@@ -76,18 +77,8 @@ export function createPublicImages(options: PublicImageOptions) {
       const file = await readPublicBlob(fileFetch, service, did, cid);
       if (!file.ok) return file;
       const { bytes } = file;
-      if (await isWebpFile(cid, bytes, MAX_AVATAR_BYTES)) {
-        const stripped = stripMetadata(bytes);
-        return stripped.ok ? { ok: true, bytes: stripped.bytes } : { ok: false, reason: "failed" };
-      }
-      if (options.convert === undefined || bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes)))
-        return { ok: false, reason: "failed" };
-      const converted = await options.convert(bytes);
-      if (converted.ok) return { ok: true, bytes: converted.image.webp };
-      return {
-        ok: false,
-        reason: converted.code === "busy" || converted.code === "unavailable" ? "unavailable" : "failed",
-      };
+      if (bytes.length > MAX_AVATAR_BYTES || !(await bytesMatchCid(cid, bytes))) return { ok: false, reason: "failed" };
+      return options.avatar(bytes, parsed);
     },
   };
 }

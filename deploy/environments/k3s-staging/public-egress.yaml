@@ -1,0 +1,37 @@
+# NOT APPLIED, and no script applies it. It waits for the day this environment's names are public, and for the owner's
+# decision (README, Before the names are public).
+#
+# It lets the services that reach the internet on Compose do so here: over https, to public addresses. The home network
+# (the nodes' and every other private range), the cluster's pods and services, link-local and reserved ranges stay closed.
+# The network's own public address is not in this list, because it does not belong in this repository: look at what it
+# answers from inside (public-egress-test.sh takes it as an argument).
+# On the same day PDS_DISABLE_SSRF_PROTECTION and OZONE_DEV_MODE go, because this rule ends what made them safe.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: public-egress
+  namespace: unset
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [api, group-host, ozone, pds] }] }
+  policyTypes: [Egress]
+  egress:
+    - ports: [{ port: 443 }]
+      to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 0.0.0.0/8
+              - 10.0.0.0/8
+              - 100.64.0.0/10
+              - 127.0.0.0/8
+              - 169.254.0.0/16
+              - 172.16.0.0/12
+              - 192.0.0.0/24
+              - 192.0.2.0/24
+              - 192.88.99.0/24
+              - 192.168.0.0/16
+              - 198.18.0.0/15
+              - 198.51.100.0/24
+              - 203.0.113.0/24
+              - 224.0.0.0/4
+              - 240.0.0.0/4

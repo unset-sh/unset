@@ -21,7 +21,7 @@
       return "Your account was reported, so the limits stay until you meet the ways below. Your page no longer counts as one.";
     return liftsOn === null
       ? "New accounts start with a few limits, to keep spam away."
-      : `New accounts start with a few limits, to keep spam away. They lift by themselves on ${liftsOn}.`;
+      : `New accounts start with a few limits, to keep spam away. They lift by themselves on ${liftsOn}, unless your account is reported.`;
   });
   const allowances = $derived([
     { label: "Follows today", ...trust.today.follow },

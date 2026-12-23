@@ -102,7 +102,7 @@ async function cost(file: string): Promise<{ code: string; megabytes: number; ms
       check: async () => "clear",
       convert: async () => ({ ok: false, code: "busy" }),
       screen: async () => "clear",
-      drafts: { put: async () => ({ ok: false }), take: async () => undefined },
+      drafts: { start: async () => ({ ok: true, draft: { giveBack: async () => {} } }), take: async () => undefined },
     });
     const upload = (bytes) => uploads.upload("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", bytes, "library");
     const file = ${file};

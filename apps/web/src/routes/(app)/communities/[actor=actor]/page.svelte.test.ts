@@ -429,3 +429,17 @@ test("a full list of requests says older ones may come up as these are answered"
   member({ ...waits, requests, moreRequests: true }, []);
   expect(screen.getByText(/Older ones, if there are any/)).toBeInTheDocument();
 });
+
+test("an admin's answer to someone who asks to join names the community the page was opened for", () => {
+  const { container } = page(GROUP, {
+    standing: {
+      status: "member",
+      tabs: ["public", "members", "admins"],
+      admits: true,
+      requests: [{ did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" }],
+    },
+    members: [],
+  });
+  for (const action of ["admit", "decline"])
+    expect(container.querySelector(`form[action$="community=${GROUP.did}&/${action}"]`)).not.toBeNull();
+});

@@ -74,15 +74,19 @@ const EVENTS = [
   "lease.lost",
   // Leases unused for an hour, deleted by their job (wiring/housekeeping.ts): count and duration only.
   "lease.sweep_done",
-  // The OAuth stores: a stored state or token set whose seal did not open (a value moved to another row, or
-  // damaged); the row is deleted. The kind is `state` or `session`, never the key.
+  // The OAuth stores: a stored value whose seal did not open (moved to another row, damaged, or under another key of the
+  // same id). The kind is `state` or `session`, whose row is deleted, or `group_grant` or `group_grant_end`, whose row is
+  // kept; never the key.
   "oauth.unseal_failed",
   // A stored value sealed under a key id the key ring lacks: the row is kept and the read fails as unavailable.
   "oauth.unseal_key_missing",
-  // Community grants of deleted accounts (wiring/group-grant-ends.ts): how many their communities' servers took back, and
-  // how many were dropped without that, by reason: refused, unreadable, expired or never_tried. Never whose or where.
+  // Community grants of deleted accounts, of members who left and of foundings that could not save theirs
+  // (wiring/group-grant-ends.ts): how many their communities' servers took back, and how many were dropped without that,
+  // by reason: refused, expired, never_tried or never_kept. Never whose or where.
   "community.grant_revoked",
   "community.grant_unrevoked",
+  // A member left a community and unset's own row of their grant on it stayed; the class name as kind. No DID.
+  "community.grant_kept",
   // The health answer could not count the grants kept past their time.
   "community.overdue_unread",
   // The same for erased members whose plugins' leftovers are not cleaned in time.
@@ -103,6 +107,9 @@ const EVENTS = [
   // Notification retention: the same housekeeping shape, aggregate count and duration only.
   "notification.sweep_done",
   "notification.sweep_failed",
+  // Hashes of pictures nobody looked at for a year (libs/postgres/picture-hashes.ts), as above.
+  "image.hash_sweep_done",
+  "image.hash_sweep_failed",
   // Expired sessions: grants left with no live session are ended and expired rows deleted. Aggregate count only.
   "session.sweep_done",
   "session.sweep_failed",
@@ -145,6 +152,8 @@ const EVENTS = [
   // A member's founder status on the group host that unset could not end after founding (provision.ts endFounder):
   // the host's status or the error's class name as kind. No DID.
   "community.founder_kept",
+  // Founders a founding left on the group host, ended by the job (wiring/founder-ends.ts): how many. No DID.
+  "community.founder_ended",
   "page.audience_unpublished",
   // A revocation that failed when a grant ended (libs/atproto/oauth/grant.ts: the last browser's sign-out, a
   // refused callback's stray grant, or a lock or count that failed). `kind` is the class name. No DID.
@@ -218,6 +227,9 @@ const EVENTS = [
   // A new picture matched the known-abuse list (modules/image/safety.ts): whether its evidence was kept (phase) and
   // its flag filed (kind), never the member, the picture or the match.
   "picture.screen_matched",
+  // The job that screens pictures on cards (modules/image/page-pictures.ts) left one for a later view: its account's
+  // share of the hour, or everyone's, was used up (kind).
+  "picture.screen_limited",
   // Evidence retention (libs/postgres/evidence-store.ts): packages destroyed, aggregate count only.
   "evidence.sweep_done",
   "evidence.sweep_failed",
@@ -234,6 +246,8 @@ const EVENTS = [
   "graph.list_long",
   "notification.settings_watch_failed",
   "image.verdict_cache_failed",
+  "image.screen_later_failed",
+  "image.hashes_failed",
   "evidence.handle_failed",
   "trust.refund_failed",
   "chat.block_sync_failed",

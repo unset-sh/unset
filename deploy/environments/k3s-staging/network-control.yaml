@@ -1,4 +1,5 @@
-# For the length of one network-test.sh, which deletes both again: a pod on each node that may open any connection. What
+# For the length of one network-test.sh, which deletes both again: a pod on each node that may open any connection
+# and, having no user namespace of its own, a ping socket too. What
 # a tested pod is refused must answer this one, or the refusal would say nothing about the network rules.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -17,7 +18,6 @@ spec:
     metadata:
       labels: { app: network-control }
     spec:
-      hostUsers: false
       automountServiceAccountToken: false
       enableServiceLinks: false
       terminationGracePeriodSeconds: 1

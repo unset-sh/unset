@@ -5,8 +5,10 @@
 import { randomBytes } from "node:crypto";
 import { Secret } from "@unset-sh/server-kit";
 import { createActAsGroup } from "../libs/atproto/group-host/as-group.ts";
-import { MEMBER_METHODS, membersSpace } from "../libs/atproto/group-host/membership.ts";
-import { testClient, testMembers } from "../libs/atproto/group-host/test-members.ts";
+import { createHostedGroups } from "../libs/atproto/group-host/hosted.ts";
+import { identityOver, TEST_PLC } from "../libs/atproto/identity.fake.ts";
+import { MEMBER_METHODS, membersSpace, metaSpace } from "../libs/atproto/group-host/membership.ts";
+import { testApp, testClient, testMembers } from "../libs/atproto/group-host/test-members.ts";
 import type { PdsCall } from "../libs/atproto/pds/repo-record.ts";
 import { loadServiceIdentity } from "../libs/atproto/service-identity.ts";
 import type { Fetch } from "../libs/egress/index.ts";
@@ -16,6 +18,9 @@ import type { Logger } from "../shared/log/index.ts";
 import { docker, freePort, imageOf, serveContainers, startDirectory } from "./test-real-pds.ts";
 
 const HOST = { url: new URL("https://groups.unset.test"), did: "did:web:groups.unset.test" };
+/** A name the API resolves, which it never does for one under `.test`; only this file's stand-ins are asked. */
+const HANDLE_DOMAIN = ".c.checks.unset.name";
+const UNSET = "did:web:unset.test";
 const silent: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => {} };
 
 /** Called before each request the API sends the host; an answer from it is given in the host's place. */
@@ -30,12 +35,16 @@ export async function startGroupHost() {
   const settings = {
     PORT: "2600",
     PUBLIC_URL: HOST.url.origin,
-    HANDLE_DOMAIN: ".c.unset.test",
+    HANDLE_DOMAIN,
     DATA_DIR: "/data",
     PLC_URL: `http://host.docker.internal:${directory.port}`,
     DID_WEB_SCHEME: "http",
     DID_WEB_HOSTS: `unset.test=host.docker.internal:${document.port}`,
-    INVITE_REQUIRED: "false",
+    // As staging has it: only a member unset vouches for founds, and unset ends that itself.
+    INVITE_REQUIRED: "true",
+    FOUNDER_ISSUERS: UNSET,
+    HOST_ADMINS: UNSET,
+    PROVISIONING_CLIENTS: "*",
     RATE_LIMITS: "off",
     PDS_CRAWLERS: "",
   };
@@ -132,6 +141,33 @@ export async function startGroupHost() {
     if (!response.ok) throw new Error(`${method}: ${JSON.stringify(answer)}`);
     return answer;
   };
+  /** What unset itself may do at the host as its operator. */
+  const asOperator = async (method: string, body: Record<string, unknown>) => {
+    const token = await identity.signServiceJwt({ aud: HOST.did, lxm: method, ttlS: 60 });
+    const response = await through()(new URL(`/xrpc/${method}`, HOST.url), {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!response.ok) throw new Error(`${method}: ${String(response.status)}`);
+  };
+  /** The API's own resolver, over the stand-in PLC directory and the host's answer for its handles (as handle-dns.ts). */
+  const resolver = identityOver(
+    {
+      fetch: async (input) => {
+        const url = new URL(input instanceof Request ? input.url : input);
+        if (url.origin !== TEST_PLC.origin) return new Response(null, { status: 404 });
+        return loopbackFetch(`http://127.0.0.1:${directory.port}${url.pathname}`);
+      },
+      txt: async (record) => {
+        const handle = record.slice("_atproto.".length);
+        if (!handle.endsWith(HANDLE_DOMAIN)) return null;
+        const answer = await loopbackFetch(`${at}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}`);
+        return answer.ok ? [`did=${((await answer.json()) as { did: string }).did}`] : null;
+      },
+    },
+    { internalHosts: [HOST.url.hostname, "pds.unset.test"], max: 1_000 },
+  );
   /** What the host says the policy of `space` is now. */
   const policyOf = async (admin: Did, group: Did, space: string) =>
     (await askAsGroup(admin, group, space, "com.atproto.space.getSpace")).policy;
@@ -148,7 +184,10 @@ export async function startGroupHost() {
   return {
     ...HOST,
     identity,
+    hosted: createHostedGroups({ url: HOST.url, identity: resolver }),
+    client,
     pdsCall,
+    serviceAuth,
     through,
     asGroup,
     ask,
@@ -158,11 +197,13 @@ export async function startGroupHost() {
     /** A community `founder` is the admin of. */
     found: async (founder: Did, joinPolicy: "open" | "approval") => {
       const label = `g${randomBytes(6).toString("hex")}`;
+      await asOperator("org.atgrp.internal.addFounder", { did: founder });
       const { did } = await ask(founder, "org.atgrp.internal.createGroup", {
-        handle: `${label}.c.unset.test`,
+        handle: `${label}${HANDLE_DOMAIN}`,
         displayName: "Riders",
         joinPolicy,
       });
+      await asOperator("org.atgrp.internal.removeFounder", { did: founder });
       return did as Did;
     },
     joins: (member: Did, group: Did) => ask(member, MEMBER_METHODS.join, { group }),
@@ -182,6 +223,68 @@ export async function startGroupHost() {
         collection: "org.atgrp.membership",
         rkey: member,
       }),
+    /** Lets only the group's members read `space`. */
+    closes: async (admin: Did, group: Did, space: string) => {
+      const policy = (await policyOf(admin, group, space)) as Record<string, unknown>;
+      await askAsGroup(admin, group, space, "com.atproto.space.updateSpace", {
+        space,
+        policy: { ...policy, publicRead: false },
+      });
+    },
+    /** An app's grant on a new community of `founder`'s, with unset's scope, got as unset gets its own. */
+    grantTo: async (founder: Did) => {
+      const app = await testApp(HOST.url, through());
+      await asOperator("org.atgrp.internal.addFounder", { did: founder });
+      const method = "org.atgrp.internal.provisionGroup";
+      const made = await app.send(`/xrpc/${method}`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${await serviceAuth(founder, method)}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          handle: `g${randomBytes(6).toString("hex")}${HANDLE_DOMAIN}`,
+          displayName: "Riders",
+          joinPolicy: "open",
+          scope: "atproto",
+          clientId: app.clientId,
+        }),
+      });
+      await asOperator("org.atgrp.internal.removeFounder", { did: founder });
+      if (!made.ok) throw new Error(`provisionGroup: ${await made.text()}`);
+      const answer = (await made.json()) as { did: Did; session: { access_token: string; refresh_token: string } };
+      let { access_token: access, refresh_token: refresh } = answer.session;
+      return {
+        group: answer.did,
+        /** Whether the host still renews it. */
+        renews: async () => {
+          const renewed = await app.send("/oauth/token", {
+            method: "POST",
+            headers: { "content-type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              grant_type: "refresh_token",
+              refresh_token: refresh,
+              client_id: app.clientId,
+            }).toString(),
+          });
+          if (!renewed.ok) return false;
+          ({ access_token: access, refresh_token: refresh } = (await renewed.json()) as typeof answer.session);
+          return true;
+        },
+        /** Whether it may write the group's name in its meta space. */
+        writes: async () => {
+          const space = metaSpace(answer.did);
+          const record = { $type: "org.atgrp.about", displayName: "Changed", createdAt: new Date().toISOString() };
+          const written = await app.send(
+            "/xrpc/com.atproto.space.putRecord",
+            {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ space, repo: answer.did, collection: "org.atgrp.about", rkey: "self", record }),
+            },
+            access,
+          );
+          return written.ok;
+        },
+      };
+    },
     halt: () => docker(["pause", name]),
     resume: () => docker(["unpause", name]),
     stop,

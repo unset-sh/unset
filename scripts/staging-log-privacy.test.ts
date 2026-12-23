@@ -32,3 +32,13 @@ test("Ozone, the group host and Tap log no request and no repo they read", () =>
   expect(compose.services.tap?.environment?.TAP_LOG_LEVEL).toBe("warn");
   expect(kustomization.configMapGenerator.find(({ name }) => name === "tap")?.literals).toContain("TAP_LOG_LEVEL=warn");
 });
+
+test("SearXNG logs no address with what was searched for", async () => {
+  const services = join(import.meta.dir, "..", "deploy", "services", "searxng");
+  const settings = Bun.YAML.parse(await Bun.file(join(services, "settings.yml")).text()) as {
+    plugins: Record<string, { active: boolean }>;
+  };
+  expect(settings.plugins["searx.plugins.unset_private_log.SXNGPlugin"]).toEqual({ active: true });
+  // Without its file, SearXNG would not know the plugin (its mounts on the cluster: k3s-staging.test.ts).
+  expect(JSON.stringify(compose.services["searxng"])).toContain("/searx/plugins/unset_private_log.py");
+});

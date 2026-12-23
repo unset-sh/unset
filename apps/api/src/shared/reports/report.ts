@@ -1,6 +1,7 @@
 // A report to unset's moderators (Ozone): what it is about and why. Members file through their own PDS
 // (libs/atproto/pds/report.ts); visitors and unset's automatic checks file in unset's own name
 // (libs/ozone/service-report.ts).
+import { fitsGraphemes, headOf } from "../graphemes.ts";
 import type { Did } from "../identity/index.ts";
 
 /** A whole account, or one public repo record at one version. Ozone refuses space records, so those go as the account. */
@@ -63,11 +64,9 @@ export type ServiceReportPort = ((report: ServiceReport) => Promise<"filed" | "u
 /** com.atproto.moderation.createReport `reason` maxGraphemes. */
 const COMMENT_GRAPHEMES = 2000;
 const CUT = "… [cut to fit]";
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
 /** `text` cut to the report comment's limit, marked where it was cut. */
 export function fitComment(text: string): string {
-  const parts = Array.from(graphemes.segment(text), (part) => part.segment);
-  if (parts.length <= COMMENT_GRAPHEMES) return text;
-  return parts.slice(0, COMMENT_GRAPHEMES - [...graphemes.segment(CUT)].length).join("") + CUT;
+  // The marker is plain characters, one grapheme each.
+  return fitsGraphemes(text, COMMENT_GRAPHEMES) ? text : headOf(text, COMMENT_GRAPHEMES - CUT.length) + CUT;
 }

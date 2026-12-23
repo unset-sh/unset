@@ -13,7 +13,7 @@ const ROOT = join(import.meta.dir, "../../../../..");
 async function callersIn(folder: string): Promise<string[]> {
   const callers: string[] = [];
   for await (const path of new Glob("{src,scripts}/**/*.ts").scan(join(ROOT, folder))) {
-    if (path.endsWith(".test.ts")) continue;
+    if (/\.(test|check)\.ts$/.test(path)) continue;
     if (/\.unsafe\s*\(/.test(await Bun.file(join(ROOT, folder, path)).text())) callers.push(path);
   }
   return callers;

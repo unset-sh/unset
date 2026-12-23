@@ -20,6 +20,11 @@ needs cannot be read reliably from its header. The CPU limit is half a core, so 
 pictures anyway. A small picture behind a large one waits for it. Waiting counts against the job's 20 s: one that
 cannot start, or runs out of time after waiting, is answered `busy`.
 
+Those two places are for uploads. The API marks a picture somebody only reads, another server's avatar, with the
+`picture-reading` header. The worker takes one of these at a time, only while no upload is there, gives it 5 seconds,
+and ends its process when an upload arrives, answering `busy`; the upload starts once that process is gone, so memory
+holds one conversion as before.
+
 Peaks of the whole container on the built image, without swap (arm64, sharp 0.35.5, libvips 8.18.7):
 
 | Picture                                                     | Peak           |
@@ -44,8 +49,12 @@ staging's limits without swap). About 155 MB of the API's share is there without
 
 ## Perceptual hash (`src/pdq.ts`)
 
-Each converted file also gets its PDQ hash (Meta's perceptual hash, the format known-abuse hash lists use), answered in
-the `picture-pdq` header as 64 hex characters with its quality score (0 to 100) in `picture-pdq-quality`. It is taken
+Each converted file also gets its PDQ hashes (Meta's perceptual hash, the format known-abuse hash lists use), answered in
+the `picture-pdq` header as 64 hex characters each, with their quality scores (0 to 100) in `picture-pdq-quality` in the
+same order. The first is of the stored colours, transparency left out, as a list's own hashes are made. A file with
+transparency has two more, as it shows on white and on black. The hash itself does not depend on contrast but the
+quality does, so a hash of quality under 50 is given the quality it has with the contrast stretched to the full range;
+a picture of nearly one shade stays at 0. They are taken
 from the stored WebP itself, shrunk to 512 px as the reference hasher does, so the API matches the very pixels a picture
 shows (modules/image in the API). The port follows the reference Python hasher in `facebook/ThreatExchange`
 (`pdq/python/pdqhashing`) and agrees with it bit for bit; `src/pdq.test.ts` keeps a known answer. The worker only
@@ -66,7 +75,13 @@ The processes are not separate containers. They share the container's memory lim
 mounted file, the TLS key among them, so a job taken over by a hostile picture can read that key, reach what the server
 reaches and end the other processes. What it cannot do is open the server's or another job's memory or environment:
 each marks itself non-dumpable when it starts (`src/seal.ts`, `prctl`). That holds from the call on, so a process is
-open for the moment between its start and its sealing.
+open for the moment between its start and its sealing. In that moment only the host stands in the way:
+keep its `kernel.yama.ptrace_scope` at 1 or more, which lets nobody but a parent open a process.
+
+Nor can it leave anything behind. The parent ends the job's process and no other, so before a job is given a picture it
+gives up starting processes and programs for good (`src/seal.ts`, a [seccomp filter](https://docs.kernel.org/userspace-api/seccomp_filter.html)).
+New threads stay allowed, because sharp needs them. If the filter cannot be set, the job fails and the picture is refused.
+Killing what a job started would not do: a process that keeps starting others can outrun it.
 
 ## Stopping (`src/worker.ts`)
 

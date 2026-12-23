@@ -251,12 +251,12 @@ test.each([
     const slow = pageCardsOn(pool, call);
     const next = pageCardsOn(await postgres.connectAs(database, "backend"), call);
     const ask = { card: "card", level: "only-me", ownLevel: "only-me", withPage: false, sourceCid: null } as const;
-    await slow.pageLease.run(did, async () => {
+    await slow.levelTurns.run(did, async () => {
       const begun = await slow.narrowings.begin(did, ask);
       const read = await slow.narrowings.update(did, begun, { state: "settling" });
       if (read === null) throw new Error("not recorded");
       await sql(`UPDATE app.work_lease SET expires_at = now() WHERE key = '${did}'`);
-      const left = await next.pageLease.run(did, async () =>
+      const left = await next.levelTurns.run(did, async () =>
         changes ? next.narrowings.update(did, read, { state: "conflict" }) : read,
       );
       await expect(slow.narrowings.update(did, read, { state: "finished" })).rejects.toThrow("lease.lost");
@@ -341,7 +341,7 @@ async function closingThatEnds(queued: boolean) {
         },
       },
       privateCards: api.pageCards.private,
-      audiences: { ...api.copies, run: api.pageLease.run, choose: api.levelTurns.choose, held: api.pageLease.held },
+      audiences: { ...api.copies, ...api.levelTurns },
       pageChanges: { enqueue: queued ? api.pageChanges.enqueue : () => Promise.resolve() },
     }),
   );

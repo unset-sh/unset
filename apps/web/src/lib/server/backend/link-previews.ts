@@ -11,6 +11,7 @@ const LINK_PREVIEWS = {
   failed: "link.unavailable",
   link_unreadable: "link.unreadable",
   link_unavailable: "link.unavailable",
+  busy: "link.busy",
 } as const satisfies Record<CodesOf<Api["me"]["link-previews"]["post"]>, ErrorCode>;
 
 export function createLinkPreviews(client: BackendClient) {

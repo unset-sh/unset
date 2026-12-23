@@ -23,6 +23,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: migrate
@@ -70,11 +71,12 @@ metadata:
   # deployment that changes it stops the old ones first (deploy.sh). Change it with the locks (docs/decisions/0026), and
   # when a copy would save something where the others no longer read it: `page-look` is a look saved in the page (0032), and
   # `inbox-choices` a sender hidden in Postgres, which an older copy still lists (0031), and `notice-events` what a member
-  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `sign-in-leases`: sign-ins and
-  # erasures take leases, where an older copy takes locks (0026).
+  # was told of, which an older copy tells of again (docs/protocol/notification-settings.md). `plugin-leases` and
+  # `sign-in-leases`: plugin installs and requests to delete the account, and sign-ins and erasures, take leases, where an
+  # older copy takes locks (0026).
   # The other is where its plugins come from and whether an operator approves them; one from before approvals has none.
   annotations:
-    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-sign-in-leases
+    unset.sh/member-locks: leases-wide-keys-page-look-inbox-choices-notice-events-plugin-leases-sign-in-leases
     unset.sh/plugin-source: approved-with-store
 spec:
   replicas: 2
@@ -98,6 +100,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       topologySpreadConstraints:
         - {
@@ -170,6 +173,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: indexer
@@ -258,6 +262,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
@@ -315,6 +320,7 @@ spec:
           runAsGroup: 65534,
           fsGroup: 65534,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       containers:
         - name: publish
@@ -374,6 +380,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         # Its own node's kubelet, and the Kubernetes API of any node: neither may be reached once the rules hold.
@@ -484,6 +491,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       topologySpreadConstraints:
         - {
@@ -533,6 +541,7 @@ spec:
           runAsGroup: 65532,
           fsGroup: 65532,
           seccompProfile: { type: RuntimeDefault },
+          sysctls: [{ name: net.ipv4.ping_group_range, value: "1 0" }],
         }
       initContainers:
         - name: image-worker

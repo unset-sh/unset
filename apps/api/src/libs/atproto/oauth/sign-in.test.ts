@@ -511,6 +511,23 @@ describe("restore", () => {
       (error: unknown) => restoreOutcome(error),
     );
 
+  test("restore_of_an_account_that_never_signed_in_ends_before_anyone_is_asked_about_it", async () => {
+    // A plugin may name any account in `profile.read`, and the member's block is read with that account's session.
+    const lookedUp: string[] = [];
+    const stranger = {
+      pds: PDS,
+      // The PLC stand-in reads it for every account it is asked about.
+      get did() {
+        lookedUp.push("plc");
+        return "";
+      },
+    };
+    const flow = await setup({ others: [stranger] });
+    for (const did of ["did:plc:cccccccccccccccccccccccc", "did:web:chosen.example.com"])
+      expect(await outcome(flow.client.restore(did))).toBe("auth_dead");
+    expect([lookedUp, flow.requests]).toEqual([[], []]);
+  });
+
   test("restore_refreshes_an_expired_set_with_the_stored_dpop_key", async () => {
     const flow = await expired();
     const session = await flow.client.restore(DID);

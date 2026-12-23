@@ -77,6 +77,8 @@ export function createGroupGrantStores<V extends BoundToKey>(options: {
           db.select({ sealed: groupGrant.sealed, jwe: groupGrant.jwe }).from(groupGrant).where(eq(groupGrant.key, key)),
         );
         if (row === undefined) return undefined;
+        // One that does not open is kept: a wrong key and a damaged value look alike, and a corrected key ring would open
+        // the first.
         const value = await stored.open(key, row);
         known.set(group, [row.sealed]);
         return value;

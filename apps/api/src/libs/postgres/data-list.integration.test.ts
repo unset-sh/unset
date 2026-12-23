@@ -129,7 +129,10 @@ test("every record type a sign-in may write in the public repo has a line there"
 test("the export reads exactly the record types whose line says so", async () => {
   const read = Object.entries(SPACE_COLLECTIONS).flatMap(([space, types]) => types.map((type) => `${space} ${type}`));
   // A plugin's space is read by a function of its own: whatever it gives for one stored value.
-  const stored = await pluginSpacesOf(async () => [{ key: "a", values: { "k.a": 1 } }], "did:plc:a" as Did);
+  const stored = await pluginSpacesOf(
+    async () => ({ kept: [{ key: "a", values: { "k.a": 1 } }], more: false }),
+    "did:plc:a" as Did,
+  );
   for (const held of stored)
     if (held.available) read.push(...held.records.map((each) => `${held.space.split("/")[0]} ${each.collection}`));
   const said = placed.filter(({ exported }) => !exported.startsWith("Not exported (")).map(({ at }) => at);

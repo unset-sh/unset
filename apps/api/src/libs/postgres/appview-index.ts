@@ -119,13 +119,15 @@ export function createAppviewIndex(pool: Pool) {
     },
 
     /**
-     * Up to `limit` active accounts with a profile and an unset.sh account they have not deleted, nor begun to, whose
-     * indexed main page someone other than its owner may see (no page or no level reads as public, an unknown level as
-     * owner-only), no unfinished change closes (narrowing.ts) and is not closed until its record is read again
-     * (app.profile_level, authorizer.ts), whose handle, display name or description holds `words` (every one, when null),
-     * handle prefixes first, then the latest profile edits or, for "joined", the newest `createdAt` the profile records
-     * (one in the future or not an ISO 8601 UTC time goes last), from `offset` on. DIDs in `excluded` are left out first.
-     * Throws when the database cannot answer.
+     * Up to `limit` active accounts with a profile and no unset.sh account they deleted or began to, whose indexed main
+     * page someone other than its owner may see (no page or no level reads as public, an unknown level as owner-only)
+     * and no unfinished change closes (narrowing.ts). As authorizer.ts decides, a member's page is open only once its
+     * record confirmed the level (app.profile_level), and one who saved none has nothing to confirm; of someone who
+     * never signed in, their record decides, and a level without its account keeps them out. Of these, those whose
+     * handle, display name or description holds `words` (every one, when null), handle prefixes first, then the latest
+     * profile edits or, for "joined", the newest `createdAt` the profile records (one in the future or not an ISO 8601
+     * UTC time goes last), from `offset` on. DIDs in `excluded` are left out first. Throws when the database cannot
+     * answer.
      * shortcut: ILIKE scans every profile row; add a pg_trgm index on handle, displayName and description once a search is slow.
      */
     async people(
@@ -153,8 +155,9 @@ export function createAppviewIndex(pool: Pool) {
           AND NOT EXISTS (SELECT 1 FROM app.page_narrowing n
             WHERE n.did = p.did AND n.card = '' AND n.level <> ALL(${sql.param(SHARED_VISIBILITIES)}::text[])
               AND (n.state <> 'finished' OR g.rev <= n.rev))
-          AND NOT EXISTS (SELECT 1 FROM app.profile_level l
-            WHERE l.did = p.did AND NOT l.verified AND l.read_at > '-infinity')
+          AND CASE WHEN EXISTS (SELECT 1 FROM app.member m WHERE m.did = p.did)
+            THEN coalesce((SELECT l.verified FROM app.profile_level l WHERE l.did = p.did), g.did IS NULL)
+            ELSE NOT EXISTS (SELECT 1 FROM app.profile_level l WHERE l.did = p.did) END
           AND p.did <> ALL(${sql.param(excluded)}::text[])
           AND (${contains}::text IS NULL OR a.handle ILIKE ${contains} OR p.value->>'displayName' ILIKE ${contains}
             OR p.value->>'description' ILIKE ${contains})

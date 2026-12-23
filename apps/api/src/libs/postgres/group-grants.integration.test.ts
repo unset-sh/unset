@@ -101,7 +101,7 @@ describe("group grants", () => {
     expect(await others.forMember(ALICE).get(GROUP)).toEqual(saved("renewed"));
   });
 
-  test("a sealed grant moved to another member's row does not open", async () => {
+  test("a sealed grant moved to another member's row does not open, and is kept: a wrong key looks the same", async () => {
     const grants = createGroupGrantStores<Saved>({ pool: backend, sealer, log });
     await grants
       .forMember(ALICE)
@@ -111,7 +111,14 @@ describe("group grants", () => {
       `INSERT INTO app.group_grant (key, group_did, member_did, sealed, jwe, client_kid, updated_at)
        SELECT group_did || ' ${BOB}', group_did, '${BOB}', sealed, jwe, client_kid, now() FROM app.group_grant WHERE member_did = '${ALICE}'`,
     );
-    await expect(grants.forMember(BOB).get(GROUP)).rejects.toMatchObject({ code: "store.unavailable" });
+    const bobs = grants.forMember(BOB);
+    await expect(bobs.get(GROUP)).rejects.toThrow("store.unavailable");
+    // Nor does a grant given since take its place.
+    await expect(
+      bobs.set(GROUP, { authMethod: { method: "private_key_jwt", kid: "B" }, tokenSet: { access: "b" } }),
+    ).rejects.toThrow("store.superseded");
+    const held = `SELECT count(*), count(DISTINCT sealed) FROM app.group_grant`;
+    expect(await postgres.sql(database, held)).toBe("2|1");
   });
 
   test("a grant an earlier release stored is not read, and stays", async () => {

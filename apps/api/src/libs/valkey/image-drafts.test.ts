@@ -3,7 +3,8 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { type Did, parseDid } from "../../shared/identity/index.ts";
 import { clientOf, type ValkeyClient } from "./client.ts";
-import { createDraftStore } from "./image-drafts.ts";
+import type { DraftStore } from "../../modules/image/upload.ts";
+import { createDraftStore, createScreenVerdicts } from "./image-drafts.ts";
 
 const url = process.env.VALKEY_URL;
 const password = process.env.VALKEY_PASSWORD;
@@ -21,23 +22,40 @@ function member(): Did {
   return did;
 }
 const signedIn = () => Promise.resolve(true);
+/** A picture counted, then kept. */
+async function put(drafts: DraftStore, owner: Did) {
+  const started = await drafts.start(owner);
+  return started.ok ? started.draft.keep(image, signedIn) : started;
+}
 const image = { webp: new Uint8Array([82, 73, 70, 70, 0, 255, 1]), width: 640, height: 480 };
 
 describe("draft store", () => {
   test("keeps_a_draft_for_its_owner_only", async () => {
     const owner = member();
-    const put = await store.put(owner, image, signedIn);
-    if (!put.ok) throw new Error("not kept");
-    expect(await store.take(owner, put.id)).toEqual(image);
-    expect(await store.take(member(), put.id)).toBeUndefined();
+    const kept = await put(store, owner);
+    if (!kept.ok) throw new Error("not kept");
+    expect(await store.take(owner, kept.id)).toEqual(image);
+    expect(await store.take(member(), kept.id)).toBeUndefined();
     expect(await store.take(owner, crypto.randomUUID())).toBeUndefined();
+  });
+
+  test("counts_a_picture_that_never_became_a_draft_unless_it_is_given_back", async () => {
+    const owner = member();
+    for (let i = 0; i < 50; i += 1) expect((await store.start(owner)).ok).toBe(true);
+    expect(await store.start(owner)).toEqual({ ok: false, code: "too_many" });
+    const other = member();
+    for (let i = 0; i < 51; i += 1) {
+      const started = await store.start(other);
+      if (!started.ok) throw new Error("given back, yet counted");
+      await started.draft.giveBack();
+    }
   });
 
   test("refuses_past_fifty_drafts_a_day", async () => {
     const owner = member();
-    for (let i = 0; i < 50; i += 1) expect((await store.put(owner, image, signedIn)).ok).toBe(true);
-    expect((await store.put(owner, image, signedIn)).ok).toBe(false);
-    expect((await store.put(member(), image, signedIn)).ok).toBe(true);
+    for (let i = 0; i < 50; i += 1) expect((await put(store, owner)).ok).toBe(true);
+    expect((await put(store, owner)).ok).toBe(false);
+    expect((await put(store, member())).ok).toBe(true);
   });
 
   test("counts_by_the_utc_day_on_the_queue_and_keeps_the_picture_in_the_cache", async () => {
@@ -52,10 +70,10 @@ describe("draft store", () => {
     let clock = new Date("2026-12-10T23:59:00Z");
     const drafts = createDraftStore({ cache: noting(cached), queue: noting(counted) }, () => clock);
     const owner = member();
-    for (let i = 0; i < 50; i += 1) expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
-    expect((await drafts.put(owner, image, signedIn)).ok).toBe(false);
+    for (let i = 0; i < 50; i += 1) expect((await put(drafts, owner)).ok).toBe(true);
+    expect((await put(drafts, owner)).ok).toBe(false);
     clock = new Date("2026-12-11T00:01:00Z");
-    expect((await drafts.put(owner, image, signedIn)).ok).toBe(true);
+    expect((await put(drafts, owner)).ok).toBe(true);
     expect([...new Set(counted)]).toEqual([
       `image-drafts-day:${owner}:2026-12-10`,
       `image-drafts-day:${owner}:2026-12-11`,
@@ -63,4 +81,16 @@ describe("draft store", () => {
     expect(cached).toHaveLength(2 * 51);
     expect(cached.every((key) => /^image-draft(-size)?:/.test(key))).toBe(true);
   });
+});
+
+test("the screen's verdict on an avatar lasts thirty days, and only for the list that gave it", async () => {
+  const [file, list] = [crypto.randomUUID(), crypto.randomUUID()];
+  const verdicts = createScreenVerdicts(client, list);
+  expect(await verdicts.get(file)).toBeUndefined();
+  await verdicts.set(file, "refused");
+  expect(await verdicts.get(file)).toBe("refused");
+  expect(await createScreenVerdicts(client, crypto.randomUUID()).get(file)).toBeUndefined();
+  const left = Number(await client.send("TTL", [`picture-screen:${list}:${file}`]));
+  expect(left).toBeGreaterThan(29 * 86_400);
+  expect(left).toBeLessThanOrEqual(30 * 86_400);
 });

@@ -20,6 +20,7 @@ const PROFILE = {
   failed: "profile.pds_unavailable",
   text_invalid: "profile.invalid",
   text_too_long: "profile.too_long",
+  content_refused: "profile.text_refused",
   name_reserved: "profile.name_reserved",
   invalid_request: "profile.invalid",
   conflict: "profile.conflict",
@@ -80,6 +81,7 @@ const SEARCH_CHOICES = {
   authorization_unavailable: "discoverability.unavailable",
   text_invalid: "profile.invalid",
   text_too_long: "profile.too_long",
+  content_refused: "profile.text_refused",
   invalid_request: "profile.invalid",
   failed: "discoverability.unavailable",
 } as const satisfies Record<SearchChoiceCodes, ErrorCode>;

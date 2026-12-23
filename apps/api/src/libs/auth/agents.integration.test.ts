@@ -43,6 +43,8 @@ let newClient: (name: string, session: string) => Promise<string>;
 let budget: AgentBudget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
 const read: Did[] = [];
 const lookedUp: string[] = [];
+const inactive = new Set<Did>();
+const active = async (did: Did) => !inactive.has(did);
 const admin = (sql: string) => postgres.sql(database, sql);
 
 /** What the fake network answers: A's page is public with one public card, B's has a secret name. */
@@ -212,7 +214,8 @@ beforeAll(async () => {
     database: authDatabase,
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
-    budget: (userId, client) => budget(userId, client),
+    active,
+    budget: (userId) => budget(userId),
     log,
   });
   const closedDatabase = createAuthDatabase({
@@ -227,7 +230,8 @@ beforeAll(async () => {
     database: closedDatabase,
     webOrigin: WEB,
     tools: agentTools({ publicProfiles }),
-    budget: (userId, client) => budget(userId, client),
+    active,
+    budget: (userId) => budget(userId),
     log,
   });
   sessionA = await member(A, "a");
@@ -411,6 +415,52 @@ describe("an agent allowed as its member's deletion starts", () => {
 describe("an agent connection", () => {
   const bearer = (session: string) => new Headers({ authorization: `Bearer ${session}` });
 
+  test("spends one call for each message of a batch, and a batch past the budget runs nothing", async () => {
+    const owner = await member("did:plc:batchbatchbatchbatchbatc" as Did, "batching");
+    const token = await connect(owner, "profile.read", await newClient("Batch", owner));
+    // Protocol 2025-03-26, which the library serves, has a server take batches.
+    const send = async (calls: number) => {
+      const one = { jsonrpc: "2.0", method: "tools/call", params: { name: "profile_read", arguments: {} } };
+      const answer = await agents.mcp(
+        new Request("http://backend/mcp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            accept: "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-03-26",
+            authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(Array.from({ length: calls }, (_, id) => ({ ...one, id }))),
+        }),
+      );
+      await answer.text();
+      return answer.status;
+    };
+    budget = createLocalAgentBudget(5);
+    read.length = 0;
+    try {
+      expect(await send(3)).toBe(200);
+      expect(read).toHaveLength(3);
+      expect(await send(3)).toBe(429);
+      expect(read).toHaveLength(3);
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("is refused while its member's account is inactive, and works again after", async () => {
+    const did = "did:plc:pausedpausedpausedpaused" as Did;
+    const owner = await member(did, "paused");
+    const token = await connect(owner, "profile.read", await newClient("Paused", owner));
+    inactive.add(did);
+    try {
+      expect((await rpc(token, "tools/list")).status).toBe(403);
+    } finally {
+      inactive.delete(did);
+    }
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+  });
+
   test("lists only the caller's agents, with name, scopes and last use", async () => {
     const owner = await member("did:plc:dddddddddddddddddddddddd" as Did, "d");
     const other = await member("did:plc:eeeeeeeeeeeeeeeeeeeeeeee" as Did, "e");
@@ -477,7 +527,23 @@ describe("an agent connection", () => {
       const over = await rpc(token, "tools/list");
       expect(over.status).toBe(429);
       expect(Number(over.headers.get("retry-after"))).toBeWithin(3590, 3601);
-      expect(over.body?.error?.message).toBe("This agent has used its calls for this hour.");
+      expect(over.body?.error?.message).toBe("Your agents have used their calls for this hour.");
+    } finally {
+      budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
+    }
+  });
+
+  test("all of a member's agents share one budget, and another member's have their own", async () => {
+    const owner = await member("did:plc:sharedsharedsharedshared" as Did, "sharing");
+    const other = await member("did:plc:apartapartapartapartapar" as Did, "apart");
+    const first = await connect(owner, "profile.read", await newClient("First", owner));
+    const second = await connect(owner, "profile.read", await newClient("Second", owner));
+    const theirs = await connect(other, "profile.read", await newClient("Theirs apart", other));
+    budget = createLocalAgentBudget(1);
+    try {
+      expect((await rpc(first, "tools/list")).status).toBe(200);
+      expect((await rpc(second, "tools/list")).status).toBe(429);
+      expect((await rpc(theirs, "tools/list")).status).toBe(200);
     } finally {
       budget = createLocalAgentBudget(AGENT_CALLS_PER_HOUR);
     }

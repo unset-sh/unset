@@ -25,8 +25,30 @@ describe("image worker client", () => {
       new Response(webp, { headers: { "image-width": "640", "image-height": "480", ...hashed } }),
       (given) => (init = given),
     );
-    expect(result).toEqual({ ok: true, image: { webp, width: 640, height: 480 }, pdq: { hash: HASH, quality: 87 } });
+    expect(result).toEqual({ ok: true, image: { webp, width: 640, height: 480 }, pdqs: [{ hash: HASH, quality: 87 }] });
     expect((init as RequestInit & { tls?: unknown }).tls).toEqual({ cert: "C", key: "K", ca: "A" });
+  });
+
+  test("a_picture_with_transparency_has_up_to_three_hashes_each_with_its_quality", async () => {
+    const sized = { "image-width": "1", "image-height": "1" };
+    const other = "cd".repeat(32);
+    const ask = (hashes: string, qualities: string) =>
+      convert(new Response(webp, { headers: { ...sized, "picture-pdq": hashes, "picture-pdq-quality": qualities } }));
+    expect(await ask(`${HASH} ${other} ${HASH}`, "0 87 100")).toMatchObject({
+      pdqs: [
+        { hash: HASH, quality: 0 },
+        { hash: other, quality: 87 },
+        { hash: HASH, quality: 100 },
+      ],
+    });
+    for (const [hashes, qualities] of [
+      [`${HASH} ${other}`, "87"],
+      [HASH, "87 1"],
+      [`${HASH} `, "87 1"],
+      [Array.from({ length: 4 }, () => HASH).join(" "), "1 1 1 1"],
+    ] as const) {
+      expect(await ask(hashes, qualities)).toEqual({ ok: false, code: "unavailable" });
+    }
   });
 
   test("the_worker_refusals_map_to_codes", async () => {

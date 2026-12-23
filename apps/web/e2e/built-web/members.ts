@@ -7,6 +7,8 @@ export const ADA = { did: "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa", handle: "ada.examp
 export const BEN = { did: "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb", handle: "ben.example.com", displayName: "Ben" };
 const CID = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
 
+/** The name of Hello's page here: never its hash, since each test serves its own. */
+const PLUGIN_UI = "a".repeat(64);
 export const ALERT = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 export const blockedBy = ({ handle }: typeof ADA) => `blocked-by-${handle}`;
 
@@ -14,7 +16,12 @@ export const blockedBy = ({ handle }: typeof ADA) => `blocked-by-${handle}`;
 export async function startMembers() {
   const members = new Map<string, typeof ADA>();
   const saves: { readonly by: string; readonly body: unknown }[] = [];
-  const state = { failSignOut: false, grantEnded: false, setupDone: false };
+  const state = {
+    failSignOut: false,
+    grantEnded: false,
+    setupDone: false,
+    plugin: { html: "", served: 0, runs: 0 },
+  };
   /** The session that asked to reconnect, by the nonce it did so with. */
   const reconnecting = new Map<string, string>();
   let signIns = 0;
@@ -72,6 +79,22 @@ export async function startMembers() {
           data: member === BEN ? [{ ...entry, sentAt: later(), seen: false }] : [],
           count: member === BEN ? 1 : 0,
         });
+      }
+      // Hello, which both have added: its page is what a test sets, and each read of it and run of its backend is counted.
+      if (path === "/me/plugins") {
+        const installation = { enabled: true, operations: [], authorChanged: false, askAgain: false, opened: "1/p.1" };
+        const about = { name: "hello", version: "3.0.0", title: "Hello", description: "", author: "did:web:unset.sh" };
+        const data = [{ ...about, operations: [], ui: PLUGIN_UI, switchedOff: false, installation }];
+        return json({ data, valuesStay: false, withdrawn: [] });
+      }
+      if (path === "/me/plugins/hello/ui") {
+        state.plugin.served += 1;
+        return json({ html: state.plugin.html, hash: PLUGIN_UI });
+      }
+      if (path === "/me/plugins/hello/settings") return json({ settings: [], values: {}, version: "1" });
+      if (path === "/me/plugins/hello/invoke") {
+        state.plugin.runs += 1;
+        return json({ ok: true, value: "ran" });
       }
       return problem(404, "not_found");
     },

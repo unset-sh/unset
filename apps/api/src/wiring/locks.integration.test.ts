@@ -85,7 +85,7 @@ test("25 members save at once over 4 lock connections, others still sign in, and
   const pools = database(4);
   const oauthLock = createRequestLock({ pool: pools.lockPool, log });
   const lockFor = (did: string) => oauthLock(`@atproto-oauth-client-${did}`, () => did);
-  const { pageLease } = wirePageCards(
+  const { levelTurns } = wirePageCards(
     {
       ...pools,
       log,
@@ -99,7 +99,7 @@ test("25 members save at once over 4 lock connections, others still sign in, and
   const full = Promise.withResolvers<void>();
   const goOn = Promise.withResolvers<void>();
   const saves = members.map((did) =>
-    pageLease.run(did, async () => {
+    levelTurns.run(did, async () => {
       // Every save has its page before the first one asks for its OAuth lock.
       if (++holding === members.length) full.resolve();
       await goOn.promise;
@@ -266,13 +266,13 @@ test("a page save that finds its lock gone while it looks at the space writes no
     tokenSetRemains: async () => true,
     log,
   });
-  const { pageLease, pageCards } = wirePageCards(
+  const { levelTurns, pageCards } = wirePageCards(
     { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   const record = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Later" } };
   const save = () =>
-    pageLease.run(
+    levelTurns.run(
       did,
       () =>
         pageCards.private.applyWrites(
@@ -292,12 +292,12 @@ test("a page save that finds its lock gone while it looks at the space writes no
 test("a change to fewer people is not recorded by a save that slept after its last question", async () => {
   const pools = database(4);
   const did = members[3] as Did;
-  const { pageLease, narrowings } = wirePageCards(
+  const { levelTurns, narrowings } = wirePageCards(
     { ...pools, log, sessionStore: { get: async () => undefined }, pdsCall: undefined, facts: {} } as never,
     { libraryImages: {}, privateImages: {} } as never,
   );
   const narrow = (asked: () => Promise<unknown>) =>
-    pageLease.run(
+    levelTurns.run(
       did,
       () => narrowings.begin(did, { card: "self", level: "friends", ownLevel: null, withPage: false, sourceCid: null }),
       async () => {

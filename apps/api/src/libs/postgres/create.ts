@@ -29,8 +29,6 @@ export function createDatabase(config: PoolConfig, log: Pick<Logger, "warn">) {
     // whose writes carry no fence. And the graph job, which visits two members at once: the other two places are always
     // left for the preferences its notices read.
     memberServerLockPool: pool("member-server-lock", 4),
-    // Whole account deletions and plugin installs, which take locks from the other pools.
-    outerLockPool: pool("outer-lock", 2),
     // In our own stores only, so soon over: what plugins keep, and a member's ways to confirm.
     ownStoreLockPool: pool("own-store-lock", 2),
     // Held across calls to the chat server.

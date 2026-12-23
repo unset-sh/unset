@@ -355,16 +355,20 @@ export function plugin({
           summary: "What plugins stored in the caller's own data server",
           description:
             "One entry for each plugin and author with something there, installed or not, offered or not. An unreadable " +
-            "one makes the whole answer `plugin_data_unavailable`. The values themselves are in the caller's data export.",
+            "one makes the whole answer `plugin_data_unavailable`. `more` is true when there are more spaces than are read " +
+            "at once, those that can be a plugin's first. The values themselves are in the caller's data export.",
           tags: ["plugins"],
         },
       },
       async ({ session, status }) => {
-        if (spaceValues === undefined) return { data: [] };
+        if (spaceValues === undefined) return { data: [], more: false };
         // Answered as unavailable, never as an empty list.
-        const kept = await spaceValues.kept(session.did).catch(() => null);
-        if (kept === null) return status(503, problem(503, "plugin_data_unavailable"));
-        return { data: kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })) };
+        const found = await spaceValues.kept(session.did).catch(() => null);
+        if (found === null) return status(503, problem(503, "plugin_data_unavailable"));
+        return {
+          data: found.kept.map(({ key, plugin, installed, deleting }) => ({ key, ...plugin, installed, deleting })),
+          more: found.more,
+        };
       },
     )
     .delete(
