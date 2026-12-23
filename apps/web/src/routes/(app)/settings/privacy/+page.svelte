@@ -92,6 +92,7 @@
         <form
           {@attach pending}
           method="POST"
+          autocomplete="off"
           action={asOpened("?/visibility#result")}
           id="privacy-form"
           class="grid gap-4"
@@ -163,7 +164,7 @@
                   >{person.name}<OfficialBadge did={person.did} />{#if person.handle && person.name !== person.handle}
                     <span class="text-muted-foreground"> @{person.handle}</span>{/if}</span
                 >
-                <form {@attach pending} method="POST" action={asOpened("?/removeChosen#result")}>
+                <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/removeChosen#result")}>
                   <input type="hidden" name="did" value={person.did} />
                   <Button type="submit" variant="ghost" size="sm" aria-label="Remove {person.name}">Remove</Button>
                 </form>
@@ -174,6 +175,7 @@
         <form
           {@attach pending}
           method="POST"
+          autocomplete="off"
           action={asOpened("?/addChosen#result")}
           class="flex flex-wrap items-end gap-2"
         >
@@ -214,6 +216,7 @@
         <form
           {@attach pending}
           method="POST"
+          autocomplete="off"
           action={asOpened("?/connections#result")}
           id="connections-form"
           class="grid gap-6"
@@ -280,6 +283,7 @@
         <form
           {@attach pending}
           method="POST"
+          autocomplete="off"
           action={asOpened("?/external#result")}
           id="external-form"
           class="grid gap-6"
@@ -335,6 +339,7 @@
         <form
           {@attach pending}
           method="POST"
+          autocomplete="off"
           action={asOpened("?/pictures#result")}
           id="pictures-form"
           class="grid gap-6"
@@ -398,7 +403,7 @@
             unset is not listed in search yet, so these do nothing for now. Your choices are kept for when it is.
           </p>
         {/if}
-        <form {@attach pending} method="POST" action={asOpened("?/search#result")} id="search-form">
+        <form {@attach pending} method="POST" autocomplete="off" action={asOpened("?/search#result")} id="search-form">
           <fieldset disabled={!searchOpen} aria-describedby={searchOpen ? "search-limits" : "search-closed"}>
             <Field.Group>
               <Field.Field orientation="horizontal">

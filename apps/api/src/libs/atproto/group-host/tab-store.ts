@@ -17,8 +17,10 @@ import type { CommunityTab, MemberFailure, MemberResult } from "../../../modules
 import type { Fetch } from "../../egress/index.ts";
 import type { PdsCall } from "../pds/repo-record.ts";
 import { newRecordKey, recordsOf, spaceWrite } from "../pds/space-repo.ts";
-import { xrpc } from "../pds/space-client.ts";
+import { applyWrites, createSpace, updateSpace } from "../pds/space-client.ts";
+import { memberClient } from "../pds/repo-client.ts";
 import { boundAtprotoFetch } from "../bounded-fetch.ts";
+import { sessionAsking } from "../write-check.ts";
 import type { ActAsGroup, GroupSession } from "./as-group.ts";
 import { uploadAsGroup } from "./group-upload.ts";
 import { memberServiceAuth } from "./membership.ts";
@@ -61,12 +63,9 @@ export type TabStoreOptions = {
   readonly asGroup: ActAsGroup;
   /** The egress guard's libraryFetch. */
   readonly fetch: Fetch;
-  /** Whether the tab's turn is held at this moment (shared/documents/page-lease.ts): asked before each write to the host. */
+  /** Whether the tab's turn is held at this moment (shared/documents/page-lease.ts): asked as each write leaves for the host. */
   readonly stillHeld: () => Promise<boolean>;
 };
-
-/** The turn went to another save before this write was sent. */
-class TurnLost extends Error {}
 
 /** The tab's store for `member` to edit, or why they may not: `forbidden` unless their roles write there as the group. */
 export type TabStore = (member: Did, group: Did, tab: Tab) => Promise<MemberResult<CardRepo>>;
@@ -116,6 +115,16 @@ export function createTabStore(options: TabStoreOptions): TabStore {
         key.startsWith(`${collection}/`) ? [{ rkey: key.slice(collection.length + 1), cid, value }] : [],
       );
 
+    /** A write was stopped, unsent, because the turn is another save's now. */
+    let turnLost = false;
+    /** `session` for this turn's writes. One save sends several, with waits between them in which the turn can go. */
+    const inTurn = (session: GroupSession) =>
+      sessionAsking(session, async () => {
+        if (await options.stillHeld()) return;
+        turnLost = true;
+        throw new Error("the tab's turn is lost");
+      });
+
     const repo: CardRepo = {
       // Space writes take no swap: each card's CID, read here, is what a save is checked against.
       latestCommit: () => Promise.resolve({ ok: true, cid: "space" }),
@@ -133,7 +142,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
       allocateRkey: newRecordKey,
       async uploadPicture(_did, webp) {
         if (!agent.ok) return { ok: false, failure: storeFailure(agent.failure) };
-        return uploadAsGroup(agent.value, webp);
+        return uploadAsGroup(inTurn(agent.value), webp);
       },
       recordCid,
       async applyWrites(_did, writes) {
@@ -143,18 +152,9 @@ export function createTabStore(options: TabStoreOptions): TabStore {
           agent = await options.asGroup(member, group, space);
           return agent;
         };
-        /** One write to the host. A commit may take several, with waits between them in which the turn can go. */
-        const send = async (session: GroupSession, nsid: string, body: Readonly<Record<string, unknown>>) => {
-          if (!(await options.stillHeld())) throw new TurnLost();
-          return xrpc(session, nsid, { body });
-        };
+        const writer = (session: GroupSession) => memberClient(inTurn(session), group);
         const apply = async (session: GroupSession) => {
-          const data = await send(session, "com.atproto.space.applyWrites", {
-            space,
-            repo: group,
-            writes: writes.map(spaceWrite),
-          });
-          const saved = recordsOf(data.results, writes);
+          const saved = recordsOf(await applyWrites(writer(session), space, writes.map(spaceWrite)), writes);
           unclear = saved === undefined;
           return saved === undefined
             ? ({ ok: false, failure: "unconfirmed" } as const)
@@ -162,7 +162,7 @@ export function createTabStore(options: TabStoreOptions): TabStore {
         };
         try {
           if (!exists) {
-            await send(agent.value, "com.atproto.space.createSpace", {
+            await createSpace(writer(agent.value), {
               spaceType: TAB_SPACE_TYPE,
               skey: tab,
               policy: tabPolicy(group, tab),
@@ -179,14 +179,14 @@ export function createTabStore(options: TabStoreOptions): TabStore {
             const status = statusOf(error);
             if (status !== 401 && status !== 403) throw error;
             // A space made under an older policy lets no one write what the tab now holds (pictures).
-            await send(agent.value, "com.atproto.space.updateSpace", { space, policy: tabPolicy(group, tab) });
+            await updateSpace(writer(agent.value), space, tabPolicy(group, tab));
             const next = await renew();
             if (!next.ok) return { ok: false, failure: storeFailure(next.failure) };
             return await apply(next.value);
           }
         } catch (error) {
           // Every write before this one was refused or made no card, so nothing of the save is there.
-          if (error instanceof TurnLost) return { ok: false, failure: "pds_unreachable" };
+          if (turnLost) return { ok: false, failure: "pds_unreachable" };
           const status = statusOf(error);
           unclear = status === 0 || status >= 500;
           return { ok: false, failure: unclear ? "unconfirmed" : "failed" };

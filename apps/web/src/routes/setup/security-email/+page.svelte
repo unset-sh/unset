@@ -50,14 +50,21 @@
     title="Where should codes go?"
     description="unset can send a code here when you need to confirm an action."
   >
-    <form id="send" method="POST" action={asOpened("?/send")} use:enhance={sending} class="grid gap-2">
+    <form
+      id="send"
+      method="POST"
+      autocomplete="off"
+      action={asOpened("?/send")}
+      use:enhance={sending}
+      class="grid gap-2"
+    >
       <Field.Field>
         <Field.Label for="security-email">Email address</Field.Label>
         <Input
           id="security-email"
           name="email"
           type="email"
-          autocomplete="email"
+          autocomplete="off"
           placeholder="you@example.com"
           aria-invalid={error !== null}
           aria-describedby="email-note"
@@ -80,7 +87,7 @@
     title="Check your inbox"
     description="Enter the security code unset sent to {address}."
   >
-    <form id="verify" method="POST" action={asOpened("?/verify")} use:enhance={verifying}>
+    <form id="verify" method="POST" autocomplete="off" action={asOpened("?/verify")} use:enhance={verifying}>
       <Field.Field>
         <Field.Label for="email-code">Security code</Field.Label>
         <Input
@@ -96,7 +103,7 @@
       </Field.Field>
     </form>
     <p role="status" class="m-0 text-sm">{resent ? "New code sent. Use the newest code." : ""}</p>
-    <form method="POST" action={asOpened("?/send")} use:enhance={sending} class="grid">
+    <form method="POST" autocomplete="off" action={asOpened("?/send")} use:enhance={sending} class="grid">
       <input type="hidden" name="email" value={address} />
       <Button type="submit" variant="ghost" class="h-12" disabled={busy}>Send another code</Button>
     </form>

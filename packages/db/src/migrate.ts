@@ -10,6 +10,7 @@ import { drizzle } from "drizzle-orm/bun-sql";
 import { migrate as drizzleMigrate } from "drizzle-orm/bun-sql/migrator";
 import { type MigrationMeta, readMigrationFiles } from "drizzle-orm/migrator";
 import type { MigrateLogger } from "./migrate-log.ts";
+import { sqlstateOf } from "./db.ts";
 import { migrationsDir } from "./migrations-dir.ts";
 import { type LintProblem, lintMigration, type Phase, type QueryFiles } from "./sql-lint.ts";
 
@@ -62,7 +63,6 @@ export type Migration = MigrationMeta & { readonly legacyMillis?: number };
 /** Drizzle's default ledger, unchanged by the v1 upgrade. */
 const LEDGER = "drizzle.__drizzle_migrations";
 const PHASE_LINE = /^-- phase: (expand|contract)\s*$/;
-const SQLSTATE = /^[0-9A-Z]{5}$/;
 const LOCK_POLL_MS = 250;
 /** Contract files from this folder name on need `-- lock:` reasons; earlier ones are applied and cannot change. */
 const LOCK_COMMENTS_FROM = "20261209";
@@ -238,16 +238,6 @@ async function migrateLocked(client: SQL, migrations: Migration[], dir: string):
     return failure(1, "sql_error", { sqlstate: sqlstateOf(error) });
   }
   return { ok: true, applied: pending.map((m) => m.name), ahead: 0 };
-}
-
-/** The Postgres SQLSTATE of a driver error, never its message (which can quote row values). Bun.sql puts the server's code in `errno`. */
-export function sqlstateOf(error: unknown): string | undefined {
-  // Drizzle wraps the driver's error in DrizzleQueryError.cause.
-  if (error instanceof Error && !(error instanceof SQL.PostgresError) && error.cause !== undefined) {
-    return sqlstateOf(error.cause);
-  }
-  const errno = error instanceof SQL.PostgresError ? (error as { errno?: unknown }).errno : undefined;
-  return typeof errno === "string" && SQLSTATE.test(errno) ? errno : undefined;
 }
 
 /** Waits for the session-level advisory lock, polling, so a second runner gives up cleanly after `waitMs`. */

@@ -51,7 +51,7 @@
         sign in again and delete it below within ten minutes. After {until} the request lapses and nothing is deleted.
       </p>
       <p class="m-0">If you didn't ask for this, cancel it now. Any browser signed in to your account can.</p>
-      <form method="POST" action={asOpened("?/cancelDeletion")} use:enhance>
+      <form method="POST" autocomplete="off" action={asOpened("?/cancelDeletion")} use:enhance>
         <Button type="submit" variant="outline"><Icon name="close" size={16} />Cancel the deletion request</Button>
       </form>
     </Alert.Description>
@@ -65,7 +65,7 @@
       {until}. Then sign in again and delete it here. Every other browser signed in to your account is told, and any of
       them can cancel. After {until} the request lapses.
     </p>
-    <form method="POST" action={asOpened("?/requestDeletion")} use:enhance>
+    <form method="POST" autocomplete="off" action={asOpened("?/requestDeletion")} use:enhance>
       <Button type="submit" variant="outline"><Icon name="tabler:clock" size={16} />Request deletion</Button>
     </form>
   </section>

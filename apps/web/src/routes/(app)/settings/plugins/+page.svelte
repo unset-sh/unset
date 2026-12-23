@@ -96,7 +96,13 @@
             </Alert.Description>
           </Alert.Root>
         {/if}
-        <form method="POST" action={asOpened("?/install")} use:enhance={saving} class="flex flex-col gap-3">
+        <form
+          method="POST"
+          autocomplete="off"
+          action={asOpened("?/install")}
+          use:enhance={saving}
+          class="flex flex-col gap-3"
+        >
           <input type="hidden" name="name" value={plugin.name} />
           <input type="hidden" name="author" value={plugin.author} />
           <Field.Set>

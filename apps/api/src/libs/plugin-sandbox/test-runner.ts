@@ -2,6 +2,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { loopbackFetch } from "../egress/test-loopback.ts";
 
 const RUNNER = join(import.meta.dirname, "../../../../plugin-runner/src/main.ts");
 
@@ -35,7 +36,7 @@ export async function startTestRunner(): Promise<TestRunner> {
   });
   const url = `http://127.0.0.1:${port}`;
   for (let tries = 0; ; tries += 1) {
-    if ((await fetch(`${url}/health`).catch(() => null))?.ok === true) break;
+    if ((await loopbackFetch(`${url}/health`).catch(() => null))?.ok === true) break;
     if (tries > 50) throw new Error("the plugin runner did not start");
     await Bun.sleep(100);
   }

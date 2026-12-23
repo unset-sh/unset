@@ -3,6 +3,9 @@
 // type `types.sealed` (migration 0004) has a row; a row with a `form` registers a text or bytea column that names a
 // stream-sealed object or holds a public-key record. The catalog query is
 // what the registry test compares against.
+// Raw SQL, since it reads Postgres's own catalog.
+import { createDb } from "@unset-sh/db";
+import { sql } from "drizzle-orm";
 import { type SealContext, sealContext } from "@unset-sh/seal";
 import type { Pool } from "./pool.ts";
 import registry from "./sealed-columns.json" with { type: "json" };
@@ -55,8 +58,8 @@ export const sealedContext = (column: SealedColumnId, rowKey: string): SealConte
 export type CatalogColumn = { readonly key: string; readonly type: "sealed" | "text" | "bytea" };
 
 /** Columns of tables in every schema that are `types.sealed`, or plain text or bytea a `form` row may name. */
-export function sealedColumns(pool: Pool): Promise<CatalogColumn[]> {
-  return pool`
+export async function sealedColumns(pool: Pool): Promise<CatalogColumn[]> {
+  return await createDb(pool).execute<CatalogColumn>(sql`
     SELECT n.nspname || '.' || c.relname || '.' || a.attname AS key,
            CASE WHEN t.typname = 'sealed' AND t.typnamespace = 'types'::regnamespace THEN 'sealed' ELSE t.typname END
              AS type
@@ -69,5 +72,5 @@ export function sealedColumns(pool: Pool): Promise<CatalogColumn[]> {
        AND c.relkind IN ('r', 'p')
        AND a.attnum > 0 AND NOT a.attisdropped
        AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg\\_%'
-     ORDER BY 1`;
+     ORDER BY 1`);
 }

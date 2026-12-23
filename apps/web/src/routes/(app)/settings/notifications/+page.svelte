@@ -102,6 +102,7 @@
   <form
     {@attach pending}
     method="POST"
+    autocomplete="off"
     action={asOpened("?/save#result")}
     use:enhance={keepFocus}
     class="flex flex-col gap-6"
