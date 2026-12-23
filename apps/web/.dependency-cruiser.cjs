@@ -1,13 +1,13 @@
 // Module boundaries for web (CLAUDE.md "Rules"), dependency-cruiser 18.7.2
 // (doc/rules-reference.md). Browser code never reaches the server: only the backend client under
-// src/lib/server/backend/ holds Eden, the server's App type and the Elysia copy that type resolves against. SvelteKit
+// src/lib/server/backend/ holds Eden, the server's routes type and the Elysia type that carries it. SvelteKit
 // itself refuses a `$lib/server` import from browser code at build time (`bun run build` is part of check); these rules
 // keep each vendor SDK in one home ("keep it easy to replace"), so browser code cannot reach Eden or
 // the server's types either.
 
 /** Each package and the one folder allowed to import it. A new SDK is a new row, in the same PR. */
 const SDK_HOMES = [
-  // Eden and the server's published App type, which names Elysia's own types (unset#12).
+  // Eden, the server's published routes type, and the Elysia type that joins them.
   { sdk: "@elysia/[^/]+", home: "^src/lib/server/backend/" },
   { sdk: "elysia", home: "^src/lib/server/backend/" },
   { sdk: "@unset-sh/api", home: "^src/lib/server/backend/" },
@@ -59,7 +59,7 @@ module.exports = {
     {
       name: "api-type-only",
       severity: "error",
-      comment: "Web takes only the API's published App type for Eden; no API code runs in web (decision 0002).",
+      comment: "Web takes only the API's published routes type for Eden; no API code runs in web (decision 0002).",
       from: { path: "^(src|scripts)/" },
       to: {
         path: "(^|/)node_modules/@unset-sh/api/|(^|/)\\.\\./api/",

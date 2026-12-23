@@ -29,6 +29,7 @@ const PROFILE = {
   session_ended: "login.session_ended",
   no_session: "login.session_ended",
   scope_missing: "login.scope_insufficient",
+  busy: "page.busy",
   pds_unreachable: "profile.pds_unavailable",
   failed: "profile.pds_unavailable",
   text_invalid: "profile.invalid",
@@ -58,6 +59,7 @@ const PAGE = {
   conflict: "privacy.conflict",
   record_invalid: "profile.invalid",
   invalid_request: "profile.invalid",
+  busy: "page.busy",
   pds_unreachable: "privacy.unavailable",
   failed: "privacy.unavailable",
   authorization_unavailable: "privacy.unavailable",
@@ -151,8 +153,13 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
       call(async () => {
         const result = await api.me.page.get(as(token, deadline));
         if (result.error) return mapped(result.error, PAGE);
-        const { visibility, chosen } = result.data;
-        return { ok: true, visibility, ...(chosen === undefined ? {} : { chosen }) };
+        const { visibility, chosen, unfinished } = result.data;
+        return {
+          ok: true,
+          visibility,
+          ...(chosen === undefined ? {} : { chosen }),
+          ...(unfinished === undefined ? {} : { unfinished }),
+        };
       }),
 
     setVisibility: (token, visibility, deadline) =>
@@ -163,6 +170,8 @@ export function createProfile(client: BackendClient): Pick<Accounts, ProfileMeth
           ok: true,
           visibility: result.data.visibility,
           ...(result.data.unmoved === undefined ? {} : { unmoved: result.data.unmoved }),
+          ...(result.data.unfinished === undefined ? {} : { unfinished: result.data.unfinished }),
+          ...(result.data.late === undefined ? {} : { late: result.data.late }),
         };
       }),
 

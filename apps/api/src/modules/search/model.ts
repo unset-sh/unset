@@ -1,7 +1,7 @@
 // The web-search route's request and response schemas.
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
-import { closed } from "../../server/http/schema.ts";
+import { closed, HandleNames } from "../../server/http/schema.ts";
 import {
   MAX_PEOPLE,
   MAX_QUERY,
@@ -93,7 +93,7 @@ export const PeopleQuery = t.Object({
 
 export const PersonResult = closed({
   did: t.String({ minLength: 1, maxLength: 2048 }),
-  handle: t.Optional(t.String({ minLength: 1, maxLength: 253 })),
+  ...HandleNames,
   displayName: t.Optional(t.String({ maxLength: 640 })),
   description: t.Optional(t.String({ maxLength: 2560 })),
   avatar: t.Optional(t.String({ maxLength: 256 })),

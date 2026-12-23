@@ -10,7 +10,7 @@ import {
   type SettingsCache,
   type Source,
 } from "../../domains/notifications/settings.ts";
-import { clientOf, type ValkeyOptions } from "./client.ts";
+import type { ValkeyClient } from "./client.ts";
 
 export const READ_TTL_MS = 60 * 60_000;
 export const UNREADABLE_TTL_MS = 5 * 60_000;
@@ -48,8 +48,7 @@ function decode(text: string): Cached | null {
   }
 }
 
-export function createSettingsCache(options: ValkeyOptions): SettingsCache {
-  const client = clientOf(options);
+export function createSettingsCache(client: ValkeyClient): SettingsCache {
   return {
     async get(did) {
       const text = await client.get(keyOf(did));
@@ -67,7 +66,7 @@ export function createSettingsCache(options: ValkeyOptions): SettingsCache {
   };
 }
 
-/** The same copies in this process alone, for a deployment without Valkey. */
+/** The same copies in this process alone, for dev and test without Valkey. */
 export function createLocalSettingsCache(now: () => number = Date.now): SettingsCache {
   const copies = new Map<Did, { readonly value: Cached | null; readonly until: number }>();
   const held = (did: Did) => {

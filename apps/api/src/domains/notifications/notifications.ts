@@ -28,6 +28,10 @@ export const REASONS = [
 ] as const;
 export type Reason = (typeof REASONS)[number];
 
+const COMMUNITY_REASONS: ReadonlySet<string> = new Set<Reason>(["community_join_request", "community_accepted"]);
+/** Whether an entry for `reason` is about a community rather than a member. */
+export const isCommunityReason = (reason: string): boolean => COMMUNITY_REASONS.has(reason);
+
 /** Reasons no longer sent and never listed: an unfollow, an unfriend or a removal changes the other side quietly. */
 export const RETIRED_REASONS: readonly Reason[] = ["follow_ended", "friend_ended", "follower_removed"];
 
@@ -58,6 +62,8 @@ export type Notification = {
   readonly reason: Reason;
   /** What the reason is about in its own terms, such as a sign-in's browser. 1 to 64 printable ASCII. */
   readonly topic?: string;
+  /** The other member a follow or friend entry is about: their erasure deletes it, whatever handle they had then. */
+  readonly about?: Did;
   /** Sending the same key again for the same member keeps one entry. 1 to 128 printable ASCII. */
   readonly dedupeKey?: string;
   /**
@@ -78,6 +84,7 @@ export type Notification = {
   readonly place?: string;
   /** False when the member keeps the sender off the badge: listed, never counted. Absent means counted. */
   readonly counted?: boolean;
+  /** The community a community's entry is about, which its page is opened by: a name can become another's. */
   readonly community?: Did;
 };
 
@@ -88,6 +95,10 @@ export type Entry = {
   readonly id: NotificationId;
   readonly reason: Reason;
   readonly topic: string | null;
+  /** The member a follow or friend entry is about, whose handle now is its topic; null for every other entry. */
+  readonly about: Did | null;
+  /** The community an entry is about, whose handle when it was sent is its topic; absent for any other, and for one sent before entries kept it. */
+  readonly community?: Did;
   /** A plugin's notice's text; null for every other reason. */
   readonly text: string | null;
   /** The plugin whose page a plugin's notice opens, and the place in it; null for every other entry. */

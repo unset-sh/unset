@@ -1,7 +1,7 @@
 // SvelteKit 3 takes its options through the sveltekit() plugin; svelte.config.js is refused (@sveltejs/kit 3.2.0
 // src/exports/vite/index.js, config_file_unsupported). The CSP: mode
 // "hash" adds the sha256 of the startup script SvelteKit writes; hooks.server.ts narrows 'self' in the file directives
-// to our paths at runtime. Trusted Types names the policies Svelte 5.57.3 and SvelteKit create (svelte
+// to our paths at runtime. Trusted Types names the policies Svelte 5.59.2 and SvelteKit create (svelte
 // src/internal/client/dom/reconciler.js, kit src/runtime/server/page/render.js). No prerendering: every response
 // passes the hook.
 // adapter-node rather than adapter-bun on purpose: docs/site/running.md, "Why adapter-node on Bun".

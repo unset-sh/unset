@@ -3,23 +3,25 @@
   (content.ts skillError), or shows what is wrong; Cancel and Escape leave it as it was.
 -->
 <script lang="ts">
-  import IconButton from "../icon-button.svelte";
   import { tick, untrack } from "svelte";
   import { SKILLS_LIMITS, skillError } from "#lib/card-board/content.ts";
   import * as Field from "@unset-sh/ui/components/ui/field/index.js";
   import { Input } from "@unset-sh/ui/components/ui/input/index.js";
-  import * as Popover from "@unset-sh/ui/components/ui/popover/index.js";
+  import ItemFormActions from "./item-form-actions.svelte";
 
   let {
     skill,
     refused,
     onapply,
+    onremove,
   }: {
     /** The skill to edit; absent for a new one. */
     skill?: string;
     /** Why the last save refused this skill. */
     refused?: string | undefined;
     onapply: (skill: string) => void;
+    /** Takes it off the card; absent for a new one. */
+    onremove?: () => void;
   } = $props();
 
   const id = $props.id();
@@ -52,10 +54,5 @@
     <Field.Description id="{id}-hint">Up to {SKILLS_LIMITS.skill.graphemes} characters.</Field.Description>
     {#if error !== undefined}<Field.Error id="{id}-error">{error}</Field.Error>{/if}
   </Field.Field>
-  <div class="sticky bottom-0 -mb-4 flex justify-end gap-2 bg-popover pb-4">
-    <Popover.Close>
-      {#snippet child({ props })}<IconButton {...props} variant="outline" icon="close" label="Cancel" />{/snippet}
-    </Popover.Close>
-    <IconButton type="submit" icon="done" label="Done" />
-  </div>
+  <ItemFormActions item="skill" {onremove} />
 </form>

@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { Problem } from "../../server/http/problem.ts";
 import { cardSchema } from "../../server/http/card-schema.ts";
-import { closed, Layout } from "../../server/http/schema.ts";
+import { closed, HandleNames, Layout } from "../../server/http/schema.ts";
 import { ROLE_TABS, TAB_NAMES } from "../../domains/communities/tabs.ts";
 import { LISTED_ANSWER } from "./contracts.ts";
 
@@ -96,7 +96,7 @@ export const StandingBody = closed({
     t.Array(
       closed({
         did: t.String(),
-        handle: t.Optional(t.String()),
+        ...HandleNames,
         createdAt: t.String(),
         /** What they wrote with the request: each join form question with its answer. */
         message: t.Optional(t.String()),
@@ -123,12 +123,14 @@ export const StandingRefused = {
   502: Problem(502, ["failed"]),
   503: Problem(503, ["host_unreachable", "communities_unavailable"]),
 } as const;
+/** Another save of the tab may keep its turn too. */
+export const TabSaveBusy = Problem(503, ["host_unreachable", "communities_unavailable", "busy"]);
 
 export const MembersBody = closed({
   data: t.Array(
     closed({
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       roles: t.Array(t.String()),
     }),
   ),
@@ -142,7 +144,7 @@ export const ActivityBody = closed({
     closed({
       kind: t.Union([t.Literal("joined"), t.Literal("asked")]),
       did: t.String(),
-      handle: t.Optional(t.String()),
+      ...HandleNames,
       at: t.String(),
       message: t.Optional(t.String()),
     }),

@@ -3,9 +3,10 @@
 // member list; unset only carries the viewer's own grant (space-reader.ts).
 import { type Audience, AUDIENCE_SPACES } from "../../domains/profile/audience.ts";
 import { spaceOf } from "../../domains/graph/graph.ts";
+import { type GonePictures, withoutPicturesIn } from "../../domains/profile/pictures.ts";
 import type { Did } from "../../domains/identity/index.ts";
 import { PAGE_COLLECTION, MAIN_PAGE } from "../../domains/page/visibility.ts";
-import { type PublicCard, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
+import { type CardRef, type PublicCard, publicPage, type PublicRecordRead } from "../../domains/page/public-page.ts";
 import type { createSpaceReader } from "./space-reader.ts";
 
 export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceReader>, "read">) {
@@ -14,6 +15,8 @@ export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceRe
       viewer: Did,
       owner: Did,
       audience: Audience,
+      keep: (ref: CardRef) => boolean,
+      gone?: GonePictures,
     ): Promise<
       | { readonly ok: true; readonly cards: readonly PublicCard[] }
       | { readonly ok: false; readonly reason: "forbidden" | "unavailable" }
@@ -31,7 +34,7 @@ export function createAudiencePages(reader: Pick<ReturnType<typeof createSpaceRe
       const first = await reader.read(viewer, space, owner, PAGE_COLLECTION, MAIN_PAGE);
       if (!first.ok && first.reason === "forbidden") return { ok: false, reason: "forbidden" };
       if (!first.ok && first.reason === "unavailable") return { ok: false, reason: "unavailable" };
-      const page = await publicPage(owner, read);
+      const page = await publicPage(owner, withoutPicturesIn(gone, read), keep);
       return page.ok ? { ok: true, cards: page.cards } : { ok: false, reason: "unavailable" };
     },
   };

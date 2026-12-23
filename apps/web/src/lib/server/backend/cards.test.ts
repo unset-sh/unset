@@ -49,6 +49,7 @@ describe("backend cards", () => {
       {
         rkey: RKEY,
         cid: "bafyold",
+        audience: "friends",
         text: "Updated words",
         layout: { x: 0, y: 0, w: 2, h: 1 },
         surface: "plain",

@@ -41,7 +41,7 @@ export function plugin({ spaceNotify, graphChanged, settingsChanged, sessions, a
         detail: {
           summary: "A member's space host says their inbox or private space changed",
           description:
-            "With a token unset issued for that space: an inbox's owner is queued for the graph worker's next visit; " +
+            "With a token unset issued for that space: an inbox's owner is visited by the graph job; " +
             "a private space's owner has unset's copy of their notification settings dropped.",
           tags: ["graph"],
         },

@@ -1,23 +1,22 @@
 # Unset brand usage
 
 Unset is quiet, clear and technical. Recognition comes from the official
-three-fisheye mark, typography, proportion and consistent details. The contract
+07 mark, typography, proportion and consistent details. The contract
 in `src/contract.json` defines values and decision status; the guide and gallery
 demonstrate them. No artwork or ASCII texture is required.
 
 ## Colour
 
-Use semantic tokens rather than copied hex values. Graphite neutrals provide
-canvas, surfaces, text, borders, selection and primary actions. Pacific belongs
-to unvisited content links and lavender to visited links. Keep inline links
-underlined; neutral navigation controls need not use content-link colours.
+Use semantic tokens rather than copied hex values. Neutral greys provide
+canvas, surfaces, text, borders, selection, primary actions and links. Links
+take the text colour, visited or not; keep inline links underlined, since the
+underline is what marks them.
 
 Success, warning and danger use green, amber and coral families; information
 stays neutral. Pair state with clear text and, where useful, distinct icons.
-Never use colour as the only cue. Do not borrow link colours for selected
-controls, primary actions or neutral notices.
+Never use colour as the only cue.
 
-Greys are cool graphite on one hue curve, and Dark mirrors Light: the page
+Greys are pure neutrals, and Dark mirrors Light: the page
 sits lowest, cards and menus rise toward the light, and anything placed on a
 surface (fields, chips, code, secondary buttons, hovers) steps toward the text
 colour. App chrome (top bars, tab rows, page toolbars) sits on `sidebar` with a
@@ -25,7 +24,7 @@ colour. App chrome (top bars, tab rows, page toolbars) sits on `sidebar` with a
 field keeps the standard field fill. Pressed and selected never look like hover:
 a pressed toggle takes `accent`, and a selected segment rises off its `muted`
 track (`card` in Light). Never mark a selection with `secondary` on `muted`.
-Text selection and the caret are Pacific. Charts use `chart-1` … `chart-5` in
+Text selection and the caret follow the text colour. Charts use `chart-1` … `chart-5` in
 order.
 
 Use each state's matching foreground/background tokens. Decorative separators
@@ -72,8 +71,8 @@ icon-only controls need accessible names. Semantic status text remains necessary
 ## Mark and shape
 
 Use supplied mark assets and preserve geometry/clear space. Choose the appropriate
-variant and check contrast on the real surface. Keep three units horizontal and
-together except supplied single-unit favicon/app icons. See [logo.md](logo.md).
+variant and check contrast on the real surface. [logo.md](logo.md) lists the
+files and their header sizes.
 
 Use the shared spacing scale and the 5px base radius: controls take
 `radius-md` (5px), surfaces such as cards, dialogs, menus and alerts take

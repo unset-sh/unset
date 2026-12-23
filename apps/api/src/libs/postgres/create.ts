@@ -7,7 +7,10 @@ import { createPool, type Pool } from "./pool.ts";
 
 type PoolConfig = PostgresConfig & Pick<BackendConfig, "PG_POOL_MAX" | "LOCK_POOL_MAX" | "PG_CONNECT_TIMEOUT_S">;
 
-/** The main pool, the OAuth lock pool and one small pool for each lock taken while another pool's lock is held. */
+/**
+ * The main pool, the pool that leases are asked for on, and one small pool for each kind of work that holds a connection
+ * with its lock: such work may wait on other servers and take another lock, so no two kinds share one.
+ */
 export function createDatabase(config: PoolConfig) {
   const connection = connectionOf(config);
   const pool = (service: string, max: number) =>
@@ -15,19 +18,20 @@ export function createDatabase(config: PoolConfig) {
   const main = pool("backend", config.PG_POOL_MAX);
   const pools = {
     pool: main,
+    // Short queries only (work-lease.ts), so any number of members can hold a lease at once. Nothing may keep one of its
+    // connections: every page save and token read waits behind it.
     lockPool: pool("backend-lock", config.LOCK_POOL_MAX),
-    // Graph and notification-settings writes may restore OAuth while holding their lock.
-    graphLockPool: pool("graph-lock", 2),
-    // Bookmark writes call the PDS, which may take the OAuth lock from lockPool, while holding their member lock.
+    settingsLockPool: pool("settings-lock", 2),
     bookmarkLockPool: pool("bookmark-lock", 2),
-    // unset's grants on communities are revoked while an erasure holds the member's OAuth lock from lockPool.
-    groupLockPool: pool("group-lock", 2),
-    // A plugin removal takes its pluginData lock from lockPool while holding its install lock.
+    // Taken by a plugin removal inside its install lock.
+    pluginDataLockPool: pool("plugin-data-lock", 2),
     pluginInstallLockPool: pool("plugin-install-lock", 2),
-    // The erasure lock is taken while a sign-in or the erasure retry holds the account's OAuth lock from lockPool.
-    erasureLockPool: pool("erasure-lock", 2),
-    // A request-path deletion holds its member lock across the PDS calls, which may take the OAuth lock from lockPool.
+    // Held for a whole account deletion, which takes the plugin data lock.
     deletionLockPool: pool("deletion-lock", 2),
+    // A member's ways to confirm, in this database only.
+    confirmationLockPool: pool("confirmation-lock", 2),
+    // Held across calls to the chat server.
+    chatLockPool: pool("chat-lock", 2),
   } satisfies Record<string, Pool>;
   /** Whether the main pool can run a query now; never throws. */
   const ready = () =>

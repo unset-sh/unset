@@ -3,20 +3,22 @@
 //   2. the space host (the authority's PDS) trades it for a space credential bound to a fresh P-256 key, after its
 //      policy admits the viewer (a member list, or the owner alone);
 //   3. the read is signed with that key and asks for a record MAC keyed to the writer's `#atproto_kem` key.
-// The space host decides access; unset only carries the viewer's own grant. Space hosts and DID documents are reached
-// through the egress guard, as public-profile.ts does.
+// The space host decides access; unset only carries the viewer's own grant. Space hosts are reached
+// through the egress guard, at the address identity.ts vouches for.
 import { P256Keypair } from "@atproto/crypto";
-import { createDidResolver } from "@atproto-labs/did-resolver";
-import { extractPdsUrl } from "@atproto/did";
+import { extractKemKey } from "@atproto/did";
 import { createSpaceSigHeaders, encapsulate, formatMacRequest, RECORD_MAC_PROFILE } from "@atproto/space";
 import { fromJson, sh } from "@unset-sh/lexicons";
-import type { Did } from "../../domains/identity/index.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Fetch } from "../egress/library-fetch.ts";
 import { BodyTooLargeError } from "@unset-sh/server-kit";
 import { boundAtprotoFetch } from "./bounded-fetch.ts";
+import type { Identity } from "./identity.ts";
+import { type Allowance, listingAllowance, pagesOf, parseWithin } from "./listing.ts";
 import type { PdsContext } from "./pds/pds-call.ts";
 import type { PdsCall } from "./pds/repo-record.ts";
 import { readPublicRecord } from "./pds/public-record.ts";
+import { isNotFound, xrpcText } from "./pds/space-client.ts";
 
 export type SpaceRead =
   | { readonly ok: true; readonly value: unknown; readonly cid: string | null }
@@ -25,18 +27,19 @@ export type SpaceRead =
 
 export type SpaceReaderOptions = {
   readonly pdsCall: PdsCall;
-  /** The guarded fetch for DID documents and space hosts. */
+  /** The guarded fetch for space hosts. */
   readonly fetch: Fetch;
-  readonly plcUrl: URL;
+  readonly identity: Pick<Identity, "documentOf" | "pdsOf">;
   readonly notify?: (space: string) => { readonly endpoint: string; readonly token: string } | undefined;
   /** Told when the host could not confirm the notify endpoint, so the viewer's space is read without updates. */
   readonly unconfirmed?: (viewer: Did, space: string) => void;
 };
 
 /** A space's authority DID: `at:space/<did>/<type>/<skey>`. */
-export const spaceAuthority = (space: string): string | undefined => {
+export const spaceAuthority = (space: string): Did | undefined => {
   const [scheme, did, type, skey, ...rest] = space.split("/");
-  return scheme === "at:space" && did?.startsWith("did:") && type && skey && rest.length === 0 ? did : undefined;
+  if (scheme !== "at:space" || !did || !type || !skey || rest.length > 0) return undefined;
+  return parseDid(did) ?? undefined;
 };
 
 type Json = Record<string, unknown>;
@@ -45,21 +48,18 @@ function context(): PdsContext {
   return { memo: new Map(), deadline: AbortSignal.timeout(15_000), deadlineAt: performance.now() + 15_000 };
 }
 
-/** How many pages of 100 writers one inbox read follows. */
-const WRITER_PAGES = 10;
+/** The longest cursor taken from a space host; a caller hands it back in an address. */
+const MAX_CURSOR = 512;
 
 /** One call's pages all end by this time, so a host that answers a page at a time cannot hold a read for minutes. */
 const SCAN_DEADLINE_MS = 15_000;
 
 export function createSpaceReader(options: SpaceReaderOptions) {
-  const guarded = Object.assign(boundAtprotoFetch(options.fetch), { preconnect: () => undefined });
-  const dids = createDidResolver({ fetch: guarded, plcDirectoryUrl: options.plcUrl });
+  const guarded = boundAtprotoFetch(options.fetch);
   // One credential per (viewer, space) for 10 seconds, long enough for one page's reads. A space host checks the
   // member list when it issues a credential, not on each read, so a longer hold would let someone just removed (an
   // ended friendship) keep reading until it ran out.
   const credentials = new Map<string, { readonly token: string; readonly key: P256Keypair; readonly until: number }>();
-
-  const doc = async (did: string) => dids.resolve(did as Parameters<typeof dids.resolve>[0]);
 
   const issuing = new Map<string, ReturnType<typeof issue>>();
 
@@ -125,16 +125,14 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     let repoHost: URL | undefined;
     let kem: string | undefined;
     try {
-      host = extractPdsUrl(await doc(authority));
+      host = await options.identity.pdsOf(authority);
       if (repo !== undefined) {
-        const writer = await doc(repo);
-        repoHost = extractPdsUrl(writer);
-        kem = writer.verificationMethod?.find((method) => method.id.endsWith("#atproto_kem"))?.publicKeyMultibase;
+        repoHost = await options.identity.pdsOf(repo);
+        kem = extractKemKey(await options.identity.documentOf(repo)).publicKeyMultibase;
       }
     } catch {
       return { ok: false as const, reason: "unavailable" as const };
     }
-    if (repo !== undefined && kem === undefined) return { ok: false as const, reason: "unavailable" as const };
     const held = await credential(viewer, space, host);
     if (!held.ok) return held;
     const { headers } = await createSpaceSigHeaders({
@@ -149,19 +147,31 @@ export function createSpaceReader(options: SpaceReaderOptions) {
     return { ok: true as const, headers, host, repoHost };
   }
 
-  /**
-   * A writer's host that throws fails only that read: anyone writes an inbox, and its records may be too large for any
-   * response, which reads as absent like a record that breaks its lexicon.
-   */
-  const thrown = (error: unknown) => ({
-    ok: false as const,
-    reason: error instanceof BodyTooLargeError ? ("not_found" as const) : ("unavailable" as const),
-  });
+  /** One query to a space's or a writer's host; a refusal throws with its status and error name. */
+  const ask = (
+    auth: { readonly headers: Record<string, string> },
+    host: URL | undefined,
+    nsid: string,
+    query: Json,
+    signal?: AbortSignal,
+  ) =>
+    xrpcText(
+      {
+        fetchHandler: (path) =>
+          guarded(new URL(path, host), { headers: auth.headers, ...(signal === undefined ? {} : { signal }) }),
+      },
+      nsid,
+      { query },
+    );
 
-  const failed = (response: Response, body: Json) =>
-    body.error === "RecordNotFound" || body.error === "RepoNotFound"
-      ? { ok: false as const, reason: "not_found" as const }
-      : { ok: false as const, reason: response.status >= 500 ? ("unavailable" as const) : ("forbidden" as const) };
+  /** Why a read failed. A host that throws, or asks to be tried later, fails as one that does not answer. */
+  const failed = (error: unknown) => {
+    const { status } = error as { readonly status?: unknown };
+    if (isNotFound(error)) return { ok: false, reason: "not_found" } as const;
+    if (typeof status !== "number" || status >= 500 || status === 429)
+      return { ok: false, reason: "unavailable" } as const;
+    return { ok: false, reason: "forbidden" } as const;
+  };
 
   return {
     /**
@@ -172,7 +182,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       if (spaceAuthority(space) !== viewer || options.notify?.(space) === undefined) return false;
       let host: URL;
       try {
-        host = extractPdsUrl(await doc(viewer));
+        host = await options.identity.pdsOf(viewer);
       } catch {
         return false;
       }
@@ -187,7 +197,7 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       | { readonly ok: false; readonly reason: "not_found" | "unavailable" | "unsupported" }
     > {
       try {
-        const host = extractPdsUrl(await doc(did));
+        const host = await options.identity.pdsOf(did);
         const record = await readPublicRecord(guarded, host, did, sh.unset.graph.declaration.$type, "self");
         if (!record.ok) return { ok: false, reason: record.reason === "failed" ? "unsupported" : record.reason };
         const declaration = sh.unset.graph.declaration.$safeParse(fromJson(record.value));
@@ -200,32 +210,38 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       }
     },
 
-    /** Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`. */
-    async read(viewer: Did, space: string, repo: Did, collection: string, rkey: string): Promise<SpaceRead> {
+    /**
+     * Record `collection`/`rkey` that `repo` wrote in `space`, read as `viewer`; `unavailable` past `left`.
+     */
+    async read(
+      viewer: Did,
+      space: string,
+      repo: Did,
+      collection: string,
+      rkey: string,
+      left: Allowance = listingAllowance(),
+    ): Promise<SpaceRead> {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
       try {
-        const response = await guarded(
-          new URL(
-            `/xrpc/com.atproto.space.getRecord?${new URLSearchParams({ space, repo, collection, rkey }).toString()}`,
-            auth.repoHost,
-          ),
-          { headers: auth.headers },
-        );
-        const body = (await response.json().catch(() => ({}))) as Json;
-        if (response.ok) return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
-        return failed(response, body);
+        const query = { space, repo, collection, rkey };
+        const body = parseWithin(await ask(auth, auth.repoHost, "com.atproto.space.getRecord", query), left);
+        return { ok: true, value: body.value, cid: typeof body.cid === "string" ? body.cid : null };
       } catch (error) {
-        return thrown(error);
+        // Someone else's record too large for any answer reads as absent, like one that breaks its lexicon: nobody will
+        // ever read it. The viewer's own is unavailable, so nothing takes it for deleted; an export lists (`list`).
+        if (error instanceof BodyTooLargeError && repo !== viewer) return { ok: false, reason: "not_found" };
+        return failed(error);
       }
     },
 
-    /** Records of `collection` that `repo` wrote in `space`; a bounded/incomplete scan is a failure. */
+    /** Records of `collection` that `repo` wrote in `space`; `unavailable` when they do not fit in `left`, never a part of them. */
     list: async (
       viewer: Did,
       space: string,
       repo: Did,
       collection: string,
+      left: Allowance = listingAllowance(),
     ): Promise<
       | { readonly ok: true; readonly records: readonly { rkey: string; value: unknown }[] }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
@@ -233,74 +249,63 @@ export function createSpaceReader(options: SpaceReaderOptions) {
       const auth = await signed(viewer, space, repo, repo);
       if (!auth.ok) return auth;
       const found: { rkey: string; value: unknown }[] = [];
-      const seen = new Set<string>();
       const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
-      let cursor: string | undefined;
+      const query = { space, repo, collection };
       try {
-        for (let page = 0; page < 100; page++) {
-          const response = await guarded(
-            new URL(
-              `/xrpc/com.atproto.space.listRecords?${new URLSearchParams({ space, repo, collection, limit: "100", ...(cursor === undefined ? {} : { cursor }) }).toString()}`,
-              auth.repoHost,
-            ),
-            { headers: auth.headers, signal },
-          );
-          const body = (await response.json().catch(() => ({}))) as Json;
-          if (!response.ok) return failed(response, body);
-          const records = Array.isArray(body.records) ? (body.records as { rkey?: unknown; value?: unknown }[]) : [];
-          found.push(
-            ...records.flatMap((record) =>
-              typeof record.rkey === "string" ? [{ rkey: record.rkey, value: record.value }] : [],
-            ),
-          );
-          cursor = typeof body.cursor === "string" && body.cursor !== "" ? body.cursor : undefined;
-          if (cursor === undefined) return { ok: true, records: found };
-          if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
-          seen.add(cursor);
+        const pages = pagesOf(
+          "records",
+          (page) => ask(auth, auth.repoHost, "com.atproto.space.listRecords", { ...query, ...page }, signal),
+          left,
+        );
+        for await (const page of pages) {
+          for (const { rkey, value } of page) if (typeof rkey === "string") found.push({ rkey, value });
         }
+        return { ok: true, records: found };
       } catch (error) {
-        return thrown(error);
+        return failed(error);
       }
-      return { ok: false, reason: "unavailable" };
     },
 
-    /** The repos that have written to `space` and still count there (not removed), read as `viewer`. */
+    /**
+     * One page of the repos that have written to `space`, at most `limit`, read as `viewer`; those removed are left
+     * out. The PDS lists them by their last write, oldest first, so `cursor` also leads to whoever wrote since.
+     */
     async writers(
       viewer: Did,
       space: string,
+      limit: number,
+      cursor?: string,
     ): Promise<
-      | { readonly ok: true; readonly repos: readonly Did[] }
+      | { readonly ok: true; readonly repos: readonly Did[]; readonly cursor?: string }
       | { readonly ok: false; readonly reason: "forbidden" | "not_found" | "unavailable" }
     > {
       const authority = spaceAuthority(space);
       if (authority === undefined) return { ok: false, reason: "not_found" };
       const auth = await signed(viewer, space, authority, undefined);
       if (!auth.ok) return auth;
-      const found: Did[] = [];
-      const seen = new Set<string>();
-      let cursor: string | undefined;
-      const signal = AbortSignal.timeout(SCAN_DEADLINE_MS);
-      // At most WRITER_PAGES pages: an inbox past that many writers is read only that far.
-      for (let page = 0; page < WRITER_PAGES; page++) {
-        const query = new URLSearchParams({ space, limit: "100", ...(cursor === undefined ? {} : { cursor }) });
-        const response = await guarded(new URL(`/xrpc/com.atproto.space.listWriters?${query.toString()}`, auth.host), {
-          headers: auth.headers,
-          signal,
-        });
-        const body = (await response.json().catch(() => ({}))) as Json;
-        if (!response.ok) return failed(response, body);
-        const repos = Array.isArray(body.repos) ? (body.repos as { $type?: unknown; repo?: unknown }[]) : [];
-        for (const entry of repos) {
-          if (typeof entry.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved") {
-            found.push(entry.repo as Did);
-          }
-        }
-        cursor = repos.length > 0 && typeof body.cursor === "string" ? body.cursor : undefined;
-        if (cursor === undefined) return { ok: true, repos: found };
-        if (seen.has(cursor)) return { ok: false, reason: "unavailable" };
-        seen.add(cursor);
+      try {
+        const query = { space, limit, ...(cursor === undefined ? {} : { cursor }) };
+        const page = parseWithin(
+          await ask(auth, auth.host, "com.atproto.space.listWriters", query),
+          listingAllowance(),
+        );
+        const entries: unknown = page.repos;
+        const next = page.cursor;
+        if (!Array.isArray(entries) || entries.length > limit) return { ok: false, reason: "unavailable" };
+        if (typeof next === "string" && next.length > MAX_CURSOR) return { ok: false, reason: "unavailable" };
+        const repos = (entries as readonly (Json | null)[]).flatMap((entry) =>
+          typeof entry?.repo === "string" && entry.$type !== "com.atproto.space.defs#repoRemoved"
+            ? [entry.repo as Did]
+            : [],
+        );
+        // Entries behind the cursor they were asked with would come again for ever; an empty page there is the end.
+        if (next === cursor && cursor !== undefined && entries.length > 0) return { ok: false, reason: "unavailable" };
+        return typeof next !== "string" || next === "" || next === cursor
+          ? { ok: true, repos }
+          : { ok: true, repos, cursor: next };
+      } catch (error) {
+        return failed(error);
       }
-      return { ok: false, reason: "unavailable" };
     },
   };
 }

@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "7236852a-57c5-4435-b46b-e6fc0fb24e10",
+  "prevIds": [
+    "cde8d443-4a3c-4871-964d-17b61d6e6edb"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "appview",
+        "page_change",
+        "sign_in_awaited"
+      ],
+      "writes": [
+        "s|col|appview.page_change.sign_in_awaited",
+        "n|col|appview.page_change.sign_in_awaited",
+        "e|col|appview.page_change.sign_in_awaited"
+      ],
+      "reads": [
+        "n|tbl|appview.page_change",
+        "n|sch|appview"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "appview",
+        "table": "page_change",
+        "name": "sign_in_awaited",
+        "type": "timestamp with time zone",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}

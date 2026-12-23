@@ -559,27 +559,27 @@ reason = "werkzeug 3.1.7 in .agents/tools/serena/requirements.lock. Agent tool l
 [[IgnoredVulns]]
 id = "GHSA-8hq9-phh3-p2wp"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "Prerelease watch: elysia: fixed in 1.4.27 (2026-03-01). The pin, elysia 2.0.0-rc.6, was published 2026-11-25, after the fix; that the 2.0 line carries it is unverified. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+reason = "Prerelease watch: elysia: fixed in 1.4.27 (2026-03-01). The pin, elysia 2.0.0-rc.10, was published 2026-12-18, after the fix; the advisory's own case does not reproduce on it (2026-12-22). Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-8vch-m3f4-q8jf"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "Prerelease watch: elysia: fixed in 1.4.18 (2025-12-04). The pin, elysia 2.0.0-rc.6, was published 2026-11-25, after the fix; that the 2.0 line carries it is unverified. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+reason = "Prerelease watch: elysia: fixed in 1.4.18 (2025-12-04). The pin, elysia 2.0.0-rc.10, was published 2026-12-18, after the fix; the advisory's own case does not reproduce on it (2026-12-22). Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-9643-4qgh-g8mx"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "Prerelease watch: elysia: fixed in 1.4.29 (2026-06-16). The pin, elysia 2.0.0-rc.6, was published 2026-11-25, after the fix; that the 2.0 line carries it is unverified. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+reason = "Prerelease watch: elysia: fixed in 1.4.29 (2026-06-16). The pin, elysia 2.0.0-rc.10, was published 2026-12-18, after the fix; the advisory's own case does not reproduce on it (2026-12-22). Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-f45g-68q3-5w8x"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "Prerelease watch: elysia: fixed in 1.4.26 (2026-02-25). The pin, elysia 2.0.0-rc.6, was published 2026-11-25, after the fix; that the 2.0 line carries it is unverified. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+reason = "Prerelease watch: elysia: fixed in 1.4.26 (2026-02-25). The pin, elysia 2.0.0-rc.10, was published 2026-12-18, after the fix; the advisory's own case does not reproduce on it (2026-12-22). Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-hxj9-33pp-j2cc"
 effectiveUntil = 2027-03-14T00:00:00Z
-reason = "Prerelease watch: elysia: affects 1.4.0 to 1.4.16, fixed in 1.4.17. The pin, elysia 2.0.0-rc.6, was published 2026-11-25, after the fix; that the 2.0 line carries it is unverified. Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
+reason = "Prerelease watch: elysia: affects 1.4.0 to 1.4.16, fixed in 1.4.17. The pin, elysia 2.0.0-rc.10, was published 2026-12-18, after the fix; the advisory's own case does not reproduce on it (2026-12-22). Control: the weekly prerelease watch lists every new advisory against the name. Owner: Alex."
 
 [[IgnoredVulns]]
 id = "GHSA-gpj5-g38j-94v9"

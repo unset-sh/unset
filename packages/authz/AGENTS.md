@@ -1,6 +1,8 @@
 # Authorization package
 
 Apply the [root instructions](../../AGENTS.md). This package owns the OpenFGA model and the `may()` capability.
+Everything here about OpenFGA, its model and tuples binds until N13; `may()`, its three answers and this package's name stay
+([what changes, and when](../../docs/current-status.md#rules-that-are-changing)).
 
 Use `authorization-engineer` for delegated permission/model/tuple changes, with API callers assigned
 to their owner. See the [specialist guide](../../.agents/specialists/README.md).
@@ -19,12 +21,16 @@ Load the matching guidance before the relevant work.
 - `may()` fails closed. Unavailable or indeterminate answers never grant access; callers handle failure without a bypass.
 - OpenFGA SDK types, errors and configuration stay in `src/openfga/`.
 - Edit `model/*.fga` together with their `model/fga.mod` membership and `tests.fga.yaml` cases. Generated model JSON stays uncommitted.
-- Profile visibility (`profile-visibility` facts, `signed_in_viewer`, `public_viewer`) mirrors the page record, which
-  the member's PDS holds and decides; the tuples never grant more than it. The API holds a page to the stricter of the
-  record and these tuples (apps/api `modules/profile/visible-cards.ts`) and retries a failed write. The tuples follow
-  the record at each sign-in and whenever the indexer sees the page's visibility change on the network, whichever app
-  changed it: the indexer queues the member in `appview.page_change` and the graph worker runs `sync`
-  (`domains/profile/operations.ts`), retrying with backoff. A daily sweep queues every signed-in member again.
+- The page record on the member's PDS decides who sees a page; the tuples (`signed_in_viewer`, `public_viewer`) never
+  grant more. The API holds a page to the stricter of the two, and to `app.page_narrowing`, which only removes access
+  (decision 0023). [How a level is written, repaired and closed](../../docs/trust-boundaries.md#who-decides-who-may-read-a-page).
+- Postgres decides (`app.profile_level`, apps/api `libs/postgres/authorizer.ts`). Until OpenFGA goes, it answers the same
+  cases, to go back to; a rule changed here changes there. It gets the level Postgres holds, never one from a caller.
+- Writing a level: take the page's lock, ask `readingNow` before reading the page, and queue the page before the first
+  write. A check afterwards does not help when the process dies first.
+- Who may read a page whose record says public or signed-in is decided in apps/api `domains/authz/public-page.ts` alone, also for
+  someone with no account here and for the listings search engines get. Whatever else shows part of a page to someone
+  other than its owner asks its `mayOpen` first, a page for an audience included.
 - The application database remains authoritative. Relationship projections need explicit permitted writers, reconciliation and partial-failure handling; cross-system writes are not atomic.
 - Model and tuple writes target an explicitly authorized environment with scoped store/model identifiers. Use disposable data for experiments.
 - Production authorization changes require reviewed rollout, compatibility and recovery. Preserve the model's security boundaries when tests fail.
@@ -39,11 +45,10 @@ for them (2026-11-30) still hold: a grant on an organisation's object counts onl
 both organisations from the application database and refuses a mismatch, since OpenFGA validates each tuple alone.
 Open question for Alex: must community moderators be members of the community's organisation?
 
-A model change gets a new model id. On staging, rebuild the API image first, because the model is written
-from the image the API will run: `dc run --rm --no-deps openfga-model`
-([staging guide](../../deploy/environments/staging/README.md)). Locally, `bun run write-model` does the same
-against the selected store: it needs `FGA_URL`, `FGA_STORE_ID` and `FGA_KEY` (or `FGA_KEY_FILE`), and the store
-must exist (the compose OpenFGA starts empty; create one with OpenFGA's `POST /stores`). Set the API's `OPENFGA_MODEL_ID` to the printed id, and keep the old id for rollback.
+A model change gets a new model id. On staging, follow the
+[staging guide](../../deploy/environments/staging/README.md): rebuild the API image first, and keep the old id for
+rollback. Locally, `bun run write-model` writes to the selected store, which must exist: it needs `FGA_URL`,
+`FGA_STORE_ID` and `FGA_KEY` (or `FGA_KEY_FILE`). Set the API's `OPENFGA_MODEL_ID` to the printed id.
 
 ## Completion checks
 

@@ -1,0 +1,197 @@
+// A plugin's write against its removal and its member's erasure, across two API replicas on one Postgres: each has its
+// own pools, and only the database's locks and rows tell them of each other. The object store, OpenFGA's answers and the
+// member's bookmarks stand in, shared by both. Fails, never skips, without Postgres.
+import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { Manifest } from "@unset-sh/plugin-contract";
+import type { Did } from "../../domains/identity/index.ts";
+import { createPlugins, type PluginData, type RunCall } from "../../domains/plugins/index.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { createErasedMembers } from "./erased-members.ts";
+import { LockNamespace, withAdvisoryLock } from "./lock.ts";
+import { createPluginInstallations } from "./plugin-installations.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+const ALICE = `did:plc:${"a".repeat(24)}` as Did;
+const WRITE = "sh.unset.plugin.storage.write";
+const NOTE = { key: "note", value: { text: "kept" } };
+const manifest = { name: "notes", title: "Notes", operations: [WRITE], settings: [] } as unknown as Manifest;
+const log = createLogger({ service: "test", commit: "a".repeat(40), env: "test", write: () => {} });
+
+let postgres: TestPostgres;
+let database: string;
+let pools: { main: Pool; locks: Pool; installs: Pool }[];
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  const replica = async () => ({
+    main: await postgres.connectAs(database, "backend"),
+    locks: await postgres.connectAs(database, "backend"),
+    installs: await postgres.connectAs(database, "backend"),
+  });
+  pools = [await replica(), await replica()];
+});
+afterAll(() => postgres.stop());
+
+/** What both replicas share outside Postgres. */
+let stored: Readonly<Record<string, object>>;
+let projected: boolean;
+/** Awaited by OpenFGA's stand-in once it has read its answer, and by the store before it writes. */
+let answering: () => Promise<void>;
+let writing: () => Promise<void>;
+const nothing = async () => {};
+
+beforeEach(async () => {
+  await postgres.empty(database);
+  stored = {};
+  projected = true;
+  answering = nothing;
+  writing = nothing;
+});
+
+const data: PluginData = {
+  read: async () => stored,
+  write: async (_member, _plugin, values) => {
+    await writing();
+    stored = values;
+  },
+};
+
+/** One API replica, whose plugin does `plugin` with its way to call Core. */
+const replica = (index: 0 | 1, plugin: (call: RunCall) => Promise<unknown> = async () => null) => {
+  const { main, locks, installs } = pools[index] as (typeof pools)[number];
+  const store = createPluginInstallations(main);
+  const plugins = createPlugins({
+    catalog: { list: async () => [{ package: "p", manifest, backend: "b", ui: "u" }] },
+    packages: { file: async () => "module" },
+    store,
+    projection: { project: async (_did, _plugin, state) => void (projected = state !== null) },
+    runner: {
+      timeoutMs: 5_000,
+      run: async (_plugin, _module, _input, call) => ({ ok: true, value: await plugin(call) }),
+    },
+    authorizer: {
+      may: async () => {
+        const answer = projected ? "allow" : "deny";
+        await answering();
+        return answer;
+      },
+      ready: async () => true,
+    },
+    core: {
+      readProfile: async () => null,
+      notify: async () => "sent",
+      saveBookmark: async () => "invalid",
+      listBookmarks: async () => [],
+      removeBookmark: async () => "not_found",
+      clearBookmarkPlaces: async () => {},
+    },
+    blockedBy: async () => false,
+    mayOpen: async () => "allow",
+    data,
+    serialize: (key, work) => withAdvisoryLock({ pool: locks, log }, LockNamespace.pluginData, key, work),
+    serializeInstall: (key, work) => withAdvisoryLock({ pool: installs, log }, LockNamespace.pluginInstall, key, work),
+  });
+  const erased = createErasedMembers(main, { pool: locks, log }, (_did, work) => work(new AbortController().signal));
+  return { plugins, store, erased };
+};
+
+/** A point one side reaches and waits at until the other lets it go on. */
+const gate = () => {
+  const reached = Promise.withResolvers<void>();
+  const opened = Promise.withResolvers<void>();
+  let used = false;
+  return {
+    reached: reached.promise,
+    open: () => opened.resolve(),
+    /** Stops the first caller only. */
+    wait: async () => {
+      if (used) return;
+      used = true;
+      reached.resolve();
+      await opened.promise;
+    },
+  };
+};
+
+const install = (store: ReturnType<typeof createPluginInstallations>) =>
+  store.save(ALICE, "notes", { enabled: true, operations: [WRITE] });
+
+/** Waits until a session of this database waits for an advisory lock. */
+const someoneWaits = async () => {
+  const [{ main }] = pools as [(typeof pools)[number]];
+  const waiting = async () =>
+    (await main`SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+      AND database = (SELECT oid FROM pg_database WHERE datname = current_database())`) as unknown[];
+  while ((await waiting()).length === 0) await Bun.sleep(5);
+};
+
+test("a write allowed before the plugin was removed elsewhere stores nothing after it", async () => {
+  const checked = gate();
+  answering = checked.wait;
+  const writer = replica(0, (call) => call(WRITE, NOTE));
+  await install(writer.store);
+  const run = writer.plugins.invoke(ALICE, "notes", null);
+  await checked.reached;
+  expect(await replica(1).plugins.remove(ALICE, "notes")).toBe("removed");
+  checked.open();
+  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(stored).toEqual({});
+});
+
+test("a removal waits for a write already being made, then deletes it", async () => {
+  const written = gate();
+  writing = written.wait;
+  const writer = replica(0, (call) => call(WRITE, NOTE));
+  await install(writer.store);
+  const run = writer.plugins.invoke(ALICE, "notes", null);
+  await written.reached;
+  const removal = replica(1).plugins.remove(ALICE, "notes");
+  await someoneWaits();
+  written.open();
+  expect(await run).toEqual({ ok: true, value: { ok: true, value: undefined } });
+  expect(await removal).toBe("removed");
+  expect(stored).toEqual({});
+});
+
+test("a run going when its member's erasure begins elsewhere can call nothing more, and no other run starts", async () => {
+  const started = gate();
+  const writer = replica(0, async (call) => {
+    await started.wait();
+    return await call(WRITE, NOTE);
+  });
+  await install(writer.store);
+  const run = writer.plugins.invoke(ALICE, "notes", null);
+  await started.reached;
+  const other = replica(1);
+  await other.erased.begin(ALICE);
+  expect(await other.plugins.invoke(ALICE, "notes", null)).toBeNull();
+  started.open();
+  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(stored).toEqual({});
+});
+
+test("a write allowed before its member's erasure began stores nothing once the plugins' data is gone", async () => {
+  const checked = gate();
+  answering = checked.wait;
+  const writer = replica(0, (call) => call(WRITE, NOTE));
+  await install(writer.store);
+  const run = writer.plugins.invoke(ALICE, "notes", null);
+  await checked.reached;
+  const other = replica(1);
+  await other.erased.begin(ALICE);
+  await other.plugins.forget(ALICE);
+  checked.open();
+  expect(await run).toEqual({ ok: true, value: { ok: false, error: "denied" } });
+  expect(stored).toEqual({});
+});
+
+test("a member whose erasure was called off has their plugins back", async () => {
+  const { plugins, store, erased } = replica(0);
+  await install(store);
+  await erased.begin(ALICE);
+  expect(await plugins.invoke(ALICE, "notes", null)).toBeNull();
+  await erased.returned(ALICE, true);
+  expect(await plugins.invoke(ALICE, "notes", null)).toEqual({ ok: true, value: null });
+});

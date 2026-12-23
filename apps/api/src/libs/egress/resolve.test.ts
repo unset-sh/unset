@@ -200,13 +200,14 @@ describe("resolveVetted on c-ares (public names)", () => {
     ).toBe("egress.dns_no_record");
   });
 
-  test("one_family_error_fails_closed", async () => {
+  test("an_error_without_an_address_or_an_unknown_error_fails_closed", async () => {
     for (const [v4, v6] of [
-      [["93.184.215.14"], "ESERVFAIL"],
-      ["ETIMEOUT", ["2606:2800:21f:cb07:6820:80da:af6b:8b2c"]],
       ["ENOTFOUND", "EREFUSED"],
+      [[], "ESERVFAIL"],
+      [["93.184.215.14"], "EBADNAME"],
+      [["93.184.215.14"], ""],
     ] as const) {
-      const { createResolver } = caresAnswering(v4 as string[] | string, v6 as string[] | string);
+      const { createResolver } = caresAnswering(v4 as string[] | string, v6);
       expect(await codeOf(resolveVetted("a.example.com", { allow: "public" }, { createResolver }))).toBe(
         "egress.dns_failed",
       );

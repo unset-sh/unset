@@ -1,0 +1,121 @@
+# RustFS on K3s (compose.yaml has the settings' sources), one instance on a replicated volume, and the Job that makes the
+# plugins' keys. The environment generates the `rustfs-files` ConfigMap from this folder's files.
+apiVersion: v1
+kind: Service
+metadata:
+  name: rustfs
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  selector: { app: rustfs }
+  ports: [{ port: 9000 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: rustfs
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  replicas: 1
+  serviceName: rustfs
+  selector: { matchLabels: { app: rustfs } }
+  template:
+    metadata:
+      labels: { app: rustfs }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: rustfs
+          image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          env:
+            - { name: RUSTFS_ACCESS_KEY_FILE, value: /run/secrets/rustfs_access_key }
+            - { name: RUSTFS_SECRET_KEY_FILE, value: /run/secrets/rustfs_secret_key }
+            - { name: RUSTFS_ADDRESS, value: ":9000" }
+            - { name: RUSTFS_REGION, value: us-east-1 }
+            - { name: RUSTFS_CONSOLE_ENABLE, value: "false" }
+            - { name: RUSTFS_CHECK_UPDATE, value: "false" }
+            - { name: RUSTFS_WEBDAV_ENABLE, value: "false" }
+            - { name: RUSTFS_FTP_ENABLE, value: "false" }
+            - { name: RUSTFS_FTPS_ENABLE, value: "false" }
+            - { name: RUSTFS_SFTP_ENABLE, value: "false" }
+            - { name: RUSTFS_KEYSTONE_ENABLE, value: "false" }
+            - { name: RUSTFS_OBS_LOG_DIRECTORY, value: "" }
+            - { name: RUSTFS_VOLUMES, value: /data }
+            - { name: RUSTFS_BOOTSTRAP_ENDPOINT, value: "http://127.0.0.1:9000" }
+            - { name: RUSTFS_BUCKET, value: unset }
+          ports: [{ containerPort: 9000 }]
+          readinessProbe: { exec: { command: [/bin/sh, /etc/rustfs-files/healthcheck.sh] }, timeoutSeconds: 5 }
+          livenessProbe: { httpGet: { path: /health, port: 9000 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 100m, memory: 256Mi }, limits: { cpu: 500m, memory: 1Gi } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: files, mountPath: /etc/rustfs-files, readOnly: true }
+            - { name: files, mountPath: /etc/rustfs/bootstrap/buckets.json, subPath: buckets.json, readOnly: true }
+            - {
+                name: files,
+                mountPath: /etc/rustfs/bootstrap/public-access-block.json,
+                subPath: public-access-block.json,
+                readOnly: true,
+              }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: rustfs, defaultMode: 0440 } }
+        - { name: files, configMap: { name: rustfs-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 64Mi } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 10Gi } } }
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: plugin-store-account
+  namespace: unset
+  labels: { unset.sh/phase: plugin-store-account }
+spec:
+  backoffLimit: 6
+  template:
+    metadata:
+      labels: { app: plugin-store-account }
+    spec:
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        {
+          runAsNonRoot: true,
+          runAsUser: 10001,
+          runAsGroup: 10001,
+          fsGroup: 10001,
+          seccompProfile: { type: RuntimeDefault },
+        }
+      containers:
+        - name: account
+          image: rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          command: [/bin/sh, /etc/plugin-store/account.sh]
+          resources: { requests: { cpu: 50m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: store, mountPath: /etc/plugin-store, readOnly: true }
+            - { name: data, mountPath: /etc/plugin-data, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: secrets, secret: { secretName: plugin-store-account, defaultMode: 0440 } }
+        - { name: store, configMap: { name: plugin-store-files } }
+        - { name: data, configMap: { name: plugin-data-files } }
+        - { name: tmp, emptyDir: { sizeLimit: 16Mi } }

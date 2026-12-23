@@ -1,8 +1,9 @@
 // Sign-in and session end to end through the internal API, against real Postgres, with a software authenticator for
 // passkeys. Only the authorization server is a stand-in: `grant` plays the OAuth client's part.
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createHmac } from "node:crypto";
 import { createGrant, type FinishResult, type Grant } from "../../libs/atproto/oauth/grant.ts";
+import { keyOfSet, type SavedSession } from "../../libs/atproto/oauth/oauth-client.ts";
 import { grantCovers } from "../../libs/atproto/oauth/scopes.ts";
 import { createSignInLock } from "../../libs/atproto/oauth/sign-in-lock.ts";
 import { placeholderEmail } from "../../libs/auth/atproto-plugin.ts";
@@ -23,7 +24,7 @@ import { createMemberExport } from "../../libs/postgres/member-export.ts";
 import { createMemberRows } from "../../libs/postgres/member-rows.ts";
 import { createErasedMembers } from "../../libs/postgres/erased-members.ts";
 import { createErasureRetry, createSignUpSweep, createUserErasure } from "../../libs/auth/user-erasure.ts";
-import { createRequestLock } from "../../libs/postgres/lock.ts";
+import { createRequestLock, LeaseError } from "../../libs/postgres/work-lease.ts";
 import { createOAuthSessionStore, oauthSessionExists } from "../../libs/postgres/oauth-stores.ts";
 import type { Pool } from "../../libs/postgres/pool.ts";
 import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
@@ -32,7 +33,7 @@ import { eraseMember } from "../../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../../domains/account/export.ts";
 import type { Localpart } from "../../domains/chat/account.ts";
 import type { EmailAnswer } from "../../domains/identity/email.ts";
-import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { type Did, IdentityError, parseDid } from "../../domains/identity/index.ts";
 import { Secret } from "@unset-sh/server-kit";
 import { createChat } from "../../modules/chat/service.ts";
 import { createChatAccountMaker, LOCALPART } from "../../domains/chat/account.ts";
@@ -41,6 +42,7 @@ import { createSessionEnds, endingChatDevices } from "../../domains/chat/session
 import { sessionRef } from "../../domains/chat/ticket.ts";
 import { createLogger } from "../../shared/log/index.ts";
 import { createServer } from "./serve.ts";
+import { type Attest, cbor, der, none, selfPacked, withCertificates } from "./test-deps/attestations.ts";
 import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
 
 const DID_A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
@@ -81,12 +83,18 @@ const OTHER_NONCE = `${"B".repeat(42)}Q`;
 /** Every token a test was handed, for the log check. */
 const tokens: string[] = [];
 const ended: Did[] = [];
+/** No lock can be had in time, as when every lock connection is taken. */
+let lockDown = false;
 /** When set, the stand-in revoke and the token-set delete both fail, so ending a grant throws. */
 let grantDown = false;
 /** The profile and account owners sign-in recorded in the authorization engine, and whether it refuses the next. */
 const owners: Did[] = [];
 const accountOwners: Did[] = [];
 let engineDown = false;
+/** Holds an erasure at its last step, in the authorization engine. */
+let beforeForgetting: () => Promise<void> = async () => undefined;
+/** What ending the grants on a member's communities does, midway through an erasure. */
+let endingGroups: () => Promise<void> = async () => undefined;
 /** The session references the stand-in door was asked to end, and whether it answers. */
 const doorEnded: string[] = [];
 let doorDown = false;
@@ -103,16 +111,23 @@ const facts = {
   async recordAccountOwner(did: Did) {
     if (engineDown) throw new Error("openfga down");
     accountOwners.push(did);
+    engineKnows.add(did);
   },
   async forgetMember(did: Did) {
+    await beforeForgetting();
     if (engineDown) throw new Error("openfga down");
     forgotten.push(did);
+    engineKnows.delete(did);
   },
 };
+/** Whose facts the authorization engine holds now. */
+const engineKnows = new Set<Did>();
 /** The members whose facts were retracted, and the chat accounts the stand-in homeserver deactivated. */
 const forgotten: Did[] = [];
 /** Whose PDS records `DELETE /me/account?records=delete` cleared: a stand-in, as no PDS runs here. */
 const recordsCleared: Did[] = [];
+/** How their PDS clears them. */
+let clearing = async (): Promise<"ok" | "session_ended" | "failed"> => "ok";
 const announced: string[] = [];
 const deactivated: Localpart[] = [];
 let chatDown = false;
@@ -124,10 +139,7 @@ let chatConfigured = true;
  * it, then does what the OAuth client's `callback` does with the store: deletes the account's old token set,
  * then stores the new one. Everything else is the real grant; its revoke deletes the set, as the library's does.
  */
-function standInGrant(
-  store: ReturnType<typeof createOAuthSessionStore>,
-  lock: ReturnType<typeof createSignInLock>,
-): Grant {
+function standInGrant(lock: ReturnType<typeof createSignInLock>): Grant {
   const client = {
     revoke: async (did: string) => {
       if (grantDown) throw new Error("authorization server down");
@@ -139,10 +151,10 @@ function standInGrant(
     client: client as never,
     dropTokenSet: async (did) => {
       if (grantDown) throw new Error("db down");
-      await store.del(did);
+      await lock.tokenSets.del(did);
     },
     scopes: lock,
-    resolveHandle: async () => ({ status: "not_found" }),
+    resolveHandle: () => Promise.reject(new IdentityError("not_found")),
     log,
   });
   return {
@@ -178,11 +190,15 @@ beforeAll(async () => {
   });
   closeAuth = authDatabase.close;
   authDatabaseOf = () => authDatabase;
-  const store = createOAuthSessionStore({ pool: backend, sealer: createSealer(keyring), log });
+  const store = createOAuthSessionStore<SavedSession>({ pool: backend, sealer: createSealer(keyring), log });
   const lockPool = await postgres.connectAs(database, "backend");
-  const signInLock = createSignInLock({ store, lock: createRequestLock({ pool: lockPool, log }) });
+  const requestLock = createRequestLock({ pool: lockPool, log });
+  const signInLock = createSignInLock({
+    store: { ...store, keyOf: keyOfSet },
+    lock: (...asked) => (lockDown ? Promise.reject(new LeaseError("lease.busy")) : requestLock(...asked)),
+  });
   signInLockOf = () => signInLock;
-  const grant = standInGrant(store, signInLock);
+  const grant = standInGrant(signInLock);
   erasedMembers = createErasedMembers(backend, { pool: lockPool, log }, signInLock.exclusive);
   eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(
@@ -204,8 +220,9 @@ beforeAll(async () => {
         ).erase,
         rows: createMemberRows(backend),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
-        endGroupGrants: async () => undefined,
+        endGroupGrants: () => endingGroups(),
         facts,
       },
       member,
@@ -236,7 +253,7 @@ beforeAll(async () => {
     clientMetadataFetch: async () => new Response(null, { status: 404 }),
     // The real erasure over the real rows, grant and chat lifecycle; only the homeserver, the door and the
     // authorization engine stand in.
-    erase: (userId) => eraseUser(userId),
+    erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     drawChatAccount: async (did) => {
       if (chatConfigured)
@@ -275,7 +292,7 @@ beforeAll(async () => {
       }),
       sessions: { ...sessions, ...endingChatDevices(sessions, sessionEnds) },
       passkeys,
-      accounts: createAccounts(auth, log),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId) => void announced.push(userId),
         sendMail: undefined,
@@ -283,7 +300,7 @@ beforeAll(async () => {
       }),
       clearRecords: async (did) => {
         recordsCleared.push(did);
-        return "ok";
+        return clearing();
       },
       exportOf: (did, headers) =>
         exportMember(
@@ -338,6 +355,8 @@ beforeEach(async () => {
   for (const list of [ended, owners, accountOwners, doorEnded, forgotten, recordsCleared, deactivated]) list.length = 0;
   grantDown = false;
   engineDown = false;
+  beforeForgetting = async () => undefined;
+  endingGroups = async () => undefined;
   doorDown = false;
   chatDown = false;
   chatConfigured = true;
@@ -387,30 +406,21 @@ async function signOutEverywhere(did: Did): Promise<void> {
   }
 }
 
-/** CBOR (RFC 8949) for the few shapes an attestation needs: unsigned and negative integers, bytes, text and maps. */
-function cbor(value: number | string | Uint8Array | Map<number | string, unknown>): Uint8Array {
-  const head = (major: number, n: number): number[] =>
-    n < 24 ? [(major << 5) | n] : n < 256 ? [(major << 5) | 24, n] : [(major << 5) | 25, n >> 8, n & 255];
-  if (typeof value === "number") return Uint8Array.from(value >= 0 ? head(0, value) : head(1, -1 - value));
-  if (typeof value === "string") {
-    const text = new TextEncoder().encode(value);
-    return Uint8Array.from([...head(3, text.length), ...text]);
-  }
-  if (value instanceof Uint8Array) return Uint8Array.from([...head(2, value.length), ...value]);
-  const parts = [...value].flatMap(([k, v]) => [cbor(k), cbor(v as never)]);
-  return Uint8Array.from([...head(5, value.size), ...parts.flatMap((part) => [...part])]);
-}
 const b64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 
 /**
- * A software authenticator's answer to `navigator.credentials.create` ("none" attestation), built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
+ * A software authenticator's answer to `navigator.credentials.create`, attested by `attest`, built here from the spec so the plugin's checks meet a real P-256 key. `verified`: whether it
  * verified its user (flag UV); `origin`: where the browser says the ceremony ran.
  */
 async function authenticatorAnswer(
   options: { challenge: string; rp: { id: string } },
-  { verified = true, origin = WEB_ORIGIN }: { verified?: boolean; origin?: string } = {},
+  {
+    verified = true,
+    origin = WEB_ORIGIN,
+    attest = none,
+  }: { verified?: boolean; origin?: string; attest?: Attest } = {},
 ) {
-  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign"]);
+  const keys = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const jwk = await crypto.subtle.exportKey("jwk", keys.publicKey);
   const coseKey = cbor(
     new Map<number, unknown>([
@@ -439,11 +449,14 @@ async function authenticatorAnswer(
     ...credentialId,
     ...coseKey,
   ]);
-  const clientData = { type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false };
+  const clientData = new TextEncoder().encode(
+    JSON.stringify({ type: "webauthn.create", challenge: options.challenge, origin, crossOrigin: false }),
+  );
+  const { fmt, attStmt } = await attest({ keys, authData, clientData, credentialId });
   const attestation = cbor(
     new Map<string, unknown>([
-      ["fmt", "none"],
-      ["attStmt", new Map()],
+      ["fmt", fmt],
+      ["attStmt", attStmt],
       ["authData", authData],
     ]),
   );
@@ -452,7 +465,7 @@ async function authenticatorAnswer(
     rawId: b64url(credentialId),
     type: "public-key",
     response: {
-      clientDataJSON: b64url(new TextEncoder().encode(JSON.stringify(clientData))),
+      clientDataJSON: b64url(clientData),
       attestationObject: b64url(attestation),
       transports: ["internal"],
     },
@@ -463,19 +476,6 @@ async function authenticatorAnswer(
 
 /** Each software credential's private key, by its id, for the assertions it later makes. */
 const credentials = new Map<string, CryptoKey>();
-
-/** An ECDSA signature as WebAuthn carries it: ASN.1 DER (RFC 3279), from WebCrypto's raw r and s. */
-function der(raw: Uint8Array): Uint8Array {
-  const integer = (half: Uint8Array) => {
-    let start = 0;
-    while (start < half.length - 1 && half[start] === 0) start += 1;
-    const bytes = half.slice(start);
-    const value = (bytes[0] ?? 0) & 0x80 ? Uint8Array.from([0, ...bytes]) : bytes;
-    return [0x02, value.length, ...value];
-  };
-  const body = [...integer(raw.slice(0, 32)), ...integer(raw.slice(32))];
-  return Uint8Array.from([0x30, body.length, ...body]);
-}
 
 /**
  * The same authenticator's answer to `navigator.credentials.get`: user present and
@@ -601,13 +601,65 @@ describe("passkeys", () => {
       const refused = await addPasskey(token, started, await authenticatorAnswer(started.options, how));
       expect([refused.status, ((await refused.json()) as { code: string }).code]).toEqual([400, "passkey_refused"]);
     }
+    const unstarted = { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} };
     const unknown = await addPasskey(
       token,
-      { options: { challenge: "x", rp: { id: "127.0.0.1", name: "" }, user: {} }, ceremony: "nope" },
-      {},
+      { options: unstarted, ceremony: "nope" },
+      await authenticatorAnswer(unstarted),
     );
     expect([unknown.status, ((await unknown.json()) as { code: string }).code]).toEqual([400, "ceremony_expired"]);
     expect(await passkeysOf(token)).toEqual([]);
+    await signOutEverywhere(DID_A);
+  });
+
+  test("a passkey that attests nothing, or by its own key, is added", async () => {
+    const token = await signIn(DID_A);
+    for (const attest of [none, selfPacked]) {
+      const { body: started } = await startRegistration(token);
+      expect((await addPasskey(token, started, await authenticatorAnswer(started.options, { attest }))).status).toBe(
+        201,
+      );
+      await admin(`DELETE FROM auth.passkey`);
+    }
+    await signOutEverywhere(DID_A);
+  });
+
+  // The library asks a certificate's own address for its revocation list before it knows who signed it.
+  test("an attestation with certificates is refused, and no address in one is asked", async () => {
+    const token = await signIn(DID_A);
+    const asked: string[] = [];
+    const listener = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: (request) => {
+        asked.push(new URL(request.url).pathname.slice(1));
+        return new Response(null, { status: 404 });
+      },
+    });
+    const outcomes: Record<string, unknown> = {};
+    try {
+      for (const format of Object.keys(withCertificates(""))) {
+        const attest = withCertificates(`http://127.0.0.1:${listener.port}/${format}`)[format] as Attest;
+        const { body: started } = await startRegistration(token);
+        const answer = await addPasskey(token, started, await authenticatorAnswer(started.options, { attest }));
+        outcomes[format] = [answer.status, ((await answer.json()) as { code?: string }).code];
+        await admin(`DELETE FROM auth.passkey`);
+      }
+    } finally {
+      await listener.stop(true);
+    }
+    const refused = [400, "passkey_refused"];
+    expect({ asked, outcomes }).toEqual({
+      asked: [],
+      outcomes: {
+        packed: refused,
+        "fido-u2f": refused,
+        "android-key": refused,
+        "android-safetynet": refused,
+        apple: refused,
+        tpm: refused,
+      },
+    });
     await signOutEverywhere(DID_A);
   });
 
@@ -665,6 +717,27 @@ describe("passkeys", () => {
     // Without a session, nothing.
     expect((await call("GET", "/me/passkeys")).status).toBe(401);
     expect((await call("POST", "/me/passkey-registrations")).status).toBe(401);
+    await admin(`DELETE FROM auth.passkey`);
+    await signOutEverywhere(DID_A);
+    await signOutEverywhere(DID_B);
+  });
+
+  test("a member with a passkey of their own, just confirmed, still cannot rename or remove another's", async () => {
+    const [alice, bob] = [await signIn(DID_A), await signIn(DID_B)];
+    for (const token of [alice, bob]) {
+      const { body: started } = await startRegistration(token);
+      expect((await addPasskey(token, started, await authenticatorAnswer(started.options), "Own")).status).toBe(201);
+    }
+    const [hers] = await passkeysOf(alice);
+    await stepUp(bob);
+    const path = `/me/passkeys/${String(hers?.id)}`;
+    const rename = await call("PATCH", path, { headers: bearer(bob), body: { name: "Mine" } });
+    expect(await code(rename)).toEqual([404, "not_found"]);
+    expect(await code(await call("DELETE", path, { headers: bearer(bob) }))).toEqual([404, "not_found"]);
+    expect(await passkeysOf(alice)).toEqual([{ ...hers }]);
+    // The same confirmation does cover his own.
+    const [his] = await passkeysOf(bob);
+    expect((await call("DELETE", `/me/passkeys/${String(his?.id)}`, { headers: bearer(bob) })).status).toBe(204);
     await admin(`DELETE FROM auth.passkey`);
     await signOutEverywhere(DID_A);
     await signOutEverywhere(DID_B);
@@ -1593,6 +1666,152 @@ describe("deleting the account", () => {
     await admin(`DELETE FROM app.erased_member WHERE did = '${DID_C}'`);
   });
 
+  test("a sign-in while the account route is deleting them waits, and makes a new account", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    beforeForgetting = () => {
+      reached.resolve();
+      return released.promise;
+    };
+    const removing = remove(token);
+    await reached.promise;
+    const during = signIn(DID_C);
+    // Long enough for the sign-in to finish, were nothing to hold it back.
+    await Promise.race([during, Bun.sleep(300)]);
+    released.resolve();
+    expect(await removing).toEqual([204]);
+    expect(await whoami(await during)).toBe(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(userId);
+    expect([await pendingRow(DID_C), await erasedRow()]).toEqual(["0", "0"]);
+    expect(await retryErasures()).toBe(0);
+    expect(await whoami(await during)).toBe(DID_C);
+    await signOutEverywhere(DID_C);
+  });
+
+  describe("while the member's records are cleared from their PDS", () => {
+    afterEach(() => {
+      clearing = async () => "ok";
+      recordsCleared.length = 0;
+    });
+
+    test.each([
+      ["failed", 503, "records_failed"],
+      ["session_ended", 401, "no_session"],
+    ] as const)("a clean-up that ends as %s deletes nothing on unset.sh", async (outcome, status, code) => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => outcome;
+      expect(await remove(token, "?records=delete")).toEqual([status, code]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("only the member's own records are cleared, whatever the request names, and none unless asked", async () => {
+      const other = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
+      expect(await remove(await signIn(DID_C), `?records=delete&did=${other}&actor=${other}`)).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await remove(await signIn(DID_C))).toEqual([204]);
+      expect(recordsCleared).toEqual([DID_C]);
+    });
+
+    test("a sign-in and a second deletion wait, and only the account there was is cleared and deleted", async () => {
+      const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+      const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+      const old = await userIdOf(DID_C);
+      clearing = async () => {
+        reached.resolve();
+        await released.promise;
+        return "ok";
+      };
+      const removing = remove(phone, "?records=delete");
+      await reached.promise;
+      // Each gets long enough to finish, were nothing to hold it back.
+      const second = remove(laptop, "?records=delete");
+      await Promise.race([second, Bun.sleep(300)]);
+      const again = signIn(DID_C);
+      await Promise.race([again, Bun.sleep(300)]);
+      released.resolve();
+      expect(await removing).toEqual([204]);
+      expect(await second).toEqual([401, "no_session"]);
+      expect(recordsCleared).toEqual([DID_C]);
+      expect(await whoami(await again)).toBe(DID_C);
+      expect(await userIdOf(DID_C)).not.toBe(old);
+      await signOutEverywhere(DID_C);
+    });
+
+    test("a deletion that loses its lock goes no further, and can be asked for again", async () => {
+      const token = await signIn(DID_C);
+      const userId = await userIdOf(DID_C);
+      clearing = async () => {
+        await cutLocks();
+        return "ok";
+      };
+      expect(await remove(token, "?records=delete")).toEqual([503, "failed"]);
+      expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "0"]);
+      clearing = async () => "ok";
+      expect(await remove(token, "?records=delete")).toEqual([204]);
+      expect(await userIdOf(DID_C)).toBe("");
+    });
+  });
+
+  /** Ends the locks held now, as when their process slept for longer than they last. */
+  const cutLocks = () => admin("UPDATE app.work_lease SET expires_at = now() WHERE expires_at > now()");
+
+  test("a deletion whose lock ran out stops there, and the retry finishes it", async () => {
+    const token = await signIn(DID_C);
+    const userId = await userIdOf(DID_C);
+    endingGroups = async () => void (await cutLocks());
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await pendingRow(DID_C)]).toEqual([userId, true, "1"]);
+    endingGroups = async () => undefined;
+    expect(await retryErasures()).toBe(1);
+    expect([await userIdOf(DID_C), engineKnows.has(DID_C), await erasedRow()]).toEqual(["", false, "1"]);
+  });
+
+  test("a deletion that loses its lock at its last step leaves no credentials of a sign-in since", async () => {
+    const token = await signIn(DID_C);
+    let since = "";
+    beforeForgetting = async () => {
+      await cutLocks();
+      since = await signIn(DID_C);
+    };
+    expect(await remove(token)).toEqual([503, "failed"]);
+    expect(await whoami(since)).toBe(DID_C);
+    beforeForgetting = async () => undefined;
+    expect(await retryErasures()).toBe(1);
+    expect([await userIdOf(DID_C), await whoami(since)]).toEqual(["", 401]);
+    expect(await oauthSessionExists(backend, DID_C)).toBe(false);
+    // The sign-in waits until the deletion notices its loss, up to a third of the lock's 15 seconds.
+  }, 20_000);
+
+  test("deleting an account twice at once takes nothing of the account signed up for after it", async () => {
+    const [phone, laptop] = [await signIn(DID_C), await signIn(DID_C)];
+    const old = await userIdOf(DID_C);
+    const [reached, released] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    let first = true;
+    beforeForgetting = async () => {
+      if (!first) return;
+      first = false;
+      reached.resolve();
+      await released.promise;
+    };
+    const slow = remove(phone);
+    await reached.promise;
+    // Each gets long enough to finish, were nothing to hold it back.
+    const second = remove(laptop);
+    await Promise.race([second, Bun.sleep(500)]);
+    const again = signIn(DID_C);
+    await Promise.race([again, Bun.sleep(500)]);
+    released.resolve();
+    expect(await slow).toEqual([204]);
+    await second;
+    expect(await whoami(await again)).toBe(DID_C);
+    expect(await userIdOf(DID_C)).not.toBe(old);
+    expect(engineKnows.has(DID_C)).toBe(true);
+    await signOutEverywhere(DID_C);
+  });
+
   test("a sign-up made before the terms step, or with a sign-in in the last 30 days, stays", async () => {
     await signIn(DID_C);
     const userId = await userIdOf(DID_C);
@@ -1997,6 +2216,24 @@ describe("sign-in and session", () => {
     expect(ended).toEqual([DID_B]);
     expect(await oauthSessionExists(backend, DID_B)).toBe(false);
     expect(await whoami(token)).toBe(401);
+  });
+
+  test("a sign-out that cannot take the account's lock leaves the other browser signed in, and can be tried again", async () => {
+    await signOutEverywhere(DID_B);
+    const [phone, laptop] = [await signIn(DID_B), await signIn(DID_B)];
+    ended.length = 0;
+    lockDown = true;
+    try {
+      expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(503);
+    } finally {
+      lockDown = false;
+    }
+    expect(await whoami(laptop)).toBe(DID_B);
+    expect(ended).toEqual([]);
+    expect(await oauthSessionExists(backend, DID_B)).toBe(true);
+    expect((await call("POST", "/auth/sign-out", { headers: bearer(phone) })).status).toBe(204);
+    expect(await whoami(phone)).toBe(401);
+    expect(await whoami(laptop)).toBe(DID_B);
   });
 
   test("the last two browsers signing out at once end the grant", async () => {

@@ -6,6 +6,7 @@ import { authz } from "../../server/http/route-guards.ts";
 import type { Authorizer } from "../../domains/authz/index.ts";
 import { type Did, parseDid } from "../../domains/identity/index.ts";
 import { showsImage } from "../../domains/page/public-page.ts";
+import { holds, type Narrowings, pictureFile } from "../../domains/page/narrowing.ts";
 import type { ImageUploads } from "../../domains/image/upload.ts";
 import { ALWAYS, problem } from "../../server/http/problem.ts";
 import { unreachable } from "../../shared/unreachable.ts";
@@ -13,7 +14,7 @@ import { isIP } from "node:net";
 import { deviceLabel } from "../../domains/identity/device-label.ts";
 import type { UploadContext } from "../../domains/image/safety.ts";
 import type { CommunityAvatarsPort, CommunityImagesPort, LibraryImagesPort, PrivateImagesPort } from "./contracts.ts";
-import type { MembersPort, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
+import type { MembersPort, OwnerPage, PublicProfilesPort, VisibleCardsPort } from "../profile/contracts.ts";
 import type { SessionsPort } from "../session/contracts.ts";
 import type { TrustPort } from "../trust/contracts.ts";
 import {
@@ -39,7 +40,8 @@ export type ImageDeps = {
   readonly authorizer: Authorizer;
   readonly publicProfiles: PublicProfilesPort;
   readonly visibleCards: VisibleCardsPort;
-  readonly members: Pick<MembersPort, "known">;
+  readonly narrowings: Pick<Narrowings, "of">;
+  readonly members: Pick<MembersPort, "standing">;
   readonly trust: Pick<TrustPort, "allow" | "refund">;
 };
 
@@ -69,37 +71,110 @@ export function plugin({
   authorizer,
   publicProfiles,
   visibleCards,
+  narrowings,
   members,
   trust,
 }: ImageDeps) {
-  /** not_found for a DID unset.sh does not know, unavailable when the database cannot tell. */
-  const knownOwner = async (actor: string): Promise<"known" | "not_found" | "unavailable"> => {
+  /** `known` also for the member of a hidden account; unavailable when the database cannot tell. */
+  const ownerFor = async (actor: string, headers: Headers): Promise<"known" | "hidden" | "unknown" | "unavailable"> => {
     const did = parseDid(actor);
-    if (did === null) return "not_found";
+    if (did === null) return "unknown";
     try {
-      return (await members.known(did)) ? "known" : "not_found";
+      const standing = await members.standing(did);
+      if (standing !== "hidden") return standing;
+      return (await sessions.current(headers))?.did === did ? "known" : "hidden";
     } catch {
       return "unavailable";
     }
   };
-  /** Whether `viewer` is shown a card of `owner`'s that names this version of the picture. */
-  const embedSeen = async (viewer: Did, owner: Did, rkey: string, cid: string) => {
-    if (viewer === owner) return true;
+  /**
+   * Whether `viewer` may have this version of `owner`'s picture: the owner always, anyone else only with a card they
+   * are shown that names it, on the `page` answered. The repo can hold a picture no card shows any more, and is no
+   * reason to serve it.
+   */
+  const pictureShown = async (
+    viewer: Did | null,
+    owner: Did,
+    rkey: string,
+    cid: string,
+  ): Promise<{ readonly page: OwnerPage } | "no" | "unavailable"> => {
     const page = await publicProfiles.read(owner);
-    if (!page.ok) return false;
-    const seen = await visibleCards.seen(viewer, owner, page);
-    return seen.ok && showsImage(seen.cards, owner, rkey, cid);
+    if (!page.ok) return page.reason === "not_found" || page.reason === "no_records" ? "no" : "unavailable";
+    // What a visitor is shown everyone is, so most pictures need no question about the viewer.
+    const open = await visibleCards.seen(null, owner, page);
+    if (open.ok && showsImage(open.cards, owner, rkey, cid)) return { page };
+    const seen = viewer === null ? open : await visibleCards.seen(viewer, owner, page);
+    if (!seen.ok) return "unavailable";
+    return showsImage(seen.cards, owner, rkey, cid) ? { page } : "no";
+  };
+  /** The file as `viewer` may have it once it is read; asked `again` when fewer people may see the page by then. */
+  const memberPicture = async (
+    viewer: Did | null,
+    owner: Did,
+    rkey: string,
+    cid: string,
+    again = true,
+  ): ReturnType<LibraryImagesPort["read"]> => {
+    const shown =
+      viewer === owner ? "own" : await pictureShown(viewer, owner, rkey, cid).catch(() => "unavailable" as const);
+    if (shown === "unavailable") return { ok: false, reason: "unavailable" };
+    if (shown === "no") return { ok: false, reason: "not_found" };
+    let file = await libraryImages.read(owner, rkey, cid);
+    // Not in the repo: a picture in the owner's personal space, which only a signed-in caller is given.
+    if (viewer !== null && !file.ok && file.reason === "not_found")
+      file = await privateImages.read(owner, rkey, cid, viewer);
+    if (shown === "own" || !file.ok) return file;
+    const narrowed = await visibleCards.narrowedSince(owner, shown.page);
+    if (narrowed === "no") return file;
+    return narrowed === "yes" && again
+      ? memberPicture(viewer, owner, rkey, cid, false)
+      : { ok: false, reason: "unavailable" };
+  };
+  /**
+   * A member's avatar, and `not_found` for one they are deleting. What says so is asked before the file is read and
+   * again after it, as is whether the account still stands: a deletion asked for meanwhile starts this over once.
+   */
+  const memberAvatar = async (
+    owner: Did,
+    cid: string | undefined,
+    headers: Headers,
+    again = true,
+  ): ReturnType<LibraryImagesPort["readAvatar"]> => {
+    const deletions = async () =>
+      (await narrowings.of(owner).catch(() => null))?.filter((row) => pictureFile(row) !== undefined);
+    const known = await deletions();
+    if (known === undefined) return { ok: false, reason: "unavailable" };
+    const going = known.filter(holds).map(pictureFile);
+    if (cid !== undefined && going.includes(cid)) return { ok: false, reason: "not_found" };
+    if (cid === undefined && going.length > 0) {
+      // Read as anyone else is shown it: with no avatar while that picture is being deleted.
+      const page = await publicProfiles.read(owner);
+      if (!page.ok) return { ok: false, reason: "unavailable" };
+      if (page.profile.avatar === undefined) return { ok: false, reason: "not_found" };
+    }
+    const file = await libraryImages.readAvatar(owner, cid);
+    if (!file.ok) return file;
+    // The changes first: deleting the account removes them, and its standing, read after, says why.
+    const now = await deletions();
+    const standing = await ownerFor(owner, headers);
+    if (now === undefined || standing === "unavailable") return { ok: false, reason: "unavailable" };
+    if (standing !== "known") return { ok: false, reason: "not_found" };
+    if (now.every((row) => known.some((each) => each.version === row.version))) return file;
+    return again ? memberAvatar(owner, cid, headers, false) : { ok: false, reason: "unavailable" };
   };
   // One conversion per member at a time in this process, so one account cannot take several of the worker's slots.
-  // It cannot bound memory: Elysia has read the body before the handler runs. Web's receive.ts claims the member
-  // before reading a byte, which is what keeps one account from holding several 30 MB bodies.
+  // It cannot bound memory: Elysia has read the body before the handler runs. The server bounds that before the body
+  // is read (server/http/upload-places.ts), and web's receive.ts holds one body per member.
   const uploading = new Set<string>();
+  // A copy of the headers: the session read for these very ones is kept, and would answer as it was.
+  const stillSignedIn = (did: Did, headers: Headers) => async () =>
+    (await sessions.current(new Headers(headers)))?.did === did;
   return new Elysia({ name: "images" })
     .use(authz({ sessions, authorizer }))
     .get(
       "/users/:actor/images/:rkey/:cid",
       {
-        // The file is public on the network, as every card that shows it (GET /users/:actor/profile).
+        // Open to visitors: the handler answers only with a card the caller is shown.
         public: true,
         params: LibraryImageParams,
         response: {
@@ -115,31 +190,26 @@ export function plugin({
             "The WebP file of `actor`'s `sh.unset.embed.image` record `rkey` at version `cid`, as a card's image use " +
             "names it (`application/octet-stream`). Read from the owner's PDS with no session, and answered only " +
             "when it is WebP by its own bytes, at most 1,500,000 bytes, and the very file the record's blob CID " +
-            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A picture that is not in the repo is answered only to its owner, or to a signed-in caller shown one of the owner's cards that names this version. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
+            "names, so it never changes for that address. `actor` is the owner's DID; a handle is not taken, and a DID unset.sh does not know is `not_found` with nothing fetched, unless it is a community on unset's group host: then the picture comes from its Public tab for anyone, or its Members tab for a signed-in caller the host lets read it, as the host serves it (org.atgrp.internal.getSpaceBlob). A member's picture is answered only to its owner, or with a card of the owner's that the caller is shown and that names this version, wherever the picture is kept; one kept outside the repo also needs a signed-in caller. `not_found`: no such DID, record, version or file, no such card for the caller, or the picture check refused it. " +
             "`failed`: the PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not " +
-            "be read, or no picture check is mounted or answered (domains/image/served.ts).",
+            "be read, who may see the owner's cards could not be told, or no picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },
       async ({ params, request, set, status }) => {
-        const owner = await knownOwner(params.actor);
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["read"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose host decides who reads each tab.
           const group = parseDid(params.actor);
           if (communityImages === undefined || group === null) return status(404, problem(404, "not_found"));
           const viewer = await sessions.current(request.headers);
           result = await communityImages(group, params.rkey, params.cid, viewer?.did);
-        } else result = await libraryImages.read(params.actor, params.rkey, params.cid);
-        // Not in the repo: a picture in the owner's personal space, private wherever it is not embedded. It is shown
-        // to the owner, and to a signed-in viewer only through a card of the owner's that viewer is shown and that
-        // names this very version, so the card's audience decides (profile/visible-cards.ts).
-        if (owner === "known" && !result.ok && result.reason === "not_found") {
-          const viewer = await sessions.current(request.headers);
-          const owner = parseDid(params.actor);
-          if (viewer !== null && owner !== null && (await embedSeen(viewer.did, owner, params.rkey, params.cid)))
-            result = await privateImages.read(owner, params.rkey, params.cid);
+        } else {
+          const viewer = (await sessions.current(request.headers))?.did ?? null;
+          result = await memberPicture(viewer, params.actor as Did, params.rkey, params.cid);
         }
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
@@ -180,22 +250,23 @@ export function plugin({
             "from the owner's PDS with no session, and answered only when it is at most 1,500,000 bytes and the very " +
             "file its CID names; a PNG or JPEG is re-encoded to WebP by the image worker." +
             " `actor` is the owner's DID. A DID unset.sh does not know as a member is asked of its group host as a community, whose about record (org.atgrp.about) names the avatar, served from its meta space (org.atgrp.internal.getSpaceBlob) up to 2,000,000 bytes. `not_found`: no such DID or profile, an account unset.sh does not know and no community either, no " +
-            "chosen picture, or another one than `cid`, or the picture check refused it. `failed`: the " +
+            "chosen picture, or another one than `cid`, or the member deleted it, or the picture check refused it. `failed`: the " +
             "PDS answered something else. `pds_unreachable`: the PDS or the DID's document could not be read, or no " +
             "picture check is mounted or answered (domains/image/served.ts).",
           tags: ["images"],
         },
       },
-      async ({ params, query, set, status }) => {
-        const owner = await knownOwner(params.actor);
+      async ({ params, query, request, set, status }) => {
+        const owner = await ownerFor(params.actor, request.headers);
         if (owner === "unavailable") return status(503, problem(503, "pds_unreachable"));
+        if (owner === "hidden") return status(404, problem(404, "not_found"));
         let result: Awaited<ReturnType<LibraryImagesPort["readAvatar"]>>;
-        if (owner === "not_found") {
+        if (owner === "unknown") {
           // Not a member: a community unset's group host keeps, whose about record names its avatar.
           const group = parseDid(params.actor);
           if (communityAvatars === undefined || group === null) return status(404, problem(404, "not_found"));
           result = await communityAvatars(group, query.cid);
-        } else result = await libraryImages.readAvatar(params.actor, query.cid);
+        } else result = await memberAvatar(params.actor as Did, query.cid, request.headers);
         if (result.ok) {
           set.headers["content-type"] = "application/octet-stream";
           return result.bytes.slice().buffer;
@@ -239,27 +310,38 @@ export function plugin({
             "or AVIF, one frame, at most 70 megapixels and 12,000 px a side. The image worker turns it upright, fits " +
             "it inside 2560 px, converts it to sRGB and writes a WebP of at most 1,500,000 bytes with no metadata. " +
             "The answer is a draft `{id, width, height}` that only the caller can use, for a day; a save that names " +
-            "it publishes it to the caller's PDS. Nothing reaches the PDS here. `uploads_off`: this deployment takes " +
+            "it publishes it to the caller's PDS. Nothing reaches the PDS here. `no_session`: also when the session " +
+            "ended while the picture was converted, and then no draft is kept. `uploads_off`: this deployment takes " +
             "no uploads (no picture check or known-abuse screen is mounted). `refused`: a check refused it. `unsupported`, `animated`, " +
             "`too_large`, `unreadable`, `too_detailed`: the picture's refusal. `too_many`: the day's 50 drafts are " +
             "used; `new_member_limit`: a new member used today's uploads (GET /me/trust). `busy`: an upload is already " +
-            "running for the caller, or the worker is full; try again.",
+            "running for the caller, this process has as many as it takes at once, or the worker is full; try again.",
           tags: ["images"],
         },
       },
       async ({ session, body, request, status }) => {
         if (!images.open) return status(403, problem(403, "uploads_off"));
         if (uploading.has(session.did)) return status(503, problem(503, "busy"));
-        const allowed = await trust.allow(session.did, "upload");
+        const at = new Date();
+        const allowed = await trust.allow(session.did, "upload", at);
         if (allowed === "limited") return status(429, problem(429, "new_member_limit"));
         if (allowed === "unavailable") return status(503, problem(503, "trust_unavailable"));
         uploading.add(session.did);
         try {
-          const result = await images.upload(session.did, new Uint8Array(body), uploadContext(request.headers));
+          const result = await images.upload(
+            session.did,
+            new Uint8Array(body),
+            uploadContext(request.headers),
+            stillSignedIn(session.did, request.headers),
+          );
           if (result.ok) return status(201, { ...result.draft });
           const { code } = result;
-          if (code === "busy" || code === "unavailable") await trust.refund(session.did, "upload");
+          // The picture was not at fault: a check's refusal stays charged.
+          const blameless = code === "busy" || code === "unavailable" || code === "too_many";
+          if (allowed === "charged" && blameless) await trust.refund(session.did, "upload", at);
           switch (code) {
+            case "no_session":
+              return status(401, problem(401, code));
             case "uploads_off":
               return status(403, problem(403, code));
             case "too_large":
@@ -307,7 +389,7 @@ export function plugin({
             "with no metadata is not converted, so a save stores the very same file and reuses the store's record of " +
             "it; one with metadata, or not a WebP, is converted as an upload is. " +
             "`not_found`: no such record of the caller's, or the picture check refused it. `refused`: the check " +
-            "refused it now. `uploads_off`, `too_many`, `unavailable`: as for an upload.",
+            "refused it now. `no_session`, `uploads_off`, `too_many`, `unavailable`: as for an upload.",
           tags: ["images"],
         },
       },
@@ -317,7 +399,8 @@ export function plugin({
           body.rkey,
           body.cid,
         );
-        if (!read.ok && read.reason === "not_found") read = await privateImages.read(session.did, body.rkey, body.cid);
+        if (!read.ok && read.reason === "not_found")
+          read = await privateImages.read(session.did, body.rkey, body.cid, session.did);
         if (!read.ok) {
           return read.reason === "not_found"
             ? status(404, problem(404, "not_found"))
@@ -328,10 +411,13 @@ export function plugin({
           session.did,
           { webp: read.bytes, ...read.pixels },
           uploadContext(request.headers),
+          stillSignedIn(session.did, request.headers),
         );
         if (result.ok) return status(201, { ...result.draft });
         const { code } = result;
         switch (code) {
+          case "no_session":
+            return status(401, problem(401, code));
           case "uploads_off":
             return status(403, problem(403, code));
           case "refused":

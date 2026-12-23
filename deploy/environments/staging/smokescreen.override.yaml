@@ -7,3 +7,8 @@ services:
   smokescreen:
     restart: unless-stopped
     logging: *logging
+
+  # Tap's only way out.
+  smokescreen-tap:
+    restart: unless-stopped
+    logging: *logging

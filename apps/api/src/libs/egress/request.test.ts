@@ -116,6 +116,33 @@ describe("guardedRequest", () => {
     ).rejects.toThrow(TypeError);
   });
 
+  test("another origin a redirect leads to gets none of the caller's headers but accept, even back at the first", async () => {
+    const seen: Record<string, unknown>[] = [];
+    handler = (req, res) => {
+      const { "x-api-key": key, accept, "user-agent": agent } = req.headers;
+      seen.push({ at: `${req.headers.host}${req.url}`, key, accept, agent });
+      const next: Record<string, string> = {
+        "/a": "/b",
+        "/b": "https://files.example/c",
+        "/c": "https://bsky.social/d",
+      };
+      const location = next[req.url ?? ""];
+      if (location !== undefined) res.writeHead(302, { location });
+      res.end();
+    };
+    const { guard } = guardFor({ "bsky.social": [PUBLIC], "files.example": [PUBLIC] });
+    const headers = { "X-Api-Key": "k", accept: "text/html" };
+    await guard.request(atproto, { url: "https://bsky.social/a", redirects: 3, headers });
+    const shared = { accept: "text/html", agent: `unset.sh/${COMMIT}` };
+    const secret = { key: "k", ...shared };
+    expect(seen).toEqual([
+      { at: "bsky.social/a", ...secret },
+      { at: "bsky.social/b", ...secret },
+      { at: "files.example/c", ...shared },
+      { at: "bsky.social/d", ...shared },
+    ]);
+  });
+
   test("not_modified_is_status", async () => {
     handler = (_req, res) => {
       res.writeHead(304);

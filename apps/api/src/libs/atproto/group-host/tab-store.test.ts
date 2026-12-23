@@ -14,7 +14,7 @@ const SPACE = tabSpace(GROUP, "public");
 
 const pdsCall = (async (_ctx, _did, op) => {
   const agent = { com: { atproto: { server: { getServiceAuth: async () => ({ data: { token: "member-jwt" } }) } } } };
-  return { kind: "ok", value: await op(agent as never) };
+  return { kind: "ok", value: await op(agent as never, undefined as never) };
 }) as PdsCall;
 
 /** The host's index: `space` lists `cards`, or is not there. */
@@ -57,6 +57,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index({}),
       asGroup: async () => ({ ok: false, failure: "forbidden" }),
@@ -71,12 +72,13 @@ describe("a community tab as its admins edit it", () => {
         lxm = params.lxm;
         return { data: { token: "member-jwt" } };
       };
-      const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never);
+      const value = await op({ com: { atproto: { server: { getServiceAuth } } } } as never, undefined as never);
       return lxm === GET_SPACE_BLOB ? { kind: "scope_missing" } : { kind: "ok", value };
     }) as PdsCall;
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall: stale,
       fetch: index({}),
       asGroup: async () => ({ ok: true, value: { fetchHandler: async () => Response.json({}) } }),
@@ -90,6 +92,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index({ "3jzfcijpj2z2a": { text: "hi" } }),
       asGroup,
@@ -109,6 +112,7 @@ describe("a community tab as its admins edit it", () => {
     const store = createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index(null),
       asGroup,
@@ -149,6 +153,7 @@ describe("a community tab as its admins edit it", () => {
     createTabStore({
       url: new URL("https://groups.unset.test"),
       did: "did:web:groups.unset.test",
+      stillHeld: async () => true,
       pdsCall,
       fetch: index(cards),
       asGroup,
@@ -258,5 +263,14 @@ describe("a community tab as its admins edit it", () => {
     const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
     expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "failed" });
     expect(calls.filter(([, nsid]) => nsid === "com.atproto.space.updateSpace")).toHaveLength(1);
+  });
+
+  test("after a commit with no clear answer, a card it did not have before is not said to be missing", async () => {
+    const { asGroup } = host(() => Response.json({}, { status: 500 }));
+    const repo = await store(asGroup);
+    if (!repo.ok) throw new Error("expected a store");
+    const write = { op: "create", collection: CARD_COLLECTION, rkey: "3jzfcijpj2z2a", record: { text: "hi" } } as const;
+    expect(await repo.value.applyWrites(GROUP, [write], "space")).toEqual({ ok: false, failure: "unconfirmed" });
+    expect(await repo.value.loadCard(GROUP, "3jzfcijpj2z2a")).toEqual({ ok: false, failure: "failed" });
   });
 });

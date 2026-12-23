@@ -5,7 +5,7 @@ import type { treaty } from "@elysia/eden";
 import { describe, expect, test } from "vitest";
 import { AppError } from "../../errors/index.ts";
 import { createBackendAccounts } from "./accounts.ts";
-import type { App } from "@unset-sh/api/app";
+import type { ServerApp } from "./client.ts";
 
 const NONCE = `${"A".repeat(42)}Q`;
 const TOKEN = "s".repeat(32);
@@ -13,7 +13,7 @@ const EXPIRES_AT = new Date(Date.now() + 3 * 86_400_000).toISOString();
 
 /** True only for `any`: the server's type must never degrade to it here, or Eden checks nothing. */
 type IsAny<T> = 0 extends 1 & T ? true : false;
-type Api = ReturnType<typeof treaty<App>>;
+type Api = ReturnType<typeof treaty<ServerApp>>;
 const typed: [
   IsAny<Api>,
   IsAny<Api["me"]["profile"]["get"]>,
@@ -343,11 +343,20 @@ describe("backend accounts", () => {
       sentAt: "2026-11-28T06:30:25.000Z",
       seen: false,
     };
-    const listed = over(200, { data: [entry], count: 1, cursor: entry.id });
+    // Whom an entry is about has to reach the page: it opens and matches entries by these.
+    const about = { ...entry, plugin: null, place: null };
+    const friend = {
+      ...about,
+      reason: "friend_request",
+      topic: "ada.example.com",
+      member: `did:plc:${"a".repeat(24)}`,
+    };
+    const joined = { ...about, reason: "community_accepted", topic: "riders", community: `did:plc:${"c".repeat(24)}` };
+    const listed = over(200, { data: [entry, friend, joined], count: 1, cursor: entry.id });
     const signal = deadline();
     expect(await listed.accounts.notifications(TOKEN, signal, 5)).toEqual({
       ok: true,
-      list: { entries: [entry], count: 1, more: true },
+      list: { entries: [entry, friend, joined], count: 1, more: true },
     });
     expect([listed.seen[0]?.method, listed.seen[0]?.url, listed.seen[0]?.headers.get("authorization")]).toEqual([
       "GET",

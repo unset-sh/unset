@@ -31,7 +31,9 @@ editable form, with provisional decisions identified explicitly.
 Its hashes describe that release, including files since superseded. It is not
 the current integrity manifest. `assets.json` pins the retained mark/font files
 and the added Tabler drawing data. Generated `source.json` inventories current
-package outputs. Font and mark bytes are retained from the initial repository.
+package outputs. Font bytes are retained from the initial repository; the mark
+and logo files are those of the 2026-12-18 brand kit, which replaced the mark
+named above ([changelog](../CHANGELOG.md)).
 
 Tabler drawing data is copied from version 3.52.0 (MIT). The reviewed upstream
 archive integrity is recorded in `src/contract.json`. Alias maps connect the

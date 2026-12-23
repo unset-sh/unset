@@ -1,6 +1,7 @@
 <script lang="ts">
   // A plugin's options, drawn by Core from its manifest's `settings`: a checkbox for a toggle, a line of text, or a
   // select of its choices. A plain form, so it works with no script; an unticked box sends nothing and saves as off.
+  import { asOpened } from "#lib/shell/opened-for.ts";
   import { enhance } from "$app/forms";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
   import { Button } from "@unset-sh/ui/components/ui/button/index.js";
@@ -21,7 +22,13 @@
   const id = (key: string) => `plugin-setting-${key}`;
 </script>
 
-<form method="POST" action="?/settings" use:enhance class="flex flex-col gap-3" aria-labelledby="plugin-options">
+<form
+  method="POST"
+  action={asOpened("?/settings")}
+  use:enhance
+  class="flex flex-col gap-3"
+  aria-labelledby="plugin-options"
+>
   <Field.Set>
     <Field.Legend id="plugin-options">{title} options</Field.Legend>
     {#each settings as setting (setting.key)}

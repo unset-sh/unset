@@ -3,8 +3,9 @@
 // (com.atproto.server.getServiceAuth), so the host answers as it would the member themselves: it alone decides who is
 // in a group and what their roles allow. requestJoin needs no atproto-proxy. Admitting someone is no method of the
 // host's: it is the group writing their membership in its members space, so it goes as the group, with a token
-// as-group.ts gets for the admin, and so is changing how people join, its config record in its meta space, and its
-// avatar, a picture uploaded as the group that its about record holds.
+// as-group.ts gets for the admin; the host refuses it for anyone with no request waiting (JoinRequestNotFound,
+// group-host v0.13.0 crates/group-host/src/member_writes.rs). So is changing how people join, its config record in its
+// meta space, and its avatar, a picture uploaded as the group that its about record holds.
 import { tabsReadBy } from "../../../domains/communities/tabs.ts";
 import type { Did } from "../../../domains/identity/index.ts";
 import type {
@@ -131,18 +132,10 @@ export async function memberServiceAuth(
 function requestsOf(raw: unknown): JoinRequest[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
-    const { member, createdAt, actor, message } = (entry ?? {}) as Record<string, unknown>;
+    const { member, createdAt, message } = (entry ?? {}) as Record<string, unknown>;
     if (!isDid(member) || typeof createdAt !== "string") return [];
-    const handle = text((actor as Record<string, unknown> | undefined)?.handle);
     const said = text(message);
-    return [
-      {
-        did: member,
-        createdAt,
-        ...(handle === undefined ? {} : { handle }),
-        ...(said === undefined ? {} : { message: said }),
-      },
-    ];
+    return [{ did: member, createdAt, ...(said === undefined ? {} : { message: said }) }];
   });
 }
 
@@ -397,18 +390,13 @@ export function createGroupMembership(options: GroupMembershipOptions): NonNulla
           roles?: unknown;
         };
         if (!isDid(actor?.did)) continue;
-        const handle = text(actor.handle);
         const keys = Array.isArray(roles)
           ? roles.flatMap((role) => {
               const key = (role as { role?: unknown } | null)?.role;
               return typeof key === "string" ? [key] : [];
             })
           : [];
-        members.push({
-          did: actor.did,
-          ...(handle === undefined ? {} : { handle }),
-          roles: keys,
-        });
+        members.push({ did: actor.did, roles: keys });
       }
       return { ok: true, value: members };
     },

@@ -1,8 +1,10 @@
 // The image worker process: no database role, store key or session, only its own TLS identity.
 import { bootOrExit, defineLogger, onProcessEvents, probeAnswer, watchCertificate } from "@unset-sh/server-kit";
 import { configSchema, listenOf } from "./listen.ts";
+import { sealMemory } from "./seal.ts";
 import { createWorker } from "./worker.ts";
 
+sealMemory();
 const config = bootOrExit(configSchema);
 const { hostname, port, probePort, tls } = listenOf(config);
 const log = defineLogger(["convert.done", "tls.cert_expiring"], (error) =>

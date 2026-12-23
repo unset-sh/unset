@@ -36,8 +36,10 @@ export function addressKey(raw: string): string | undefined {
   const url = new URL(withScheme);
   if ((url.protocol !== "http:" && url.protocol !== "https:") || url.hostname === "") return undefined;
   const path = url.pathname === "/" ? "" : url.pathname;
-  const host = url.host.replace(/\.+(?=$|:)/, "");
-  return `${host}${path}${url.search}`;
+  let end = url.hostname.length;
+  while (url.hostname[end - 1] === ".") end -= 1;
+  const port = url.port === "" ? "" : `:${url.port}`;
+  return `${url.hostname.slice(0, end)}${port}${path}${url.search}`;
 }
 
 const hashOf = (key: string) => createHash("sha256").update(key).digest("hex");

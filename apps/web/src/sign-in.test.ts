@@ -7,6 +7,11 @@ import { createHash } from "node:crypto";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
+import { messageOf } from "#lib/errors/index.ts";
+import { openedForOf } from "#lib/server/http/policy.ts";
+import { ROUTES } from "#lib/server/http/routes.ts";
+import { naming } from "#lib/shell/opened-for.ts";
+import { readPage } from "./read-page.ts";
 
 const WEB = join(import.meta.dirname, "..");
 /** The versions web serves now: the dates at the top of its legal files. */
@@ -20,6 +25,9 @@ const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa";
 const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb";
 /** The blob CID the fake backend names for any chosen avatar. */
 const CHOSEN = "bafkreictnq2rvyk6l5pd3q33zro6vcvwihtq7qcddieiuhlijlxs5pz6lm";
+/** A library picture of the member's, as the API and as web address it. */
+const PICTURE = `/users/${DID}/images/3lbxyz2kl5c2a/${CHOSEN}`;
+const PICTURE_ADDRESS = `/images/${DID}/3lbxyz2kl5c2a/${CHOSEN}`;
 const CHAT = "https://chat.unset.test";
 const STATE = "s".repeat(43);
 const TICKET = "eyJ0aWNrZXQiOnRydWV9.c2lnbmF0dXJl";
@@ -56,6 +64,8 @@ const freshState = () => ({
   visibility: "public" as string,
   preferences: { publicFollows: false, publicFriends: false } as Record<string, unknown>,
   style: { accent: "default", typography: "default" } as Record<string, string>,
+  /** Why the next style save is refused, as the API answers it; null to take it. */
+  styleRefusal: null as { status: number; code: string; reads: boolean } | null,
   passkeys: [] as { id: string; synced: boolean; createdAt: string }[],
   /** The legal versions the member agreed to; the current ones by default, so other tests pass the terms gate. */
   legal: CURRENT_LEGAL as { terms: string; privacy: string } | null,
@@ -68,8 +78,15 @@ const freshState = () => ({
       cid: "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi",
       text: "A day on the coast.",
     },
-  ],
+  ] as { rkey: string; cid: string; text: string; visibility?: string; unfinished?: string }[],
+  /** The other version of a card, as `/me/page/documents` lists it. */
+  versions: [] as { rkey: string; cid: string; text: string }[],
   documentWrites: [] as unknown[],
+  /** A change to fewer people that is not over: as `/me/page` says on a read, and once a level is saved. */
+  pageUnfinished: undefined as "moving" | "conflict" | undefined,
+  saveUnfinished: undefined as "moving" | undefined,
+  /** Who the API gives PICTURE and any avatar to. */
+  pictureFor: "everyone" as "everyone" | "members" | "nobody",
   calls: [] as {
     path: string;
     method: string | undefined;
@@ -134,8 +151,19 @@ const freshState = () => ({
   signUpClosed: false,
   /** The query of each `GET /search/people`, as web sent it. */
   peopleAsked: [] as string[],
+  /** The member's bookmarks: the page or card each names, by its key. */
+  bookmarks: new Map<string, string>(),
+  /** Set to refuse a new bookmark as a full list, or to fail every bookmark route. */
+  bookmarksRefuse: null as "bookmarks_full" | "failed" | null,
+  /** The member's friendship with OTHER. */
+  friend: "none" as "none" | "pending" | "accepted",
+  /** The bytes of each picture `POST /me/images` took, and the drafts kept as pictures. */
+  uploads: [] as Buffer[],
+  pictures: [] as string[],
 });
 const state = freshState();
+
+const DRAFT_ID = "0b9c4f9e-3a52-4d8e-9a7f-1c2d3e4f5a6b";
 
 const json = (status: number, body: unknown) => ({ status, body, type: "application/json" });
 const problem = (status: number, code: string) => ({
@@ -145,7 +173,13 @@ const problem = (status: number, code: string) => ({
 });
 
 /** Backend's internal API, as far as these tests need it. */
-function answer(method: string, path: string, token: string | undefined, body: Record<string, string>) {
+function answer(
+  method: string,
+  path: string,
+  token: string | undefined,
+  body: Record<string, string>,
+  query = new URLSearchParams(),
+) {
   if (state.broken) return problem(500, "failed");
   if (method === "GET" && path === "/auth/oauth-client-metadata") return json(200, CLIENT_METADATA);
   if (method === "POST" && path === "/auth/sign-in/atproto") {
@@ -219,6 +253,11 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/official-accounts") return json(200, { data: [OTHER] });
   const live = token !== undefined && state.tokens.has(token);
+  if (method === "GET" && [PICTURE, `/users/${DID}/avatar`].includes(decodeURIComponent(path))) {
+    return state.pictureFor === "everyone" || (state.pictureFor === "members" && live)
+      ? { status: 200, body: "picture", type: "application/octet-stream" }
+      : problem(404, "not_found");
+  }
   if (method === "POST" && path === "/auth/sign-out") {
     if (!live) return problem(401, "no_session");
     state.tokens.delete(token);
@@ -296,9 +335,56 @@ function answer(method: string, path: string, token: string | undefined, body: R
     return state.notificationsMissing ? problem(404, "not_found") : json(200, { requests: [], notices: [] });
   }
   if (method === "GET" && /^\/users\/did(?::|%3A)[^/]+\/relationship$/.test(path)) {
-    return json(200, { follow: "none", friend: "none", blocked: false, muted: false });
+    return json(200, { follow: "none", friend: state.friend, blocked: false, muted: false });
   }
-  if (method === "GET" && path === "/me/page") return json(200, { visibility: state.visibility });
+  if (/^\/users\/did(?::|%3A)[^/]+\/friend$/.test(path) && (method === "PUT" || method === "DELETE")) {
+    state.friend = method === "PUT" ? "pending" : "none";
+    return json(200, { state: state.friend });
+  }
+  if (path === "/me/bookmarks" && state.bookmarksRefuse === "failed") return problem(503, "failed");
+  if (method === "GET" && path === "/me/bookmarks") {
+    const owner = query.get("owner");
+    const subject = query.get("subject");
+    const data = [...state.bookmarks].flatMap(([key, saved]) => {
+      if (subject !== null) return saved === subject ? [{ key, subject: saved }] : [];
+      const card = /^at:\/\/([^/]+)\/sh\.unset\.card\/(.+)$/.exec(saved);
+      return card?.[1] === owner ? [{ key, subject: saved, rkey: card?.[2] }] : [];
+    });
+    return json(200, { data });
+  }
+  if (method === "POST" && path === "/me/bookmarks") {
+    if (state.bookmarksRefuse !== null) return problem(409, state.bookmarksRefuse);
+    const key = String(state.bookmarks.size + 1).padStart(32, "k");
+    state.bookmarks.set(key, body.subject ?? "");
+    return json(201, { key });
+  }
+  if (method === "DELETE" && path.startsWith("/me/bookmarks/")) {
+    state.bookmarks.delete(path.slice("/me/bookmarks/".length));
+    return { status: 204, body: undefined, type: "" };
+  }
+  if (method === "POST" && path === "/me/images") {
+    return json(201, { id: DRAFT_ID, width: 10, height: 10 });
+  }
+  if (method === "POST" && path === "/me/pictures") {
+    state.pictures.push((body as { draft?: string }).draft ?? "");
+    return json(201, {});
+  }
+  if (method === "GET" && path === "/me/pictures") {
+    const data = state.pictures.map(() => ({
+      file: CHOSEN,
+      width: 10,
+      height: 10,
+      createdAt: "2026-12-01T00:00:00.000Z",
+      records: [{ rkey: "3jzfcijpj2z2a", cid: CHOSEN, store: "private" }],
+      uses: [],
+    }));
+    return json(200, { data });
+  }
+  if (method === "GET" && path === "/me/page")
+    return json(200, {
+      visibility: state.visibility,
+      ...(state.pageUnfinished === undefined ? {} : { unfinished: state.pageUnfinished }),
+    });
   const preferences = () => ({
     friendRequests: "anyone",
     followerCount: "only-me",
@@ -309,8 +395,12 @@ function answer(method: string, path: string, token: string | undefined, body: R
   if (method === "GET" && path === "/me/confirmation-methods") {
     return json(200, { passkeys: state.passkeys.length, authenticator: false, backupCodes: 0, email: null });
   }
-  if (method === "GET" && path === "/me/style") return json(200, state.style);
+  if (method === "GET" && path === "/me/style") {
+    if (state.styleRefusal?.reads === false) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
+    return json(200, state.style);
+  }
   if (method === "PATCH" && path === "/me/style") {
+    if (state.styleRefusal !== null) return json(state.styleRefusal.status, { code: state.styleRefusal.code });
     state.style = { ...state.style, ...body };
     return json(200, state.style);
   }
@@ -321,7 +411,8 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "GET" && path === "/me/page/documents") {
     const cards = state.documents.map((document) => ({ kind: "text", ...document }));
-    return json(200, { cards });
+    const versions = state.versions.map((document) => ({ kind: "text", ...document }));
+    return json(200, { cards, ...(versions.length > 0 ? { versions } : {}) });
   }
   if (method === "PATCH" && path === "/me/page/documents") {
     const documents = (body as { documents?: unknown }).documents;
@@ -352,7 +443,10 @@ function answer(method: string, path: string, token: string | undefined, body: R
   }
   if (method === "PATCH" && path === "/me/page") {
     state.visibility = body.visibility ?? "";
-    return json(200, { visibility: state.visibility });
+    return json(200, {
+      visibility: state.visibility,
+      ...(state.saveUnfinished === undefined ? {} : { unfinished: state.saveUnfinished, unmoved: 2 }),
+    });
   }
   return problem(404, "not_found");
 }
@@ -378,9 +472,12 @@ class Browser {
       method?: string;
       form?: Record<string, string> | URLSearchParams;
       headers?: Record<string, string>;
+      /** A body that is not urlencoded, with its content type. */
+      raw?: { type: string; bytes: Buffer };
     } = {},
   ): Promise<Answer> {
-    const body = options.form === undefined ? undefined : new URLSearchParams(options.form).toString();
+    const body =
+      options.raw?.bytes ?? (options.form === undefined ? undefined : new URLSearchParams(options.form).toString());
     const headers: Record<string, string> = {
       host: HOST,
       "x-forwarded-for": clientAddress(),
@@ -390,7 +487,7 @@ class Browser {
     if (this.jar.size > 0) headers.cookie = [...this.jar].map(([name, value]) => `${name}=${value}`).join("; ");
     if (body !== undefined) {
       headers.origin = ORIGIN;
-      headers["content-type"] = "application/x-www-form-urlencoded";
+      headers["content-type"] = options.raw?.type ?? "application/x-www-form-urlencoded";
       headers["content-length"] = String(Buffer.byteLength(body));
     }
     const answer = await new Promise<Answer>((done, fail) => {
@@ -424,6 +521,11 @@ class Browser {
     }
     return answer;
   }
+
+  /** What a form on a page this member opened posts: its address names them, as `asOpened` writes it. */
+  send(path: string, options: Parameters<Browser["call"]>[1]): Promise<Answer> {
+    return this.call(naming(path, state.sessionDid), options);
+  }
 }
 
 const setCookies = (answer: Answer): string[] => {
@@ -440,14 +542,18 @@ const cookieLine = (answer: Answer, name: string) =>
 beforeAll(async () => {
   if (!existsSync(join(WEB, "build", "handler.js"))) throw new Error("no build: run `bun run build` first");
   backend = createHttpServer((req, res) => {
-    let text = "";
+    const chunks: Buffer[] = [];
     req.on("data", (chunk: Buffer) => {
-      text += chunk.toString("utf8");
+      chunks.push(chunk);
     });
     req.on("end", () => {
       const authorization = req.headers.authorization;
+      const bytes = Buffer.concat(chunks);
+      const picture = req.headers["content-type"] === "application/octet-stream";
+      if (picture) state.uploads.push(bytes);
+      const text = picture ? "" : bytes.toString("utf8");
       const body = text === "" ? {} : (JSON.parse(text) as Record<string, string>);
-      const path = new URL(req.url ?? "/", "http://backend").pathname;
+      const { pathname: path, searchParams } = new URL(req.url ?? "/", "http://backend");
       if (path === "/search/people") state.peopleAsked.push(new URL(req.url ?? "/", "http://backend").search);
       state.calls.push({ path, method: req.method, authorization, cookie: req.headers.cookie, body });
       if (
@@ -458,7 +564,7 @@ beforeAll(async () => {
         return;
       }
       const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : undefined;
-      const out = answer(req.method ?? "GET", path, token, body);
+      const out = answer(req.method ?? "GET", path, token, body, searchParams);
       res.writeHead(out.status, out.type === "" ? {} : { "content-type": out.type });
       res.end(out.body === undefined ? undefined : JSON.stringify(out.body));
     });
@@ -520,6 +626,182 @@ async function signedIn(): Promise<Browser> {
   return browser;
 }
 
+// What a browser with script off does with a page: it reads <noscript> as markup, and submits a form by its own rules.
+
+/** An answer as that browser shows it: jsdom runs no script, and what is in <script> is never on the page. */
+function parsed(answer: Answer): Document {
+  const page = readPage(answer.body, `${ORIGIN}/`).document;
+  for (const script of page.querySelectorAll("script")) script.remove();
+  return page;
+}
+
+async function documentOf(browser: Browser, path: string): Promise<Document> {
+  const answer = await browser.call(path);
+  expect(answer.status).toBe(200);
+  return parsed(answer);
+}
+
+/** The buttons a person can press, by the name each one has. */
+const buttons = (page: Document, name: RegExp) =>
+  [...page.querySelectorAll("button")].filter((button) =>
+    name.test(button.getAttribute("aria-label") ?? button.textContent?.trim() ?? ""),
+  );
+
+/** The one button named `name`. */
+function button(page: Document, name: RegExp): HTMLButtonElement {
+  const found = buttons(page, name);
+  expect(found).toHaveLength(1);
+  return found[0] as HTMLButtonElement;
+}
+
+/** Presses a form's submit button on the page at `path`, with a file for its file input when it has one. */
+async function press(browser: Browser, path: string, pressed: HTMLButtonElement, file?: File): Promise<Answer> {
+  const form = pressed.closest("form");
+  if (form === null || pressed.type !== "submit" || pressed.disabled) throw new Error("not a submit button");
+  const fields: [string, string | File][] = [...form.querySelectorAll("input")].flatMap(
+    (input): [string, string | File][] => {
+      if (input.name === "" || input.disabled || (/^(checkbox|radio)$/.test(input.type) && !input.checked)) return [];
+      if (input.type !== "file") return [[input.name, input.value]];
+      return file === undefined ? [] : [[input.name, file]];
+    },
+  );
+  if (pressed.name !== "") fields.push([pressed.name, pressed.value]);
+  const target = new URL(form.getAttribute("action") ?? "", new URL(path, ORIGIN));
+  if ((form.getAttribute("method") ?? "get").toLowerCase() === "get") {
+    target.search = new URLSearchParams(fields as [string, string][]).toString();
+    return browser.call(target.pathname + target.search);
+  }
+  const at = target.pathname + target.search;
+  if (form.getAttribute("enctype") !== "multipart/form-data") {
+    return browser.call(at, { method: "POST", form: new URLSearchParams(fields as [string, string][]) });
+  }
+  const data = new FormData();
+  for (const [name, value] of fields) data.append(name, value);
+  const sent = new Response(data);
+  const type = sent.headers.get("content-type") ?? "";
+  return browser.call(at, { method: "POST", raw: { type, bytes: Buffer.from(await sent.arrayBuffer()) } });
+}
+
+/** These blocks post many forms, so they sign in as their own member: the write limit is counted by member. */
+const asNoScriptMember = () => {
+  state.sessionDid = "did:plc:eeeeeeeeeeeeeeeeeeeeeeee";
+};
+
+describe("bookmarks with no script", () => {
+  beforeEach(asNoScriptMember);
+  const PAGE = `/@${OTHER}`;
+  const CARD = { kind: "text", surface: "filled", rkey: "3jzfcijpj2z2a", text: "Kept words." };
+  const SAVE_PAGE = /^Bookmark (?!.*card)/;
+  const DROP_PAGE = /^Bookmarked\. Remove /;
+
+  test("the page's button saves it, the next visit shows it saved, and pressing again takes it off", async () => {
+    const browser = await signedIn();
+    const saved = await press(browser, PAGE, button(await documentOf(browser, PAGE), SAVE_PAGE));
+    expect(saved.status).toBe(200);
+    expect([...state.bookmarks.values()]).toEqual([expect.stringContaining(`at://${OTHER}/`)]);
+    const again = await documentOf(browser, PAGE);
+    await press(browser, PAGE, button(again, DROP_PAGE));
+    expect(state.bookmarks.size).toBe(0);
+    button(await documentOf(browser, PAGE), SAVE_PAGE);
+  });
+
+  test("a card saved from the page shows as saved on that card only", async () => {
+    state.otherCards = [CARD, { ...CARD, rkey: "3jzfcijpj2z2b", text: "Other words." }];
+    const browser = await signedIn();
+    const before = buttons(await documentOf(browser, PAGE), /^Bookmark .*card/i);
+    expect(before).toHaveLength(2);
+    await press(browser, PAGE, before[0] as HTMLButtonElement);
+    expect([...state.bookmarks.values()]).toEqual([`at://${OTHER}/sh.unset.card/${CARD.rkey}`]);
+    const after = await documentOf(browser, PAGE);
+    expect(buttons(after, /^Bookmarked\. Remove .*card/i)).toHaveLength(1);
+    expect(buttons(after, /^Bookmark .*card/i)).toHaveLength(1);
+  });
+
+  test("a full list is said on the page and nothing is saved", async () => {
+    const browser = await signedIn();
+    const page = await documentOf(browser, PAGE);
+    state.bookmarksRefuse = "bookmarks_full";
+    const refused = await press(browser, PAGE, button(page, SAVE_PAGE));
+    expect(refused.status).toBe(409);
+    expect(parsed(refused).body.textContent).toContain(messageOf("bookmarks.full"));
+    expect(state.bookmarks.size).toBe(0);
+  });
+
+  test("bookmarks that cannot be read leave the page drawn without the button", async () => {
+    state.otherCards = [CARD];
+    state.bookmarksRefuse = "failed";
+    const browser = await signedIn();
+    const page = await documentOf(browser, PAGE);
+    expect(page.body.textContent).toContain("Kept words.");
+    expect(buttons(page, /bookmark/i)).toEqual([]);
+  });
+
+  test("a visitor has no button, and posting the form anyway goes to sign in with nothing saved", async () => {
+    const visitor = new Browser();
+    expect(buttons(await documentOf(visitor, PAGE), /bookmark/i)).toEqual([]);
+    const posted = await visitor.call(`${PAGE}?/bookmark`, {
+      form: { subject: `at://${OTHER}/sh.unset.actor.page/self` },
+    });
+    expect(posted.status).toBe(303);
+    expect(posted.headers.location).toMatch(/^\/login/);
+    expect(state.calls.filter((call) => call.path.startsWith("/me/bookmarks") && call.method !== "GET")).toEqual([]);
+  });
+});
+
+describe("ending a friendship with no script", () => {
+  beforeEach(asNoScriptMember);
+  const PAGE = `/@${OTHER}`;
+
+  test("Friends asks on the same page first, and only the answer ends it", async () => {
+    state.friend = "accepted";
+    const browser = await signedIn();
+    const asked = await press(browser, PAGE, button(await documentOf(browser, PAGE), /End the friendship$/));
+    expect(asked.status).toBe(200);
+    expect(state.friend).toBe("accepted");
+    const question = parsed(asked);
+    expect(question.body.textContent).toContain("End your friendship with");
+    const ended = await press(browser, `${PAGE}?confirm=unfriend`, button(question, /^End friendship$/));
+    expect(ended.status).toBe(200);
+    expect(state.friend).toBe("none");
+    button(await documentOf(browser, PAGE), /as a friend$/);
+  });
+});
+
+describe("adding a picture with no script", () => {
+  beforeEach(asNoScriptMember);
+  const MARK = "camera-and-place";
+  const ascii = (value: string) => Array.from(value, (char) => char.charCodeAt(0));
+  const segment = (marker: number, payload: number[]) => [0xff, marker, 0, payload.length + 2, ...payload];
+  /** A JPEG whose Exif block holds MARK, then one scan. */
+  const JPEG = Uint8Array.from([
+    0xff,
+    0xd8,
+    ...segment(0xe1, [...ascii("Exif\0\0"), ...ascii(MARK)]),
+    ...segment(0xda, [1, 1, 0, 0, 0x3f, 0]),
+    0x12,
+    0x34,
+    0xff,
+    0xd9,
+  ]);
+
+  test("the plain form uploads it without its metadata, and the picture appears", async () => {
+    const browser = await signedIn();
+    const page = await documentOf(browser, "/me/pictures");
+    expect(page.body.textContent).toContain("unset removes them");
+    const form = page.querySelector('input[type="file"][name="picture"]')?.closest("form");
+    const add = form?.querySelector('button[type="submit"]') as HTMLButtonElement;
+    const sent = await press(browser, "/me/pictures", add, new File([JPEG], "holiday.jpg", { type: "image/jpeg" }));
+    expect(sent.status).toBe(303);
+    expect(sent.headers.location).toBe("/me/pictures?added");
+    expect(state.uploads).toHaveLength(1);
+    expect(state.uploads[0]?.includes(Buffer.from(MARK))).toBe(false);
+    expect(state.pictures).toEqual([DRAFT_ID]);
+    const back = await documentOf(browser, "/me/pictures?added");
+    expect(back.body.textContent).toContain("Added to your pictures, privately.");
+    expect(back.querySelector(`img[src$="/3jzfcijpj2z2a/${CHOSEN}"]`)).not.toBeNull();
+  });
+});
+
 describe("public OAuth metadata", () => {
   test("anonymous_discovery_returns_json_without_redirects_or_browser_credentials", async () => {
     const browser = new Browser();
@@ -545,11 +827,10 @@ describe("public OAuth metadata", () => {
 });
 
 describe("public profiles", () => {
-  test("a_cookieless_visitor_may_be_served_from_a_shared_cache_for_a_minute_and_nobody_else", async () => {
+  test("no_copy_of_a_page_is_kept_for_anyone_so_a_closed_page_is_gone_at_once", async () => {
     const visitor = await new Browser().call(`/@${OTHER}`);
     expect(visitor.status).toBe(200);
-    expect(visitor.headers["cache-control"]).toBe("public, max-age=60");
-    expect(String(visitor.headers.vary)).toContain("Cookie");
+    expect(visitor.headers["cache-control"]).toBe("private, no-store");
     const themed = new Browser();
     themed.jar.set("__Host-theme", "light");
     expect((await themed.call(`/@${OTHER}`)).headers["cache-control"]).toBe("private, no-store");
@@ -853,11 +1134,11 @@ describe("the profile", () => {
 
   test("the_display_name_is_saved_and_a_refusal_is_shown", async () => {
     const browser = await signedIn();
-    const saved = await browser.call("/settings/profile", { form: { displayName: "  Alice  " } });
+    const saved = await browser.send("/settings/profile", { form: { displayName: "  Alice  " } });
     expect(saved.status).toBe(200);
     expect(saved.body).toContain("Saved.");
     expect(state.displayName).toBe("Alice");
-    const long = await browser.call("/settings/profile", { form: { displayName: "a".repeat(65) } });
+    const long = await browser.send("/settings/profile", { form: { displayName: "a".repeat(65) } });
     expect(long.status).toBe(400);
     expect(long.body).toContain("Display name is too long. Use up to 64 characters.");
     expect(state.displayName).toBe("Alice");
@@ -866,9 +1147,9 @@ describe("the profile", () => {
   test("the_description_keeps_its_line_breaks_and_a_refusal_shows_under_it", async () => {
     const browser = await signedIn();
     const form = { displayName: "Alice", description: " Designer\r\nand writer " };
-    expect((await browser.call("/settings/profile", { form })).status).toBe(200);
+    expect((await browser.send("/settings/profile", { form })).status).toBe(200);
     expect(state.description).toBe("Designer\nand writer");
-    const long = await browser.call("/settings/profile", {
+    const long = await browser.send("/settings/profile", {
       form: { displayName: "Alice", description: "a".repeat(257) },
     });
     expect(long.status).toBe(400);
@@ -881,7 +1162,7 @@ describe("the profile", () => {
     // 256 graphemes of three UTF-8 bytes each, each byte sent as %XX: past the old 4 KiB limit, within the lexicon.
     const browser = await signedIn();
     const description = "日".repeat(256);
-    const saved = await browser.call("/settings/profile", { form: { displayName: "Alice", description } });
+    const saved = await browser.send("/settings/profile", { form: { displayName: "Alice", description } });
     expect(saved.status).toBe(200);
     expect(state.description).toBe(description);
   });
@@ -916,7 +1197,7 @@ describe("who sees the profile", () => {
     expect(page.status).toBe(200);
     // The older owner-only reads as Only me.
     expect(page.body).toMatch(/value="only-me"[^>]*\schecked(?![\w:-])/);
-    const saved = await browser.call("/settings/privacy?/visibility", {
+    const saved = await browser.send("/settings/privacy?/visibility", {
       form: { visibility: "followers", publicFollowsWas: "false", publicFriendsWas: "false", publicFriends: "on" },
     });
     expect(saved.status).toBe(200);
@@ -928,7 +1209,7 @@ describe("who sees the profile", () => {
   test("the_audience_saves_without_the_lists_when_the_form_did_not_show_them", async () => {
     state.preferences = { publicFollows: true, publicFriends: true };
     const browser = await signedIn();
-    const saved = await browser.call("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    const saved = await browser.send("/settings/privacy?/visibility", { form: { visibility: "public" } });
     expect(saved.status).toBe(200);
     expect(state.preferences).toMatchObject({ publicFollows: true, publicFriends: true });
   });
@@ -937,13 +1218,73 @@ describe("who sees the profile", () => {
     state.visibility = "public";
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
+    const refused = await browser.send("/settings/privacy?/visibility", { form: { visibility: "signed-in" } });
     expect(refused.status).toBe(400);
     // The page is read again to show the form; nothing is sent to change it.
     expect(
       state.calls.filter((call) => call.path === "/me/page" && Object.keys(call.body as object).length > 0),
     ).toEqual([]);
     expect(state.visibility).toBe("public");
+  });
+});
+
+describe("a picture whose card closes", () => {
+  test.each([
+    ["a card's picture", PICTURE_ADDRESS],
+    ["an avatar", `/avatars/${DID}`],
+  ])("%s is kept by no browser or cache, so the next request is refused it", async (_what, address) => {
+    const visitor = new Browser();
+    const open = await visitor.call(address);
+    expect(open.body).toContain("picture");
+    expect(open.headers["cache-control"]).toBe("no-store");
+    state.pictureFor = "nobody";
+    const again = await visitor.call(address, {
+      headers: { "if-none-match": String(open.headers.etag ?? "*"), "if-modified-since": new Date().toUTCString() },
+    });
+    expect(again.status).not.toBe(304);
+    expect(again.body).not.toContain("picture");
+  });
+
+  test("a member is given a private card's picture, a visitor is not, and neither copy is kept", async () => {
+    state.pictureFor = "members";
+    const shown = await (await signedIn()).call(PICTURE_ADDRESS);
+    expect(shown.body).toContain("picture");
+    expect(shown.headers["cache-control"]).toContain("no-store");
+    expect((await new Browser().call(PICTURE_ADDRESS)).status).toBe(404);
+  });
+});
+
+describe("a change to fewer people that is not over", () => {
+  beforeEach(() => {
+    state.sessionDid = "did:plc:dddddddddddddddddddddddd";
+  });
+
+  test("saving says it is in effect, asks for no other save, and says the member may have to choose", async () => {
+    state.saveUnfinished = "moving";
+    const saved = await (await signedIn()).send("/settings/privacy?/visibility", { form: { visibility: "only-me" } });
+    expect(saved.body).toContain("It is in effect now.");
+    expect(saved.body).not.toContain("Save again");
+    expect(saved.body.replace(/\s+/g, " ")).toContain("If a card needs a choice from you, the editor asks you.");
+  });
+
+  test("a page opened again outside unset asks who sees it, until they save", async () => {
+    state.visibility = "only-me";
+    state.pageUnfinished = "conflict";
+    const browser = await signedIn();
+    expect((await browser.call("/settings/privacy")).body).toContain("Save who can see your page again");
+    const saved = await browser.send("/settings/privacy?/visibility", { form: { visibility: "public" } });
+    expect(saved.body).not.toContain("Save who can see your page again");
+  });
+
+  test("the editor shows both versions of a card that has two", async () => {
+    const [card] = state.documents;
+    if (card === undefined) throw new Error("no card");
+    state.documents = [{ ...card, visibility: "only-me", unfinished: "conflict" }];
+    state.versions = [{ ...card, cid: CHOSEN, text: "A night in the hills." }];
+    const editor = await (await signedIn()).call("/me/@alice.example.com");
+    expect(editor.body).toContain("Text card: two versions");
+    expect(editor.body).toContain("A day on the coast.");
+    expect(editor.body).toContain("A night in the hills.");
   });
 });
 
@@ -961,10 +1302,10 @@ describe("first-run setup", () => {
     expect(roadmap.status).toBe(200);
     expect(roadmap.body).toContain("Pick up where you left off");
     // Saving the profile goes on to the privacy page, the rest of the profile step.
-    const saved = await browser.call("/setup/profile", { form: { displayName: "River", description: "" } });
+    const saved = await browser.send("/setup/profile", { form: { displayName: "River", description: "" } });
     expect(saved.headers.location).toBe("/setup/privacy");
     // Saving privacy goes to the first required step left: the passkey.
-    const privacy = await browser.call("/setup/privacy?/visibility", { form: { visibility: "friends" } });
+    const privacy = await browser.send("/setup/privacy?/visibility", { form: { visibility: "friends" } });
     expect(privacy.headers.location).toBe("/setup/passkey");
     expect((await browser.call("/setup")).body).toContain("Pick up where you left off");
     state.passkeys = [{ id: "p1", synced: true, createdAt: new Date().toISOString() }];
@@ -1033,7 +1374,7 @@ describe("search and AI", () => {
     expect(page.body).toContain("Discovery through search and AI");
     expect(page.body).not.toMatch(/name="searchEngines"[^>]*\schecked(?![\w:-])/);
     expect(page.body).toContain("robots.txt");
-    const saved = await browser.call("/settings/privacy?/search", {
+    const saved = await browser.send("/settings/privacy?/search", {
       form: { searchEngines: "on", title: "  Ada  ", description: "" },
     });
     expect(saved.status).toBe(200);
@@ -1045,7 +1386,7 @@ describe("search and AI", () => {
   test("a_refused_title_names_its_field_and_keeps_what_was_typed", async () => {
     const browser = await signedIn();
     const long = "x".repeat(71);
-    const refused = await browser.call("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { aiSearch: "on", title: long } });
     expect(refused.status).toBe(400);
     expect(refused.body).toContain('id="search-title-error"');
     expect(refused.body).toContain(`value="${long}"`);
@@ -1057,7 +1398,7 @@ describe("search and AI", () => {
   test("a_switch_that_is_not_a_checkbox_never_reaches_backend", async () => {
     const browser = await signedIn();
     state.calls.length = 0;
-    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "yes" } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { searchEngines: "yes" } });
     expect(refused.status).toBe(400);
     expect(saves()).toEqual([]);
   });
@@ -1065,7 +1406,7 @@ describe("search and AI", () => {
   test("a_level_that_could_not_be_recorded_says_nothing_was_saved", async () => {
     const browser = await signedIn();
     state.searchRecordBroken = true;
-    const refused = await browser.call("/settings/privacy?/search", { form: { searchEngines: "on" } });
+    const refused = await browser.send("/settings/privacy?/search", { form: { searchEngines: "on" } });
     expect(refused.status).toBe(503);
     expect(refused.body).toContain("could not be read or saved");
     expect(state.search).toEqual({ searchEngines: false, aiSearch: false });
@@ -1137,7 +1478,7 @@ describe("the app shell", () => {
     const forms = [
       ...page.body.matchAll(/<form[^>]*method="POST"[^>]*action="([^"]+)"[^>]*hidden[^>]*>([\s\S]*?)<\/form>/g),
     ];
-    const themes = forms.filter((form) => form[1] === "/settings/appearance");
+    const themes = forms.filter((form) => form[1] === naming("/settings/appearance", DID));
     expect(themes).toHaveLength(3);
     for (const theme of ["dark", "light", "system"]) {
       const form = themes.find((entry) => entry[2]?.includes(`value="${theme}"`));
@@ -1200,14 +1541,14 @@ describe("the app shell", () => {
   test("appearance_saves_the_theme_in_this_browser_and_every_page_wears_it", async () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="theme-system"[^>]*\schecked(?![\w:-])/);
-    const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+    const saved = await browser.send("/settings/appearance", { form: { theme: "light" } });
     expect(saved.status).toBe(200);
     expect(browser.jar.get("__Host-theme")).toBe("light");
     expect(String(saved.headers["set-cookie"])).toMatch(
       /__Host-theme=light; Max-Age=31536000; Path=\/; HttpOnly; Secure; SameSite=Lax/,
     );
     expect((await browser.call("/settings/profile")).body).toMatch(/<html [^>]*data-theme="light"/);
-    const refused = await browser.call("/settings/appearance", { form: { theme: "blue" } });
+    const refused = await browser.send("/settings/appearance", { form: { theme: "blue" } });
     expect(refused.status).toBe(400);
     expect(browser.jar.get("__Host-theme")).toBe("light");
   });
@@ -1216,7 +1557,7 @@ describe("the app shell", () => {
     const browser = await signedIn();
     expect((await browser.call("/settings/appearance")).body).toMatch(/id="accent-default"[^>]*\schecked(?![\w:-])/);
     state.calls.length = 0;
-    const saved = await browser.call("/settings/appearance", {
+    const saved = await browser.send("/settings/appearance", {
       form: { accent: "violet", typography: "default", "was-accent": "default", "was-typography": "default" },
     });
     expect(saved.status).toBe(200);
@@ -1225,9 +1566,43 @@ describe("the app shell", () => {
     });
     expect(saved.body).toMatch(/id="accent-violet"[^>]*\schecked(?![\w:-])/);
     expect(browser.jar.get("__Host-theme")).toBeUndefined();
-    const refused = await browser.call("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
+    state.calls.length = 0;
+    const same = await browser.send("/settings/appearance", {
+      form: { accent: "violet", typography: "default", "was-accent": "violet", "was-typography": "default" },
+    });
+    expect(same.body).toContain("No changes.");
+    expect(same.body).not.toContain("Your page shows it now");
+    expect(state.calls.filter((call) => call.path === "/me/style" && call.method !== "GET")).toEqual([]);
+    const refused = await browser.send("/settings/appearance", { form: { accent: "crimson", typography: "default" } });
     expect(refused.status).toBe(400);
     expect(state.style.accent).toBe("violet");
+  });
+
+  test("a_refused_page_look_comes_back_as_it_was_chosen_with_no_script", async () => {
+    const browser = await signedIn();
+    const chosen = { accent: "orange", typography: "default", "was-accent": "default", "was-typography": "default" };
+    const checked = (id: string) => new RegExp(`id="${id}"[^>]*\\schecked(?![\\w:-])`);
+    try {
+      // The store is away for the save and for the read after it: the form is still there, as it was filled in.
+      state.styleRefusal = { status: 503, code: "pds_unreachable", reads: false };
+      const away = await browser.send("/settings/appearance", { form: chosen });
+      expect(away.body).toContain("could not be read or saved right now");
+      expect(away.body).toMatch(checked("accent-orange"));
+      expect(away.body).toMatch(/name="was-accent" value="default"/);
+      // It changed elsewhere: the choice stays beside what the page has now, which only the next save replaces.
+      state.style = { accent: "green", typography: "classic" };
+      state.styleRefusal = { status: 409, code: "conflict", reads: true };
+      const conflict = await browser.send("/settings/appearance", { form: chosen });
+      expect(conflict.status).toBe(409);
+      expect(conflict.body).toMatch(checked("accent-orange"));
+      expect(conflict.body).toMatch(checked("type-classic"));
+      expect(conflict.body).toContain("Your page now has the colour Green and the typeface Classic.");
+      expect(conflict.body).toMatch(/name="was-accent" value="green"/);
+      expect(state.style).toEqual({ accent: "green", typography: "classic" });
+    } finally {
+      state.styleRefusal = null;
+      state.style = { accent: "default", typography: "default" };
+    }
   });
 
   test("accessibility_saves_its_choices_in_this_browser_and_every_signed_in_page_follows_them", async () => {
@@ -1281,7 +1656,7 @@ describe("the app shell", () => {
       [{ upTo: id }, true],
     ]);
     expect((await browser.call("/home")).body).not.toContain("waiting");
-    const dismissed = await browser.call("/notifications?/dismiss", { form: { id } });
+    const dismissed = await browser.send("/notifications?/dismiss", { form: { id } });
     expect([dismissed.status, dismissed.headers.location]).toEqual([303, "/notifications"]);
     expect(state.notifications).toEqual([]);
     expect((await browser.call("/notifications")).body).toContain("No notifications yet");
@@ -1396,7 +1771,7 @@ describe("the confirmed-email gate", () => {
     }
     // A form post to a member route is sent too, before it reaches backend.
     const before = state.calls.length;
-    expect((await browser.call("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
+    expect((await browser.send("/settings/appearance", { form: { theme: "light" } })).headers.location).toBe(
       "/setup/email",
     );
     expect(state.calls.slice(before).map((call) => call.path)).toEqual(["/me/session"]);
@@ -1464,7 +1839,7 @@ describe("appearance POST responses", () => {
       ["system", "light dark"],
       ["dark", "dark"],
     ] as const) {
-      const saved = await browser.call("/settings/appearance", { form: { theme } });
+      const saved = await browser.send("/settings/appearance", { form: { theme } });
       expect(saved.status).toBe(200);
       expect(browser.jar.get("__Host-theme")).toBe(theme);
       expect(saved.body).toContain(`data-theme="${theme}"`);
@@ -1488,7 +1863,7 @@ describe("appearance POST responses", () => {
     const browser = await signedIn();
     for (const cookie of ["blue", "dark; __Host-theme=system"]) {
       browser.jar.set("__Host-theme", cookie);
-      const saved = await browser.call("/settings/appearance", { form: { theme: "light" } });
+      const saved = await browser.send("/settings/appearance", { form: { theme: "light" } });
       expect(saved.status).toBe(200);
       expect(browser.jar.get("__Host-theme")).toBe("light");
       expect(saved.body).toContain('data-theme="light"');
@@ -1515,6 +1890,34 @@ describe("appearance POST responses", () => {
     expect((await browser.call("/?/theme", { form: { theme: "blue" } })).status).toBe(400);
   });
 
+  test("a_member_at_the_root_can_go_home_and_change_the_theme", async () => {
+    const browser = await signedIn();
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    expect(answer.headers["cache-control"]).toBe("private, no-store");
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBeUndefined();
+    const home = await browser.call(new URL(page.leadsTo("Go to your home") ?? "https://no-such-link.test/").pathname);
+    expect(readPage(home.body, `${ORIGIN}/home`).getByRole("heading", { level: 1, name: /^Hi, / })).toBeDefined();
+    const light = page.getByRole<HTMLButtonElement>("button", { name: "Light" });
+    const { pathname, search } = new URL(light.form?.action ?? "https://no-such-form.test/");
+    await browser.call(pathname + search, { form: { [light.name]: light.value } });
+    const after = readPage((await browser.call("/")).body, `${ORIGIN}/`);
+    expect(after.getByRole("button", { name: "Light", pressed: true })).toBeDefined();
+    expect(after.document.documentElement.dataset.theme).toBe("light");
+  });
+
+  test("a_browser_whose_session_ended_gets_the_visitors_page_at_the_root", async () => {
+    const browser = await signedIn();
+    state.tokens.clear();
+    const answer = await browser.call("/");
+    expect(answer.status).toBe(200);
+    const page = readPage(answer.body, `${ORIGIN}/`);
+    expect(page.leadsTo("Sign in")).toBe(`${ORIGIN}/login`);
+    expect(page.leadsTo("Go to your home")).toBeUndefined();
+    expect(browser.jar.has("__Host-sid")).toBe(false);
+  });
+
   test("a_signed_in_member's_404_offers_no_sign_in", async () => {
     const browser = await signedIn();
     const page = await browser.call("/no-such-page");
@@ -1533,7 +1936,7 @@ describe("rejected profile drafts", () => {
   test("backend_validation_keeps_both_submitted_fields", async () => {
     const browser = await signedIn();
     const description = "x".repeat(257);
-    const refused = await browser.call("/settings/profile", { form: { displayName: "Edited name", description } });
+    const refused = await browser.send("/settings/profile", { form: { displayName: "Edited name", description } });
     expect(refused.status).toBe(400);
     expect(refused.body.match(/<input[^>]*name="displayName"[^>]*>/)?.[0]).toContain('value="Edited name"');
     expect(refused.body).toMatch(new RegExp(`<textarea[^>]*name="description"[^>]*>${description}</textarea>`));
@@ -1544,7 +1947,7 @@ describe("rejected profile drafts", () => {
   test("local_validation_keeps_the_later_field_and_an_empty_value", async () => {
     const browser = await signedIn();
     const displayName = "x".repeat(641);
-    const refused = await browser.call("/settings/profile", { form: { displayName, description: "" } });
+    const refused = await browser.send("/settings/profile", { form: { displayName, description: "" } });
     expect(refused.status).toBe(400);
     expect(refused.body).toContain(`value="${displayName}"`);
     expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*><\/textarea>/);
@@ -1555,7 +1958,7 @@ describe("rejected profile drafts", () => {
     const browser = await signedIn();
     state.profileWriteBroken = true;
     state.profileReadBroken = readFails;
-    const refused = await browser.call("/settings/profile", {
+    const refused = await browser.send("/settings/profile", {
       form: { displayName: "", description: "Draft <text> & more\r\nsecond line" },
     });
     expect(refused.status).toBe(503);
@@ -1571,7 +1974,7 @@ describe("rejected profile drafts", () => {
     const browser = await signedIn();
     state.profileWriteDropped = true;
     state.profileReadDropped = readDrops;
-    const refused = await browser.call("/settings/profile", {
+    const refused = await browser.send("/settings/profile", {
       form: { displayName: "Edited name", description: "Draft description" },
     });
     expect(refused.status).toBe(503);
@@ -1593,11 +1996,123 @@ describe("rejected profile drafts", () => {
       ["displayName", "second"],
       ["description", "Keep this draft"],
     ]);
-    const refused = await browser.call("/settings/profile", { form });
+    const refused = await browser.send("/settings/profile", { form });
     expect(refused.status).toBe(400);
     expect(refused.body).toMatch(/<textarea[^>]*name="description"[^>]*>Keep this draft<\/textarea>/);
     expect(state.displayName).toBe("Original name");
     expect(state.description).toBe("Original description");
+  });
+});
+
+describe("a window opened for one member, after another signed in", () => {
+  const SECOND = "did:plc:cccccccccccccccccccccccc";
+  const COMMUNITY = `/communities/${OTHER}`;
+  /** Where each route that takes only its own member's window is posted to. */
+  const POSTS: Record<string, string> = {
+    "/(app)/@[actor=actor]": `/@${OTHER}?/follow`,
+    "/(app)/communities/[actor=actor]": `${COMMUNITY}?tab=public&/save`,
+    "/(app)/communities/[actor=actor]/avatar": `${COMMUNITY}/avatar`,
+    "/(app)/communities/[actor=actor]/join": `${COMMUNITY}/join`,
+    "/(app)/communities/[actor=actor]/settings": `${COMMUNITY}/settings?/save`,
+    "/(app)/communities/new": "/communities/new",
+    "/(app)/me/@[actor=actor]": `/me/@${DID}?/save`,
+    "/(app)/me/avatar": "/me/avatar",
+    "/(app)/me/bookmarks": "/me/bookmarks?/remove",
+    "/(app)/me/cards/[rkey]/visibility": "/me/cards/3jzfcijpj2z2a/visibility",
+    "/(app)/me/images": "/me/images",
+    "/(app)/me/pictures": "/me/pictures?/add",
+    "/(app)/me/pictures/library": "/me/pictures/library",
+    "/(app)/notifications": "/notifications?/answer",
+    "/(app)/plugins/[name]": "/plugins/weather?/invoke",
+    "/(app)/settings/account": "/settings/account?/requestDeletion",
+    "/(app)/settings/appearance": "/settings/appearance",
+    "/(app)/settings/blocked": "/settings/blocked?/unblock",
+    "/(app)/settings/notifications": "/settings/notifications?/save",
+    "/(app)/settings/plugins": "/settings/plugins?/save",
+    "/(app)/settings/privacy": "/settings/privacy?/visibility",
+    "/(app)/settings/profile": "/settings/profile",
+    "/(app)/settings/search": "/settings/search?/save",
+    "/(app)/settings/security": "/settings/security?/remove",
+    "/(app)/settings/security/message-history": "/settings/security/message-history?/save",
+    "/connect": "/connect?client_id=x",
+    "/setup/authenticator": "/setup/authenticator?/start",
+    "/setup/passkey": "/setup/passkey?/register",
+    "/setup/privacy": "/setup/privacy?/visibility",
+    "/setup/profile": "/setup/profile",
+    "/setup/security-email": "/setup/security-email?/send",
+  };
+  const writes = () => state.calls.filter((call) => call.method !== "GET");
+
+  test("every such route is posted to here", () => {
+    const own = Object.entries(ROUTES).filter(([, policy]) => "openedFor" in policy);
+    expect(Object.keys(POSTS).sort()).toEqual(own.map(([route]) => route).sort());
+  });
+
+  test.each(Object.values(POSTS))("%s changes nothing for the member signed in now", async (path) => {
+    const browser = await signedIn();
+    state.sessionDid = SECOND;
+    state.calls = [];
+    // The first member's window, and one that does not say whose it is.
+    for (const address of [naming(path, DID), path]) {
+      const refused = await browser.call(address, { form: { visibility: "only-me" }, headers: { accept: "*/*" } });
+      expect([refused.status, refused.body.trim()]).toEqual([409, "account.changed"]);
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  test("the editor's save is told so as a form answer, and goes through once its member is signed in again", async () => {
+    const browser = await signedIn();
+    const save = {
+      form: { documents: JSON.stringify({ documents: [{ kind: "text", surface: "filled", text: "Mine." }] }) },
+      headers: { accept: "application/json", "x-sveltekit-action": "true" },
+    };
+    state.sessionDid = SECOND;
+    const refused = await browser.call(naming(`/me/@${DID}?/save`, DID), save);
+    expect(JSON.parse(refused.body)).toMatchObject({ type: "failure", status: 409 });
+    expect(refused.body).toContain("signed in to another account");
+    expect(state.documentWrites).toEqual([]);
+    state.sessionDid = DID;
+    await browser.call(naming(`/me/@${DID}?/save`, DID), save);
+    expect(state.documentWrites).toHaveLength(1);
+  });
+
+  test("each form on a page that posts to such a route names the member it was drawn for", async () => {
+    const browser = await signedIn();
+    state.passkeys = [{ id: "one", synced: true, createdAt: "2026-11-01T00:00:00.000Z" }];
+    const pages = [
+      `/@${OTHER}`,
+      `/@${OTHER}?confirm=block`,
+      `/@${OTHER}?confirm=report`,
+      `/me/@${DID}`,
+      "/me/pictures",
+      "/home",
+      ...Object.keys(ROUTES)
+        .filter((route) => /^\/\(app\)\/(settings|notifications|communities\/new|me\/bookmarks)/.test(route))
+        .map((route) => route.replace("/(app)", "")),
+      "/setup/authenticator",
+      "/setup/passkey",
+      "/setup/privacy",
+      "/setup/profile",
+      "/setup/security-email",
+    ];
+    let named = 0;
+    for (const path of pages) {
+      const answer = await browser.call(path);
+      if (answer.status !== 200) continue;
+      const page = parsed(answer);
+      const senders = [
+        ...[...page.querySelectorAll('form[method="POST" i]')].map((form) => form.getAttribute("action")),
+        ...[...page.querySelectorAll("[formaction]")].map((button) => button.getAttribute("formaction")),
+      ];
+      for (const action of senders) {
+        const to = new URL(action ?? "", new URL(path, ORIGIN));
+        const route = Object.entries(POSTS).find(([, post]) => new URL(post, ORIGIN).pathname === to.pathname);
+        if (route === undefined) continue;
+        expect(openedForOf(to), `${path}: ${action}`).toBe(DID);
+        named += 1;
+      }
+    }
+    expect(named).toBeGreaterThan(40);
   });
 });
 
@@ -1607,14 +2122,14 @@ describe("the owner's page", () => {
   test("a picture draft becomes the avatar, shown by its CID, and no draft goes back to the generated one", async () => {
     const browser = await signedIn();
     const DRAFT = "6f1c9a2e-0b3d-4c5e-8f7a-1b2c3d4e5f60";
-    expect((await browser.call("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
+    expect((await browser.send("/me/avatar", { form: { draft: DRAFT } })).status).toBe(204);
     expect(state.calls.at(-1)?.body).toEqual({ avatar: DRAFT });
     const settings = await browser.call("/settings/profile");
     expect(settings.body).toContain(`avatars/${DID}?v=${CHOSEN}"`);
     expect(settings.body).toContain("Remove picture");
-    expect((await browser.call("/me/avatar", { form: {} })).status).toBe(204);
+    expect((await browser.send("/me/avatar", { form: {} })).status).toBe(204);
     expect(state.avatar).toBeUndefined();
-    const refused = await browser.call("/me/avatar", { form: { draft: "../../me/page" } });
+    const refused = await browser.send("/me/avatar", { form: { draft: "../../me/page" } });
     expect({ status: refused.status, body: refused.body.trim() }).toEqual({ status: 400, body: "profile.invalid" });
   });
 
@@ -1642,7 +2157,7 @@ describe("the owner's page", () => {
   test("save posts only the changed markdown and stays on the page", async () => {
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -1662,7 +2177,7 @@ describe("the owner's page", () => {
   test("save posts a card's layout and surface, a place and a delete in the order sent", async () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", "3jzfcijpj2z2a"],
@@ -1707,7 +2222,7 @@ describe("the owner's page", () => {
     state.documentWrites.length = 0;
     const browser = await signedIn();
     state.displayName = "Ada";
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams([
         ["op", "edit"],
         ["rkey", ""],
@@ -1739,7 +2254,7 @@ describe("the owner's page", () => {
       ["surface", ""],
       ["content", json],
     ];
-    const saved = await browser.call(`/me/@alice.example.com?/save`, {
+    const saved = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(content))),
     });
     expect(saved.status).toBe(200);
@@ -1747,7 +2262,7 @@ describe("the owner's page", () => {
       [{ rkey: "3jzfcijpj2z2d", cid: CID, content, layout: { x: 0, y: 2, w: 2, h: 2 } }],
     ]);
     const unknown = { ...content, items: [{ uri: "https://a.example/", icon: "twitter" }] };
-    const refused = await browser.call(`/me/@alice.example.com?/save`, {
+    const refused = await browser.send(`/me/@alice.example.com?/save`, {
       form: new URLSearchParams(entry(JSON.stringify(unknown))),
     });
     expect(refused.status).toBe(400);
@@ -1761,7 +2276,7 @@ describe("the owner's page", () => {
       ["3jzfcijpj2z2a", ""],
       ["", CID],
     ] as const) {
-      const refused = await browser.call(`/me/@alice.example.com?/save`, {
+      const refused = await browser.send(`/me/@alice.example.com?/save`, {
         form: new URLSearchParams([
           ["op", "edit"],
           ["rkey", rkey],
@@ -2067,7 +2582,7 @@ describe("chat", () => {
     expect(loaded.body).toContain(`src="${player}"`);
     const member = await signedIn();
     state.preferences = { ...state.preferences, externalContent: "never" };
-    const never = await member.call(`/@alice.example.com?/outside`, { form: { address: song } });
+    const never = await member.send(`/@alice.example.com?/outside`, { form: { address: song } });
     expect(never.body).not.toContain(player);
     expect(never.body).not.toContain('action="?/outside"');
     expect(never.body).toContain("Content from other sites is off");
@@ -2077,17 +2592,17 @@ describe("chat", () => {
     const browser = await signedIn();
     const menu = (await browser.call(`/@${OTHER}`)).body;
     expect(menu).toMatch(/popovertarget="[^"]+"/);
-    expect(menu).toContain('action="?/mute"');
+    expect(menu).toContain(`action="${naming("?/mute", DID)}"`);
     expect(menu).toContain("?confirm=block");
     expect(menu).toContain("?confirm=report");
     expect(menu).not.toContain("Send report");
     expect((await browser.call(`/@${OTHER}?confirm=block`)).body).toContain(`Block`);
     const reportForm = (await browser.call(`/@${OTHER}?confirm=report`)).body;
-    expect(reportForm).toContain('action="?/report"');
+    expect(reportForm).toContain(`action="${naming("?/report", DID)}"`);
     expect(reportForm).toContain("Send report");
     expect(reportForm).toMatch(/<input[^>]*type="radio"[^>]*name="reason"[^>]*value="child_safety"/);
     expect(reportForm).toContain("https://www.cybertip.ca/en/report/");
-    const refused = await browser.call(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
+    const refused = await browser.send(`/@${OTHER}?/report`, { form: new URLSearchParams([["did", OTHER]]) });
     expect(refused.body).toContain("Choose what is wrong.");
     expect(refused.body).toContain("Send report");
   });

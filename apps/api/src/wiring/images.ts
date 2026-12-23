@@ -4,6 +4,7 @@ import { createPublicImages } from "../libs/atproto/public-image.ts";
 import { createPrivateImages } from "../libs/atproto/pds/space-repo.ts";
 import { atproto, guardedFetch, libraryFetch } from "../libs/egress/index.ts";
 import { createImageWorker } from "../libs/image-worker/create.ts";
+import { keepConversions } from "../libs/image-worker/kept.ts";
 import { createCheckVerdicts } from "../libs/valkey/image-drafts.ts";
 import { MAX_FILE_BYTES } from "../domains/image/image.ts";
 import { checkedRead } from "../domains/image/served.ts";
@@ -11,21 +12,27 @@ import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { PROFILE_COLLECTION } from "../domains/profile/profile.ts";
 import { MAIN_PAGE } from "../domains/page/visibility.ts";
 import { createPictureCheck } from "./picture-check.ts";
+import type { PrivateImagesPort } from "../modules/image/contracts.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { Stores } from "./stores.ts";
 
-export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: ImageDeps) {
+/** A library image's address, the same in the repo and in the personal space. */
+const imageRecord = (did: string, rkey: string) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`;
+
+export function wireImages({ config, log, guard, identity, pdsCall, valkey }: ImageDeps) {
   const pictureCheck = createPictureCheck(config, guard);
   const imageConverter = createImageWorker(config);
+  // Anyone may read an avatar, so its conversion is kept; an upload's picture is new each time.
+  const avatarConverter = imageConverter === undefined ? undefined : keepConversions(imageConverter);
   const publicImages = createPublicImages({
-    fetch: libraryFetch(guard, plcUrl),
+    fetch: libraryFetch(guard),
     // The file's own cap: the lexicon's largest file, over atproto's 1 MiB for everything else.
     fileFetch: guardedFetch(guard, atproto, {
       timeoutMs: 10_000,
       maxBytes: MAX_FILE_BYTES,
     }),
-    plcUrl,
-    convert: imageConverter,
+    identity,
+    convert: avatarConverter,
   });
   const cachedVerdicts = valkey === undefined ? undefined : createCheckVerdicts(valkey);
   // A cache miss or a lost write only means the picture is checked again.
@@ -38,12 +45,7 @@ export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: Imag
         };
   const libraryImages = {
     // Ozone labels the record that holds a picture: the library image, or the profile that holds the avatar.
-    read: checkedRead(
-      publicImages.read,
-      pictureCheck,
-      verdicts,
-      (did, rkey) => `at://${did}/${IMAGE_COLLECTION}/${rkey}`,
-    ),
+    read: checkedRead(publicImages.read, pictureCheck, verdicts, imageRecord),
     readAvatar: checkedRead(
       publicImages.readAvatar,
       pictureCheck,
@@ -51,14 +53,22 @@ export function wireImages({ config, log, guard, plcUrl, pdsCall, valkey }: Imag
       (did) => `at://${did}/${PROFILE_COLLECTION}/${MAIN_PAGE}`,
     ),
   };
+  // The owner's own reads show, move and remove their pictures; anyone else's passes the check, as a public one does.
+  const ownImages = createPrivateImages(pdsCall);
+  const checkedPrivate = checkedRead(ownImages.read, pictureCheck, verdicts, imageRecord);
+  const privateImages: PrivateImagesPort = {
+    read: (did, rkey, cid, viewer) =>
+      viewer === did ? ownImages.read(did, rkey, cid) : checkedPrivate(did, rkey, cid),
+  };
   return {
     pictureCheck,
     imageConverter,
+    avatarConverter,
     verdicts,
     libraryImages,
-    privateImages: createPrivateImages(pdsCall),
+    privateImages,
   };
 }
 
-type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "plcUrl" | "pdsCall" | "valkey">;
+type ImageDeps = Pick<Stores, "config" | "log" | "guard" | "identity" | "pdsCall" | "valkey">;
 export type Images = ReturnType<typeof wireImages>;

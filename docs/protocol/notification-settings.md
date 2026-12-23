@@ -16,7 +16,7 @@ The list is built from what can send, not written by hand:
 
 - **Security**: new sign-ins and changes to the member's Messages key. Always shown and counted, and drawn locked
   (Alex, 2026-12-10). The record can't turn it off.
-- **People**: follows, follow requests and friend requests.
+- **People**: follows and friend requests.
 - **Communities**: requests to join a community the member admits people to, and being let into one. One
   "All communities" row, and one row for each community the member is in (`community:<group DID>`, from the group
   host's `getActorGroups`), which follows the All communities row until changed. The community page's bell opens its
@@ -57,7 +57,7 @@ couldn't be read. Settings that can't be read deliver everything, because a mute
 control.
 
 A change made in another app reaches delivery through the space host. Each fill from the space also authorizes a sync
-of the member's private space with unset's notify endpoint (the one the graph worker uses for inboxes, with a token
+of the member's private space with unset's notify endpoint (the one inboxes use too, with a token
 made for that space). When the host reports a change, `notifySpaceUpdate` drops the copy, and the next notice reads
 the space again. A dropped copy leaves a one-minute fence, so a read that started before the drop can't fill it with
 the old settings. A save also registers. A registration lasts as long as its sync credential; the host's first notice after it lapses

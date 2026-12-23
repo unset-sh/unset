@@ -33,6 +33,15 @@ test("the owner's controls link settings and the editor, and View as lists every
   expect(container.querySelector('a[href="/me/@ada.example.com?view=public&as=me"]')).toBeInTheDocument();
 });
 
+test("a handle that can't be checked now is shown, and the page is addressed by DID", () => {
+  const { container } = render(ProfileHeader, {
+    props: { name: "Ada", did: DID, lastHandle: "ada.example.com", ownPage: true },
+  });
+  expect(screen.getAllByText(/ada\.example\.com/).length).toBeGreaterThan(0);
+  expect(container.querySelector(`a[href="/me/@${DID}"]`)).toHaveTextContent("Edit page");
+  expect(container.querySelector('a[href*="ada.example.com"]')).not.toBeInTheDocument();
+});
+
 test("while editing, the pencil leads back to the page and is not a toggle", () => {
   const { container } = render(ProfileHeader, {
     props: {

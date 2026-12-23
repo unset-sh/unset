@@ -1,6 +1,7 @@
 // Members' plugin installations (migration 20261207052731_plugin_installation), as `backend`: the authority the plugin
 // broker reads on every call. Each statement names one member's DID, the caller's own, except `granting`, which the
-// plugin worker pages through to find whom to run a plugin for.
+// plugin worker pages through to find whom to run a plugin for. Both that and `get` leave out a member whose erasure began
+// (app.erasure_pending), so nothing starts or goes on for them; `list` keeps them, since the erasure deletes by it.
 import { isOperation } from "@unset-sh/plugin-contract";
 import type { InstallationState, InstallationStore } from "../../domains/plugins/index.ts";
 import type { Did } from "../../domains/identity/index.ts";
@@ -25,7 +26,8 @@ export function createPluginInstallations(pool: Pool): InstallationStore {
     async get(did, plugin) {
       const [row] = (await pool`
         SELECT plugin, enabled, operations, author FROM app.plugin_installation
-         WHERE did = ${did} AND plugin = ${plugin}`) as Row[];
+         WHERE did = ${did} AND plugin = ${plugin}
+           AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})`) as Row[];
       return row === undefined ? null : stateOf(row);
     },
     async save(did, plugin, state) {
@@ -38,8 +40,9 @@ export function createPluginInstallations(pool: Pool): InstallationStore {
     },
     async granting(operation, after, limit) {
       const rows = (await pool`
-        SELECT did, plugin FROM app.plugin_installation
-         WHERE enabled AND operations @> ${JSON.stringify([operation])}::text::jsonb
+        SELECT did, plugin FROM app.plugin_installation AS installation
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending AS erasure WHERE erasure.did = installation.did)
+           AND enabled AND operations @> ${JSON.stringify([operation])}::text::jsonb
            AND (${after?.did ?? null}::text IS NULL OR (did, plugin) > (${after?.did ?? ""}, ${after?.plugin ?? ""}))
          ORDER BY did, plugin
          LIMIT ${limit}::int`) as { did: Did; plugin: string }[];

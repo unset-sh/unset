@@ -1,7 +1,7 @@
 # The plugin runner's image (src/main.ts): the Bun runtime, the sources and the workerd binary it runs plugins in.
 # Built from the repository root, so the workspace's one lockfile applies:
 #   docker build -f apps/plugin-runner/Dockerfile .
-FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS deps
+FROM oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d AS deps
 WORKDIR /app
 COPY package.json bun.lock bunfig.toml ./
 # Every workspace's manifest, so the frozen lockfile matches; only the runner's production tree is installed, with no
@@ -10,7 +10,6 @@ COPY apps/api/package.json apps/api/
 COPY apps/chat/package.json apps/chat/
 COPY apps/chat-door/package.json apps/chat-door/
 COPY apps/image-worker/package.json apps/image-worker/
-COPY apps/indexer/package.json apps/indexer/
 COPY apps/personas/package.json apps/personas/
 COPY packages/plugins/hello/package.json packages/plugins/hello/
 COPY apps/plugin-runner/package.json apps/plugin-runner/
@@ -31,7 +30,7 @@ COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
 RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/plugin-runner
 
-FROM oven/bun:1.4.5-distroless@sha256:3a210956422ad81cf7532e1fc1f2eb9275d6ef4c2337a9d25d530f798e80726a
+FROM oven/bun:1.5.0-distroless@sha256:68cb4fac8a13b70a8f4921ef471fef7978959debf5b7381210665a873b354df2
 LABEL org.opencontainers.image.source="https://github.com/unset-sh/unset"
 LABEL org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --from=deps /app /app

@@ -4,14 +4,13 @@ import { onProcessEvents, requestIdOf, probeAnswer, watchCertificate, withReques
 import { type AnyElysia, Elysia } from "elysia";
 import { SPACE_COPY_FILE_LENGTH } from "../../modules/chat/model.ts";
 import { MAX_UPLOAD_BYTES } from "../../modules/image/model.ts";
-import * as pluginCalls from "../../modules/plugin-calls/index.ts";
 import { MAX_PREFERENCES_BODY_BYTES } from "../../modules/preferences/model.ts";
 import type { Logger } from "../../shared/log/index.ts";
 import { stepsField, withSteps } from "../../shared/log/steps.ts";
-import type { Plugins } from "../../domains/plugins/index.ts";
 import { type InternalApiDeps, internalApi } from "./internal-api.ts";
 import { apiDocumentation } from "./openapi.ts";
 import { PROBLEM_CONTENT_TYPE, problem } from "./problem.ts";
+import { createUploadPlaces } from "./upload-places.ts";
 
 const METHODS = new Set(["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"] as const);
 type Method = typeof METHODS extends Set<infer M> ? M : never;
@@ -26,6 +25,8 @@ const isMethod = (value: string): value is Method => (METHODS as Set<string>).ha
  */
 export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
 
+const UPLOAD = "POST /me/images";
+
 /**
  * Larger bodies: a picture upload (modules/image), preferences source overrides (modules/preferences), and the chat
  * door's key copy (modules/chat), a 5 MiB file in base64url beside its envelope. Bun's socket cap is the largest, so
@@ -33,15 +34,15 @@ export const MAX_REQUEST_BODY_BYTES = 32 * 1024;
  */
 const LARGE_BODIES: Readonly<Record<string, number>> = {
   "PATCH /me/preferences": MAX_PREFERENCES_BODY_BYTES,
-  "POST /me/images": MAX_UPLOAD_BYTES,
+  [UPLOAD]: MAX_UPLOAD_BYTES,
   "POST /chat-door/space-copies": SPACE_COPY_FILE_LENGTH + 8192,
 };
 const SOCKET_BODY_BYTES = MAX_UPLOAD_BYTES;
 
+const endpointOf = (request: Request) => `${request.method} ${new URL(request.url).pathname}`;
+
 /** The largest body this request's route takes. */
-function bodyCap(request: Request): number {
-  return LARGE_BODIES[`${request.method} ${new URL(request.url).pathname}`] ?? MAX_REQUEST_BODY_BYTES;
-}
+const bodyCap = (request: Request): number => LARGE_BODIES[endpointOf(request)] ?? MAX_REQUEST_BODY_BYTES;
 
 /** The body's declared size, or infinity when the header is present but not a decimal byte count. */
 function declaredBodyLength(request: Request): number | undefined {
@@ -87,15 +88,43 @@ const underRequestId =
   (request: Request, ...rest: unknown[]) =>
     withRequestId(requestIdOf(request.headers), () => withSteps(() => handle(request, ...rest)));
 
-/** The internal API with its request log, not yet listening. */
-export function createServer(deps: InternalApiDeps, log: Logger) {
+/**
+ * The internal API with its request log, not yet listening. An upload waits up to `waitMs` for its turn, and its body
+ * then has `bodyMs` to arrive.
+ */
+export function createServer(deps: InternalApiDeps, log: Logger, limits?: { waitMs?: number; bodyMs?: number }) {
+  const uploads = createUploadPlaces(limits?.waitMs, limits?.bodyMs);
   const started = new WeakMap<Request, number>();
   const api = internalApi(deps, log);
   // Elysia 2 can omit `Context.route` for a static route. Log only a registered template, never an unknown path.
   const app = new Elysia()
     .wrap(underRequestId)
-    .onRequest(async ({ request, set, status }) => {
-      started.set(request, performance.now());
+    // Around the whole request, so an answer, an error and a caller who left all give the place back.
+    .wrap((handle) => async (request: Request, ...rest: unknown[]) => {
+      try {
+        return await handle(request, ...rest);
+      } finally {
+        uploads.giveBack(request);
+      }
+    })
+    .onRequest(async (context) => {
+      const { set, status } = context;
+      let { request } = context;
+      const begun = performance.now();
+      started.set(request, begun);
+      // Bun streams a body and Elysia reads it after this hook, so an upload that waits here holds none of it. Elysia
+      // reads `context.request` (dist/adapter/web-standard/parse.mjs, 2.0.0-rc.6), so the one whose body ends in time
+      // takes its place.
+      if (endpointOf(request) === UPLOAD) {
+        const placed = await uploads.take(request);
+        if (placed === null) {
+          set.headers["content-type"] = PROBLEM_CONTENT_TYPE;
+          return status(503, problem(503, "busy"));
+        }
+        request = placed;
+        context.request = placed;
+        started.set(placed, begun);
+      }
       const cap = bodyCap(request);
       const length = await bodyLength(request, cap);
       if (length !== undefined && length > cap) {
@@ -154,38 +183,9 @@ export function apiListen(port: number, tls?: InternalTls) {
 }
 
 /**
- * The plugin runner's listener (modules/plugin-calls), apart from the internal API's: TLS with the API's own server
- * certificate, so the runner verifies it is Core, but no client certificate, so the runner holds no key; the run token
- * on each call is its credential. Plain HTTP on loopback only in dev and test, as for the internal API.
- */
-export function servePluginCalls(plugins: Pick<Plugins, "call">, port: number, log: Logger, tls?: InternalTls) {
-  const started = new WeakMap<Request, number>();
-  const app = new Elysia()
-    .wrap(underRequestId)
-    .onRequest(({ request }) => void started.set(request, performance.now()))
-    .onAfterResponse(({ request, set }) => {
-      const begun = started.get(request);
-      log.info("plugin.call", {
-        status: typeof set.status === "number" ? set.status : 200,
-        ...(begun === undefined ? {} : { ms: Math.round(performance.now() - begun) }),
-      });
-    })
-    .use(pluginCalls.plugin(plugins));
-  const listen =
-    tls === undefined
-      ? { hostname: "127.0.0.1", port, maxRequestBodySize: MAX_REQUEST_BODY_BYTES }
-      : {
-          hostname: "0.0.0.0",
-          port,
-          maxRequestBodySize: MAX_REQUEST_BODY_BYTES,
-          tls: { cert: tls.cert, key: tls.key },
-        };
-  return app.listen(listen);
-}
-
-/**
  * Listens on `port`, over mutual TLS when `tls` is given (plain HTTP only in dev and test, config.ts), and stops
- * taking requests on SIGTERM or SIGINT, letting those in flight finish.
+ * taking requests on SIGTERM or SIGINT, letting those in flight finish. `onShutdown` ends the process's own work
+ * then, and `stopWithinMs` is how long the whole stop may take (default: server-kit's).
  */
 export function serve(
   app: AnyElysia,
@@ -194,11 +194,16 @@ export function serve(
   ports: { readonly api: number; readonly probe: number },
   tls?: InternalTls,
   onShutdown?: () => Promise<void>,
+  /** Run once the requests in flight are done. */
+  onDrained?: () => Promise<void>,
+  stopWithinMs?: number,
+  /** Counts the health answer shows beside its status, which they never change. */
+  counts?: () => Promise<Record<string, number>>,
 ) {
   let probe: Bun.Server<undefined> | undefined;
   try {
     app.listen(apiListen(ports.api, tls));
-    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert) });
+    probe = Bun.serve({ hostname: "127.0.0.1", port: ports.probe, fetch: probeAnswer(ready, tls?.cert, counts) });
   } catch (error) {
     log.error("http.listen_failed", { kind: error instanceof Error ? error.name : typeof error });
     process.exit(1);
@@ -214,10 +219,11 @@ export function serve(
       Promise.resolve().then(() => app.stop()),
       Promise.resolve().then(() => probe?.stop()),
     ]);
+    results.push(...(await Promise.allSettled([Promise.resolve().then(() => onDrained?.())])));
     const failed = results.filter((result) => result.status === "rejected");
     for (const result of failed) log.logError(result.reason);
     return failed.length > 0 ? 1 : 0;
   };
-  onProcessEvents(log, stop);
+  onProcessEvents(log, stop, stopWithinMs === undefined ? {} : { graceMs: stopWithinMs });
   return app;
 }

@@ -7,13 +7,23 @@ const A = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
 function lockThatDrops() {
   let drop = () => {};
-  const names: Did[] = [];
-  const hold: HoldLock = (did, work, onLost) => {
-    names.push(did);
+  let answer = true;
+  const names: string[] = [];
+  const hold: HoldLock = (name, work, onLost) => {
+    names.push(name);
     drop = onLost;
-    return work();
+    return work(async () => answer);
   };
-  return { hold, names, drop: () => drop() };
+  return {
+    hold,
+    names,
+    /** The lock goes, and the holder is told. */
+    drop: () => drop(),
+    /** The lock goes, and only asking tells. */
+    dropSilently: () => {
+      answer = false;
+    },
+  };
 }
 
 function recordingRepo(writes: string[]) {
@@ -47,6 +57,22 @@ describe("the page lease", () => {
     expect(writes).toEqual(["written"]);
   });
 
+  test("a lock that went without a word stops a store's writes and any other guarded one", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    const writes: string[] = [];
+    const repo = lease.guard(recordingRepo(writes));
+    const record = lease.only(async (what: string) => writes.push(what));
+    await lease.run(A, async () => {
+      await record("recorded");
+      lock.dropSilently();
+      expect(await repo.applyWrites(A, [], "head")).toEqual({ ok: false, failure: "pds_unreachable" });
+      expect(await repo.uploadPicture(A, new Uint8Array())).toEqual({ ok: false, failure: "pds_unreachable" });
+      await expect(record("recorded late")).rejects.toThrow("page lease lost");
+    });
+    expect(writes).toEqual(["recorded"]);
+  });
+
   test("a lost lock stops picture uploads too", async () => {
     const lock = lockThatDrops();
     const lease = createPageLease(lock.hold);
@@ -60,14 +86,45 @@ describe("the page lease", () => {
     expect(writes).toEqual([]);
   });
 
-  test("outside a lease, and in a lease another call lost, writes go through", async () => {
+  test("a lost lock stops any other guarded write, which says so", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    const writes: string[] = [];
+    const record = lease.only(async (what: string) => writes.push(what));
+    await lease.run(A, async () => {
+      await record("recorded");
+      lock.drop();
+      await expect(record("recorded late")).rejects.toThrow("page lease lost");
+    });
+    expect(writes).toEqual(["recorded"]);
+  });
+
+  test("outside a lease nothing is written, also after one that another call lost", async () => {
     const lock = lockThatDrops();
     const lease = createPageLease(lock.hold);
     const writes: string[] = [];
     const repo = lease.guard(recordingRepo(writes));
+    const record = lease.only(async (what: string) => writes.push(what));
+    const refused = { ok: false, failure: "pds_unreachable" } as const;
+    expect([lease.held(), await lease.stillHeld()]).toEqual([false, false]);
+    expect(await repo.applyWrites(A, [], "head")).toEqual(refused);
+    expect(await repo.uploadPicture(A, new Uint8Array())).toEqual(refused);
+    await expect(record("recorded")).rejects.toThrow("page lease lost");
     await lease.run(A, async () => lock.drop());
-    await repo.applyWrites(A, [], "head");
+    expect(await repo.applyWrites(A, [], "head")).toEqual(refused);
     await lease.run(A, async () => repo.applyWrites(A, [], "head"));
-    expect([lease.held(), writes]).toEqual([true, ["written", "written"]]);
+    expect(writes).toEqual(["written"]);
+  });
+
+  test("a change within a lease uses it, lost or not, and takes one only outside", async () => {
+    const lock = lockThatDrops();
+    const lease = createPageLease(lock.hold);
+    expect(await lease.within(A, async () => lease.held())).toBe(true);
+    await lease.run(A, async () => {
+      expect(await lease.within(A, async () => lease.held())).toBe(true);
+      lock.drop();
+      expect(await lease.within(A, async () => lease.held())).toBe(false);
+    });
+    expect(lock.names).toEqual([A, A]);
   });
 });

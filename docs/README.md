@@ -1,10 +1,10 @@
 # How Unset fits together
 
-Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all nine app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
+Unset combines a personal site and profile with private, encrypted direct messages. This overview helps contributors locate a change across all eight app folders, their shared packages and external services. AT Protocol holds members’ identity and records; Matrix carries conversations on a separate chat origin.
 
 Source and deployment definitions establish what exists, not which revision a running environment currently uses. See the [deployment guide](../deploy/README.md) for environment setup and the [roadmap](roadmap.md) for planned work, including broader messaging and communities.
 
-For a feature-by-feature view of the current implementation and its limitations, see [what exists today](current-status.md).
+For a feature-by-feature view of the current implementation and its limitations, see [what exists today](current-status.md). This page describes today; the parts a refactor replaces, and when, are in [rules that are changing](current-status.md#rules-that-are-changing).
 
 ## Start with your task
 
@@ -14,19 +14,18 @@ For a feature-by-feature view of the current implementation and its limitations,
 
 ## The apps and their boundaries
 
-Eight of the nine app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
+Seven of the eight app folders are Bun workspaces. `chat-server-policy`, with no `package.json`, is a Python module built into the Synapse image; `chat` builds static browser assets served by `chat-door`, rather than running its own server.
 
 | App                                              | Responsibility and entry point                                                                                                                                                                                                                                                    |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [web](../apps/web)                               | SvelteKit pages, server rendering and the unset.sh session cookie. `server.ts` runs the built handler. Its server-only backend adapter calls the internal API through Eden Treaty.                                                                                                |
-| [api](../apps/api)                               | Product operations, sessions, authorization checks, AT Protocol access and database migrations. `src/main.ts` calls each area's wiring (`src/wiring/`) and mounts the internal Elysia routes.                                                                                     |
+| [api](../apps/api)                               | Product operations, sessions, authorization checks and AT Protocol access; `packages/db` owns the migrations. `src/main.ts` calls each area's wiring (`src/wiring/`) and mounts the internal Elysia routes.                                                                       |
 | [chat](../apps/chat)                             | Vite and Svelte browser app for direct messages, also framed by web as its chat dock. `src/matrix/` owns Matrix SDK integration, device verification and encryption; `src/core/` defines the app’s framework-free types and rules.                                                |
 | [chat-door](../apps/chat-door)                   | Public chat entry point on unset.cc. `src/main.ts` serves chat assets, redeems API tickets with Synapse, and wires browser devices, passkeys and sealed storage lock keys in the `door` database schema. A separate internal listener handles counts and session-ending requests. |
 | [chat-server-policy](../apps/chat-server-policy) | Synapse image and `unset_chat_policy` Python module. Enforces ticket sign-in, encrypted two-person rooms, request limits and chat media policy.                                                                                                                                   |
 | [image-worker](../apps/image-worker)             | Converts profile-library uploads into bounded, metadata-free WebP images. `src/main.ts` accepts API requests over mutual TLS. Each decoder job runs separately from API credentials and database access.                                                                          |
-| [plugin-runner](../apps/plugin-runner)           | Runs each plugin backend call the API asks for in its own workerd isolate. See [plugins.md](plugins.md).                                                                                                                                                                          |
+| [plugin-runner](../apps/plugin-runner)           | Runs each plugin backend call the API asks for in its own workerd process. See [plugins.md](plugins.md).                                                                                                                                                                          |
 | [personas](../apps/personas)                     | Simulated members on staging only: one container per persona serves `/mcp` and `/health` for its Grok Bot and drives its own Chromium through unset's pages. Deployed as four `personas-<id>` services (`deploy/environments/staging/unset.override.yaml`).                       |
-| [indexer](../apps/indexer)                       | `src/main.ts` consumes Tap events and writes the public-record AppView projection in Postgres. The API reads that projection; the indexer serves no requests. The member’s Personal Data Server (PDS) remains authoritative.                                                      |
 
 The following runtime view labels requests, asset delivery and event delivery. The browser contacts both web and the separate chat origin. Infrastructure services are dependencies, not additional `apps/` folders.
 
@@ -53,24 +52,24 @@ flowchart LR
 
 The main app’s operations use the web-to-API boundary. Chat has its own origin, browser devices and sessions. The API signs chat tickets and coordinates account operations; the chat page runs end-to-end encryption in the browser. Its Matrix client accepts messages and shares keys only with cross-signed devices.
 
-**API** (`apps/api`) is Elysia 2.0.0-rc.6. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
+**API** (`apps/api`) is an Elysia server. `src/main.ts` builds each dependency once, through the area wiring in `src/wiring/`, and hands it to the routes. Sign-in is a Better Auth session plus an AT Protocol OAuth grant. Better Auth stores that session in Postgres through Drizzle on its own Bun SQL pool and Postgres role. Product queries use Drizzle on Bun's SQL client. Who may do what goes through `may()` in `packages/authz`. Record shapes are the schemas in `packages/lexicons`, and `lex` generates the types.
 
 ## Where shared code belongs
 
 The [workspace manifests](../package.json) and [stack guide](stack.md) record dependency ownership and exact versions. Shared code lives in `packages/` and consumers depend on it with `workspace:*`.
 
-| Package path                                      | Responsibility                                                                                           |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                     |
-| `packages/db`                                     | Shared Drizzle schemas and database helpers; API owns migrations                                         |
-| `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons` |
-| `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                   |
-| `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                |
-| `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                     |
-| `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                      |
-| `packages/server-kit`                             | Shared server configuration and structured logging                                                       |
+| Package path                                      | Responsibility                                                                                                                                                         |
+| ------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `packages/authz`                                  | OpenFGA model and the `may()` authorization boundary                                                                                                                   |
+| `packages/db`                                     | Shared Drizzle schemas and database helpers, the migrations and the command that applies them                                                                          |
+| `packages/lexicons`                               | `sh.unset.*` lexicons and generated validation/types, published to the workspace as `@unset-sh/lexicons`; the `com.atproto.*` calls the API makes are under `/atproto` |
+| `packages/chat-envelope`, `packages/seal`         | Signed service envelopes; stored secrets bound to their row and column                                                                                                 |
+| `packages/brand`, `packages/ui`                   | Visual assets and tokens; shared shadcn-svelte components                                                                                                              |
+| `packages/avatar`, `packages/rendering`           | Deterministic avatars; images and embeds rendered from supplied data                                                                                                   |
+| `packages/card-grid`, `packages/picture-metadata` | Card sizing and layout limits; device-side picture metadata removal                                                                                                    |
+| `packages/server-kit`                             | Shared server configuration and structured logging                                                                                                                     |
 
-`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. A general background worker and mobile apps remain planned; the existing image worker has the specific decoding responsibility described above.
+`deploy/services/` owns reusable service definitions, and `deploy/environments/` selects and wires them. The root `compose.yaml` supplies disposable test dependencies. Mobile apps remain planned, and background work moves into the API (until N14, N15 and N34 it keeps its own processes); the existing image worker has the specific decoding responsibility described above.
 
 ## Follow a profile edit
 
@@ -99,16 +98,8 @@ A new feature adds the same folders, named for the concept:
 
 ## Versions
 
-| Piece       | Version                              | Docs                                                                                      |
-| ----------- | ------------------------------------ | ----------------------------------------------------------------------------------------- |
-| Bun         | 1.4.5                                | [Workspaces](https://bun.com/docs/pm/workspaces), [SQL](https://bun.com/docs/runtime/sql) |
-| SvelteKit   | 3.2.0                                | [Migrating to SvelteKit 3](https://svelte.dev/docs/kit/migrating-to-sveltekit-3)          |
-| Elysia      | 2.0.0-rc.6                           | [Feature layout](https://next.elysiajs.com/essential/best-practice.html)                  |
-| Eden        | 2.0.0-rc.1                           | Type generated from the server routes                                                     |
-| Drizzle     | ORM and Kit 1.0.0-rc.6               | [Bun SQL](https://orm.drizzle.team/docs/get-started/bun-sql-new)                          |
-| Better Auth | 1.7.30                               | [Sessions](https://better-auth.com/docs/concepts/session-management)                      |
-| OpenFGA     | server 1.23.0, SDK 0.9.8             | Model in `packages/authz/model`                                                           |
-| AT Protocol | `@atproto/*` as pinned on the server | [AT Protocol](https://atproto.com)                                                        |
+[How the stack is used](stack.md) lists each pinned version, where it runs and its official documentation. The
+manifests, `.bun-version` and `bun.lock` decide.
 
 ## Run the checks
 

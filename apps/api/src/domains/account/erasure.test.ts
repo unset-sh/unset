@@ -12,7 +12,10 @@ const MEMBER: ErasedMember = {
 };
 
 /** Ports that record each call in order; `fail` names the step whose port throws. Forgetting the rows drops the chat row. */
-function ports(initial: ChatAccount | null, options: { fail?: string; deactivated?: boolean; noChat?: true } = {}) {
+function ports(
+  initial: ChatAccount | null,
+  options: { fail?: string; deactivated?: boolean; lostAt?: number; noChat?: true } = {},
+) {
   const calls: string[] = [];
   let chat = initial;
   const run = (name: string) => {
@@ -37,6 +40,7 @@ function ports(initial: ChatAccount | null, options: { fail?: string; deactivate
     endGrant: async () => run("grant"),
     endGroupGrants: async () => run("groups"),
     facts: { forgetMember: async () => run("facts") },
+    stillAlone: async () => options.lostAt !== calls.length,
     erased: {
       begin: async () => {
         if (options.fail === "start") throw new Error("start down");
@@ -74,6 +78,27 @@ describe("eraseMember", () => {
     const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { fail: "start" });
     expect(await stepOf(eraseMember(given, MEMBER, deadline()))).toBe("start");
     expect(calls).toEqual([]);
+  });
+
+  test("one that no longer keeps sign-ins out does not go on record", async () => {
+    const { given } = ports(null, { lostAt: 0 });
+    const begun: Did[] = [];
+    const erased = { begin: async (did: Did) => void begun.push(did) };
+    expect(await stepOf(eraseMember({ ...given, erased }, MEMBER, deadline()))).toBe("start");
+    expect(begun).toEqual([]);
+  });
+
+  test.each([
+    ["chat", 0, []],
+    ["groups", 1, [`deactivate ${LOCAL}`]],
+    ["rows", 3, [`deactivate ${LOCAL}`, "groups", "plugins"]],
+    ["grant", 4, [`deactivate ${LOCAL}`, "groups", "plugins", "rows"]],
+    ["facts", 8, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows"]],
+    ["facts", 9, [`deactivate ${LOCAL}`, "groups", "plugins", "rows", "grant", "groups", "plugins", "rows", "facts"]],
+  ])("one that no longer keeps sign-ins out stops before %s, after %i calls", async (step, lostAt, done) => {
+    const { given, calls } = ports({ localpart: LOCAL, state: "ready" }, { lostAt });
+    expect(await stepOf(eraseMember(given, { ...MEMBER, queued: true }, deadline()))).toBe(step);
+    expect(calls).toEqual(done);
   });
 
   test("an erasure already on record is not begun again, so the retry keeps its kind and start", async () => {

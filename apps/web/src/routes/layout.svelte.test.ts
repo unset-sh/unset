@@ -20,7 +20,7 @@ const inLayout = () => {
   render(Layout, {
     props: {
       params: {},
-      data: { sharing: SHARING, ownActor: null, hideCounts: false, breakUntil: null },
+      data: { sharing: SHARING, ownActor: null, openedFor: null, hideCounts: false, breakUntil: null },
       children: createRawSnippet(() => {
         reads.push(getPageActions(), getPageActions());
         return { render: () => "<p>page</p>" };

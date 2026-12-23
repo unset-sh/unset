@@ -23,6 +23,17 @@ test("new members that failed to load say so with Try again, and the people list
   expect(screen.getByText("@ada.example.com")).toBeInTheDocument();
 });
 
+test("someone whose handle can't be checked now is linked by DID, under the last one known", () => {
+  const people = [
+    { did: "did:plc:ada", lastHandle: "ada.example.com", displayName: "Ada" },
+    { did: "did:plc:bob", lastHandle: "bob.example.com" },
+  ];
+  const data = { query: "", page: 1, next: null, people, signedIn: false, newMembers: [] };
+  render(Page, { props: { data, form: null } as unknown as Props });
+  expect(screen.getByRole("link", { name: /@ada\.example\.com/ })).toHaveAttribute("href", "/@did:plc:ada");
+  expect(screen.getByRole("link", { name: /@bob\.example\.com/ })).toHaveAttribute("href", "/@did:plc:bob");
+});
+
 test("communities that failed to load say so with Try again, never an empty section", () => {
   const data = { query: "", page: 1, next: null, people: [], signedIn: false, newMembers: [], communities: null };
   render(Page, { props: { data, form: null } as unknown as Props });

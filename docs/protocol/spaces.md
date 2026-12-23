@@ -13,24 +13,32 @@ Members' private data lives in [atproto spaces](https://atproto.com/guides/space
 
 Alex decided on 2026-12-08 (morning report, decision 13) that spaces have no fallback. Private data a member owns is never kept in Unset's Postgres, not even as a copy for when spaces fail. If a member's PDS cannot serve spaces, the features that need them answer "unavailable" or "unsupported" and fail closed. They never fall back to a public record or to a store Unset controls.
 
-Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph worker and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
+Postgres holds only what Unset itself decides or needs to run, such as sessions, grants, notification pointers and the AppView's index of public records. The graph job and the space reader cache nothing private between requests. The reader's space credential lasts 10 seconds.
 
-## How the graph worker learns of changes
+Reads go straight to the member's PDS, and that stays the baseline. One pilot, after the refactor's bookmark work, may keep a private projection of the owner's bookmarks in Postgres, each row readable only by its owner. No other private data joins it without a recorded decision, and nothing waits for it.
 
-The graph worker reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
+## Spaces and membership
+
+At launch, being a member needs a PDS that supports the space operations Unset uses. Browsing public pages stays open to everyone. There is no public-only membership and no other private store. Setup will confirm support before it publishes a new profile, and tell an unsupported host apart from a missing permission and an outage. A member whose PDS loses support keeps their profile, recovery, export and deletion. Today's setup doesn't check this yet (until N33, [what changes](../current-status.md#rules-that-are-changing)).
+
+## How the graph job learns of changes
+
+The API's [graph job](../../apps/api/docs/libs.md#graph-work) reads a member's inbox only when that inbox changed. It doesn't re-read every member's PDS on a timer.
 
 - **Registration.** Each time the owner's inbox is authorized (`authorizeSpaceSync`), the space reader registers `https://<web origin>` for that space's updates. The registration token is an HMAC of the space under `SPACE_NOTIFY_KEY`, so no token is stored anywhere. If the space host can't confirm the endpoint, the read goes ahead without the registration, and the member is queued again in 10 minutes to retry it.
 - **Notifications.** The space host checks the endpoint with `com.atproto.space.confirmRegistration`, then sends `com.atproto.space.notifySpaceUpdate` for every write to the inbox. Web passes both calls to the API. When the token matches the space, the API queues the owner in `app.graph_due`.
 - **Expiry.** A registration lasts as long as its credential. After it lapses, the next update arrives as `registrationExpired`. That queues the member too, and the visit it triggers registers again.
-- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A notification that arrives during a failing visit doesn't reset that backoff. A friendship step whose delivery fails at once queues the member as well, because nothing on the inbox side would. A sweep queues every member with a grant once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
+- **Retries and sweeps.** A visit that fails, or whose delivery to someone else's inbox is still out, comes back with backoff. A notification that arrives during a failing visit doesn't reset that backoff. A request that changes a relationship asks for a visit before it starts and takes that back once it is done, so a step that was cut off or could not be delivered is finished too. A sweep queues every member with a grant at each start and once a day, which registers new members and catches any missed notification. Without `SPACE_NOTIFY_KEY`, the sweep runs every 10 minutes instead.
 
 ## What lives in spaces
 
-| Space                                             | Policy                                                              | Holds                                                                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy |
-| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience                                                                                    |
-| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                     |
+| Space                                             | Policy                                                              | Holds                                                                                                                                      |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `sh.unset.space.private`                          | `com.atproto.personalspace.policy`, the owner only                  | Private cards and pages, preferences, relationship records, blocks and mutes, bookmarks, the chat key copy, the fence of the page's writes |
+| `sh.unset.space.followers`, `.friends`, `.chosen` | `com.atproto.memberspace.policy` with a member list the owner keeps | Cards for that audience, the fence of the page's writes                                                                                    |
+| `sh.unset.space.inbox`                            | `memberspace.policy` with `publicWrite: true`                       | Requests and notices others leave, each in the writer's own repository                                                                     |
+
+A member has one space of each type, with the key `self`. A private space made before it was given that key has a key of its own and stays the one in use: the API finds a space by its type and makes one only when there is none.
 
 The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bookmarks](bookmark.md) and [communities](community.md) explain how each feature uses these spaces.
 
@@ -40,10 +48,11 @@ The protocol pages for [friendships](friendship.md), [profiles](profile.md), [bo
 2. A member space admits the accounts on its member list. Once the owner removes someone, their next credential is refused. A credential they already hold keeps working until it expires, which is why the reader keeps one for only 10 seconds.
 3. Anyone signed in can write to an inbox. The owner can list who wrote and read what they wrote, and nobody else can.
 4. A record deleted from a space is gone for every reader.
-5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so two saves racing can both land (see [communities](community.md)).
+5. A write to the owner's own space builds on the commit the owner read. `applyWrites` has no compare-and-swap, so on a community's tab two saves racing can both land (see [communities](community.md)). In the private space and the audiences' each batch that changes the page, its cards or their pictures also ends a fence record (`sh.unset.fence`), and the host refuses a batch whose fence is gone ([0024](../decisions/0024-a-fence-orders-writes-to-a-members-spaces.md)). That needs a batch to be refused whole when it deletes a record that is gone or creates one that is there.
 6. A grant without a space scope reaches no space. `listSpaces` needs the type and authority named.
+7. A space address is made once. A second `createSpace` for it answers `SpaceAlreadyExists`, so first writes at the same moment end up in one space. Without a key in the request, the PDS picks a new one each time.
 
-Behaviours 1 to 4 are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
+Behaviours 1 to 4 and 7, and the refusal the fence needs, are checked against a real PDS by [`spaces.check.ts`](../../apps/api/src/libs/atproto/spaces.check.ts). It goes through the API's own adapters (`space-repo.ts`, `space-reader.ts`), so it tests what the code relies on, not the PDS in isolation. Behaviours 5 and 6, and the adapters' error mapping, are covered by unit tests against a fake PDS (`space-repo.test.ts`, `space-reader.test.ts`, `scopes.test.ts`). The fake is modelled on `@atproto/pds` 0.6.0.
 
 ## Running the check
 
@@ -54,10 +63,14 @@ SPACES_PDS=http://localhost:2583 SPACES_PLC=http://localhost:2582 SPACES_HANDLE_
   SPACES_ADMIN_PASSWORD=... bun test ./apps/api/src/libs/atproto/spaces.check.ts
 ```
 
-It creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.
+[`space-fence.check.ts`](../../apps/api/src/libs/atproto/space-fence.check.ts) moves, edits, lays out and publishes a card while batches arrive late, twice or without an answer. [`space-grant.check.ts`](../../apps/api/src/libs/atproto/space-grant.check.ts) signs a member in through the PDS's own pages with our OAuth client, and shows what that grant may write. The first also needs a Postgres (`PGHOST` and the rest), so both have their own command, `bun run check:fence`, and `check:pds` leaves it out. A PDS that takes sign-ups without an invitation needs `SPACES_OPEN_SIGN_UP=true` in place of the admin password.
+
+[`page-turns.check.ts`](../../apps/api/src/wiring/page-turns.check.ts) puts one process to sleep between its last question about the page's lease and its write, lets a second one save, and wakes the first: the PDS must refuse the late write, and must take it when the write names no `swapCommit` and no fence. `bun run check:fence` runs these four with a Postgres.
+
+Each check creates throwaway accounts and fails, rather than skips, when the PDS cannot be reached. On 2026-12-09 it passed against `@atproto/pds` 0.6.4 with `@did-plc/server` from `@atproto/dev-env` 0.8.3. Run it again before taking a new PDS image.
 
 ## Risks we accept
 
 - **Spaces are pre-1.0.** `@atproto/pds` 0.6 and `@atproto/space` 0.1 can change names or semantics. The check is the early warning. A change that breaks it blocks the PDS update until the adapters follow.
-- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Their public page still works.
+- **Another PDS may lack spaces.** A member whose PDS has no spaces cannot use private cards, friendships or the inbox. Until N33 their public page still works; after it, membership needs spaces.
 - **Moving PDS is unverified.** Nothing here yet shows that a member's spaces survive an account migration to another PDS. Until a check covers it, treat moving as losing the private graph. The roadmap's "move your PDS" depends on this being solved.

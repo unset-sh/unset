@@ -153,6 +153,15 @@ describe("backend profile characterization", () => {
     }
   });
 
+  test("a level saved with its audience copies late keeps saying so", async () => {
+    const saved = over(200, { visibility: "public", late: true });
+    expect(await saved.accounts.setVisibility(TOKEN, "public", deadline())).toEqual({
+      ok: true,
+      visibility: "public",
+      late: true,
+    });
+  });
+
   test("editProfile preserves an avatar draft and explicit removal", async () => {
     for (const avatar of [DRAFT, null]) {
       const profile = { did: DID };

@@ -77,7 +77,7 @@ test("a run that throws counts as unavailable and is retried", async () => {
   expect(finished).toEqual([]);
 });
 
-test("the worker beats on each pass while idle and after each event", async () => {
+test("the worker beats when the queue answers an idle take, and again after each event", async () => {
   const stop = new AbortController();
   let beats = 0;
   const { queue } = memoryQueue();
@@ -96,5 +96,52 @@ test("the worker beats on each pass while idle and after each event", async () =
   for (const id of ["a", "b"])
     busy.queued.push({ did: did(0), plugin: id, event: "sh.unset.plugin.event.hourly", input: {}, id, deliveries: 1 });
   await handle({ ...ports(busy.queue, async () => ({ ok: true })), beat: () => void beats++ }, 0);
-  expect(beats).toBe(2);
+  expect(beats).toBe(3);
+});
+
+/** How often the worker beats in one pass. */
+async function beatsInOnePass({ api, queue }: { api: "answers" | "away"; queue: "answers" | "silent" }) {
+  const stop = new AbortController();
+  let beats = 0;
+  const memory = memoryQueue();
+  const silent = () => Promise.reject(new Error("timed out"));
+  await runPluginWorker(
+    {
+      ...ports(queue === "answers" ? memory.queue : { ...memory.queue, take: silent, held: silent }, async () => null),
+      api: {
+        schedule: () => {
+          stop.abort();
+          return api === "answers" ? Promise.resolve(0) : Promise.reject(new Error("away"));
+        },
+        runEvent: async () => null,
+      },
+      beat: () => void beats++,
+    },
+    stop.signal,
+  );
+  return beats;
+}
+
+// The third case is what a stuck queue looks like on staging: the API raises events into the same queue, so it fails too.
+test.each([
+  { api: "answers", queue: "silent", beats: 0 },
+  { api: "away", queue: "answers", beats: 1 },
+  { api: "away", queue: "silent", beats: 0 },
+] as const)("a pass with the API $api and the queue $queue beats $beats times", async ({ beats, ...given }) => {
+  expect(await beatsInOnePass(given)).toBe(beats);
+});
+
+test("the worker takes no event while the API is away, so none uses up its tries", async () => {
+  const stop = new AbortController();
+  const { queue, queued } = memoryQueue();
+  queued.push({ did: did(0), plugin: "x", event: "sh.unset.plugin.event.hourly", input: {}, id: "x", deliveries: 1 });
+  const away = () => {
+    stop.abort();
+    return Promise.reject(new Error("away"));
+  };
+  await runPluginWorker(
+    { ...ports(queue, async () => null), api: { schedule: away, runEvent: async () => null } },
+    stop.signal,
+  );
+  expect(queued).toHaveLength(1);
 });

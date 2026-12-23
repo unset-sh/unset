@@ -1,64 +1,30 @@
-// One save across the repo and the personal space: each draft goes to the store that holds its card, a new card to
-// the one the page's level puts it in, and every answer keeps the draft's place in the request.
+// One save across the repo and the personal space: each draft is checked as its own store asks and keeps its place in
+// the request. Which store a draft goes to is in server/http/unfinished-narrowing.integration.test.ts.
 import { describe, expect, test } from "bun:test";
 import type { Did } from "../identity/index.ts";
-import type { CardRepo } from "../page/card-repo.ts";
-import { inReadingOrder, saveOwnedPages } from "../page/own-documents.ts";
+import type { CardLoad, CardRepo } from "../page/card-repo.ts";
+import { type DocumentDraft, inReadingOrder, saveOwnedPages } from "../page/own-documents.ts";
 import type { TextScreen } from "../text-safety/screen.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 const CID = "bafyreig5deljnyk6f3rjgqinajcuyx4umgrcjhponvl4oxzgj2xlqorxqi";
 const PRIVATE = "3jzfcijpj2z2p";
 
-/** A store whose commit read fails, so a save stops at once and answers every draft it was given as unsaved. */
-function store(page: unknown, asked: string[], name: string): CardRepo {
-  return {
-    loadPage: async () => ({ ok: true, value: page }),
-    latestCommit: async () => {
-      asked.push(name);
-      return { ok: false, failure: "pds_unreachable" };
-    },
-  } as unknown as CardRepo;
-}
+/** No change to fewer people is unfinished, and no card has to move. */
+const settled = {
+  narrowings: {
+    of: () => Promise.resolve([]),
+    begin: () => Promise.reject(new Error("no card is deleted")),
+    update: () => Promise.reject(new Error("no change is unfinished")),
+    clear: () => Promise.reject(new Error("no change is unfinished")),
+  },
+  moveInside: () => Promise.reject(new Error("no card has to move")),
+};
 
 const space = {
   $type: "sh.unset.actor.page",
   cards: [{ uri: `at://${DID}/sh.unset.card/${PRIVATE}`, visibility: "owner-only" }],
 };
-
-describe("saving across the repo and the personal space", () => {
-  test("a private card's draft goes to the space and the others to the repo, each keeping its place", async () => {
-    const asked: string[] = [];
-    const result = await saveOwnedPages(
-      { public: store(null, asked, "repo"), private: store(space, asked, "space") },
-      DID,
-      [
-        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Public" },
-        { rkey: PRIVATE, cid: CID, text: "Mine" },
-      ],
-      "2026-12-02T00:00:00.000Z",
-    );
-    expect(asked).toEqual(["repo", "space"]);
-    expect(result.unsaved).toEqual([
-      { rkey: "3jzfcijpj2z2a", index: 0 },
-      { rkey: PRIVATE, index: 1 },
-    ]);
-  });
-
-  test("a new card on a page that is not public starts in the space", async () => {
-    const asked: string[] = [];
-    await saveOwnedPages(
-      {
-        public: store({ $type: "sh.unset.actor.page", visibility: "signed-in" }, asked, "repo"),
-        private: store(null, asked, "space"),
-      },
-      DID,
-      [{ rkey: "", cid: "", text: "New" }],
-      "2026-12-02T00:00:00.000Z",
-    );
-    expect(asked).toEqual(["space"]);
-  });
-});
 
 describe("the owner's cards in reading order", () => {
   const card = (rkey: string, x: number, y: number) =>
@@ -89,11 +55,11 @@ describe("text checks across the two stores", () => {
       }) as unknown as CardRepo;
     const repoPage = { $type: "sh.unset.actor.page", cards: [{ uri: `at://${DID}/sh.unset.card/3jzfcijpj2z2a` }] };
     const result = await saveOwnedPages(
-      { public: open(repoPage), private: open(space) },
+      { public: open(repoPage), private: open(space), ...settled },
       DID,
       [
-        { rkey: "3jzfcijpj2z2a", cid: CID, text: "Public" },
-        { rkey: PRIVATE, cid: CID, text: "Mine" },
+        { rkey: "3jzfcijpj2z2a", cid: CID, audience: "public", text: "Public" },
+        { rkey: PRIVATE, cid: CID, audience: "public", text: "Mine" },
       ],
       "2026-12-02T00:00:00.000Z",
       undefined,
@@ -104,5 +70,96 @@ describe("text checks across the two stores", () => {
       { rkey: "3jzfcijpj2z2a", index: 0, code: "content_refused" },
       { rkey: PRIVATE, index: 1, code: "content_refused" },
     ]);
+  });
+});
+
+describe("a new card whose key is taken in the member's other store", () => {
+  // The first save made it before the page's level, or the card's own, changed: made again it would be there twice.
+  const KEY = "3jzfcijpj2z2k";
+  const listing = (visibility?: string) => ({
+    $type: "sh.unset.actor.page",
+    ...(visibility === undefined ? {} : { visibility }),
+    cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }],
+    createdAt: "2026-10-01T00:00:00.000Z",
+  });
+  const store = (page: unknown) =>
+    ({
+      latestCommit: async () => ({ ok: true, cid: CID }),
+      loadPage: async () => ({ ok: true, value: page }),
+      loadCard: async () => ({ ok: false, failure: "not_found" }),
+      applyWrites: async () => {
+        throw new Error("nothing is written");
+      },
+    }) as unknown as CardRepo;
+
+  test.each([
+    ["the personal space", { public: store(null), private: store(listing("owner-only")) }],
+    ["the repo", { public: store(listing("owner-only")), private: store(null) }],
+  ])("%s, is a conflict and is not made again", async (_where, stores) => {
+    const result = await saveOwnedPages(
+      { ...stores, ...settled },
+      DID,
+      [{ rkey: "", cid: "", key: KEY, audience: "public", text: "Mine" }],
+      "2026-12-22T00:00:00.000Z",
+    );
+    expect(result).toMatchObject({ saved: [], conflicts: [{ rkey: "", index: 0 }], unsaved: [], refused: [] });
+  });
+
+  /** A store whose page lists nothing, which answers `card` when asked for the key itself, and takes a save. */
+  const answering = (card: CardLoad, page: unknown = null) => {
+    const written: string[] = [];
+    const repo = {
+      ...store(page),
+      loadCard: async () => card,
+      applyWrites: async (_did: Did, writes: readonly { readonly rkey: string }[]) => {
+        written.push(...writes.map(({ rkey }) => rkey));
+        return { ok: true, records: writes.map(({ rkey }) => ({ rkey, cid: CID })) };
+      },
+    } as unknown as CardRepo;
+    return { repo, written };
+  };
+  const card = { $type: "sh.unset.card", content: { $type: "sh.unset.md.defs#document", text: "Mine" } };
+  const NONE: CardLoad = { ok: false, failure: "not_found" };
+  const closed = { $type: "sh.unset.actor.page", visibility: "only-me", createdAt: "2026-10-01T00:00:00.000Z" };
+  const create = { rkey: "", cid: "", key: KEY, audience: "public", text: "Mine" } as const;
+  const save = (open: CardRepo, own: CardRepo, draft: DocumentDraft = create) =>
+    saveOwnedPages({ public: open, private: own, ...settled }, DID, [draft], "2026-12-22T00:00:00.000Z");
+
+  test.each([
+    ["the personal space", null],
+    ["the repo", closed],
+  ])("%s, on no page, is a conflict all the same", async (where, page) => {
+    const [empty, holding] = [answering(NONE, page), answering({ ok: true, value: card, cid: CID })];
+    const result = await (where === "the repo"
+      ? save({ ...holding.repo, loadPage: (did) => empty.repo.loadPage(did) }, empty.repo)
+      : save(empty.repo, holding.repo));
+    expect(result).toMatchObject({ saved: [], conflicts: [{ rkey: "", index: 0 }], unsaved: [], refused: [] });
+    expect([...empty.written, ...holding.written]).toEqual([]);
+  });
+
+  test("is not known when that store gives no answer for it: nothing is made, and the member is told", async () => {
+    const [open, own] = [answering(NONE), answering({ ok: false, failure: "pds_unreachable" })];
+    const result = await save(open.repo, own.repo);
+    expect(result).toMatchObject({ saved: [], unsaved: [{ rkey: "", index: 0 }], stopped: "pds_unreachable" });
+    expect(open.written).toEqual([]);
+  });
+
+  test("a sign-in that never had the space still makes cards: it can have made none there", async () => {
+    const [open, own] = [answering(NONE), answering({ ok: false, failure: "scope_missing" })];
+    const unpermitted: CardRepo = {
+      ...own.repo,
+      loadPage: async () => ({ ok: false, failure: "scope_missing" }),
+    };
+    expect(await save(open.repo, unpermitted)).toMatchObject({ saved: [{ rkey: KEY, index: 0 }] });
+  });
+
+  test("an edit of a card that is there needs no answer from the other store about it", async () => {
+    const page = { ...closed, visibility: "public", cards: [{ uri: `at://${DID}/sh.unset.card/${KEY}` }] };
+    const [open, own] = [
+      answering({ ok: true, value: card, cid: CID }, page),
+      answering({ ok: false, failure: "pds_unreachable" }),
+    ];
+    const edit = { rkey: KEY, cid: CID, audience: "public", text: "Mine, again" } as const;
+    expect(await save(open.repo, own.repo, edit)).toMatchObject({ saved: [{ rkey: KEY, index: 0 }] });
   });
 });

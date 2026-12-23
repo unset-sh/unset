@@ -1,7 +1,7 @@
 # Review lenses and provenance
 
 Read the relevant rows when a proposal crosses application, data or operational boundaries. These are
-Unset-specific questions, not a checklist that every code change must satisfy.
+Unset-specific questions, not a checklist that every code change must satisfy. OpenFGA is part of them until N13.
 
 | Lens                   | Questions that change an Unset decision                                                                                                                                                                                                                                                |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -26,8 +26,9 @@ cloud scale. Failure exercises and live measurements are separate authorized wor
   A name alone does not establish a runtime violation. Likewise, inspect installed Elysia/Drizzle capabilities
   before borrowing examples from a newer skill or release candidate.
 - **Process boundaries:** the monorepo does not combine database roles, credentials or independently privileged
-  processes. A worker directory or extra provider layer needs an actual responsibility; consult the current
-  API housekeeping exception rather than prescribing a new service for every recurring task.
+  processes. A worker directory or extra provider layer needs an actual responsibility; background work
+  moves into the API ([0013](../../../../docs/decisions/0013-background-work-runs-inside-the-api.md)), so don't prescribe a
+  new service for a recurring task. Until N29, hourly housekeeping is how the API runs one.
 
 ## Verified prior review
 

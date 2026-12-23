@@ -1,0 +1,91 @@
+// The API's graph job (graph-job.ts) as a process of its own, for graph-job.integration.test.ts: its queue, locks and
+// Postgres are the real ones. The members' spaces, inboxes and lists are the test's (domains/graph/test-world.ts), asked
+// over HTTP, so processes share them and the test can hold a call or take their hosts away.
+import type { Connection } from "@unset-sh/server-kit";
+import type { GraphPorts } from "../domains/graph/graph.ts";
+import type { Did } from "../domains/identity/index.ts";
+import { loopbackFetch } from "../libs/egress/test-loopback.ts";
+import { createGraphDue } from "../libs/postgres/graph-due.ts";
+import { LockNamespace } from "../libs/postgres/lock.ts";
+import { JOB_WAIT_MS, leaseOn } from "../libs/postgres/work-lease.ts";
+import { createPool } from "../libs/postgres/pool.ts";
+import type { ValkeyOptions } from "../libs/valkey/client.ts";
+import { createJobs } from "../libs/valkey/jobs.ts";
+import { createLogger } from "../shared/log/index.ts";
+import { wireGraphJob } from "./graph-job.ts";
+import { shiftClock } from "./test-process.ts";
+
+export type GraphAppOptions = {
+  readonly postgres: Connection;
+  readonly valkey: ValkeyOptions;
+  readonly prefix: string;
+  /** Where the members' hosts are. */
+  readonly hosts: string;
+  /** Names the process's lock connections in Postgres. */
+  readonly copy: string;
+  /** Whether hosts tell of changes. */
+  readonly notified: boolean;
+  /** How far this process's clock is wrong. */
+  readonly clockMs?: number;
+};
+
+/** The ports of the world at `hosts`; a host that does not answer is unreachable, as the adapters say it. */
+export function portsAt(hosts: string): GraphPorts {
+  const call =
+    (path: string) =>
+    async (...args: unknown[]) => {
+      try {
+        const answer = await loopbackFetch(`${hosts}/${path}`, { method: "POST", body: JSON.stringify(args) });
+        if (!answer.ok) throw new Error("away");
+        return ((await answer.json()) as { value?: unknown }).value;
+      } catch {
+        return { ok: false, failure: "pds_unreachable", reason: "unavailable" };
+      }
+    };
+  const group = (name: string, ...calls: string[]) =>
+    Object.fromEntries(calls.map((each) => [each, call(`${name}.${each}`)]));
+  return {
+    own: group("own", "get", "list", "put", "remove"),
+    foreign: group("foreign", "put", "remove"),
+    members: group("members", "ensure", "add", "remove", "list", "bar", "barred"),
+    reader: group("reader", "discoverInbox", "read", "list", "writers"),
+    published: group("published", "list", "put", "remove"),
+    isMember: call("isMember"),
+    tell: call("tell"),
+    newKey: () => crypto.randomUUID(),
+    now: () => new Date().toISOString(),
+  } as unknown as GraphPorts;
+}
+
+if (import.meta.main) {
+  const options = JSON.parse(process.env.APP ?? "") as GraphAppOptions;
+  if (options.clockMs !== undefined) shiftClock(options.clockMs);
+  const log = createLogger({
+    service: "backend",
+    commit: "a".repeat(40),
+    env: "test",
+    write: (line) => process.stdout.write(line),
+  });
+  const pool = createPool({ connection: options.postgres, service: options.copy, max: 4, connectTimeoutS: 5 });
+  const locks = createPool({
+    connection: options.postgres,
+    service: `${options.copy}-lock`,
+    max: 2,
+    connectTimeoutS: 5,
+  });
+  const jobs = createJobs({ valkey: options.valkey, log, prefix: options.prefix, lockMs: 1_000, restoreEveryMs: 500 });
+  const { prompt } = wireGraphJob(
+    {
+      log,
+      pool,
+      graphDue: createGraphDue(pool),
+      notified: options.notified,
+      ports: () => portsAt(options.hosts),
+      hold: leaseOn({ pool: locks, log }, LockNamespace.graph, { waitMs: JOB_WAIT_MS }),
+      pdsOf: () => Promise.resolve(new URL(options.hosts)),
+    },
+    jobs,
+  );
+  process.on("SIGTERM", () => void jobs.stop().then(() => process.exit(0)));
+  for await (const line of console) await prompt(line as Did);
+}

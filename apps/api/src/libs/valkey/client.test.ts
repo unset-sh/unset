@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { answers } from "./client.ts";
+import { answerWithin } from "./client.ts";
 
-test("valkey answers when PING replies, and not when it is refused or too slow", async () => {
-  expect(await answers({ ping: async () => "PONG" }, 50)).toBe(true);
-  expect(await answers({ ping: () => Promise.reject(new Error("ECONNREFUSED")) }, 50)).toBe(false);
-  expect(await answers({ ping: () => new Promise(() => {}) }, 20)).toBe(false);
+test("a question gets its own answer only in time; a failure or silence reads as the other one", async () => {
+  expect(await answerWithin(async () => "up", 50, "away")).toBe("up");
+  expect(await answerWithin(() => Promise.reject(new Error("ECONNREFUSED")), 50, "away")).toBe("away");
+  expect(await answerWithin(() => new Promise<string>(() => {}), 20, "away")).toBe("away");
 });

@@ -49,7 +49,8 @@ function app(setup: Setup = {}) {
       const page = setup.pages?.[did];
       return page === null ? undefined : (page ?? "public");
     },
-    handleOf: async (did) => setup.verdicts?.[did] ?? { status: "invalid", checkedAt: 0 },
+    openToVisitors: async (dids) => new Set(dids),
+    handleOf: async (did) => setup.verdicts?.[did] ?? { status: "invalid" },
   });
   return internalApi(
     testDeps({
@@ -129,7 +130,7 @@ describe("GET /discoverable-profiles", () => {
     const api = app({
       rows,
       pages: { [THIRD]: "signed-in" },
-      verdicts: { [ME]: { status: "verified", handle: "ada.example.com" as Handle, checkedAt: 0 } },
+      verdicts: { [ME]: { status: "verified", handle: "ada.example.com" as Handle } },
     });
     const engines = await listing(api, "search-engines");
     expect(engines.status).toBe(200);

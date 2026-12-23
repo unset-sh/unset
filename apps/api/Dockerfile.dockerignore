@@ -8,7 +8,6 @@
 !apps/chat/package.json
 !apps/chat-door/package.json
 !apps/image-worker/package.json
-!apps/indexer/package.json
 !apps/personas/package.json
 !packages/plugins/hello/package.json
 !apps/plugin-runner/package.json
@@ -42,7 +41,7 @@
 !packages/lexicons/lexicons/
 !packages/lexicons/lexicons.json
 !packages/lexicons/tsconfig.types.json
-!packages/lexicons/scripts/sort-exports.ts
+!packages/lexicons/scripts/sort-generated.ts
 !packages/avatar/src/
 !packages/picture-metadata/src/
 !packages/plugin-contract/index.ts
@@ -68,9 +67,17 @@ apps/api/src/**/*.test.ts
 apps/api/src/**/*.fake.ts
 apps/api/src/**/test-*.ts
 apps/api/src/**/test-deps/**
+# Run by hand: it starts a test database (docs/testing.md).
+apps/api/src/wiring/pds-away.check.ts
+apps/api/src/libs/atproto/space-fence.check.ts
+apps/api/src/libs/atproto/space-grant.check.ts
+apps/api/src/libs/atproto/browser-sign-in.check.ts
+apps/api/src/wiring/second-sign-in.check.ts
+apps/api/src/wiring/page-turns.check.ts
 packages/authz/src/**/*.test.ts
 packages/card-grid/src/**/*.test.ts
 packages/db/src/**/*.test.ts
+packages/db/src/**/test-*.ts
 packages/chat-envelope/src/**/*.test.ts
 packages/seal/src/**/*.test.ts
 packages/server-kit/src/**/*.test.ts

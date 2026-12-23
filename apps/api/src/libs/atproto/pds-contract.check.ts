@@ -5,10 +5,10 @@
 // the stack. OZONE_URL and OZONE_DID default to the chatbrowser stack's Ozone.
 import { expect, test } from "bun:test";
 import { jsonToLex, lexicons } from "@atproto/api";
+import { extractAtprotoData } from "@atproto/did";
 import { createOzoneCheck } from "../ozone/index.ts";
 import { createAccountReports } from "./pds/report.ts";
-import { newAccount, pdsCall, PDS, PLC } from "./accounts.check.ts";
-import { parseDidDoc } from "../../domains/identity/did-doc.ts";
+import { identity, newAccount, pdsCall, PDS } from "./accounts.check.ts";
 import { parseDid } from "../../domains/identity/syntax.ts";
 import { createLogger } from "../../shared/log/index.ts";
 
@@ -85,12 +85,11 @@ test("the PDS resolves a handle and the PLC directory answers a DID document the
   expect(await answer("com.atproto.identity.resolveHandle", { query: { handle } })).toEqual({ did });
   await answer("com.atproto.server.describeServer", {});
 
-  const response = await fetch(new URL(`/${did}`, PLC));
-  expect(response.status).toBe(200);
-  const doc = parseDidDoc(await response.json(), did);
-  expect(doc?.pds?.hostname).toBe(new URL(PDS).hostname);
-  expect(doc?.signingKeyMultibase).toBeString();
-  expect(doc?.rawAlsoKnownAs).toContain(`at://${handle}`);
+  const document = await identity.documentOf(did);
+  const { key, pds } = extractAtprotoData(document);
+  expect(new URL(pds?.serviceEndpoint ?? "").hostname).toBe(new URL(PDS).hostname);
+  expect(key?.publicKeyMultibase).toBeString();
+  expect(document.alsoKnownAs).toContain(`at://${handle}`);
 }, 60_000);
 
 test("Ozone takes a member's report through their PDS and answers the picture check", async () => {

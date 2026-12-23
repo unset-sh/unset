@@ -2,12 +2,14 @@
 // the real @atproto/api Agent over a fake fetchHandler, except where the test throws before any XRPC.
 
 import { describe, expect, test } from "bun:test";
-import { TokenRefreshError } from "@atproto/oauth-client";
+import { AuthMethodUnsatisfiableError, TokenInvalidError, TokenRefreshError } from "@atproto/oauth-client";
 import type { Did } from "../../../domains/identity/index.ts";
 import type { LogEvent, Logger } from "../../../shared/log/index.ts";
 import { createPdsCall, type PdsContext } from "./pds-call.ts";
+import { applyRecordWrites } from "./repo-record.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const HEAD = "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a";
 
 function harness(
   world: {
@@ -37,10 +39,11 @@ function harness(
             }
           : world.restore(),
     },
+    attempt: (use) => use(),
     endSessions: async (did) => {
       ended.push(did);
     },
-    tokenSetRemains: async () => world.token !== false,
+    tokenSetRemains: async () => world.token !== false && ended.length === 0,
     log,
   });
   const ctx = (deadlineAt: number, deadline: AbortSignal = new AbortController().signal): PdsContext => ({
@@ -51,6 +54,7 @@ function harness(
   return { ...api, ended, lines, fetches: () => fetches, ctx };
 }
 
+const IDEMPOTENT = { idempotent: true };
 // `deadlineAt` is on performance.now()'s clock, like the route handler's (shared/http routes.ts).
 const far = () => performance.now() + 60_000;
 const httpError = (status: number, name = "XRPCError") => Object.assign(new Error(name), { status, name });
@@ -90,22 +94,11 @@ describe("pdsCall", () => {
     expect(calls).toBe(2);
   });
 
-  test("pdsCall.handshake_retry_once", async () => {
+  test("pdsCall.nonce_challenge_is_the_librarys_to_answer", async () => {
+    // The OAuth library answered it once already (member-session.test.ts): run no more, and nobody is signed out.
     let calls = 0;
     const { pdsCall, ended, ctx } = harness();
-    const once = await pdsCall(
-      ctx(far()),
-      DID,
-      async () => {
-        calls += 1;
-        if (calls === 1) throw Object.assign(new Error("nonce"), { status: 401, error: "use_dpop_nonce" });
-        return "ok";
-      },
-      { idempotent: true },
-    );
-    expect(once).toEqual({ kind: "ok", value: "ok" });
-    calls = 0;
-    const twice = await pdsCall(
+    const challenged = await pdsCall(
       ctx(far()),
       DID,
       async () => {
@@ -114,8 +107,8 @@ describe("pdsCall", () => {
       },
       { idempotent: true },
     );
-    expect(twice).toEqual({ kind: "transient", code: "pds_unavailable" });
-    expect(calls).toBe(2);
+    expect(challenged).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(calls).toBe(1);
     expect(ended).toEqual([]);
   });
 
@@ -148,6 +141,27 @@ describe("pdsCall", () => {
     expect(calls).toBe(1);
   });
 
+  test("pdsCall.a_write_that_may_have_landed_is_no_unexpected_error", async () => {
+    const { pdsCall, lines, fetches } = harness({ fetch: async () => new Response(null, { status: 503 }) });
+    const gone = [{ op: "delete", collection: "sh.unset.card", rkey: "3jzfcijpj2z2a" }] as const;
+    expect(await applyRecordWrites(pdsCall, null, DID, gone, HEAD)).toEqual({
+      kind: "transient",
+      code: "pds_unavailable",
+    });
+    expect(fetches()).toBe(1);
+    expect(lines).toEqual([]);
+  });
+
+  test("pdsCall.a_refusal_after_an_attempt_that_may_have_landed_settles_nothing", async () => {
+    const refused = () => Response.json({ error: "AccountDeactivated" }, { status: 401 });
+    const answers = [new Response(null, { status: 503 }), refused(), refused()];
+    const { pdsCall, fetches } = harness({ fetch: async () => answers.shift() as Response });
+    const upload = () => pdsCall(null, DID, (_xrpc, client) => client.uploadBlob(new Uint8Array([1])), IDEMPOTENT);
+    expect(await upload()).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(fetches()).toBe(2);
+    expect(await upload()).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "refused" });
+  });
+
   test("pdsCall.401_auth_dead", async () => {
     const { pdsCall, ended, ctx } = harness({ token: false });
     const cleared = { value: false };
@@ -164,7 +178,8 @@ describe("pdsCall", () => {
       { idempotent: true },
     );
     expect(result).toEqual({ kind: "auth_dead" });
-    expect(ended).toEqual([DID]);
+    // The set is gone already, and the sessions on it with it (migration 0006): nothing is left to end.
+    expect(ended).toEqual([]);
     expect(cleared.value).toBe(true);
   });
 
@@ -186,7 +201,7 @@ describe("pdsCall", () => {
   test("pdsCall.issuer_mismatch_auth_dead", async () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
-        throw new TypeError("Issuer mismatch");
+        throw new TokenInvalidError(DID, "invalid", { cause: new TypeError("Issuer mismatch") });
       },
     });
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({ kind: "auth_dead" });
@@ -196,9 +211,7 @@ describe("pdsCall", () => {
   test("pdsCall.auth_method_unsatisfiable_auth_dead", async () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
-        const error = new Error("key gone");
-        error.name = "AuthMethodUnsatisfiableError";
-        throw error;
+        throw new AuthMethodUnsatisfiableError("key gone");
       },
     });
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({ kind: "auth_dead" });
@@ -219,14 +232,15 @@ describe("pdsCall", () => {
     const { pdsCall, ended } = harness({
       restore: async () => {
         const error = new Error("lock");
-        error.name = "LockError";
-        Object.assign(error, { code: "lock.timeout" });
+        error.name = "LeaseError";
+        Object.assign(error, { code: "lease.busy" });
         throw error;
       },
     });
     expect(await pdsCall(null, DID, async () => "no", { idempotent: true })).toEqual({
       kind: "transient",
       code: "lock_timeout",
+      wroteNothing: "not_sent",
     });
     expect(ended).toEqual([]);
   });
@@ -354,7 +368,7 @@ describe("pdsCall", () => {
       },
       { idempotent: false },
     );
-    expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
+    expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
     expect(calls).toBe(0);
   });
 
@@ -383,7 +397,7 @@ describe("pdsCall", () => {
         { idempotent: false },
       );
       await new Promise((done) => setTimeout(done, 30));
-      expect(result).toEqual({ kind: "transient", code: "pds_unavailable" });
+      expect(result).toEqual({ kind: "transient", code: "pds_unavailable", wroteNothing: "not_sent" });
       expect(calls).toBe(0);
       expect(unhandled).toEqual([]);
     } finally {

@@ -5,6 +5,9 @@ Settings > Plugins and agree to each operation it asks for; adding one, or grant
 it's them (passkey or code). The worked example below is a "daily quote" plugin; the sample that ships in the repo is
 `packages/plugins/hello`.
 
+This page describes Core 2, which stays until N47. Hourly and daily events end earlier, with N15, so don't build a new
+plugin on them ([what changes, and when](current-status.md#rules-that-are-changing)).
+
 Read the limits at the end first: plugins are early, and only the operator of an Unset instance can publish one today.
 
 ## The manifest
@@ -84,6 +87,10 @@ JSON. `core.call(operation, input)` is typed: a wrong operation name or input is
 `{ ok: true, value }` or `{ ok: false, error }` with `error` one of `undeclared` (not in your manifest), `invalid`,
 `denied` (the member did not grant it, or un-ticked it later), `not_found`, `too_large`, `rate_limited`, `unavailable`.
 Handle `denied` on every call.
+
+`unavailable` means Core could not say how the call ended, not that nothing happened: a write that took longer than 5
+seconds may have been made. Read the value again before you repeat a write that must not happen twice. Every other
+error means nothing was changed.
 
 ```ts
 import type { Backend } from "@unset-sh/plugin-sdk";
@@ -203,14 +210,13 @@ it, nothing is requested from that site.
 | `packages/plugin-sdk`                                                                                             | The types a plugin backend is written against                                        |
 | `packages/lexicons/lexicons/sh/unset/plugin`                                                                      | The `sh.unset.plugin.*` operation and event lexicons                                 |
 | `packages/authz/model/plugins.fga`                                                                                | Generated OpenFGA grants, one per operation                                          |
-| `apps/plugin-runner`                                                                                              | The process that runs each backend call in a workerd isolate                         |
+| `apps/plugin-runner`                                                                                              | Runs each backend call in a workerd process of its own                               |
 | `packages/plugins/hello`                                                                                          | The sample plugin                                                                    |
-| `apps/api/src/domains/plugins`                                                                                    | Run tokens, call checks, install and remove ordering, events                         |
+| `apps/api/src/domains/plugins`                                                                                    | Runs, call checks, install and remove ordering, events                               |
 | `apps/api/src/modules/plugins`                                                                                    | A member's plugin routes: offered, install, remove, UI page, run                     |
-| `apps/api/src/modules/plugin-calls`                                                                               | The listener for the runner's calls back to Core                                     |
 | `apps/api/src/modules/plugin-worker`                                                                              | Routes the plugin worker uses to raise events and run plugins                        |
 | `apps/api/src/plugin-worker.ts`                                                                                   | The plugin worker process entry                                                      |
-| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner                                                   |
+| `apps/api/src/libs/plugin-sandbox`                                                                                | The API's connection to the runner, which also carries a run's calls to Core         |
 | `apps/api/src/libs/plugin-store`                                                                                  | Reads package files by hash from the store and holds the catalog (`PLUGIN_PACKAGES`) |
 | `apps/api/src/libs/plugin-data`                                                                                   | Plugins' stored values in the `plugin-data` bucket                                   |
 | `apps/api/src/libs/plugin-worker`                                                                                 | The worker's signed session with the API                                             |
@@ -230,14 +236,14 @@ review flow, and manifest signing waits for outside authors.
 - **No outside authors yet.** `@unset-sh/plugin-sdk`, `plugin-contract` and `lexicons` are prepared for npm (public, no
   token to install) but not published; Alex publishes them by hand. In each package, in the order lexicons,
   plugin-contract, plugin-sdk, run `bun run build`, then `cd dist && bun publish`. The build writes `dist/package.json`
-  (from `publishConfig`), because Bun 1.4.5's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
+  (from `publishConfig`), because Bun 1.5.0's `bun publish` does not apply `publishConfig` exports and the monorepo keeps
   importing sources. Until then a plugin has to live in this monorepo. The contract and the SDK are both MIT.
 - **Errors reach only the dev runner.** On a real instance any throw, bad module, `node:` import or non-JSON result is
   `{ ok: false, error: "failed" }`, and `console.log` goes nowhere; run it through `unset-plugin-dev` to see why. A function
   returning `undefined` gives `{ ok: true, value: null }`. A package refusal on an instance is a server log line the
   author never sees.
 - **Run limits** (`LIMITS` in `packages/plugin-contract/operations.ts`, and `apps/plugin-runner/src/workerd.ts` for the answer size): 10 s per run, 50 Core
-  calls per run, 2 concurrent runs per member, 256 KiB stored per member per plugin, 10 notices per plugin per member
+  calls per run, 2 concurrent runs per member, 2 of one plugin and 4 in all at once (one more answers `unavailable`), 256 KiB stored per member per plugin, 10 notices per plugin per member
   per hour, an answer of at most 1 MiB, page input of at most 16 KiB. Notify text is 140 graphemes, meant as one line.
 - **A notice cannot be withdrawn**, only replaced through its `dedupeKey`, and the plugin cannot see whether it was read.
 - **Options are simple.** A toggle, one line of text or a fixed choice; no numbers, lists or per-option validation.

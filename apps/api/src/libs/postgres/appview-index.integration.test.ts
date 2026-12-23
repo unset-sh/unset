@@ -1,10 +1,12 @@
 // The AppView index as `backend` reads it (appview-index.ts, migration appview), against real Postgres: an indexed
 // record answers, a missing one is a miss for the PDS to fill, and an account its host no longer serves answers none.
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
 import { createAppviewIndex } from "./appview-index.ts";
+import { createMembers } from "./members.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
-const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp";
+const DID = "did:plc:6yr5pi7d3q3ttn36dyswl4zp" as Did;
 let postgres: TestPostgres;
 let database: string;
 let index: ReturnType<typeof createAppviewIndex>;
@@ -24,23 +26,71 @@ const indexAda = () =>
        VALUES ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"$type":"sh.unset.actor.profile","displayName":"Ada"}')`,
   );
 
+/** The handle each found row's account has in `accounts`. */
+const namesOf = (accounts: readonly (readonly [string, string, ...unknown[]])[], found: readonly { did: string }[]) =>
+  found.map(({ did }) => accounts.find(([account]) => account === did)?.[1]);
+
 describe("the AppView index", () => {
   test("answers an indexed record, and misses one it has not got", async () => {
     await indexAda();
     expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({
-      ok: true,
+      state: "found",
+      cid: "bafy",
+      rev: "3n3pfgfshrz2d",
       value: { $type: "sh.unset.actor.profile", displayName: "Ada" },
     });
-    expect(await index.read(DID, "sh.unset.actor.page", "self")).toBeUndefined();
+    expect(await index.read(DID, "sh.unset.actor.page", "self")).toEqual({
+      state: "missing",
+    });
+    expect(await index.standing(DID)).toBe("unrecorded");
   });
 
-  test("answers nothing for an account its host stopped serving", async () => {
+  test("answers for several cards at once, each under the key it was asked for", async () => {
+    const [profile, card] = ["sh.unset.actor.profile", "sh.unset.card"];
+    await indexAda();
+    for (const key of ["b", "a", "self"])
+      await postgres.sql(
+        database,
+        `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
+           VALUES ('${DID}', '${card}', '${key}', 'cid-${key}', '3n3pfgfshrz2d', '{"text":"${key}"}')`,
+      );
+    expect(await index.readAll(DID, card, ["a", "gone", "b"])).toEqual([
+      { state: "found", cid: "cid-a", rev: "3n3pfgfshrz2d", value: { text: "a" } },
+      { state: "missing" },
+      { state: "found", cid: "cid-b", rev: "3n3pfgfshrz2d", value: { text: "b" } },
+    ]);
+    expect(await index.readAll(DID, profile, ["a", "self"])).toMatchObject([{ state: "missing" }, { state: "found" }]);
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
+    );
+    expect(await index.readAll(DID, card, ["a", "gone"])).toEqual([{ state: "hidden" }, { state: "hidden" }]);
+  });
+
+  test("hides an account its host stopped serving, whether or not it holds the record asked for", async () => {
     await indexAda();
     await postgres.sql(
       database,
       `INSERT INTO appview.account (did, active, status) VALUES ('${DID}', false, 'takendown')`,
     );
-    expect(await index.read(DID, "sh.unset.actor.profile", "self")).toBeUndefined();
+    for (const collection of ["sh.unset.actor.profile", "sh.unset.actor.page"])
+      expect(await index.read(DID, collection, "self")).toEqual({
+        state: "hidden",
+      });
+    expect(await index.standing(DID)).toBe("inactive");
+    await postgres.sql(database, `UPDATE appview.account SET active = true WHERE did = '${DID}'`);
+    expect(await index.standing(DID)).toBe("active");
+    expect(await index.read(DID, "sh.unset.actor.profile", "self")).toMatchObject({ state: "found" });
+  });
+
+  test("says it cannot answer rather than that a record is missing", async () => {
+    const closed = await postgres.connectAs(database, "backend", 1);
+    await closed.close();
+    const down = createAppviewIndex(closed);
+    expect(await down.read(DID, "sh.unset.actor.profile", "self")).toEqual({
+      state: "unavailable",
+    });
+    expect(await down.standing(DID)).toBe("unavailable");
   });
 
   test("finds people by handle, name or description, whatever their page audience", async () => {
@@ -62,7 +112,7 @@ describe("the AppView index", () => {
       );
     }
     const handles = async (words: string | null, excluded: string[] = []) =>
-      (await index.people(words, 10, excluded)).map((row) => row.handle);
+      namesOf(rows, await index.people(words, 10, excluded));
     // Handle prefixes come first; among them, the latest edit.
     expect(await handles("ada")).toEqual(["adafriends.test", "ada.test", "grace.test"]);
     // A LIKE wildcard in the words is a plain character.
@@ -80,6 +130,28 @@ describe("the AppView index", () => {
     // Someone who deleted their unset.sh account is no longer listed, though the index still holds their profile.
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('did:plc:aaaaaaaaaaaaaaaaaaaaaaaa')`);
     expect(await handles("ada")).toEqual(["adafriends.test", "grace.test"]);
+  });
+
+  test("leaves out people closing their page, and once they have, only for a page version from before", async () => {
+    const [before, closed, after] = ["3n3pfgfshrz2a", "3n3pfgfshrz2b", "3n3pfgfshrz2c"];
+    await postgres.sql(
+      database,
+      `INSERT INTO appview.account (did, handle, active, status) VALUES ('${DID}', 'closing.test', true, 'active');
+       INSERT INTO appview.record (did, collection, rkey, cid, rev, value) VALUES
+         ('${DID}', 'sh.unset.actor.profile', 'self', 'bafy', '${before}', '{"displayName":"Closing"}'),
+         ('${DID}', 'sh.unset.actor.page', 'self', 'bafy', '${before}', '{"visibility":"public"}')`,
+    );
+    const found = async () => (await index.people("closing", 10, [])).length;
+    expect(await found()).toBe(1);
+    await postgres.sql(
+      database,
+      `INSERT INTO app.page_narrowing (did, card, level, due_at) VALUES ('${DID}', '', 'only-me', now())`,
+    );
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `UPDATE app.page_narrowing SET state = 'finished', rev = '${closed}'`);
+    expect(await found()).toBe(0);
+    await postgres.sql(database, `UPDATE appview.record SET rev = '${after}' WHERE collection = 'sh.unset.actor.page'`);
+    expect(await found()).toBe(1);
   });
 
   test("leaves out people whose main page only its owner may see", async () => {
@@ -105,7 +177,7 @@ describe("the AppView index", () => {
                  VALUES ('${did}', 'sh.unset.actor.page', 'self', 'bafy', '3n3pfgfshrz2d', '${page}')`),
       );
     }
-    const handles = (await index.people("audience", 20, [])).map((row) => row.handle);
+    const handles = namesOf(pages, await index.people("audience", 20, []));
     expect(new Set(handles)).toEqual(new Set(["nopage.test", "nolevel.test", "public.test"]));
   });
 
@@ -127,10 +199,24 @@ describe("the AppView index", () => {
            VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{"displayName":"Joiner","createdAt":"${createdAt}"}')`,
       );
     }
-    const handles = (await index.people("joiner", 10, [], 0, "joined")).map((row) => row.handle);
+    const handles = namesOf(rows, await index.people("joiner", 10, [], 0, "joined"));
     expect(handles.slice(0, 3)).toEqual(["newer.test", "offset.test", "older.test"]);
     expect(new Set(handles.slice(3))).toEqual(new Set(["future.test", "odd.test", "impossible.test", "now.test"]));
   });
+
+  test.each(["app.erased_member (did) VALUES", "app.erasure_pending (next_at, did) VALUES (now(), "])(
+    "shows nobody someone recorded in %s, and lists them nowhere",
+    async (into) => {
+      await indexAda();
+      expect(await index.people("ada", 10, [])).toHaveLength(1);
+      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("known");
+      await postgres.sql(database, `INSERT INTO ${into}${into.endsWith("VALUES") ? "(" : ""}'${DID}')`);
+      expect(await index.people("ada", 10, [])).toEqual([]);
+      expect(await index.standing(DID)).toBe("erased");
+      expect(await index.read(DID, "sh.unset.actor.profile", "self")).toEqual({ state: "hidden" });
+      expect(await createMembers(await postgres.connectAs(database, "backend", 1)).standing(DID)).toBe("unknown");
+    },
+  );
 
   test("answers nothing for someone who deleted their unset.sh account", async () => {
     const did = "did:plc:dddddddddddddddddddddddd";
@@ -139,10 +225,17 @@ describe("the AppView index", () => {
       `INSERT INTO appview.record (did, collection, rkey, cid, rev, value)
          VALUES ('${did}', 'sh.unset.actor.profile', 'self', 'bafy', '3n3pfgfshrz2d', '{}')`,
     );
-    expect(await index.erased(did)).toBe(false);
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({ ok: true, value: {} });
+    expect(await index.standing(did)).toBe("unrecorded");
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+      state: "found",
+      cid: "bafy",
+      rev: "3n3pfgfshrz2d",
+      value: {},
+    });
     await postgres.sql(database, `INSERT INTO app.erased_member (did) VALUES ('${did}')`);
-    expect(await index.erased(did)).toBe(true);
-    expect(await index.read(did, "sh.unset.actor.profile", "self")).toBeUndefined();
+    expect(await index.standing(did)).toBe("erased");
+    expect(await index.read(did, "sh.unset.actor.profile", "self")).toEqual({
+      state: "hidden",
+    });
   });
 });

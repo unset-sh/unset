@@ -24,14 +24,15 @@ import { IMAGE_COLLECTION } from "../domains/page/page-commit.ts";
 import { warnOnFailure } from "../shared/log/index.ts";
 import type { GraphWiring } from "./graph.ts";
 import type { Images } from "./images.ts";
+import { wirePageLease } from "./page-cards.ts";
 import type { Stores } from "./stores.ts";
 
 export function wireCommunities(
   stores: Stores,
-  { pictureCheck, verdicts, imageConverter }: Images,
+  { pictureCheck, verdicts, avatarConverter }: Images,
   { notificationSettings }: GraphWiring,
 ) {
-  const { config, log, client, pdsCall, guard, plcUrl, serviceIdentity, groupGrants, memberUser, notificationStore } =
+  const { config, log, client, pdsCall, guard, serviceIdentity, groupGrants, memberUser, notificationStore, identity } =
     stores;
   const groupHostDid = config.GROUP_HOST_URL === undefined ? undefined : serviceDid(config.GROUP_HOST_URL);
   const foundCommunity =
@@ -45,7 +46,7 @@ export function wireCommunities(
           pdsCall,
           scope: GROUP_SCOPE,
           saveGrant: (member, group, session) => groupGrants.forMember(member).set(group, savedSession(session)),
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           log,
         });
   const communityDirectory =
@@ -55,7 +56,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const actAsGroup =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined
@@ -65,7 +66,7 @@ export function wireCommunities(
           did: groupHostDid,
           client,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityMembership =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
@@ -75,7 +76,7 @@ export function wireCommunities(
           did: groupHostDid,
           pdsCall,
           asGroup: actAsGroup,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
   const communityTabs =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || serviceIdentity === undefined
@@ -85,8 +86,9 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
         });
+  const tabLease = wirePageLease(stores);
   const communityTabStore =
     config.GROUP_HOST_URL === undefined || groupHostDid === undefined || actAsGroup === undefined
       ? undefined
@@ -94,8 +96,9 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
+          stillHeld: tabLease.stillHeld,
         });
   const communityJoinForms =
     config.GROUP_HOST_URL === undefined ||
@@ -107,7 +110,7 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           asGroup: actAsGroup,
         });
   const communityImages =
@@ -118,7 +121,7 @@ export function wireCommunities(
           did: groupHostDid,
           identity: serviceIdentity,
           pdsCall,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_FILE_BYTES }),
         });
   const communityAvatars =
@@ -128,9 +131,9 @@ export function wireCommunities(
           url: new URL(config.GROUP_HOST_URL),
           did: groupHostDid,
           identity: serviceIdentity,
-          fetch: libraryFetch(guard, plcUrl),
+          fetch: libraryFetch(guard),
           fileFetch: guardedFetch(guard, atproto, { timeoutMs: 10_000, maxBytes: MAX_GROUP_AVATAR_BYTES }),
-          convert: imageConverter,
+          convert: avatarConverter,
         });
   /** Community notices whose failures, which the routes pass over, are logged. */
   const warnedNotices = (ports: Parameters<typeof createCommunityNotices>[0]): CommunityNotices => {
@@ -200,8 +203,10 @@ export function wireCommunities(
       communities: communityDirectory,
       listedCommunities: (limit: number) => groupGrants.newest(limit),
       membership: communityMembership,
+      memberHandle: identity.handleOf,
       tabs: communityTabs,
       tabStore: communityTabStore,
+      tabLease,
       joinForms: communityJoinForms,
       ...(communityNotices === undefined ? {} : { notices: communityNotices }),
     },

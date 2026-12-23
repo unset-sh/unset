@@ -1,0 +1,43 @@
+# The mail catcher on K3s, for an environment with synthetic members only: the PDS's messages stop here. Read them with
+# `kubectl port-forward deploy/mailpit 8025`; nothing routes to it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  selector: { app: mailpit }
+  ports: [{ port: 1025 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+  namespace: unset
+  labels: { unset.sh/phase: data }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: mailpit } }
+  template:
+    metadata:
+      labels: { app: mailpit }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        { runAsNonRoot: true, runAsUser: 65532, runAsGroup: 65532, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+          securityContext:
+            { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          env:
+            - { name: MP_MAX_MESSAGES, value: "500" }
+            - { name: MP_DISABLE_VERSION_CHECK, value: "true" }
+          ports: [{ containerPort: 1025 }, { name: http, containerPort: 8025 }]
+          readinessProbe: { httpGet: { path: /readyz, port: http } }
+          livenessProbe: { httpGet: { path: /livez, port: http }, failureThreshold: 6 }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { cpu: 250m, memory: 128Mi } }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: { sizeLimit: 64Mi } }]

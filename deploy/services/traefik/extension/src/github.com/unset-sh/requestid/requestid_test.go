@@ -3,8 +3,11 @@ package requestid
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"regexp"
 	"strings"
 	"testing"
@@ -87,5 +90,41 @@ func TestASuccessPassesThroughUntouched(t *testing.T) {
 	}, "")
 	if rec.Code != 200 || rec.Body.String() != "ok" {
 		t.Fatalf("got %d %q", rec.Code, rec.Body.String())
+	}
+}
+
+// Go's proxy hands on early answers (100, 103) with WriteHeader before the real one, and only a real connection keeps
+// the two apart, so this goes through both.
+func TestAnEarlyAnswerDoesNotHideTheRealOne(t *testing.T) {
+	for _, early := range []int{http.StatusContinue, http.StatusEarlyHints} {
+		for _, final := range []int{http.StatusUnauthorized, http.StatusServiceUnavailable} {
+			logged.Reset()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(early)
+				w.WriteHeader(final)
+			}))
+			target, err := url.Parse(upstream.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler, err := New(context.Background(), httputil.NewSingleHostReverseProxy(target), &Config{ErrorPage: true}, "request-id")
+			if err != nil {
+				t.Fatal(err)
+			}
+			handler.(*requestID).log = &logged
+			edge := httptest.NewServer(handler)
+			res, err := http.Get(edge.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			body, _ := io.ReadAll(res.Body)
+			_ = res.Body.Close()
+			edge.Close()
+			upstream.Close()
+			shown := strings.Contains(string(body), "Reference <code>") && logged.Len() != 0
+			if res.StatusCode != final || shown != (final >= 500) {
+				t.Errorf("%d then %d: got %d %q", early, final, res.StatusCode, body)
+			}
+		}
 	}
 }

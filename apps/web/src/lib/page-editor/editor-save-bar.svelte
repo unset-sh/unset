@@ -20,6 +20,8 @@
       sessionEnded: boolean;
       signInAgain: boolean;
       saveIncomplete: boolean;
+      /** Says that a deletion did not finish; empty when none is left. */
+      undeleted: string;
       canUndo: boolean;
       unsaved: boolean;
       dirty: boolean;
@@ -41,13 +43,16 @@
 
 <!-- Room at the page's end, so the last row of cards and their handles scroll clear of the bar. -->
 <div aria-hidden="true" class="h-(--save-bar-space)"></div>
-<!-- A bar that floats at the bottom of the window. It slides in, and appears at once under `motion-reduce`. -->
+<!--
+  A bar that floats at the bottom of the window, on a phone above the bottom navigation, which stays in reach. It slides
+  in, and appears at once under `motion-reduce`.
+-->
 <div
   id="save-bar"
-  class="fixed inset-x-0 bottom-5 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in duration-250 slide-in-from-bottom motion-reduce:animate-none"
+  class="pointer-events-none fixed inset-x-0 bottom-0 z-10 mx-auto w-[min(36rem,calc(100vw-1.5rem))] animate-in pb-5 duration-250 slide-in-from-bottom motion-reduce:animate-none max-sm:pb-20 *:pointer-events-auto"
   bind:offsetHeight={barHeight}
 >
-  {#if status.tooLarge || status.sessionEnded || status.signInAgain || status.saveIncomplete || status.failure !== ""}
+  {#if status.tooLarge || status.sessionEnded || status.signInAgain || status.saveIncomplete || status.failure !== "" || status.undeleted !== ""}
     <Alert.Root id="save-notice" tabindex={-1} data-tone="danger" data-elevated>
       <Alert.Title>{status.saveIncomplete ? "Save incomplete" : "Not saved"}</Alert.Title>
       <Alert.Description>
@@ -63,6 +68,7 @@
         {:else}
           {status.failure}
         {/if}
+        {status.undeleted}
       </Alert.Description>
       <Alert.Action>
         <!-- A card deleted after the failure can still come back. -->

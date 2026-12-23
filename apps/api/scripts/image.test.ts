@@ -57,7 +57,7 @@ describe("the build context", () => {
       "!packages/lexicons/lexicons/",
       "!packages/lexicons/lexicons.json",
       "!packages/lexicons/tsconfig.types.json",
-      "!packages/lexicons/scripts/sort-exports.ts",
+      "!packages/lexicons/scripts/sort-generated.ts",
       "!packages/avatar/src/",
       "!packages/picture-metadata/src/",
       "!packages/plugin-contract/index.ts",
@@ -134,7 +134,7 @@ describe("the build context", () => {
     }
     expect(ignore).not.toContain("!packages/brand/dist/");
     expect(included("packages/brand/fonts/JetBrainsMono-Variable.woff2")).toBe(true);
-    expect(included("packages/brand/logo/unset-mark-onyx.svg")).toBe(true);
+    expect(included("packages/brand/logo/unset-f2-on-light.svg")).toBe(true);
   });
 
   const sources = (readdirSync(join(ROOT, "src"), { recursive: true }) as string[])
@@ -165,7 +165,8 @@ describe("the build context", () => {
         : included(path) && from.some((source) => covers(source, path)),
     );
 
-  test("holds every file a source in the image imports", () => {
+  /** Each import, from the image's sources on, of a file `holds` says is not in it. */
+  function missingImports(holds: (path: string) => boolean): string[] {
     const transpiler = new Bun.Transpiler({ loader: "ts" });
     const queue = sources.filter((source) => included(`${APP}/${source}`)).map((source) => join(ROOT, source));
     const seen = new Set(queue);
@@ -179,13 +180,24 @@ describe("the build context", () => {
         if (at.startsWith("..") || at.includes("node_modules/") || seen.has(target)) continue;
         if (at.startsWith(GENERATED)) continue;
         seen.add(target);
-        if (!inImage(at)) {
+        if (!holds(at)) {
           missing.push(`${relative(CONTEXT, file)} -> ${at}`);
           continue;
         }
         queue.push(target);
       }
     }
-    expect(missing).toEqual([]);
+    return missing;
+  }
+
+  test("holds every file a source in the image imports", () => {
+    expect(missingImports(inImage)).toEqual([]);
+  });
+
+  test("a package file left out is found, with who imports it", () => {
+    const left = "packages/authz/src/openfga/index.ts";
+    expect(missingImports((path) => path !== left && inImage(path))).toEqual([
+      `${APP}/src/libs/openfga/compare-cli.ts -> ${left}`,
+    ]);
   });
 });

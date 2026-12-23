@@ -11,27 +11,20 @@ const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const contract = JSON.parse(await read('src/contract.json'));
 const takumi = JSON.parse(await read('../../package.json')).workspaces.catalog['@takumi-rs/core'];
 const value = createResolver(contract, JSON.parse(await read('src/contract.schema.json')));
-const family = contract.typography.families[0];
-const font = contract.sources.find(source => source.id === family.assetSourceId);
-const markPath = 'logo/unset-mark-platinum.svg';
+const markPath = 'logo/unset-f2-on-dark.svg';
 const mark = await read(markPath);
 const markKey = hash(mark);
 const renderer = new Renderer();
-await renderer.registerFont({ name: family.name, data: await read(font.path) });
 
 const prepared = await renderer.prepare({
   type: 'container',
   style: {
     width: 1200, height: 630, display: 'flex', flexDirection: 'column',
     alignItems: 'center', justifyContent: 'center',
-    backgroundColor: value('color.ground', 'dark'), gap: 44,
+    backgroundColor: value('color.ground', 'dark'),
   },
   children: [
-    { type: 'image', src: markKey, style: { width: 248.4, height: 66 } },
-    { type: 'text', text: 'unset.sh', style: {
-      fontFamily: family.name, fontWeight: 600, fontSize: 96, lineHeight: 1,
-      letterSpacing: -3.84, color: value('color.ink', 'dark'),
-    } },
+    { type: 'image', src: markKey, style: { width: 720, height: 139.4 } },
   ],
 }, {
   width: 1200, height: 630, fontFamilies: [],
@@ -47,9 +40,9 @@ assets.files.push({ path, sha256: hash(png), origin: 'scripts/build-link-card.mj
 assets.files.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 await writeFile(new URL('provenance/assets.json', root), JSON.stringify(assets, null, 2) + '\n');
 await writeFile(new URL('provenance/unset-link-card.json', root), JSON.stringify({
-  path, width: 1200, height: 630, theme: 'dark', text: 'unset.sh',
+  path, width: 1200, height: 630, theme: 'dark',
   renderer: `@takumi-rs/core@${takumi}`,
-  inputs: await Promise.all(['scripts/build-link-card.mjs', markPath, font.path].map(async path => ({ path, sha256: hash(await read(path)) }))),
-  tokens: { 'color.ground': value('color.ground', 'dark'), 'color.ink': value('color.ink', 'dark') },
+  inputs: await Promise.all(['scripts/build-link-card.mjs', markPath].map(async path => ({ path, sha256: hash(await read(path)) }))),
+  tokens: { 'color.ground': value('color.ground', 'dark') },
 }, null, 2) + '\n');
 console.log(`Generated ${path}. Inspect the image, then run bun run build and bun run check.`);

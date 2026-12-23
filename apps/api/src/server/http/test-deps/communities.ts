@@ -16,11 +16,13 @@ export const communityDefaults = {
     setJoinPolicy: unused("membership.setJoinPolicy"),
     setAvatar: unused("membership.setAvatar"),
   },
+  memberHandle: () => Promise.resolve({ status: "unavailable" as const }),
   tabs: unused("tabs"),
   tabStore: unused("tabStore"),
+  tabLease: { run: (_tab, save) => save(), guard: (repo) => repo },
   joinForms: {
     read: unused("joinForms.read"),
     write: unused("joinForms.write"),
   },
-  members: { has: unused("members.has"), known: () => Promise.resolve(true) },
+  members: { has: unused("members.has"), standing: () => Promise.resolve("known" as const) },
 } satisfies Partial<InternalApiDeps>;

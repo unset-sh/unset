@@ -1,0 +1,65 @@
+# BuildKit for one run of ../images.sh, which deletes it afterwards. It is root only inside its own user namespace
+# (hostUsers: false): an unprivileged user on the node. It is not privileged: it has the capabilities below, over what
+# that namespace owns, and the default seccomp profile. A build step mounts its own root and /proc, which AppArmor's
+# default profile and a masked /proc refuse. BuildKit's rootless image would need seccomp off as well.
+apiVersion: v1
+kind: Pod
+metadata:
+  name: builder
+  namespace: unset-build
+  labels: { app: builder }
+spec:
+  hostUsers: false
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  securityContext: { seccompProfile: { type: RuntimeDefault } }
+  containers:
+    - name: buildkitd
+      # docker.io/moby/buildkit:v0.35.2
+      image: moby/buildkit@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+      args: [--oci-worker-binary, /etc/builder/runc.sh]
+      env: [{ name: HOME, value: /tmp }]
+      securityContext:
+        allowPrivilegeEscalation: true # SYS_ADMIN implies it, and Kubernetes refuses the two apart.
+        readOnlyRootFilesystem: true
+        procMount: Unmasked
+        appArmorProfile: { type: Unconfined }
+        capabilities:
+          drop: [ALL]
+          # What BuildKit gives each build step, and SYS_ADMIN to mount that step's root.
+          add:
+            - SYS_ADMIN
+            - AUDIT_WRITE
+            - CHOWN
+            - DAC_OVERRIDE
+            - FOWNER
+            - FSETID
+            - KILL
+            - MKNOD
+            - NET_BIND_SERVICE
+            - NET_RAW
+            - SETFCAP
+            - SETGID
+            - SETPCAP
+            - SETUID
+            - SYS_CHROOT
+      readinessProbe: { exec: { command: [buildctl, debug, workers] }, periodSeconds: 3 }
+      resources:
+        requests: { cpu: "1", memory: 2Gi }
+        limits: { cpu: "5", memory: 8Gi }
+      volumeMounts:
+        - { name: state, mountPath: /var/lib/buildkit }
+        - { name: runc, mountPath: /etc/builder, readOnly: true }
+        - { name: run, mountPath: /run }
+        - { name: tmp, mountPath: /tmp }
+  volumes:
+    - { name: runc, configMap: { name: builder-runc, defaultMode: 0555 } }
+    - { name: run, emptyDir: { sizeLimit: 64Mi } }
+    - { name: tmp, emptyDir: { sizeLimit: 1Gi } }
+    - name: state
+      ephemeral:
+        volumeClaimTemplate:
+          spec:
+            accessModes: [ReadWriteOnce]
+            resources: { requests: { storage: 12Gi } }

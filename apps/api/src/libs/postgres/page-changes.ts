@@ -1,43 +1,158 @@
+// The pages something must still be done for, in appview.page_change as `backend`: one row per page, written before or
+// with the change that needs it and deleted only by the try that finished it. The queue only says when to look
+// (server/jobs/page-job.ts). A try is counted before it starts and leaves the row due again, so a process that dies has
+// failed like any other. Every ask and every try gives the row a new version; the indexer and the API of the release
+// before this one move only `due_at`, so that is compared too. Times are Postgres's.
+import { type Did, parseDid } from "../../domains/identity/index.ts";
 import type { Pool } from "./pool.ts";
-import { parseDid, type Did } from "../../domains/identity/index.ts";
 
-export type PageChange = { readonly did: Did; readonly attempts: number; readonly lease: string };
+/** One try at a page. `tries` counts it. */
+export type PageChange = {
+  readonly did: Did;
+  readonly tries: number;
+  readonly version: string;
+  readonly dueAt: string;
+};
 
-const PAGE_CHANGE_LEASE_MS = 5 * 60_000;
+/** Longer than one level takes to reach both stores (wiring/authz.ts), every timeout run out. */
+const RECORDING_MS = 60_000;
 
-export function createPageChanges(pool: Pool, { leaseMs = PAGE_CHANGE_LEASE_MS }: { leaseMs?: number } = {}) {
+/** How long a page nobody can read keeps its level: long enough for a PDS that is down for hours to come back. */
+export const UNREAD = "1 day";
+
+/** The wait after a try, from its start: doubled from 30 seconds to 64 minutes. */
+const DOUBLINGS = 7;
+/** A day of tries (24.5 hours). An unread page is closed by then, so a PDS that never comes back is asked less often. */
+const DAY_TRIES = 30;
+
+/** Tries after which a page still queued needs someone to look at it. It is never let go. */
+export const STUCK_TRIES = 8;
+
+/** A change queued before the work that would need it. `alone`: nothing else had queued the page. */
+export type QueuedAhead = {
+  readonly did: Did;
+  readonly version: string;
+  readonly dueAt: string;
+  readonly alone: boolean;
+};
+
+export type PageChanges = ReturnType<typeof createPageChanges>;
+
+export function createPageChanges(pool: Pool) {
   return {
-    take: async (limit: number): Promise<PageChange[]> => {
+    /**
+     * The pages whose time has come, the longest waiting first. One whose member's erasure has begun and not ended waits:
+     * they may still sign in and stay.
+     */
+    due: async (limit: number): Promise<readonly Did[]> => {
       const rows = (await pool`
-        UPDATE appview.page_change SET due_at = now() + ${leaseMs} * interval '1 millisecond'
-        WHERE did IN (
-          SELECT did FROM appview.page_change WHERE due_at <= now()
-          ORDER BY due_at LIMIT ${limit} FOR UPDATE SKIP LOCKED)
-        RETURNING did, attempts, due_at::text AS lease`) as { did: string; attempts: number; lease: string }[];
-      return rows.flatMap(({ did, attempts, lease }) => {
-        const parsed = parseDid(did);
-        return parsed === null ? [] : [{ did: parsed, attempts, lease }];
-      });
+        SELECT did FROM appview.page_change c
+         WHERE due_at <= now() AND NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
+         ORDER BY due_at LIMIT ${limit}`) as { did: string }[];
+      return rows.flatMap(({ did }) => parseDid(did) ?? []);
     },
-    done: async (change: PageChange): Promise<void> => {
-      await pool`DELETE FROM appview.page_change WHERE did = ${change.did} AND due_at = ${change.lease}::timestamptz`;
-    },
-    later: async (change: PageChange, delayMs: number): Promise<void> => {
-      await pool`
+    /** Counts a try at `did` and says when the next one is, unless it is not due. */
+    begin: async (did: Did): Promise<PageChange | null> => {
+      const [row] = (await pool`
         UPDATE appview.page_change
-        SET due_at = now() + ${delayMs} * interval '1 millisecond', attempts = attempts + 1
-        WHERE did = ${change.did} AND due_at = ${change.lease}::timestamptz`;
+        SET attempts = attempts + 1, version = pg_catalog.gen_random_uuid(),
+          -- One that waited for a sign-in until now was owed nothing. One asked for again since has been owed something.
+          owed_since = CASE WHEN sign_in_awaited = due_at THEN now() ELSE owed_since END, sign_in_awaited = NULL,
+          due_at = now() + CASE WHEN attempts + 1 >= ${DAY_TRIES}::int THEN interval '6 hours'
+            ELSE interval '30 seconds' * power(2, least(attempts, ${DOUBLINGS}::int)) END
+        WHERE did = ${did} AND due_at <= now()
+          AND NOT EXISTS (SELECT 1 FROM app.erasure_pending WHERE did = ${did})
+        RETURNING attempts AS tries, version, due_at::text AS "dueAt"`) as Omit<PageChange, "did">[];
+      return row === undefined ? null : { did, ...row };
+    },
+    /** Ends the change `begin` gave. A page queued or tried again since stays, owed something only from now on. */
+    done: async ({ did, version, dueAt }: PageChange): Promise<void> => {
+      await pool`
+        WITH finished AS (
+          DELETE FROM appview.page_change
+          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz)
+        UPDATE appview.page_change SET owed_since = clock_timestamp()
+        WHERE did = ${did} AND (version <> ${version}::uuid OR due_at <> ${dueAt}::timestamptz)`;
+    },
+    /**
+     * Notes that the try `begin` gave left only what needs the member to sign in. Whoever asks for the page moves
+     * `due_at`, which ends that, the indexer and an older release too.
+     */
+    waits: async ({ did, version, dueAt }: PageChange): Promise<void> => {
+      await pool`
+        UPDATE appview.page_change SET sign_in_awaited = due_at
+        WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
+    },
+    /** Notes that the queued page could not be read. Answers whether it has not been for a day, whatever changed since. */
+    unread: async (did: Did): Promise<boolean> => {
+      const [row] = (await pool`
+        UPDATE appview.page_change SET unread_since = coalesce(unread_since, clock_timestamp())
+        WHERE did = ${did}
+        RETURNING unread_since <= clock_timestamp() - ${UNREAD}::interval AS overdue`) as { overdue: boolean }[];
+      return row?.overdue === true;
+    },
+    /** The page was read, so its next day starts with the next try that cannot. */
+    read: async (did: Did): Promise<void> => {
+      await pool`UPDATE appview.page_change SET unread_since = NULL WHERE did = ${did} AND unread_since IS NOT NULL`;
     },
     enqueue: async (did: Did): Promise<void> => {
       await pool`
         INSERT INTO appview.page_change (did) VALUES (${did})
-        ON CONFLICT (did) DO UPDATE SET due_at = now()`;
+        ON CONFLICT (did) DO UPDATE SET due_at = now(), version = pg_catalog.gen_random_uuid()`;
     },
+    /**
+     * Queues the page for once the caller must have finished, in case it does not. Whoever queued the page before no
+     * longer matches it, so neither takes the change from the other.
+     */
+    ahead: async (did: Did): Promise<QueuedAhead> => {
+      const [row] = (await pool`
+        INSERT INTO appview.page_change AS c (did, due_at)
+        VALUES (${did}, clock_timestamp() + ${RECORDING_MS} * interval '1 millisecond')
+        ON CONFLICT (did) DO UPDATE SET version = pg_catalog.gen_random_uuid(),
+          -- The release before this one tells changes apart by this time alone.
+          due_at = excluded.due_at + CASE WHEN c.due_at = excluded.due_at THEN interval '1 microsecond' ELSE '0' END
+        RETURNING version, due_at::text AS "dueAt", old.did IS NULL AS alone`) as Omit<QueuedAhead, "did">[];
+      if (row === undefined) throw new Error("postgres: page change not queued");
+      return { did, ...row };
+    },
+    /** Takes back what `ahead` queued, unless someone else needs the page looked at, before or since. */
+    finished: async ({ did, version, dueAt, alone }: QueuedAhead): Promise<void> => {
+      if (alone)
+        await pool`
+          DELETE FROM appview.page_change
+          WHERE did = ${did} AND version = ${version}::uuid AND due_at = ${dueAt}::timestamptz`;
+    },
+    /**
+     * Queues every signed-in member's page, and each page whose level its own record has not confirmed: it is closed to
+     * everyone but its owner until it was read, whether they are signed in or not.
+     */
     sweep: async (): Promise<void> => {
       await pool`
         INSERT INTO appview.page_change (did)
-        SELECT DISTINCT did FROM app.oauth_session
+        SELECT did FROM app.oauth_session o
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = o.did)
+        UNION
+        SELECT m.did FROM app.member m LEFT JOIN app.profile_level l ON l.did = m.did
+         WHERE l.verified IS NOT TRUE AND NOT EXISTS (SELECT 1 FROM app.erased_member e WHERE e.did = m.did)
         ON CONFLICT (did) DO NOTHING`;
+    },
+    /**
+     * What an operator looks at: how many pages are still queued after `STUCK_TRIES`, and for how many seconds the one
+     * owed the longest has been, tried or not. Neither has a page a try confirmed to wait only for its member to sign in
+     * again (`waits`), nor one whose member is being erased.
+     */
+    waiting: async (): Promise<{ readonly stuck: number; readonly oldestS: number }> => {
+      const [row] = (await pool`
+        SELECT count(*) FILTER (WHERE attempts >= ${STUCK_TRIES})::int AS stuck,
+               coalesce(greatest(extract(epoch FROM now() - min(owed_since)), 0), 0)::int AS "oldestS"
+          FROM appview.page_change c
+         WHERE NOT EXISTS (SELECT 1 FROM app.erasure_pending e WHERE e.did = c.did)
+           AND (sign_in_awaited IS DISTINCT FROM due_at OR unread_since IS NOT NULL
+             OR EXISTS (SELECT 1 FROM app.oauth_session o WHERE o.did = c.did))`) as {
+        stuck: number;
+        oldestS: number;
+      }[];
+      return row ?? { stuck: 0, oldestS: 0 };
     },
   };
 }

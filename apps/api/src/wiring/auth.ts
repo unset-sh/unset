@@ -4,6 +4,7 @@ import { isDevOrTest } from "@unset-sh/server-kit";
 import { createGroupGrantRevocation } from "../libs/atproto/group-host/revoke.ts";
 import { createGrant } from "../libs/atproto/oauth/grant.ts";
 import { createEmailCheck } from "../libs/atproto/pds/email-check.ts";
+import { underLease } from "../libs/atproto/pds/pds-call.ts";
 import { createMemberRecordsCleanup, createSpaceFinder } from "../libs/atproto/pds/space-repo.ts";
 import {
   createAccounts,
@@ -30,7 +31,7 @@ import { eraseMember } from "../domains/account/erasure.ts";
 import { exportMember, spacesOf } from "../domains/account/export.ts";
 import { endingChatDevices } from "../domains/chat/session-end.ts";
 import { INBOX } from "../domains/graph/graph.ts";
-import { type Did, parseHandle, resolveHandle } from "../domains/identity/index.ts";
+import type { Did } from "../domains/identity/index.ts";
 import { notify } from "../domains/notifications/notifications.ts";
 import { AGENT_CALLS_PER_HOUR } from "../modules/agents/contracts.ts";
 import { agentTools } from "../modules/agents/tools.ts";
@@ -46,7 +47,7 @@ export function wireAuth(
   stores: Stores,
   { chatAccounts, chatAccountMaker, chatLifecycle, chatServer, sessionEnds }: ChatAccounts,
   { memberLists, spaceReader }: GraphWiring,
-  { pages, runPageMutation, rehomePage, publishAudiences }: PageWiring,
+  { runPageMutation, settlePage, publishAudiences }: PageWiring,
   { plugins }: PluginWiring,
 ) {
   const {
@@ -54,29 +55,26 @@ export function wireAuth(
     log,
     pool,
     lockPool,
-    erasureLockPool,
     deletionLockPool,
+    confirmationLockPool,
     authDatabase,
     pdsCall,
     facts,
-    handles,
+    identity,
     memberUser,
   } = stores;
-  const { client, clientFor, network, resolveDid, sessionStore, signInLock, groupGrants, publicGuard } = stores;
+  const { client, clientFor, sessionStore, signInLock, groupGrants, publicGuard } = stores;
   const grant = createGrant({
     client,
-    dropTokenSet: (did) => sessionStore.del(did),
+    dropTokenSet: (did) => signInLock.tokenSets.del(did),
     scopes: signInLock,
-    resolveHandle: async (handle) => {
-      const parsed = parseHandle(handle);
-      return parsed === null ? { status: "not_found" } : resolveHandle(network, parsed);
-    },
+    resolveHandle: identity.resolve,
     signUpServer: config.SIGN_UP_SERVER,
     log,
   });
-  const erasedMembers = createErasedMembers(pool, { pool: erasureLockPool, log }, signInLock.exclusive);
+  const erasedMembers = createErasedMembers(pool, { pool: lockPool, log }, signInLock.exclusive);
   // A member who deletes their account (domains/account/erasure.ts), and the hourly retry of one that stopped
-  // part-way. Their chat goes through the chat lifecycle; the caches are the handle verifier's and the DID resolver's.
+  // part-way. Their chat goes through the chat lifecycle; the cache is the identity resolver's.
   const eraseUser = createUserErasure(authDatabase, (member, deadline) =>
     eraseMember(
       {
@@ -86,16 +84,14 @@ export function wireAuth(
         ...(plugins === undefined ? {} : { forgetPlugins: (did: Did) => plugins.forget(did) }),
         rows: createMemberRows(pool),
         erased: erasedMembers,
+        stillAlone: signInLock.stillHeld,
         endGrant: (did, signal) => grant.end(did, signal),
         endGroupGrants: createGroupGrantRevocation({
           grants: groupGrants,
           clientFor,
         }),
         facts,
-        forgetCaches: (did) => {
-          handles.invalidateHandle(did);
-          resolveDid.forget(did);
-        },
+        forgetCaches: identity.forget,
       },
       member,
       deadline,
@@ -108,7 +104,7 @@ export function wireAuth(
     webOrigin: config.WEB_ORIGIN,
     grant,
     facts,
-    erase: (userId) => eraseUser(userId),
+    erase: (userId) => eraseUser(userId, signInLock.lost()),
     returned: (did, signedUp) => erasedMembers.returned(did, signedUp),
     // Only where chat is configured, so a stack without chat keeps no chat rows.
     drawChatAccount: async (did) => chatAccountMaker?.draw(did),
@@ -128,12 +124,16 @@ export function wireAuth(
     log,
   });
   const methodChanges: MethodChanges = (userId, work) =>
-    withAdvisoryLock({ pool: lockPool, log }, LockNamespace.confirmationMethods, userId, work);
+    withAdvisoryLock({ pool: confirmationLockPool, log }, LockNamespace.confirmationMethods, userId, work);
   const passkeys = createPasskeys(auth, methodChanges);
   // Confirmation codes by email, when a mail server is configured; a bad URL refuses boot.
   const sendMail = createMail(config, isDevOrTest(config));
   const notificationStore = stores.notificationStore;
-  const notifications = createNotifications(notificationStore, (headers) => sessions.viewer(headers));
+  const notifications = createNotifications(
+    notificationStore,
+    (headers) => sessions.viewer(headers),
+    identity.handleOf,
+  );
   return {
     grant,
     erasedMembers,
@@ -161,12 +161,13 @@ export function wireAuth(
               // The member's inbox, so a follow or friend request reaches them from their first sign-in; not awaited,
               // and the next sign-in or their first visit to Notifications makes it if this fails.
               void memberLists.ensure(viewer.did, INBOX).catch(warnOf(log, "sign_in.inbox_failed"));
+              // An account held as inactive may be active again without an event that says so; its PDS is asked.
+              void stores.accountChecks.request(viewer.did).catch(warnOf(log, "sign_in.account_check_failed"));
               // The authorizer's tuples reconciled with the page record, so a level that failed to land or one another
               // app wrote reaches them, and the cards moved to match it; then a page for an audience made before pages
               // were copied to its space gets copied. Not awaited.
               void runPageMutation(viewer.did, async () => {
-                await pages.sync(viewer.did);
-                await rehomePage(viewer.did);
+                await settlePage(viewer.did);
                 return publishAudiences(viewer.did);
               }).catch(warnOf(log, "sign_in.page_sync_failed"));
               void plugins?.sync(viewer.did).catch(warnOf(log, "sign_in.plugin_sync_failed"));
@@ -181,8 +182,8 @@ export function wireAuth(
       },
       passkeys,
       confirmations: createConfirmations(auth, sendMail, createCodeAttempts(authDatabase), methodChanges),
-      accounts: createAccounts(auth, log),
-      clearRecords: createMemberRecordsCleanup(pdsCall),
+      accounts: createAccounts(auth, log, signInLock.exclusive),
+      clearRecords: createMemberRecordsCleanup(underLease(pdsCall, signInLock)),
       deletionRequests: createDeletionRequests(auth, {
         announce: async (userId, sessionId) => {
           const sent = await notify(

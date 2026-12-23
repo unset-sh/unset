@@ -40,7 +40,6 @@ const brandJson = (path: string): unknown => JSON.parse(brandFile(path).toString
 type Resolved = { themes: Record<Theme, Record<string, unknown>> };
 type Contract = {
   typography: { families: { name: string; roles: string[]; assetSourceId: string }[] };
-  mark: { dimensions: { ringDiameter: number; gap: number } };
   sources: { id: string; path: string }[];
 };
 
@@ -87,11 +86,15 @@ function font(family: { name: string; assetSourceId: string }): BrandFont {
   return { family: family.name, data: brandFile(source.path) };
 }
 
-// Three rings and the two gaps between them, over one ring's height.
-const { ringDiameter: ring, gap } = contract.mark.dimensions;
-const markWidthPerHeight = (3 * ring + 2 * gap) / ring;
-if (!Number.isFinite(markWidthPerHeight) || markWidthPerHeight <= 0) {
-  throw new Error("@unset-sh/brand has no usable mark geometry");
+/** The F2 lockup for a theme, with its width over its height from the file's viewBox. */
+function lockup(theme: Theme): Look["mark"] {
+  const svg = brandFile(`logo/unset-f2-on-${theme}.svg`);
+  const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg.toString("utf8"));
+  const widthPerHeight = Number(box?.[1]) / Number(box?.[2]);
+  if (!Number.isFinite(widthPerHeight) || widthPerHeight <= 0) {
+    throw new Error("@unset-sh/brand has no usable F2 lockup");
+  }
+  return { svg, widthPerHeight };
 }
 
 const display = familyFor("headings");
@@ -101,18 +104,17 @@ const families = { display: display.name, mono: mono.name };
 /** The brand's own font files, one for each family. src/fonts.ts adds what they lack. */
 export const fonts: BrandFont[] = [font(display), font(mono)];
 
-// The mark is drawn in the opposite tone of the ground: the Onyx mark on Platinum, the Platinum mark on Onyx.
 export const looks: Record<Theme, Look> = {
   light: {
     palette: palette("light"),
     avatar: avatarPalette("light"),
     families,
-    mark: { svg: brandFile("logo/unset-mark-onyx.svg"), widthPerHeight: markWidthPerHeight },
+    mark: lockup("light"),
   },
   dark: {
     palette: palette("dark"),
     avatar: avatarPalette("dark"),
     families,
-    mark: { svg: brandFile("logo/unset-mark-platinum.svg"), widthPerHeight: markWidthPerHeight },
+    mark: lockup("dark"),
   },
 };

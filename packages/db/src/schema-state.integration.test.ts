@@ -1,0 +1,113 @@
+// The check a process makes before it uses the database: which migrations are applied, read as its own runtime role
+// from a real Postgres. Every answer but "all of them" refuses.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { cpSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { migrationsDir } from "./migrations-dir.ts";
+import { schemaState } from "./schema-state.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+let postgres: TestPostgres;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+});
+// Each dropped database costs a checkpoint, which on a slow disk adds up to more than the default 5 seconds.
+afterAll(() => postgres.stop(), 60_000);
+
+const LEDGER = "drizzle.__drizzle_migrations";
+const state = async (database: string, role: "backend" | "indexer" = "backend", dir?: string) =>
+  schemaState({
+    connection: await postgres.connectionAs(database, role),
+    retryDelaysMs: [],
+    ...(dir === undefined ? {} : { dir }),
+  });
+
+describe("schema state", () => {
+  test.each(["backend", "indexer"] as const)("%s sees a fully migrated database as current", async (role) => {
+    expect(await state(await postgres.migratedDatabase(), role)).toEqual({ ok: true, ahead: 0 });
+  });
+
+  test("a database missing the newest migration is behind", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(database, `DELETE FROM ${LEDGER} WHERE name = (SELECT max(name) FROM ${LEDGER})`);
+    expect(await state(database)).toEqual({ ok: false, reason: "behind", count: 1 });
+  });
+
+  test("a database whose ledger the role cannot read is refused", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(database, `REVOKE SELECT ON ${LEDGER} FROM backend`);
+    expect(await state(database)).toEqual({ ok: false, reason: "ledger_unreadable", sqlstate: "42501" });
+  });
+
+  test("a database that was never migrated is refused", async () => {
+    await postgres.migratedDatabase(); // The roles are cluster-global; the empty database needs them to exist.
+    const database = await postgres.createDatabase();
+    await postgres.sql(database, `GRANT CONNECT ON DATABASE ${database} TO backend`);
+    expect(await state(database)).toMatchObject({ ok: false, reason: "ledger_unreadable" });
+  });
+
+  test("a migration applied from other SQL is refused", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(
+      database,
+      `UPDATE ${LEDGER} SET hash = repeat('0', 64) WHERE name = (SELECT max(name) FROM ${LEDGER})`,
+    );
+    expect(await state(database)).toEqual({ ok: false, reason: "checksum_mismatch", count: 1 });
+  });
+
+  test("a database ahead of this code is current, so an older release starts after a rollback", async () => {
+    const database = await postgres.migratedDatabase();
+    const older = mkdtempSync(join(tmpdir(), "unset-older-release-"));
+    try {
+      cpSync(migrationsDir, older, { recursive: true });
+      const newest = readdirSync(older)
+        .filter((name) => /^\d{14}_/.test(name))
+        .sort()
+        .at(-1);
+      rmSync(join(older, newest ?? ""), { recursive: true });
+      expect(await state(database, "backend", older)).toEqual({ ok: true, ahead: 1 });
+    } finally {
+      rmSync(older, { recursive: true, force: true });
+    }
+  });
+
+  test("a database holding an unknown migration but lacking a known one is refused", async () => {
+    const database = await postgres.migratedDatabase();
+    await postgres.sql(
+      database,
+      `UPDATE ${LEDGER} SET name = '20990101000000_elsewhere' WHERE name = (SELECT max(name) FROM ${LEDGER})`,
+    );
+    expect(await state(database)).toEqual({ ok: false, reason: "mixed_history", count: 1 });
+  });
+
+  test("a release folder with no migrations is refused", async () => {
+    const empty = mkdtempSync(join(tmpdir(), "unset-empty-release-"));
+    try {
+      expect(await state(await postgres.migratedDatabase(), "backend", empty)).toEqual({
+        ok: false,
+        reason: "unreadable_migrations",
+      });
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  });
+
+  test("migrations this process cannot read are refused before connecting", async () => {
+    const broken = mkdtempSync(join(tmpdir(), "unset-broken-release-"));
+    try {
+      writeFileSync(join(broken, "legacy-journal.json"), "{");
+      expect(await state(await postgres.migratedDatabase(), "backend", broken)).toEqual({
+        ok: false,
+        reason: "unreadable_migrations",
+      });
+    } finally {
+      rmSync(broken, { recursive: true, force: true });
+    }
+  });
+
+  test("a Postgres that does not answer is refused, not assumed current", async () => {
+    const connection = { ...(await postgres.connectionAs(await postgres.migratedDatabase(), "backend")), port: 1 };
+    expect(await schemaState({ connection, retryDelaysMs: [10] })).toEqual({ ok: false, reason: "connect_failed" });
+  });
+});

@@ -75,3 +75,22 @@ describe("MarkdownDocument", () => {
     expect(screen.getByRole("heading", { level: 6, name: "Deep" })).toBeInTheDocument();
   });
 });
+
+describe("a text that is more work to read than it is long", () => {
+  test.each([">".repeat(2500), "*a **a ".repeat(2500)])(
+    "is shown as it was written, without holding up the browser",
+    (content) => {
+      const began = performance.now();
+      const { container } = drawn(content);
+      expect(performance.now() - began).toBeLessThan(1000);
+      expect(container.textContent.trim()).toBe(content.trim());
+    },
+  );
+
+  test("is read as Markdown again once it is an ordinary one", async () => {
+    const { container, rerender } = drawn(">".repeat(2500));
+    expect(container.querySelector("strong")).toBeNull();
+    await rerender({ content: "Hello **there**" });
+    expect(container.querySelector("strong")).toHaveTextContent("there");
+  });
+});

@@ -2,7 +2,7 @@
 // end, the library's lock calls inside reuse it, and the library's delete of the old set never leaves a gap.
 // The lock and the store are doubles of Postgres here; src/server/http/sign-in.integration.test.ts covers the real ones.
 import { describe, expect, test } from "bun:test";
-import { createSignInLock, type NamedLock, type TokenSetStore } from "./sign-in-lock.ts";
+import { createSignInLock, type NamedLock } from "./sign-in-lock.ts";
 
 const DID = `did:plc:${"a".repeat(24)}`;
 const NAME = `@atproto-oauth-client-${DID}`;
@@ -11,19 +11,37 @@ const NAME = `@atproto-oauth-client-${DID}`;
 function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
   const rows = new Map<string, string>([[DID, "old"]]);
   const log: string[] = [];
-  const store: TokenSetStore<string> = {
-    get: async (did) => {
+  const store = {
+    get: async (did: string) => {
       log.push("get");
       return rows.get(did);
     },
-    set: async (did, value) => {
+    set: async (did: string, value: string) => {
       if (options.failSet === true) throw new Error("write timed out");
       log.push(`set ${value}`);
       rows.set(did, value);
     },
-    del: async (did) => {
+    del: async (did: string) => {
       log.push("del");
       rows.delete(did);
+    },
+    versionOf: (value: string) => value,
+    keyOf: (value: string) => value,
+    current: async (did: string) => rows.get(did),
+    setOver: async (did: string, known: readonly string[], value: string) => {
+      if (options.failSet) throw new Error("write timed out");
+      const stored = rows.get(did);
+      if (stored !== undefined && !known.includes(stored)) throw new Error("superseded");
+      log.push(`set ${value}`);
+      rows.set(did, value);
+    },
+    renew: async (did: string, known: readonly string[], value: string) => {
+      if (!known.includes(rows.get(did) ?? "")) throw new Error("superseded");
+      rows.set(did, value);
+    },
+    delKnown: async (did: string, known: readonly string[]) => {
+      log.push("del");
+      if (known.includes(rows.get(did) ?? "")) rows.delete(did);
     },
   };
   let queue = Promise.resolve();
@@ -31,7 +49,7 @@ function world(options: { failSet?: boolean; exclusiveLock?: NamedLock } = {}) {
     const run = queue.then(async () => {
       log.push(name === NAME ? "lock" : `lock ${name}`);
       try {
-        return await fn();
+        return await fn(async () => true);
       } finally {
         log.push("unlock");
       }
@@ -151,7 +169,7 @@ describe("signInLock", () => {
     const used: string[] = [];
     const exclusiveLock: NamedLock = async (name, fn) => {
       used.push(name);
-      return await fn();
+      return await fn(async () => true);
     };
     const { tokenSets, requestLock, exclusive } = world({ exclusiveLock });
     await exclusive(DID, () => requestLock(NAME, () => tokenSets.get(DID)));
@@ -160,7 +178,7 @@ describe("signInLock", () => {
 
   test("an_exclusive_scope_hears_when_its_lock_is_lost", async () => {
     const exclusiveLock: NamedLock = async (_name, fn, onLost) => {
-      const result = fn();
+      const result = fn(async () => true);
       onLost?.();
       return await result;
     };
@@ -173,20 +191,36 @@ describe("signInLock", () => {
     expect(seen).toBe(true);
   });
 
-  test("a_store_call_that_outlives_its_scope_goes_straight_to_the_store", async () => {
-    // A revoke the logout deadline gave up on can still finish after the scope has ended.
-    const { log, rows, tokenSets, requestLock, exclusive } = world();
-    let late: Promise<void> = Promise.resolve();
-    await exclusive(DID, async () => {
-      late = (async () => {
-        await new Promise((resolve) => setTimeout(resolve, 5));
-        await requestLock(NAME, () => tokenSets.get(DID));
+  test("a_revoke_that_outlives_its_ending_is_not_handed_a_newer_token_set", async () => {
+    // A revoke the logout deadline gave up on can still go on after the scope has ended, when another sign-in's set may
+    // be the one stored.
+    const { rows, tokenSets, requestLock, exclusive, ending } = world();
+    rows.set(DID, "old");
+    let late: Promise<unknown> = Promise.resolve();
+    await exclusive(DID, () =>
+      ending(DID, async () => {
+        late = Bun.sleep(5).then(() => requestLock(NAME, () => tokenSets.get(DID)));
+        // Observed here, so that its failure is never an unhandled one.
+        late.catch(() => undefined);
         await tokenSets.del(DID);
-      })();
+      }),
+    );
+    rows.set(DID, "newer");
+    await expect(late).rejects.toThrow(/another token set/);
+    expect(rows.get(DID)).toBe("newer");
+  });
+
+  test("a_session_from_before_a_newer_sign_in_is_not_handed_its_token_set_under_the_lock_either", async () => {
+    // An erasure holds the lock while it calls the PDS, perhaps on a session restored before it had it.
+    const { rows, tokenSets, requestLock, exclusive, attempt } = world();
+    rows.set(DID, "newer");
+    const read = () => requestLock(NAME, () => tokenSets.get(DID));
+    await exclusive(DID, async () => {
+      await expect(attempt(read, "old")).rejects.toMatchObject({ code: "store.superseded" });
+      expect(await attempt(read, "newer")).toBe("newer");
+      expect(await attempt(read)).toBe("newer");
     });
-    await late;
-    expect(rows.has(DID)).toBe(false);
-    expect(log).toEqual(["lock", "unlock", "lock", "get", "unlock", "del"]);
+    expect(rows.get(DID)).toBe("newer");
   });
 
   test("one_scope_holds_one_account", async () => {

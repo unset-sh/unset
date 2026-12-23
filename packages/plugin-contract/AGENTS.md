@@ -4,7 +4,7 @@ Apply the [root instructions](../../AGENTS.md). This package owns what Core and 
 operations a plugin may call and the events Core runs it for, with the grant each needs and the sentence the member agrees to (`operations.ts`), and
 the manifest a package states and how Core reads it (`manifest.ts`). Each operation and the manifest are lexicons in
 `packages/lexicons/lexicons/sh/unset/plugin/`, generated through `packages/lexicons`; this package adds what is Unset's own, keyed by NSID.
-The API's plugins domain answers the operations it serves; the broker, run tokens and installations stay there. It is
+The API's plugins domain answers the operations it serves; the broker, runs and installations stay there. It is
 MIT, like the SDK that plugin authors build on it.
 
 ## Local rules
@@ -17,7 +17,7 @@ MIT, like the SDK that plugin authors build on it.
   hand. A grant is the NSID after `sh.unset.plugin.` in snake case (`event.profileChanged` is `event_profile_changed`).
   After adding or changing a lexicon, run `bun packages/plugin-contract/generate.ts`; the root check runs it with
   `--check`. A new operation also needs its consent sentence in `operations.ts`, which the type check demands. A changed
-  model needs a new OpenFGA model id on staging (`packages/authz/AGENTS.md`).
+  model needs a new OpenFGA model id on staging (`packages/authz/AGENTS.md`). The generated model stays until N13.
 - `LIMITS` is what Core allows every plugin; the API reads its limits from it.
 
 ## Completion checks

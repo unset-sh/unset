@@ -9,9 +9,12 @@ import { join } from "node:path";
 if (process.env.HEALTH_STACK !== "1")
   throw new Error("health.test.ts needs Docker: set HEALTH_STACK=1 (deploy/test/health/compose.yaml)");
 
-const PROJECT = "unset-health";
-const COMPOSE = ["docker", "compose", "-f", join(import.meta.dir, "compose.yaml")];
-const BUN_IMAGE = "oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643";
+// Named on every call: an inherited COMPOSE_PROJECT_NAME would otherwise choose whose volumes `down` removes.
+const PROJECT = `unset-health-${crypto.randomUUID().slice(0, 8)}`;
+const COMPOSE = ["docker", "compose", "-p", PROJECT, "-f", join(import.meta.dir, "compose.yaml")];
+const BUN_IMAGE = "oven/bun:1.5.0-slim@sha256:87bb0c95059d336a4f0eeb75385e4035a6027e7323ac0d91587c2fa83e44123d";
+/** An image named by HEALTH_API_IMAGE is the one to test, so one that is missing is not built in its place. */
+const given = process.env.HEALTH_API_IMAGE ? ["--no-build"] : [];
 const STUCK_MS = 5 * 60_000;
 const keys = mkdtempSync(join(tmpdir(), "unset-health-"));
 const env = { ...process.env, HEALTH_SIGNING_KEY_FILE: join(keys, "signing_key") };
@@ -39,12 +42,15 @@ beforeAll(async () => {
   const der = Buffer.from(await crypto.subtle.exportKey("pkcs8", privateKey)).toString("base64");
   writeFileSync(env.HEALTH_SIGNING_KEY_FILE, `-----BEGIN PRIVATE KEY-----\n${der}\n-----END PRIVATE KEY-----\n`);
   chmodSync(env.HEALTH_SIGNING_KEY_FILE, 0o644);
-  run([...COMPOSE, "up", "-d", "--wait"]);
+  run([...COMPOSE, "up", "-d", "--wait", ...given]);
 }, 15 * 60_000);
 
 afterAll(() => {
-  Bun.spawnSync([...COMPOSE, "down", "--volumes", "--remove-orphans"], { env });
-  rmSync(keys, { recursive: true, force: true });
+  try {
+    run([...COMPOSE, "down", "--volumes", "--remove-orphans"]);
+  } finally {
+    rmSync(keys, { recursive: true, force: true });
+  }
 });
 
 describe("worker health checks", () => {

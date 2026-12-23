@@ -115,9 +115,9 @@ jobs:
           IN_PERSONAS: ${{ inputs.personas_digest }}
         run: bash .github/scripts/staging-pick-images.sh
 
-      # Every digest, picked or typed in, must carry the build provenance that tooling's image-staging workflow
-      # attested for this repository's staging branch at the chosen commit. Nothing is deployed otherwise.
-      # https://cli.github.com/manual/gh_attestation_verify
+      # Every image of ours this deploy starts must carry the build provenance that tooling's image-staging workflow attested
+      # for this repository's staging branch: the picked or typed-in digests at the chosen commit, the ones the Compose
+      # file pins at the commit pinned-images.json records. Nothing is deployed otherwise.
       - name: Verify the images' attestations and read the web build version
         id: verify
         env:
@@ -130,21 +130,12 @@ jobs:
           INDEXER: ${{ steps.pick.outputs.indexer }}
           PERSONAS: ${{ steps.pick.outputs.personas }}
           ACTOR: ${{ github.actor }}
-        # The signer digest is the tooling commit the image-staging-*.yml callers pin.
         run: |
           echo "$GH_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
-          images=("api@sha256:$API" "web@sha256:$WEB" "chat-door@sha256:$CHAT_DOOR" "chat-server-policy@sha256:$SYNAPSE" "image-worker@sha256:$IMAGE_WORKER" "personas@sha256:$PERSONAS")
+          images=("api=sha256:$API" "web=sha256:$WEB" "chat-door=sha256:$CHAT_DOOR" "chat-server-policy=sha256:$SYNAPSE" "image-worker=sha256:$IMAGE_WORKER" "personas=sha256:$PERSONAS")
           # A commit from before the indexer had its own image has no indexer digest: its API image runs the indexer.
-          if [ -n "$INDEXER" ]; then images+=("indexer@sha256:$INDEXER"); fi
-          for image in "${images[@]}"; do
-            gh attestation verify "oci://ghcr.io/unset-sh/staging/$image" \
-              --repo "$REPO" \
-              --signer-workflow unset-sh/tooling/.github/workflows/image-staging.yml \
-              --signer-digest b779ee50512ff9d93559a664b9d755116171d85c \
-              --source-ref refs/heads/staging \
-              --source-digest "$SHA" \
-              --deny-self-hosted-runners
-          done
+          if [ -n "$INDEXER" ]; then images+=("indexer=sha256:$INDEXER"); fi
+          bash .github/scripts/staging-verify-release.sh "$SHA" "${images[@]}"
           # The web build's SvelteKit version (a build stamp the site serves for its update check): after the deploy,
           # staging must serve this very build. Read from the verified image without running it.
           container="$(docker create "ghcr.io/unset-sh/staging/web@sha256:$WEB")"

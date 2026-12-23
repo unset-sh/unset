@@ -70,6 +70,20 @@ describe("searchPresence", () => {
 });
 
 describe("listed", () => {
+  const everyone = async (dids: readonly Did[]) => new Set(dids);
+
+  test("a public page a visitor may not read, or whose permission is unknown, is left out", async () => {
+    const dids = Array.from({ length: 20 }, (_, i) => `did:plc:${String(i).padStart(24, "a")}` as Did);
+    const operations = createDiscoverability({
+      store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => dids },
+      pageVisibility: async (did) => (did === dids[0] ? "signed-in" : "public"),
+      openToVisitors: async (group) => new Set(group.filter((did) => did !== dids[1] && did !== dids[17])),
+      handleOf: async () => ({ status: "invalid" }),
+    });
+    const listed = (await operations.listed("search-engines")).map(({ did }) => did);
+    expect(listed).toEqual(dids.filter((_, i) => ![0, 1, 17].includes(i)));
+  });
+
   test("asks the store for at most each listing's cap", async () => {
     const asked: [string, number][] = [];
     const operations = createDiscoverability({
@@ -82,7 +96,8 @@ describe("listed", () => {
         },
       },
       pageVisibility: async () => "public",
-      handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+      openToVisitors: everyone,
+      handleOf: async () => ({ status: "invalid" }),
     });
     await operations.listed("search-engines");
     await operations.listed("ai-search");
@@ -106,7 +121,8 @@ describe("listed", () => {
         inFlight -= 1;
         return (["public", "signed-in", "public", "owner-only"] as const)[dids.indexOf(did) % 4];
       },
-      handleOf: async () => ({ status: "invalid", checkedAt: 0 }),
+      openToVisitors: everyone,
+      handleOf: async () => ({ status: "invalid" }),
     });
     const result = await operations.listed("ai-search");
     expect(result).toEqual(dids.filter((_, i) => i % 2 === 0).map((did) => ({ did })));
@@ -124,11 +140,21 @@ describe("listed", () => {
         optedIn: async () => [down, unchecked, verified],
       },
       pageVisibility: async (did) => (did === down ? undefined : "public"),
+      openToVisitors: everyone,
       handleOf: async (did) =>
-        did === unchecked
-          ? { status: "unavailable" }
-          : { status: "verified", handle: "someone.example" as Handle, checkedAt: 0 },
+        did === unchecked ? { status: "unavailable" } : { status: "verified", handle: "someone.example" as Handle },
     });
     expect(await operations.listed("search-engines")).toEqual([{ did: verified, handle: "someone.example" }]);
+  });
+
+  test("a member whose handle was last known stays listed, by DID", async () => {
+    const did = `did:plc:${"a".repeat(24)}` as Did;
+    const operations = createDiscoverability({
+      store: { get: async () => DISCOVERABILITY_OFF, save: async () => undefined, optedIn: async () => [did] },
+      pageVisibility: async () => "public",
+      openToVisitors: everyone,
+      handleOf: async () => ({ status: "last_known", handle: "someone.example" as Handle }),
+    });
+    expect(await operations.listed("search-engines")).toEqual([{ did }]);
   });
 });

@@ -36,7 +36,7 @@ export type ErasedMembers = {
   /**
    * Runs `work` on the erasure (when and why it began, and which try this is), unless it is no longer due. "done"
    * forgets it and keeps the DID erased; "returned" forgets both, the member being back; "failed" (or a throw) waits
-   * longer before the next try. `held` aborts if either lock goes with its connection, and `work` stops then. Answers
+   * longer before the next try. `held` aborts if either lock is lost, and `work` stops then. Answers
    * the outcome, or "skipped".
    */
   retry(
@@ -51,11 +51,14 @@ export type ErasedMembers = {
    * still erased by the retry about 15 minutes later.
    */
   returned(did: Did, signedUp: boolean): Promise<void>;
-  /** Runs `work` holding the DID's erasure lock, which a retry holds while it rechecks and erases. */
+  /** Runs `work` holding the DID's erasure lease, which a retry holds while it rechecks and erases. */
   serialize<T>(did: Did, work: () => Promise<T>): Promise<T>;
 };
 
-/** The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres). */
+/**
+ * The rows the API's own role keeps about a member, all deleted in one transaction (libs/postgres), which throws when
+ * the erasure is no longer on record: a member who signed in again took it off.
+ */
 export type MemberRows = { forget(member: ErasedMember): Promise<void> };
 
 export type ErasurePorts = {
@@ -75,6 +78,11 @@ export type ErasurePorts = {
   readonly rows: MemberRows;
   /** Records the erasure before anything else, so the retry finds it whichever step stops it. */
   readonly erased: Pick<ErasedMembers, "begin">;
+  /**
+   * Asked right before each step: whether this process still keeps the member's sign-ins out. A process that slept may
+   * have let one in, and what that member has now is not the erasure's to take.
+   */
+  readonly stillAlone: () => Promise<boolean>;
   /** Revokes the AT Protocol grant and deletes its token set (libs/atproto/oauth/grant.ts `end`). */
   readonly endGrant: (did: Did, deadline: AbortSignal) => Promise<void>;
   /**
@@ -85,7 +93,7 @@ export type ErasurePorts = {
   readonly facts: Pick<AuthzFacts, "forgetMember">;
   /**
    * Drops this process's cached DID document and handle verdict for the member once the erasure is done; other
-   * processes' copies expire within DID_DOC_CACHE_TTL_S and HANDLE_VERIFY_TTL_S.
+   * processes' copies expire within IDENTITY_CACHE_TTL_S.
    */
   readonly forgetCaches?: (did: Did) => void;
 };
@@ -112,11 +120,16 @@ async function stepOf(name: ErasureStep, run: () => Promise<void>): Promise<void
 
 /** Erases `member`, or throws ErasureIncomplete naming the step that failed. */
 export async function eraseMember(ports: ErasurePorts, member: ErasedMember, deadline: AbortSignal): Promise<void> {
-  if (member.queued !== true) await stepOf("start", () => ports.erased.begin(member.did));
+  const alone = async () => {
+    if (!(await ports.stillAlone())) throw new Error("erasure: the sign-in lock is lost");
+  };
+  // On record, it would be finished later: also for a member who signed in again since they asked for it.
+  if (member.queued !== true) await stepOf("start", () => alone().then(() => ports.erased.begin(member.did)));
   // Each later step starts only within the deadline, which a retry also ends when it loses its locks.
   const step = (name: ErasureStep, run: () => Promise<void>) =>
     stepOf(name, async () => {
       deadline.throwIfAborted();
+      await alone();
       await run();
     });
   const chatAndRows = async () => {
@@ -141,6 +154,11 @@ export async function eraseMember(ports: ErasurePorts, member: ErasedMember, dea
   // A request from another browser could have made a row again while sessions were live; with the grant gone, one more
   // pass is final.
   await chatAndRows();
-  await step("facts", () => ports.facts.forgetMember(member.did));
+  await step("facts", async () => {
+    await ports.facts.forgetMember(member.did);
+    // The caller deletes the user next. With the lock gone, a sign-in may ride on it since: its grant would stay behind.
+    deadline.throwIfAborted();
+    await alone();
+  });
   ports.forgetCaches?.(member.did);
 }

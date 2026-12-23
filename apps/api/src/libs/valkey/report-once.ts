@@ -2,14 +2,13 @@
 // is answered as sent and not forwarded again, so the moderators' queue holds it once. The claim is released when
 // forwarding fails, so a failed report can be sent again.
 import type { ReportPort } from "../../modules/reports/contracts.ts";
-import { clientOf, type ValkeyOptions } from "./client.ts";
+import type { ValkeyClient } from "./client.ts";
 
 export function reportOnce(
-  options: ValkeyOptions,
+  client: ValkeyClient,
   report: NonNullable<ReportPort>,
   windowMs: number,
 ): NonNullable<ReportPort> {
-  const client = clientOf(options);
   return async (did, subject, reason, comment) => {
     const key = `report:${did}:${subject.kind === "account" ? subject.did : subject.uri}`;
     // A cache outage must not stop a report: without the claim it is forwarded, possibly twice.

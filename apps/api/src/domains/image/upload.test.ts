@@ -29,6 +29,7 @@ const pdq = { hash: "0".repeat(64), quality: 100 };
 const converts: ImageConverter = () => Promise.resolve({ ok: true, image, pdq });
 const passes: PictureScreen = () => Promise.resolve("clear");
 const context = { at: new Date("2026-12-10T00:00:00Z") };
+const signedIn = () => Promise.resolve(true);
 const keeps: DraftStore = {
   put: () => Promise.resolve({ ok: true, id: "11111111-1111-4111-8111-111111111111" }),
   take: () => Promise.resolve(undefined),
@@ -58,7 +59,7 @@ describe("createImageUploads", () => {
   test("a_picture_becomes_a_draft", async () => {
     const uploads = createImageUploads({ check: clears, convert: converts, screen: passes, drafts: keeps });
     expect(uploads.open).toBe(true);
-    expect(await uploads.upload(did, image.webp, context)).toEqual({
+    expect(await uploads.upload(did, image.webp, context, signedIn)).toEqual({
       ok: true,
       draft: { id: "11111111-1111-4111-8111-111111111111", width: 10, height: 20 },
     });
@@ -72,16 +73,16 @@ describe("createImageUploads", () => {
       createImageUploads({ check: clears, convert: converts, screen: passes, drafts: undefined }),
     ]) {
       expect(uploads.open).toBe(false);
-      expect(await uploads.upload(did, image.webp, context)).toEqual({ ok: false, code: "uploads_off" });
+      expect(await uploads.upload(did, image.webp, context, signedIn)).toEqual({ ok: false, code: "uploads_off" });
     }
   });
 
   test("the_worker_refusal_the_daily_limit_and_a_store_outage_are_codes", async () => {
     const refuses: ImageConverter = () => Promise.resolve({ ok: false, code: "animated" });
-    const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false }) };
+    const full: DraftStore = { ...keeps, put: () => Promise.resolve({ ok: false, code: "too_many" }) };
     const down: DraftStore = { ...keeps, put: () => Promise.reject(new Error("down")) };
     const run = (convert: ImageConverter, drafts: DraftStore) =>
-      createImageUploads({ check: clears, convert, screen: passes, drafts }).upload(did, image.webp, context);
+      createImageUploads({ check: clears, convert, screen: passes, drafts }).upload(did, image.webp, context, signedIn);
     expect(await run(refuses, keeps)).toEqual({ ok: false, code: "animated" });
     expect(await run(converts, full)).toEqual({ ok: false, code: "too_many" });
     expect(await run(converts, down)).toEqual({ ok: false, code: "unavailable" });
@@ -92,7 +93,12 @@ describe("createImageUploads", () => {
     let converted = 0;
     const counts: ImageConverter = (bytes) => (converted++, converts(bytes));
     const run = (check: PictureCheck) =>
-      createImageUploads({ check, convert: counts, screen: passes, drafts: keeps }).upload(did, image.webp, context);
+      createImageUploads({ check, convert: counts, screen: passes, drafts: keeps }).upload(
+        did,
+        image.webp,
+        context,
+        signedIn,
+      );
     expect(await run(() => Promise.resolve("refused"))).toEqual({ ok: false, code: "refused" });
     expect(await run(() => Promise.resolve("unavailable"))).toEqual({ ok: false, code: "unavailable" });
     expect(await run(() => Promise.reject(new Error("down")))).toEqual({ ok: false, code: "unavailable" });
@@ -108,8 +114,8 @@ describe("createImageUploads", () => {
     const sent: Uint8Array[] = [];
     const counts: ImageConverter = (bytes) => (sent.push(bytes), converts(bytes));
     const uploads = createImageUploads({ check: clears, convert: counts, screen: passes, drafts: keeps });
-    expect((await uploads.reuse(did, { ...image, webp: tagged }, context)).ok).toBe(true);
-    expect(await uploads.reuse(did, { ...image, webp: text("not a picture") }, context)).toEqual({
+    expect((await uploads.reuse(did, { ...image, webp: tagged }, context, signedIn)).ok).toBe(true);
+    expect(await uploads.reuse(did, { ...image, webp: text("not a picture") }, context, signedIn)).toEqual({
       ok: false,
       code: "unsupported",
     });
@@ -127,7 +133,7 @@ describe("createImageUploads", () => {
     const check: PictureCheck = (_did, bytes) => (seen.push(bytes), clears(_did, bytes));
     const convert: ImageConverter = (bytes) => (seen.push(bytes), converts(bytes));
     const uploads = createImageUploads({ check, convert, screen: passes, drafts: keeps });
-    expect((await uploads.upload(did, tagged, context)).ok).toBe(true);
+    expect((await uploads.upload(did, tagged, context, signedIn)).ok).toBe(true);
     expect(seen).toHaveLength(2);
     for (const bytes of seen) {
       expect(Buffer.from(bytes).includes("GPS")).toBe(false);
@@ -139,8 +145,14 @@ describe("createImageUploads", () => {
     let checked = 0;
     const check: PictureCheck = (...args) => (checked++, clears(...args));
     const uploads = createImageUploads({ check, convert: converts, screen: passes, drafts: keeps });
-    expect(await uploads.upload(did, text("not a picture"), context)).toEqual({ ok: false, code: "unsupported" });
-    expect(await uploads.upload(did, text("RIFF\0\0\0\0WEBP"), context)).toEqual({ ok: false, code: "unreadable" });
+    expect(await uploads.upload(did, text("not a picture"), context, signedIn)).toEqual({
+      ok: false,
+      code: "unsupported",
+    });
+    expect(await uploads.upload(did, text("RIFF\0\0\0\0WEBP"), context, signedIn)).toEqual({
+      ok: false,
+      code: "unreadable",
+    });
     expect(checked).toBe(0);
   });
 
@@ -148,11 +160,14 @@ describe("createImageUploads", () => {
     const other = { webp: Uint8Array.of(9), width: 1, height: 1 };
     const hashes: ImageConverter = () => Promise.resolve({ ok: true, image: other, pdq });
     const put: unknown[] = [];
-    const drafts: DraftStore = { ...keeps, put: (_did, kept) => (put.push(kept), keeps.put(_did, kept)) };
+    const drafts: DraftStore = {
+      ...keeps,
+      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
+    };
     const screened: unknown[] = [];
     const screen: PictureScreen = (upload) => (screened.push(upload.pdq), Promise.resolve("clear"));
     const reuse = (check: PictureCheck) =>
-      createImageUploads({ check, convert: hashes, screen, drafts }).reuse(did, image, context);
+      createImageUploads({ check, convert: hashes, screen, drafts }).reuse(did, image, context, signedIn);
     expect(await reuse(clears)).toEqual({
       ok: true,
       draft: { id: "11111111-1111-4111-8111-111111111111", width: 10, height: 20 },
@@ -168,9 +183,12 @@ describe("createImageUploads", () => {
     const check: PictureCheck = (...args) => (order.push("check"), clears(...args));
     const convert: ImageConverter = (bytes) => (order.push("convert"), converts(bytes));
     const put: unknown[] = [];
-    const drafts: DraftStore = { ...keeps, put: (_did, kept) => (put.push(kept), keeps.put(_did, kept)) };
+    const drafts: DraftStore = {
+      ...keeps,
+      put: (did, kept, stillSignedIn) => (put.push(kept), keeps.put(did, kept, stillSignedIn)),
+    };
     const run = (screen: PictureScreen) =>
-      createImageUploads({ check, convert, screen, drafts }).upload(did, image.webp, context);
+      createImageUploads({ check, convert, screen, drafts }).upload(did, image.webp, context, signedIn);
     const refuses: PictureScreen = (upload) => (order.push("screen"), seen.push(upload), Promise.resolve("refused"));
     expect(await run(refuses)).toEqual({ ok: false, code: "refused" });
     expect(order).toEqual(["check", "convert", "screen"]);

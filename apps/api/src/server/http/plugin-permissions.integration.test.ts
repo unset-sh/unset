@@ -1,0 +1,645 @@
+// What an installed plugin may do for its member, over HTTP: the member runs it (POST /me/plugins/:name/invoke) or the
+// worker does for an event, and the plugin calls Core back through its run. Sessions and installations are
+// in Postgres and OpenFGA decides; the runner stands in, and does what `plugin` tells it with the run's calls
+// (libs/plugin-sandbox tests the socket they arrive on). Fails, never skips, without Postgres and OpenFGA.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import {
+  type EventName,
+  GRANTS,
+  grantOf,
+  isEvent,
+  LIMITS,
+  type Manifest,
+  OPERATION_NAMES,
+  type OperationName,
+} from "@unset-sh/plugin-contract";
+import type { Authorizer } from "../../domains/authz/index.ts";
+import { createPublicPages, type PublicPages } from "../../domains/authz/public-page.ts";
+import { type Did, parseDid } from "../../domains/identity/index.ts";
+import { createPlugins, type InstallationStore, type RunCall } from "../../domains/plugins/index.ts";
+import { startTestMembers } from "../../libs/auth/test-members.ts";
+import { startTestOpenFga } from "../../libs/openfga/test-store.ts";
+import { createNotificationStore } from "../../libs/postgres/notification-store.ts";
+import { createPluginInstallations } from "../../libs/postgres/plugin-installations.ts";
+import { createPostgresAuthorizer, createProfileLevels, createStandings } from "../../libs/postgres/authorizer.ts";
+import { LockNamespace, withAdvisoryLock } from "../../libs/postgres/lock.ts";
+import { createPool, type Pool } from "../../libs/postgres/pool.ts";
+import { startTestPostgres, type TestPostgres } from "../../libs/postgres/test-database.ts";
+import { createNotifications } from "../../modules/notifications/service.ts";
+import { createLogger } from "../../shared/log/index.ts";
+import { pluginNotices } from "../jobs/plugin-notices.ts";
+import { internalApi } from "./internal-api.ts";
+import { testDeps, WEB_ORIGIN } from "./test-deps/index.ts";
+
+const ME = parseDid("did:plc:aaaaaaaaaaaaaaaaaaaaaaaa") as Did;
+const OTHER = parseDid("did:plc:bbbbbbbbbbbbbbbbbbbbbbbb") as Did;
+const AUTHOR = "did:web:unset.sh";
+const WORKER = "W".repeat(43);
+
+/** A valid input for each operation a plugin calls. Every operation has one here, or is an event. */
+const INPUTS: Record<Exclude<OperationName, EventName>, unknown> = {
+  "sh.unset.plugin.bookmark.add": { href: "/a" },
+  "sh.unset.plugin.bookmark.list": {},
+  "sh.unset.plugin.bookmark.remove": { key: "a".repeat(32) },
+  "sh.unset.plugin.notify": { text: "Hello" },
+  "sh.unset.plugin.profile.read": {},
+  "sh.unset.plugin.settings.read": {},
+  "sh.unset.plugin.storage.read": { key: "a" },
+  "sh.unset.plugin.storage.write": { key: "a", value: { b: 1 } },
+};
+const CALLS = Object.keys(INPUTS) as (keyof typeof INPUTS)[];
+const EVENTS = OPERATION_NAMES.filter(isEvent);
+
+const manifest = (name: string): Manifest => ({
+  $type: "sh.unset.plugin.manifest",
+  name,
+  version: "1.0.0",
+  author: AUTHOR,
+  core: "^2.0.0",
+  title: name,
+  description: "A test plugin.",
+  operations: [...OPERATION_NAMES],
+  backend: "backend.js",
+  ui: "ui.html",
+  settings: [],
+});
+
+const log = createLogger({ service: "backend", commit: "0".repeat(40), env: "test", write: () => undefined });
+let postgres: TestPostgres;
+let database: string;
+let members: Awaited<ReturnType<typeof startTestMembers>>;
+let fga: Awaited<ReturnType<typeof startTestOpenFga>>;
+let store: InstallationStore;
+let levels: ReturnType<typeof createProfileLevels>;
+let publicPages: PublicPages;
+let plugins: ReturnType<typeof createPlugins>;
+/** Runs one change of a plugin at a time, as every API process does. */
+let oneChange: <T>(key: string, work: () => Promise<T>) => Promise<T>;
+/** What the confirmation of the caller answers: null for a fresh one. */
+let confirmation: "passkey_required" | null = null;
+/** The step of a removal that fails. */
+let stopsAt: string | null = null;
+let app: ReturnType<typeof internalApi>;
+const tokens = new Map<Did, string>();
+/** Every value a plugin stored, by member and plugin. */
+const values = new Map<string, Readonly<Record<string, object>>>();
+/** Where a notice is held once Core has checked it and before it is written; it goes straight on otherwise. */
+let beforeNotice: () => Promise<void> = async () => {};
+/** What the plugin does with its way to call Core, and the clock its deadline is read from. */
+let plugin: (core: RunCall) => Promise<unknown>;
+let now: () => number;
+let deciders: Record<(typeof DECIDERS)[number], Record<"up" | "down", Pick<Authorizer, "may">>>;
+/** A database nothing answers for. */
+let unreachable: Pool;
+/** Whom the running system asks: Postgres, unless a test says otherwise. */
+let decides: Pick<Authorizer, "may">;
+
+/** One call from a running plugin, as the runner passes it on. */
+async function callCore(core: RunCall, operation: string, input: unknown): Promise<unknown> {
+  const answer = await core(operation, input);
+  return answer.ok ? "ok" : answer.error;
+}
+
+const post = async (path: string, body: unknown, bearer?: string) => {
+  const response = await app.handle(
+    new Request(`http://backend${path}`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        ...(bearer === undefined ? {} : { authorization: `Bearer ${bearer}` }),
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+  return {
+    status: response.status,
+    body: (await response.json()) as { ok?: boolean; value?: unknown; code?: string; outcome?: unknown },
+  };
+};
+
+/** What `member`'s run of `name` answers: the plugin's own value, or why it did not run. */
+async function run(member: Did, name = "one"): Promise<unknown> {
+  const { status, body } = await post(`/me/plugins/${name}/invoke`, { input: null }, tokens.get(member));
+  return status === 200 && body.ok === true ? body.value : status === 200 ? "unavailable" : `${status} ${body.code}`;
+}
+
+/** Records an installation as a finished install leaves it: the row, then OpenFGA's copy. */
+async function install(
+  member: Did,
+  operations: readonly OperationName[],
+  { name = "one", enabled = true, author = AUTHOR } = {},
+): Promise<void> {
+  const state = { enabled, operations, author };
+  await store.save(member, name, state);
+  await fga.access.plugins.project(member, name, state);
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  members = await startTestMembers(postgres, database, WEB_ORIGIN);
+  fga = await startTestOpenFga(fetch);
+  const pool = await postgres.connectAs(database, "backend");
+  unreachable = createPool({
+    connection: { ...(await postgres.connectionAs(database, "backend")), port: 9 },
+    service: "test",
+    max: 1,
+    connectTimeoutS: 1,
+  });
+  const authorizer = createPostgresAuthorizer({ pool, log, timeoutMs: 2_000 });
+  deciders = {
+    OpenFGA: { up: fga.access.authorizer, down: fga.down.authorizer },
+    Postgres: {
+      up: authorizer,
+      down: createPostgresAuthorizer({ pool: unreachable, log }),
+    },
+  };
+  store = createPluginInstallations(pool);
+  levels = createProfileLevels(pool);
+  publicPages = createPublicPages({
+    authorizer,
+    standings: createStandings(pool, 2_000),
+    recorded: fga.access.authorizer,
+  });
+  const notifications = createNotificationStore(pool);
+  const userOf = async (did: Did) => {
+    const headers = new Headers({ authorization: `Bearer ${tokens.get(did)}` });
+    return (await members.sessions.viewer(headers))?.userId ?? null;
+  };
+  const lockPool = await postgres.connectAs(database, "backend");
+  oneChange = (key, work) => withAdvisoryLock({ pool: lockPool, log }, LockNamespace.pluginInstall, key, work);
+  const stopping = (at: string) => {
+    if (stopsAt === at) throw new Error(`stopped at ${at}`);
+  };
+  plugins = createPlugins({
+    catalog: {
+      list: async () =>
+        ["one", "two"].map((name) => ({
+          package: name.padEnd(64, "0"),
+          manifest: manifest(name),
+          backend: "b".repeat(64),
+          ui: "c".repeat(64),
+        })),
+    },
+    packages: { file: async () => "export default (input) => input;" },
+    store: {
+      ...store,
+      save: async (...saved) => {
+        stopping("switching it off");
+        await store.save(...saved);
+      },
+      remove: async (...gone) => {
+        stopping("the record");
+        await store.remove(...gone);
+      },
+    },
+    projection: {
+      project: async (...projected) => {
+        stopping("the grants");
+        await fga.access.plugins.project(...projected);
+      },
+    },
+    runner: {
+      timeoutMs: 1_000,
+      run: async (_package, _module, _input, core) => ({ ok: true, value: await plugin(core) }),
+    },
+    authorizer: { may: (...asked) => decides.may(...asked), ready: async () => true },
+    blockedBy: async () => false,
+    mayOpen: (owner) => publicPages.mayOpen(owner),
+    core: {
+      readProfile: async (_member, did) => ({ did }),
+      notify: pluginNotices({
+        memberUser: userOf,
+        store: notifications,
+        limit: async () => true,
+        choose: async () => {
+          await beforeNotice();
+          return { show: true, badge: true };
+        },
+      }),
+      saveBookmark: async () => ({ key: "a".repeat(32) }),
+      listBookmarks: async () => [],
+      removeBookmark: async () => "removed",
+      clearBookmarkPlaces: async () => stopping("the bookmark places"),
+    },
+    data: {
+      read: async (member, name) => values.get(`${member}/${name}`) ?? {},
+      write: async (member, name, written) => {
+        if (Object.keys(written).length === 0) stopping("the stored values");
+        values.set(`${member}/${name}`, written);
+      },
+    },
+    serializeInstall: (key, work) => oneChange(key, work),
+    now: () => now(),
+  });
+  app = internalApi(
+    testDeps({
+      sessions: { current: (headers) => members.sessions.current(headers) },
+      authorizer,
+      passkeys: { gate: async () => confirmation },
+      plugins,
+      notifications: createNotifications(
+        notifications,
+        (headers) => members.sessions.viewer(headers),
+        async () => ({ status: "invalid" }),
+      ),
+      pluginWorker: {
+        open: async () => "refused",
+        check: async (token) => (token === WORKER ? "ok" : "refused"),
+        schedule: async () => 0,
+        // The queue's id names the event here, so each case raises its own.
+        held: async (id) => ({
+          did: ME,
+          plugin: "one",
+          event: EVENTS[Number(id.split("-")[1])] as EventName,
+          input: {},
+        }),
+        runEvent: ({ did, plugin: name, event, input }) => plugins.runEvent(did, name, event, input),
+      },
+    }),
+  );
+  for (const did of [ME, OTHER]) {
+    tokens.set(did, await members.signIn(did));
+    await fga.access.facts.recordProfileOwner(did);
+    await fga.access.facts.recordAccountOwner(did);
+  }
+}, 60_000);
+
+afterAll(async () => {
+  await unreachable?.close();
+  await members?.close();
+  await postgres?.stop();
+});
+
+beforeEach(async () => {
+  now = Date.now;
+  stopsAt = null;
+  confirmation = null;
+  beforeNotice = async () => {};
+  decides = deciders.Postgres.up;
+  plugin = async () => "ran";
+  values.clear();
+  for (const did of [ME, OTHER]) {
+    for (const name of ["one", "two"]) {
+      await store.remove(did, name);
+      await fga.access.plugins.project(did, name, null);
+    }
+  }
+});
+
+test("the calls and the events are the eleven operations a member can grant", () => {
+  expect(new Set([...CALLS, ...EVENTS].map((operation) => grantOf(operation)))).toEqual(new Set(GRANTS));
+  expect(GRANTS).toHaveLength(11);
+});
+
+/** Who decides. The installation's row and OpenFGA's copy both have to grant it, whoever does. */
+const DECIDERS = ["OpenFGA", "Postgres"] as const;
+
+describe.each(DECIDERS)("decided by %s", (by) => {
+  beforeEach(() => {
+    decides = deciders[by].up;
+  });
+  describe.each(CALLS)("a plugin's call to %s", (operation) => {
+    const others = OPERATION_NAMES.filter((name) => name !== operation);
+    const call = (core: RunCall) => callCore(core, operation, INPUTS[operation]);
+
+    test("is answered with the grant, and denied without it", async () => {
+      plugin = call;
+      await install(ME, [operation]);
+      expect(await run(ME)).toBe("ok");
+      await install(ME, others);
+      expect(await run(ME)).toBe("denied");
+    });
+
+    test("is denied once the grant is narrowed, switched off or removed while it runs", async () => {
+      for (const change of [
+        () => install(ME, others),
+        () => install(ME, [operation], { enabled: false }),
+        () => store.remove(ME, "one"),
+        () => install(ME, [operation], { author: "did:web:someone.else" }),
+      ]) {
+        await install(ME, [operation]);
+        plugin = async (core) => [await call(core), await change(), await call(core)];
+        expect(await run(ME)).toEqual(["ok", null, "denied"]);
+      }
+    });
+
+    test("needs the record and the authorizer to agree, and is refused when the authorizer cannot answer", async () => {
+      plugin = call;
+      // OpenFGA's copy is written after the row; Postgres decides from the row itself.
+      await store.save(ME, "one", { enabled: true, operations: [operation], author: AUTHOR });
+      expect(await run(ME)).toBe(by === "OpenFGA" ? "denied" : "ok");
+      await install(ME, [operation]);
+      decides = { may: async () => "deny" };
+      expect(await run(ME)).toBe("denied");
+      decides = deciders[by].down;
+      expect(await run(ME)).toBe("unavailable");
+    });
+
+    test("is denied under another plugin that was not granted it, and after the run's deadline", async () => {
+      await install(ME, [operation]);
+      await install(ME, others, { name: "two" });
+      plugin = call;
+      expect(await run(ME, "two")).toBe("denied");
+      plugin = (core) => {
+        now = () => Date.now() + LIMITS.runMs + 60_000;
+        return call(core);
+      };
+      expect(await run(ME)).toBe("denied");
+    });
+  });
+
+  test("another member's profile is kept from a plugin while their page is closed", async () => {
+    const operation = "sh.unset.plugin.profile.read";
+    await install(ME, [operation]);
+    plugin = (core) => callCore(core, operation, { did: OTHER });
+    await levels.record(OTHER, "public", await levels.readingNow());
+    await fga.access.facts.recordProfileVisibility(OTHER, "public");
+    expect(await run(ME)).toBe("ok");
+    await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${OTHER}'`);
+    expect(await run(ME)).toBe("denied");
+    // A closed page is still its owner's to read.
+    await levels.record(ME, "public", await levels.readingNow());
+    await postgres.sql(database, `UPDATE app.profile_level SET verified = false WHERE did = '${ME}'`);
+    plugin = (core) => callCore(core, operation, {});
+    expect(await run(ME)).toBe("ok");
+    await postgres.sql(database, `DELETE FROM app.profile_level WHERE did IN ('${ME}', '${OTHER}')`);
+  });
+
+  describe("a removal that stops part-way", () => {
+    const step = "sh.unset.plugin.settings.read";
+    const event = EVENTS[0] as EventName;
+    test.each(["the grants", "the stored values", "the bookmark places", "the record"] as const)(
+      "at %s leaves the plugin able to do nothing, and removing again finishes",
+      async (failing) => {
+        await install(ME, [step, event]);
+        const answers: unknown[] = [];
+        plugin = async (core) => {
+          answers.push(await callCore(core, step, INPUTS[step]));
+          stopsAt = failing;
+          const removal = await plugins.remove(ME, "one").catch(() => "failed");
+          answers.push(removal === "removed", await callCore(core, step, INPUTS[step]));
+        };
+        await run(ME);
+        expect(answers).toEqual(["ok", false, "denied"]);
+        // OpenFGA alone does not know yet that a grant it could not take back is gone; the record, asked first, does.
+        const unrevoked = by === "OpenFGA" && failing === "the grants";
+        expect(await authorizerSays(step)).toBe(unrevoked ? "allow" : "deny");
+        expect(await run(ME)).toBe("404 not_found");
+        expect(await plugins.runEvent(ME, "one", event, {})).toBeNull();
+        stopsAt = null;
+        expect(await plugins.remove(ME, "one")).toBe("removed");
+        expect(await store.get(ME, "one")).toBeNull();
+      },
+    );
+
+    test("before anything was changed leaves the plugin as it was", async () => {
+      await install(ME, [step]);
+      stopsAt = "switching it off";
+      expect(await plugins.remove(ME, "one").catch(() => "failed")).toBe("failed");
+      stopsAt = null;
+      plugin = (core) => callCore(core, step, INPUTS[step]);
+      expect(await run(ME)).toBe("ok");
+    });
+
+    const authorizerSays = (operation: OperationName) =>
+      decides.may({ kind: "member", did: ME }, grantOf(operation), { kind: "installation", id: `${ME}/one` });
+  });
+
+  describe.each(EVENTS)("a run for %s", (event) => {
+    const raise = async (bearer = WORKER) => {
+      const answer = await post(
+        "/internal/plugin-worker/run",
+        { id: `1765281600000-${EVENTS.indexOf(event)}` },
+        bearer,
+      );
+      return answer.status === 200 ? answer.body : `${answer.status} ${answer.body.code}`;
+    };
+    const others = OPERATION_NAMES.filter((name) => name !== event);
+    let ran = 0;
+    beforeEach(() => {
+      ran = 0;
+      plugin = async (core) => {
+        ran += 1;
+        return callCore(core, event, {});
+      };
+    });
+
+    test("starts only with the grant, switched on, for the worker's own token", async () => {
+      const notRun = { outcome: null };
+      await install(ME, [event]);
+      expect([await raise(), ran]).toEqual([{ outcome: { ok: true } }, 1]);
+      expect([await raise(tokens.get(ME)), ran]).toEqual(["401 worker_refused", 1]);
+      await install(ME, others);
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      await install(ME, [event], { enabled: false });
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      await install(ME, [event]);
+      decides = { may: async () => "deny" };
+      expect([await raise(), ran]).toEqual([notRun, 1]);
+      decides = deciders[by].down;
+      expect([await raise(), ran]).toEqual([{ outcome: { ok: false, error: "unavailable" } }, 1]);
+    });
+
+    test("is Core's to raise: a plugin holding the grant cannot call it", async () => {
+      await install(ME, [event]);
+      expect(await run(ME)).toBe("undeclared");
+    });
+  });
+});
+
+describe("installing again with the grants held, while another change of the plugin comes first", () => {
+  const [kept, revoked] = ["sh.unset.plugin.settings.read", "sh.unset.plugin.storage.read"] as const;
+  const change = async (method: "PUT" | "DELETE", operations?: readonly OperationName[]) => {
+    const response = await app.handle(
+      new Request("http://backend/me/plugins/one", {
+        method,
+        headers: { authorization: `Bearer ${tokens.get(ME)}`, "content-type": "application/json" },
+        ...(operations === undefined ? {} : { body: JSON.stringify({ operations, author: AUTHOR }) }),
+      }),
+    );
+    return response.status === 204 ? "done" : ((await response.json()) as { code: string }).code;
+  };
+  /** Long enough for a request to get in line, or to finish were nothing to hold it back. */
+  const inLine = (request: Promise<unknown>) => Promise.race([request, Bun.sleep(200)]);
+  /** Both requests sent while a third change holds the turn: `first` gets it next, then the install. */
+  async function installBehind(first: () => Promise<string>): Promise<string[]> {
+    await install(ME, [kept, revoked]);
+    const [held, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const other = oneChange(`${ME}/one`, async () => {
+      held.resolve();
+      await release.promise;
+    });
+    await held.promise;
+    const changing = first();
+    await inLine(changing);
+    const installing = change("PUT", [kept, revoked]);
+    await inLine(installing);
+    release.resolve();
+    await other;
+    return Promise.all([changing, installing]);
+  }
+
+  test.each([
+    ["a removal", () => change("DELETE"), null],
+    ["a revoke", () => change("PUT", [kept]), [kept]],
+  ] as const)("after %s it needs a confirmation, and grants nothing without one", async (_what, first, left) => {
+    confirmation = "passkey_required";
+    expect(await installBehind(first)).toEqual(["done", "passkey_required"]);
+    expect((await store.get(ME, "one"))?.operations ?? null).toEqual(left);
+    plugin = (core) => callCore(core, revoked, INPUTS[revoked]);
+    expect(await run(ME)).toBe(left === null ? "404 not_found" : "denied");
+  });
+
+  test("after a removal that stopped part-way it needs a confirmation, and the plugin stays off", async () => {
+    confirmation = "passkey_required";
+    stopsAt = "the stored values";
+    expect(await installBehind(() => change("DELETE"))).toEqual(["plugin_data_unavailable", "passkey_required"]);
+    expect(await run(ME)).toBe("404 not_found");
+  });
+
+  test("with a fresh confirmation it goes through", async () => {
+    expect(await installBehind(() => change("DELETE"))).toEqual(["done", "done"]);
+    plugin = (core) => callCore(core, revoked, INPUTS[revoked]);
+    expect(await run(ME)).toBe("ok");
+  });
+
+  test("with nothing changed in between it needs none", async () => {
+    confirmation = "passkey_required";
+    expect(await installBehind(() => change("PUT", [kept, revoked]))).toEqual(["done", "done"]);
+  });
+});
+
+describe("a notice on its way when its plugin is taken away", () => {
+  const NOTIFY = "sh.unset.plugin.notify";
+  const asMember = (method: string, path: string, body?: unknown) => {
+    const headers = { authorization: `Bearer ${tokens.get(ME)}`, "content-type": "application/json" };
+    const init = { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
+    return app.handle(new Request(`http://backend${path}`, init));
+  };
+  const listed = async () => {
+    const response = await asMember("GET", "/me/notifications");
+    return ((await response.json()) as { data: readonly { text: string }[] }).data.map((entry) => entry.text);
+  };
+  /** What the plugin is told of a notice `change` came before, once Core had checked it. */
+  const overtakenBy = async (text: string, change: () => Promise<void>) => {
+    const [reached, release] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    beforeNotice = () => {
+      reached.resolve();
+      return release.promise;
+    };
+    plugin = (core) => callCore(core, NOTIFY, { text });
+    const running = run(ME);
+    await reached.promise;
+    await change().finally(release.resolve);
+    return running;
+  };
+
+  test.each([
+    ["removed", async () => expect((await asMember("DELETE", "/me/plugins/one")).ok).toBe(true)],
+    [
+      "kept without the grant",
+      async () => {
+        const kept = { operations: ["sh.unset.plugin.settings.read"], author: AUTHOR };
+        expect((await asMember("PUT", "/me/plugins/one", kept)).ok).toBe(true);
+      },
+    ],
+  ] as const)("is not delivered once the plugin is %s", async (what, change) => {
+    await install(ME, [NOTIFY]);
+    expect(await overtakenBy(`${what} before it`, change)).toBe("denied");
+    expect(await listed()).not.toContain(`${what} before it`);
+  });
+
+  test("is delivered when the plugin still may", async () => {
+    await install(ME, [NOTIFY]);
+    expect(await overtakenBy("nothing changed", async () => {})).toBe("ok");
+    expect(await listed()).toContain("nothing changed");
+  });
+
+  test("is refused, not delivered, when the permission can no longer be read", async () => {
+    await install(ME, [NOTIFY]);
+    const down = async () => void (decides = deciders.Postgres.down);
+    expect(await overtakenBy("nobody to ask", down)).toBe("unavailable");
+    expect(await listed()).not.toContain("nobody to ask");
+  });
+});
+
+describe("a member's run", () => {
+  test("needs a session and an installation of their own", async () => {
+    await install(ME, OPERATION_NAMES);
+    expect(await run(ME)).toBe("ran");
+    expect(await run(OTHER)).toBe("404 not_found");
+    expect((await post("/me/plugins/one/invoke", { input: null })).status).toBe(401);
+    await install(ME, OPERATION_NAMES, { enabled: false });
+    expect(await run(ME)).toBe("404 not_found");
+  });
+
+  test("is out of another member's reach: they neither see, change nor remove it", async () => {
+    await install(ME, OPERATION_NAMES);
+    values.set(`${ME}/one`, { kept: { a: 1 } });
+    const asOther = async (method: string, path: string) => {
+      const headers = { authorization: `Bearer ${tokens.get(OTHER)}` };
+      const response = await app.handle(new Request(`http://backend${path}`, { method, headers }));
+      return { status: response.status, body: response.status === 204 ? null : await response.json() };
+    };
+    const listed = (await asOther("GET", "/me/plugins")) as { status: number; body: { data: object[] } };
+    expect(listed.status).toBe(200);
+    expect(listed.body.data.map((each) => "installation" in each)).toEqual([false, false]);
+    expect((await asOther("GET", "/me/plugins/one/settings")).status).toBe(404);
+    expect((await asOther("DELETE", "/me/plugins/one")).status).toBe(204);
+    // The id OpenFGA holds the installation under is not a name the route takes.
+    expect((await asOther("DELETE", `/me/plugins/${encodeURIComponent(`${ME}/one`)}`)).status).toBe(422);
+    expect([...values]).toEqual([
+      [`${ME}/one`, { kept: { a: 1 } }],
+      [`${OTHER}/one`, {}],
+    ]);
+    expect(await run(ME)).toBe("ran");
+    plugin = (core) => callCore(core, "sh.unset.plugin.storage.read", INPUTS["sh.unset.plugin.storage.read"]);
+    expect(await run(ME)).toBe("ok");
+  });
+
+  test("a run's calls are refused once it has ended", async () => {
+    await install(ME, OPERATION_NAMES);
+    let kept: RunCall | undefined;
+    plugin = async (core) => {
+      kept = core;
+      return callCore(core, "sh.unset.plugin.settings.read", {});
+    };
+    expect(await run(ME)).toBe("ok");
+    expect(kept && (await callCore(kept, "sh.unset.plugin.settings.read", {}))).toBe("denied");
+  });
+
+  test("a member has two runs at once, and another member's are their own", async () => {
+    await install(ME, OPERATION_NAMES);
+    await install(OTHER, OPERATION_NAMES);
+    const started = Promise.withResolvers<undefined>();
+    const finish = Promise.withResolvers<string>();
+    let going = 0;
+    plugin = () => {
+      going += 1;
+      if (going === LIMITS.runsAtOnce) started.resolve(undefined);
+      return finish.promise;
+    };
+    const held = Array.from({ length: LIMITS.runsAtOnce }, () => run(ME));
+    await started.promise;
+    plugin = async () => "ran";
+    expect(await run(ME)).toBe("unavailable");
+    expect(await run(OTHER)).toBe("ran");
+    finish.resolve("done");
+    expect(await Promise.all(held)).toEqual(["done", "done"]);
+    expect(await run(ME)).toBe("ran");
+  });
+
+  test("a run has fifty calls and no more", async () => {
+    await install(ME, OPERATION_NAMES);
+    plugin = async (core) => {
+      const answers = [];
+      for (let i = 0; i <= LIMITS.callsPerRun; i += 1)
+        answers.push(await callCore(core, "sh.unset.plugin.settings.read", {}));
+      return answers;
+    };
+    const answers = (await run(ME)) as string[];
+    expect(answers.slice(0, LIMITS.callsPerRun).every((answer) => answer === "ok")).toBe(true);
+    expect(answers.at(-1)).toBe("denied");
+  });
+});

@@ -14,10 +14,12 @@ import {
   int,
   isDevOrTest,
   list,
+  oneOf,
   optionalSecretFile,
   optionalStr,
   optionalUrl,
   origin,
+  type Secret,
   secretFile,
   str,
   url,
@@ -113,16 +115,16 @@ const uploadFields = {
   VALKEY_TLS_CA: withRule(optionalSecretFile({ minBytes: 64 }), uploadsHold),
   VALKEY_TIMEOUT_MS: int({ min: 10, max: 5_000, default: 1_000 }),
   /**
-   * The Valkey that keeps what a restart must not lose, the plugin event stream and run tokens, apart from the cache
-   * at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
-   * (VALKEY_QUEUE_PASSWORD), never in the URL. Unset: both live at VALKEY_URL.
+   * The Valkey that keeps what a restart must not lose, the background jobs and the plugin event stream, apart from the
+   * cache at VALKEY_URL (deploy/services/valkey). Same CA and scheme; its own ACL user (VALKEY_QUEUE_USER) and password
+   * (VALKEY_QUEUE_PASSWORD), never in the URL. Only dev and test may leave it out: both then live at VALKEY_URL, and
+   * without that no job runs.
    */
-  VALKEY_QUEUE_URL: withRule(
-    optionalUrl({ protocols: ["redis:", "rediss:"] }),
-    (config) =>
-      typeof config.VALKEY_QUEUE_URL !== "string" ||
-      (typeof config.VALKEY_URL === "string" &&
-        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol),
+  VALKEY_QUEUE_URL: withRule(optionalUrl({ protocols: ["redis:", "rediss:"] }), (config) =>
+    typeof config.VALKEY_QUEUE_URL === "string"
+      ? typeof config.VALKEY_URL === "string" &&
+        new URL(config.VALKEY_URL).protocol === new URL(config.VALKEY_QUEUE_URL).protocol
+      : isDevOrTest(config),
   ),
   VALKEY_QUEUE_USER: valkeyUser(),
   VALKEY_QUEUE_PASSWORD: withRule(optionalSecretFile({ minBytes: 32 }), (config) =>
@@ -252,10 +254,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
   PG_AUTH_USER: str({ pattern: /[a-z_][a-z0-9_]{0,62}/, default: "backend_auth" }),
   PG_AUTH_PASSWORD: secretFile({ minBytes: 16 }),
   PG_AUTH_POOL_MAX: int({ min: 1, max: 20, default: 5 }),
-  /** The advisory lock's own pool (lock.ts), so waiting on a lock never takes a connection from queries. */
+  /** The leases' own pool (work-lease.ts), in short queries, so asking for one never waits behind other queries. */
   LOCK_POOL_MAX: int({ min: 1, max: 20, default: 4 }),
   ...sealFields,
   ...openFgaFields,
+  /**
+   * Who decides who may do what: `postgres`; `openfga`, to go back; or `compare`, where OpenFGA decides and the answers
+   * Postgres would give are counted beside it (`authz.differs`). Both keep getting their facts whatever this says.
+   */
+  AUTHZ_MODE: oneOf(["openfga", "compare", "postgres"], { default: "postgres" }),
   /**
    * Better Auth's versioned secrets, current first (libs/auth/secrets.ts): the current signs session tokens and
    * encrypts, the rest still decrypt. A new current version signs every member out.
@@ -295,12 +302,15 @@ export const backendConfig = defineEntrypointConfig("backend", {
   INTERNAL_HOSTS: withRule(list(str({ pattern: HOSTNAME }), { default: [] }), internalHostsHold),
   IDENTITY_HTTP_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 5_000 }),
   IDENTITY_DNS_TIMEOUT_MS: int({ min: 100, max: 30_000, default: 3_000 }),
-  DID_DOC_CACHE_TTL_S: int({ min: 1, max: 3_600, default: 300 }),
-  DID_DOC_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
-  // The handle shown with a profile is cached once checked both ways (domains/identity/verify-handle.ts).
-  HANDLE_VERIFY_TTL_S: int({ min: 1, max: 3_600, default: 600 }),
-  HANDLE_INVALID_TTL_S: int({ min: 1, max: 3_600, default: 60 }),
-  HANDLE_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
+  /**
+   * How long a DID document or a handle's DID is used without asking again (libs/atproto/identity.ts). Under the ten
+   * minutes the OAuth spec recommends for sign-in flows, which use it too (atproto.com/specs/oauth).
+   */
+  IDENTITY_CACHE_TTL_S: int({ min: 1, max: 599, default: 300 }),
+  /** The same for a refusal: a handle or DID that does not exist, or a handle its account does not name. */
+  IDENTITY_ABSENT_TTL_S: int({ min: 1, max: 599, default: 60 }),
+  /** Accounts kept in memory, for members and for everyone else each. */
+  IDENTITY_CACHE_MAX: int({ min: 1, max: 100_000, default: 10_000 }),
   ...tlsFields,
   ...uploadFields,
   ...chatFields,
@@ -334,8 +344,6 @@ export const backendConfig = defineEntrypointConfig("backend", {
    * session (modules/plugin-worker). Unset, or without Valkey or plugins, the worker's routes answer `plugin_worker_off`.
    */
   PLUGIN_WORKER_PUBLIC_KEY: rawPublicKey,
-  /** The plugin runner's calls to Core (server/http/serve.ts `servePluginCalls`), when plugins are configured. */
-  PLUGIN_CALLS_PORT: int({ min: 1024, max: 65535, default: 8082 }),
   SPACE_NOTIFY_KEY: optionalSecretFile({ minBytes: 32 }),
   /** Our SearXNG (deploy/services/searxng), inside the stack. Unset, web search answers `search_unavailable`. */
   SEARXNG_URL: optionalUrl({ protocols: ["http:", "https:"] }),
@@ -402,8 +410,10 @@ export const pluginWorkerConfig = defineEntrypointConfig("plugin-worker", {
 export const indexerConfig = defineEntrypointConfig("indexer", {
   /** Tap's HTTP and WebSocket base, http://tap:2480 on the internal network. */
   TAP_URL: url({ protocols: ["http:", "https:"] }),
-  /** Tap's admin password (TAP_ADMIN_PASSWORD there), sent as basic auth; none only when Tap has none. */
-  TAP_ADMIN_PASSWORD: optionalSecretFile({ minBytes: 16 }),
+  /** Tap's admin password, sent as basic auth. Tap's entrypoint (deploy/services/atproto) accepts the same files. */
+  TAP_ADMIN_PASSWORD: withRule({ ...secretFile({ minBytes: 64 }), allowed: "64 hexadecimal characters" }, (config) =>
+    /^[0-9A-Fa-f]{64}$/.test((config.TAP_ADMIN_PASSWORD as Secret).reveal()),
+  ),
   ...postgresFieldsAs("indexer"),
   ...indexerPoolFields,
   /** The image's health probe: plain HTTP on 127.0.0.1 inside the container (server-kit `probeAnswer`). */

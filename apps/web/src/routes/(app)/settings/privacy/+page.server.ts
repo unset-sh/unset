@@ -50,11 +50,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
           const read = await services()
             .accounts.publicProfile(did, locals.deadline)
             .catch(() => null);
-          return {
-            did,
-            name: read?.ok ? (read.profile.displayName ?? read.profile.handle ?? did) : did,
-            handle: read?.ok ? read.profile.handle : undefined,
-          };
+          const handle = read?.ok ? (read.profile.handle ?? read.profile.lastHandle) : undefined;
+          return { did, name: (read?.ok ? read.profile.displayName : undefined) ?? handle ?? did, handle };
         }),
       )
     : null;
@@ -78,6 +75,8 @@ export const load = async ({ locals, cookies }: Pick<RequestEvent, "locals" | "c
     visibility: read.ok ? (read.visibility === "owner-only" ? "only-me" : read.visibility) : null,
     /** The member never chose who sees their page. */
     unchosen: read.ok && read.chosen === false,
+    /** The page was opened again outside unset, or opening it here did not finish: the level shown holds until they save. */
+    reopened: read.ok && read.unfinished === "conflict",
     lists,
     listsError,
     connections,
@@ -192,7 +191,12 @@ export const actions = {
       const listsSaved = await services().accounts.setPreferences(member.token, lists, locals.deadline);
       if (!listsSaved.ok) return fail(ERROR_CODES[listsSaved.code].status, { error: shown(listsSaved, cookies) });
     }
-    return { saved: saved.visibility, unmoved: saved.unmoved ?? 0 };
+    return {
+      saved: saved.visibility,
+      unmoved: saved.unmoved ?? 0,
+      finishing: saved.unfinished === "moving",
+      late: saved.late === true,
+    };
   },
 
   search: async ({ request, locals, cookies }) => {

@@ -1,5 +1,5 @@
-// Readiness: the API can serve when both Postgres logins, OpenFGA and the queue Valkey (when configured) answer.
-// The cache Valkey stays out: the API serves without it.
+// Readiness: the API can serve when both Postgres logins and OpenFGA answer. Neither Valkey has to: pages are served
+// without them. Only a queue Valkey that answers and is too old to count makes the API not ready (libs/valkey/create.ts).
 
 /** What answers a readiness question; each is one shared client from src/libs. */
 export type Probes = {

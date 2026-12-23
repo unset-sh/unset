@@ -19,10 +19,15 @@ import type { ChatSetup } from "../../shell/nav.ts";
 export const isSessionToken = (value: unknown): value is string =>
   typeof value === "string" && value.length <= 1024 && /^[A-Za-z0-9._~+/-]+=*$/.test(value);
 
-/** A member's own profile, as the profile page shows it. `handle` only when it verifies both ways. */
-export type Profile = {
+/**
+ * What an account is called. `handle` only when it verifies both ways; `lastHandle` is what it was while that can't be
+ * checked: words to show, never a link.
+ */
+type HandleNames = { readonly handle?: string; readonly lastHandle?: string };
+
+/** A profile, as the profile page shows it. */
+export type Profile = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
   /** The CID of the picture the member chose as their avatar; absent shows the generated one. */
@@ -42,6 +47,10 @@ export type DocumentDraft =
   | {
       readonly rkey: string;
       readonly cid: string;
+      /** The record key a new card is made with. */
+      readonly key?: string;
+      /** Whom the editor showed as reading the card: the API writes nothing that more people would read. */
+      readonly audience?: Visibility;
       readonly text: string;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -50,6 +59,8 @@ export type DocumentDraft =
   | {
       readonly rkey: string;
       readonly cid: string;
+      readonly key?: string;
+      readonly audience?: Visibility;
       readonly content: ItemContent;
       readonly layout?: CardLayout;
       readonly surface?: Surface;
@@ -77,6 +88,8 @@ export type DocumentSave = {
   }[];
   /** Not written; saving again is safe. A new card's rkey is empty in every list but `saved`. */
   readonly unsaved: readonly { readonly rkey: string; readonly index: number }[];
+  /** Deletions that did not finish, whose cards nobody else sees any more. `again`: the server goes on trying. */
+  readonly undeleted?: readonly { readonly rkey: string; readonly index: number; readonly again: boolean }[];
   readonly stopped?: "pds_unreachable" | "session_ended" | "scope_missing";
 };
 
@@ -195,6 +208,10 @@ export type NotificationEntry = {
   readonly id: string;
   readonly reason: string;
   readonly topic: string | null;
+  /** The DID of the member a follow or friend entry is about; an old entry has none. */
+  readonly member?: string;
+  /** The DID of the community a community's entry is about. */
+  readonly community?: string;
   readonly text: string | null;
   /** The plugin a plugin's notice opens, and the place in its page; null for every other entry. */
   readonly plugin: string | null;
@@ -236,14 +253,13 @@ export type Bookmark = {
   readonly did?: string;
   readonly rkey?: string;
   readonly createdAt: string;
-  readonly owner?: { readonly handle: string; readonly displayName?: string; readonly avatar?: string };
+  readonly owner?: HandleNames & { readonly displayName?: string; readonly avatar?: string };
   readonly place?: { readonly plugin: { readonly name: string; readonly title: string }; readonly href: string };
   readonly via?: { readonly name: string; readonly title: string };
 };
 
-export type Person = {
+export type Person = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly displayName?: string;
   readonly description?: string;
   readonly avatar?: string;
@@ -277,6 +293,14 @@ export type Picture = {
   readonly records: readonly { readonly store: "public" | "private"; readonly rkey: string; readonly cid: string }[];
   /** `kind`: the card's kind, the last part of its content's $type (`pictures`, `article`, `projects`, `document`). */
   readonly uses: readonly { readonly store: "public" | "private"; readonly card: string; readonly kind: string }[];
+  /** Deleted and not gone yet: nobody else sees it. The API tries `again`, or `asks` the member. */
+  readonly deleting?: "again" | "asks";
+};
+
+/** Why a picture the member deleted is still theirs, and whether the API goes on by itself. */
+export type PictureHeld = {
+  readonly again: boolean;
+  readonly reason: "pds_unreachable" | "session_ended" | "scope_missing" | "failed" | "card_kept";
 };
 
 /** One of the member's signed-in browsers, as Settings › Security lists it. */
@@ -323,12 +347,15 @@ export type PreviewAudience = "public" | "followers" | "friends" | "chosen" | "m
 /** One side of a follow or friendship: none, asked and waiting for an answer, or accepted. */
 export type Relation = "none" | "pending" | "accepted";
 export type Inbox = {
+  /** Friend requests waiting for the member's answer; a follow needs none. */
   readonly requests: readonly (Person & {
-    readonly kind: "follow" | "friend";
+    readonly kind: "friend";
     readonly createdAt: string;
     readonly newMember?: true;
   })[];
   readonly notices: readonly (Person & { readonly kind: string; readonly createdAt: string })[];
+  /** Asks for the next part, when this one is not the last. */
+  readonly cursor?: string;
 };
 
 /** An article page's title, description, day and picture, each when the page names one. */
@@ -407,8 +434,8 @@ export type AgentRequest = {
   readonly returnTo: string;
 };
 
-/** One of today's allowances while limited: how many were used and how many a day allows. */
-export type Allowance = { readonly used: number; readonly limit: number };
+/** One of today's allowances while limited: how many were used, null when unknown, and how many a day allows. */
+export type Allowance = { readonly used: number | null; readonly limit: number };
 
 /** The member's limits as a new member, and the ways to lift them early. */
 export type Trust =
@@ -535,19 +562,39 @@ export type Accounts = {
    * Every card on the member's page, in page order, including ones a public page would hide: empty cards, and cards
    * of a kind web does not know as `unknown`.
    */
-  ownCards(token: string, deadline: AbortSignal): Promise<{ ok: true; cards: readonly OwnedCard[] } | Refusal>;
+  /** `versions`: the public copy of each card whose private one in `cards` differs from it. */
+  ownCards(
+    token: string,
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; cards: readonly OwnedCard[]; versions?: readonly OwnedCard[] } | Refusal>;
   /**
    * Writes changed cards, new cards (an empty rkey) and deletes, and the page's order and layouts, in one commit. The
    * answer's rkey and CID replace the draft's.
    */
-  /** Who sees one card: its own level, or null to follow the page; the card may move between repo and space. */
+  /**
+   * Who sees one card: its own level, or null to follow the page; the card may move between repo and space. `keep`: of
+   * two versions of the card, `cid` is the one to keep.
+   */
   setCardVisibility(
     token: string,
     rkey: string,
     cid: string,
     visibility: CardLevel | null,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; card: { readonly cid: string; readonly visibility?: CardLevel } } | Refusal>;
+    keep?: boolean,
+  ): Promise<
+    | {
+        ok: true;
+        card: {
+          readonly cid: string;
+          readonly visibility?: CardLevel;
+          readonly unfinished?: "moving";
+          /** As `setVisibility`'s. */
+          readonly late?: true;
+        };
+      }
+    | Refusal
+  >;
   saveDocuments(
     token: string,
     documents: readonly DocumentDraft[],
@@ -567,8 +614,18 @@ export type Accounts = {
   pictures(token: string, deadline: AbortSignal): Promise<{ ok: true; pictures: readonly Picture[] } | Refusal>;
   /** Keeps picture draft `draft` in the member's pictures, privately (their personal space). */
   addPicture(token: string, draft: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
-  /** Takes picture `file` out of every card that shows it, then deletes it. */
-  deletePicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
+  /**
+   * Takes picture `file` out of every card that shows it, then deletes it. `records`: its records' keys. `held`: nobody
+   * else sees it from now on, and it is not deleted yet (the API's PictureHeldBody).
+   */
+  deletePicture(
+    token: string,
+    file: string,
+    records: readonly string[],
+    deadline: AbortSignal,
+  ): Promise<{ ok: true; held?: PictureHeld } | Refusal>;
+  /** Ends a deletion that is not done: the cards that still hold the picture show it again. */
+  keepPicture(token: string, file: string, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** A draft of one of the member's own library images (record `rkey` at version `cid`), for a card. */
   libraryDraft(
     token: string,
@@ -576,17 +633,22 @@ export type Accounts = {
     origin: UploadOrigin,
     deadline: AbortSignal,
   ): Promise<{ ok: true; draft: ImageDraft } | Refusal>;
-  /** Who sees the member's profile, as their main page chooses it. */
+  /** Who sees the member's profile, as their main page chooses it. `unfinished`: as a card's (OwnedCard). */
   visibility(
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean } | Refusal>;
-  /** `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. */
+  ): Promise<{ ok: true; visibility: Visibility; chosen?: boolean; unfinished?: OwnedCard["unfinished"] } | Refusal>;
+  /**
+   * `unmoved`: cards that could not be moved to match the new level yet; choosing again retries. `late`: the choice is
+   * saved, and those it lets in may get some cards a little later, without the member doing anything.
+   */
   setVisibility(
     token: string,
     visibility: Visibility,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; visibility: Visibility; unmoved?: number } | Refusal>;
+  ): Promise<
+    { ok: true; visibility: Visibility; unmoved?: number; unfinished?: OwnedCard["unfinished"]; late?: true } | Refusal
+  >;
   preferences(token: string, deadline: AbortSignal): Promise<{ ok: true; preferences: Preferences } | Refusal>;
   /** Sets the preferences given and keeps the rest; answers them all as stored. */
   setPreferences(
@@ -780,7 +842,7 @@ export type Accounts = {
     },
     deadline: AbortSignal,
   ): Promise<{ ok: true } | Refusal>;
-  /** Asks `did` to accept a follow or a friendship (`ask: true`), or withdraws or ends it. */
+  /** Follows `did` or asks them to be friends (`ask: true`), or withdraws or ends it. */
   relate(
     token: string,
     did: string,
@@ -793,21 +855,16 @@ export type Accounts = {
     actor: string,
     token: string,
     deadline: AbortSignal,
-  ): Promise<{ ok: true; did: string; handle: string } | Refusal>;
+  ): Promise<{ ok: true; did: string; handle?: string } | Refusal>;
   /** Who the member picked for their "People I choose" pages, by DID. */
   chosen(token: string, deadline: AbortSignal): Promise<{ ok: true; members: readonly string[] } | Refusal>;
   /** Adds `did` to who the member picked (`on: true`), or takes it off; anyone on the network. */
   setChosen(token: string, did: string, on: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** Requests and notices others left for the member, read now. */
-  inbox(token: string, deadline: AbortSignal): Promise<{ ok: true; inbox: Inbox } | Refusal>;
-  /** Approves or denies one request. */
-  answer(
-    token: string,
-    did: string,
-    kind: "follow" | "friend",
-    approved: boolean,
-    deadline: AbortSignal,
-  ): Promise<{ ok: true } | Refusal>;
+  /** One part of the member's inbox: the first, or the one `cursor` asks for. */
+  inbox(token: string, deadline: AbortSignal, cursor?: string): Promise<{ ok: true; inbox: Inbox } | Refusal>;
+  /** Approves or denies one friend request. */
+  answer(token: string, did: string, approved: boolean, deadline: AbortSignal): Promise<{ ok: true } | Refusal>;
   /** The member's Search and AI choices; both off until they turn one on. */
   searchChoices(token: string, deadline: AbortSignal): Promise<{ ok: true; choices: SearchChoices } | Refusal>;
   /** Replaces them; a refused text names its `field`. */
@@ -1035,13 +1092,12 @@ export type CommunityStanding = {
   readonly memberCount?: number;
   readonly admits: boolean;
   /** The requests waiting, for one who admits. */
-  readonly requests?: readonly {
+  readonly requests?: readonly (HandleNames & {
     readonly did: string;
-    readonly handle?: string;
     readonly createdAt: string;
     /** What they wrote with the request: each join form question with their answer. */
     readonly message?: string;
-  }[];
+  })[];
 };
 
 /** What a community shows people asking to join: its rules, and the questions they answer. */
@@ -1059,17 +1115,15 @@ export type TabPicture = {
 };
 
 /** Something that happened in a community: someone joined, or (to whoever admits people) someone asks to join. */
-export type CommunityActivity = {
+export type CommunityActivity = HandleNames & {
   readonly kind: "joined" | "asked";
   readonly did: string;
-  readonly handle?: string;
   readonly at: string;
   readonly message?: string;
 };
 
-export type CommunityMember = {
+export type CommunityMember = HandleNames & {
   readonly did: string;
-  readonly handle?: string;
   readonly roles: readonly string[];
 };
 

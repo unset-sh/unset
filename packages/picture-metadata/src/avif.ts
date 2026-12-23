@@ -4,9 +4,8 @@ import { Animated, ascii, fourcc, Malformed, u16, u32, u64 } from "./bytes.ts";
 
 type Box = { readonly type: string; readonly start: number; readonly body: number; readonly end: number };
 
-/** The boxes in `bytes[from, to)`, in order. */
-function boxes(bytes: Uint8Array, from: number, to: number): Box[] {
-  const found: Box[] = [];
+/** The boxes in `bytes[from, to)`, in order, one at a time: a file can hold millions of empty ones. */
+function* boxes(bytes: Uint8Array, from: number, to: number): Generator<Box> {
   let at = from;
   while (at < to) {
     let size = u32(bytes, at);
@@ -19,13 +18,17 @@ function boxes(bytes: Uint8Array, from: number, to: number): Box[] {
       size = to - at;
     }
     if (size < body - at || at + size > to) throw new Malformed();
-    found.push({ type, start: at, body, end: at + size });
+    yield { type, start: at, body, end: at + size };
     at += size;
   }
-  return found;
 }
 
-const child = (all: Box[], type: string) => all.find((box) => box.type === type);
+/** The first box of each of the `wanted` types in `bytes[from, to)`, once all of them parse. */
+function firstOf(bytes: Uint8Array, from: number, to: number, wanted: ReadonlySet<string>): Map<string, Box> {
+  const found = new Map<string, Box>();
+  for (const box of boxes(bytes, from, to)) if (wanted.has(box.type) && !found.has(box.type)) found.set(box.type, box);
+  return found;
+}
 
 /** A big-endian unsigned integer of `size` bytes (0, 4 or 8), as iloc's sizes allow. */
 function sized(bytes: Uint8Array, at: number, size: number): number {
@@ -43,19 +46,28 @@ function afterString(bytes: Uint8Array, at: number, end: number): number {
   return stop + 1;
 }
 
-const XMP_TYPE = "application/rdf+xml\0";
+const XMP_TYPE = ascii("application/rdf+xml\0");
 
 /** What an item's bytes become: an empty Exif block, spaces (XMP), or zeros. */
 type Blanked = "exif" | "xmp" | "zeros";
+
+/** More metadata items and thumbnails than any picture has: one of each kind is usual. */
+const MAX_METADATA_ITEMS = 1_000;
+
+function mark(items: Map<number, Blanked>, id: number, as: Blanked): void {
+  items.set(id, as);
+  if (items.size > MAX_METADATA_ITEMS) throw new Malformed();
+}
 
 /** The items `iinf` lists that carry metadata rather than a picture: Exif, `mime` and `uri ` items. */
 function metadataItems(bytes: Uint8Array, iinf: Box): Map<number, Blanked> {
   const version = bytes[iinf.body];
   const count = version === 0 ? u16(bytes, iinf.body + 4) : u32(bytes, iinf.body + 4);
-  const entries = boxes(bytes, iinf.body + (version === 0 ? 6 : 8), iinf.end).filter((box) => box.type === "infe");
-  if (entries.length !== count) throw new Malformed();
+  let entries = 0;
   const items = new Map<number, Blanked>();
-  for (const infe of entries) {
+  for (const infe of boxes(bytes, iinf.body + (version === 0 ? 6 : 8), iinf.end)) {
+    if (infe.type !== "infe") continue;
+    entries++;
     const infeVersion = bytes[infe.body];
     // Versions 0 and 1 carry no item type; HEIF requires 2 or 3 so refuse the others.
     if (infeVersion !== 2 && infeVersion !== 3) throw new Malformed();
@@ -63,32 +75,34 @@ function metadataItems(bytes: Uint8Array, iinf: Box): Map<number, Blanked> {
     const id = infeVersion === 2 ? u16(bytes, at) : u32(bytes, at);
     at += (infeVersion === 2 ? 2 : 4) + 2;
     const type = fourcc(bytes, at);
-    if (type === "Exif") items.set(id, "exif");
-    else if (type === "uri ") items.set(id, "zeros");
+    if (type === "Exif") mark(items, id, "exif");
+    else if (type === "uri ") mark(items, id, "zeros");
     else if (type === "mime") {
       const contentType = afterString(bytes, at + 4, infe.end);
-      items.set(id, startsWithText(bytes, contentType, XMP_TYPE) ? "xmp" : "zeros");
+      mark(items, id, XMP_TYPE.every((byte, i) => bytes[contentType + i] === byte) ? "xmp" : "zeros");
     }
   }
+  if (entries !== count) throw new Malformed();
   return items;
 }
 
-const startsWithText = (bytes: Uint8Array, at: number, text: string) =>
-  ascii(text).every((byte, i) => bytes[at + i] === byte);
-
-/** The items that are another item's thumbnail: the `from` of each `thmb` reference in `iref`. */
-function thumbnails(bytes: Uint8Array, iref: Box | undefined): number[] {
-  if (iref === undefined) return [];
+/** Adds the items that are another item's thumbnail: the `from` of each `thmb` reference in `iref`. */
+function addThumbnails(bytes: Uint8Array, iref: Box, items: Map<number, Blanked>): void {
   const wide = bytes[iref.body] === 1;
-  const found: number[] = [];
   for (const reference of boxes(bytes, iref.body + 4, iref.end)) {
-    if (reference.type === "thmb") found.push(wide ? u32(bytes, reference.body) : u16(bytes, reference.body));
+    if (reference.type === "thmb") mark(items, wide ? u32(bytes, reference.body) : u16(bytes, reference.body), "zeros");
   }
-  return found;
 }
 
-/** Each listed item's byte ranges in the file, from `iloc` (in the file itself or in `idat`). */
-function extentsOf(bytes: Uint8Array, iloc: Box, idat: Box | undefined, wanted: ReadonlySet<number>) {
+type Range = { readonly id: number; readonly start: number; readonly end: number };
+
+/** Each `wanted` item's byte ranges in the file, from `iloc` (in the file itself or in `idat`), one at a time. */
+function* extentsOf(
+  bytes: Uint8Array,
+  iloc: Box,
+  idat: Box | undefined,
+  wanted: { has(id: number): boolean },
+): Generator<Range> {
   const version = bytes[iloc.body] ?? 0;
   if (version > 2) throw new Malformed();
   let at = iloc.body + 4;
@@ -100,7 +114,7 @@ function extentsOf(bytes: Uint8Array, iloc: Box, idat: Box | undefined, wanted: 
   const indexSize = version === 0 ? 0 : sizes & 0xf;
   const count = version < 2 ? u16(bytes, at) : u32(bytes, at);
   at += version < 2 ? 2 : 4;
-  const ranges: { id: number; start: number; end: number }[] = [];
+  let covered = 0;
   for (let i = 0; i < count; i++) {
     const id = version < 2 ? u16(bytes, at) : u32(bytes, at);
     at += version < 2 ? 2 : 4;
@@ -115,12 +129,16 @@ function extentsOf(bytes: Uint8Array, iloc: Box, idat: Box | undefined, wanted: 
     at += baseSize;
     const extents = u16(bytes, at);
     at += 2;
+    // An item of one extent may leave its offset and length to the base offset and the file's end. More of them would
+    // all be the same bytes, and take none in the file.
+    if (extents > 1 && indexSize + offsetSize + lengthSize === 0) throw new Malformed();
     for (let e = 0; e < extents; e++) {
       at += indexSize;
       const offset = sized(bytes, at, offsetSize);
       at += offsetSize;
       const length = sized(bytes, at, lengthSize);
       at += lengthSize;
+      if (at > iloc.end) throw new Malformed();
       if (!wanted.has(id)) continue;
       // Method 0 places bytes in this file, method 1 in `idat`; anything else (another file, another item) cannot
       // be overwritten here, so the picture is refused rather than sent with its metadata.
@@ -131,11 +149,13 @@ function extentsOf(bytes: Uint8Array, iloc: Box, idat: Box | undefined, wanted: 
       // A length of 0 means "to the end of the file" (or of `idat`).
       const end = length === 0 ? limit : start + length;
       if (start < origin || end < start || end > limit) throw new Malformed();
-      ranges.push({ id, start, end });
+      // Ranges that add up to more than the file lie over each other, and blanking them could go on without an end.
+      covered += end - start;
+      if (covered > bytes.byteLength) throw new Malformed();
+      yield { id, start, end };
     }
     if (at > iloc.end) throw new Malformed();
   }
-  return ranges;
 }
 
 /** An Exif item's payload with no tags: a zero TIFF-header offset, then an empty big-endian IFD0. */
@@ -179,30 +199,28 @@ const PROPERTIES = new Set([
   "lsel",
 ]);
 
+const FREE = ascii("free");
+
 /** Turns `box` into a `free` box of zeros, in `out`, keeping its size. */
 function blank(out: Uint8Array, box: Box): void {
-  out.set(ascii("free"), box.start + 4);
+  out.set(FREE, box.start + 4);
   out.fill(0, box.body, box.end);
 }
 
 export function stripAvif(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
-  const top = boxes(bytes, 0, bytes.byteLength);
-  if (child(top, "moov") !== undefined) throw new Animated();
-  const meta = child(top, "meta");
+  const top = firstOf(bytes, 0, bytes.byteLength, new Set(["moov", "meta"]));
+  if (top.has("moov")) throw new Animated();
+  const meta = top.get("meta");
   if (meta === undefined) throw new Malformed();
-  const inside = boxes(bytes, meta.body + 4, meta.end);
-  const iinf = child(inside, "iinf");
-  const iloc = child(inside, "iloc");
+  const inside = firstOf(bytes, meta.body + 4, meta.end, IN_META);
+  const [iinf, iloc, iref, iprp] = ["iinf", "iloc", "iref", "iprp"].map((type) => inside.get(type));
   if (iinf === undefined || iloc === undefined) throw new Malformed();
   const items = metadataItems(bytes, iinf);
-  for (const id of thumbnails(bytes, child(inside, "iref"))) items.set(id, "zeros");
-  const ranges = extentsOf(bytes, iloc, child(inside, "idat"), new Set(items.keys()));
-  const iprp = child(inside, "iprp");
-  const ipco = iprp === undefined ? undefined : child(boxes(bytes, iprp.body, iprp.end), "ipco");
+  if (iref !== undefined) addThumbnails(bytes, iref, items);
 
   const out = bytes.slice();
   const started = new Set<number>();
-  for (const range of ranges) {
+  for (const range of extentsOf(bytes, iloc, inside.get("idat"), items)) {
     const kind = items.get(range.id);
     out.fill(kind === "xmp" ? 0x20 : 0, range.start, range.end);
     // The empty block starts an Exif item's first extent; later extents of the same item stay zeros.
@@ -211,10 +229,12 @@ export function stripAvif(bytes: Uint8Array): Uint8Array<ArrayBuffer> {
     }
     started.add(range.id);
   }
-  for (const box of top) if (!TOP.has(box.type)) blank(out, box);
-  for (const box of inside) if (!IN_META.has(box.type)) blank(out, box);
-  for (const box of ipco === undefined ? [] : boxes(bytes, ipco.body, ipco.end)) {
-    if (!PROPERTIES.has(box.type)) blank(out, box);
-  }
+  const blankOthers = (from: number, to: number, kept: ReadonlySet<string>) => {
+    for (const box of boxes(bytes, from, to)) if (!kept.has(box.type)) blank(out, box);
+  };
+  blankOthers(0, bytes.byteLength, TOP);
+  blankOthers(meta.body + 4, meta.end, IN_META);
+  const ipco = iprp && firstOf(bytes, iprp.body, iprp.end, new Set(["ipco"])).get("ipco");
+  if (ipco !== undefined) blankOthers(ipco.body, ipco.end, PROPERTIES);
   return out;
 }

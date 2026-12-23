@@ -1,23 +1,43 @@
 // The composition root: it refuses to start while Better Auth's telemetry variables are set, whatever else is
 // configured (better-auth.ts TELEMETRY_VARIABLES), and with its required configuration on real Postgres, OpenFGA and
-// Valkey it starts, answers its probe and exits cleanly on SIGTERM. Fails, never skips, without those services.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+// Valkey it starts, answers its probe and exits cleanly on SIGTERM. The processes that use Postgres refuse to start
+// on a database that lacks one of their migrations. Fails, never skips, without those services.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TELEMETRY_VARIABLES } from "./libs/auth/index.ts";
+import { createSpaceNotify } from "./domains/graph/space-notify.ts";
+import { type Did, parseDid } from "./domains/identity/index.ts";
+import { startTestMembers } from "./libs/auth/test-members.ts";
 import { startTestPostgres, type TestPostgres } from "./libs/postgres/test-database.ts";
+import { Relay } from "./libs/valkey/test-relay.ts";
 
 const apiDir = `${import.meta.dir}/..`;
 
+const started: Bun.Subprocess[] = [];
+/** `child`, which ends with its test, also when the test failed before it stopped it. */
+const stoppedAfter = <C extends Bun.Subprocess>(child: C): C => {
+  started.push(child);
+  return child;
+};
+afterEach(async () => {
+  for (const child of started.splice(0)) {
+    child.kill("SIGKILL");
+    await child.exited;
+  }
+});
+
 describe("boot", () => {
   test.each(TELEMETRY_VARIABLES)("refuses_to_start_with_%s_set", async (name) => {
-    const child = Bun.spawn(["bun", "src/main.ts"], {
-      cwd: apiDir,
-      env: { PATH: process.env.PATH ?? "", [name]: "1" },
-      stdout: "pipe",
-      stderr: "pipe",
-    });
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: { PATH: process.env.PATH ?? "", [name]: "1" },
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    );
     const [code, stderr] = await Promise.all([child.exited, new Response(child.stderr).text()]);
     expect(code).toBe(78);
     expect(stderr).toContain(`"key":"${name}"`);
@@ -40,6 +60,7 @@ let postgres: TestPostgres;
 let secrets: string;
 let env: Record<string, string>;
 let probePort: number;
+let indexerEnv: Record<string, string>;
 
 const secretFile = async (name: string, value: string): Promise<string> => {
   const path = join(secrets, name);
@@ -84,7 +105,6 @@ beforeAll(async () => {
     UNSET_COMMIT: "1".repeat(40),
     LISTEN_PORT: String(freePort()),
     PROBE_PORT: String(probePort),
-    PLUGIN_CALLS_PORT: String(freePort()),
     WEB_ORIGIN: "http://127.0.0.1:5173",
     PG_HOST: backend.hostname,
     PG_PORT: String(backend.port),
@@ -110,6 +130,22 @@ beforeAll(async () => {
     VALKEY_QUEUE_PASSWORD_FILE: await secretFile("valkey-queue-password", valkeyPassword),
     IMAGE_WORKER_URL: "http://127.0.0.1:9",
   };
+  const indexer = await postgres.connectionAs(database, "indexer");
+  indexerEnv = {
+    PATH: process.env.PATH ?? "",
+    UNSET_ENV: "test",
+    UNSET_SERVICE: "indexer",
+    LISTEN_PORT: String(freePort()),
+    UNSET_COMMIT: "1".repeat(40),
+    PROBE_PORT: String(freePort()),
+    PG_HOST: indexer.hostname,
+    PG_PORT: String(indexer.port),
+    PG_USER: indexer.username,
+    PG_PASSWORD_FILE: await secretFile("pg-indexer-password", indexer.password),
+    PG_SSLMODE: "disable",
+    TAP_URL: "http://127.0.0.1:9",
+    TAP_ADMIN_PASSWORD_FILE: await secretFile("tap-admin-password", "0".repeat(64)),
+  };
 });
 
 afterAll(async () => {
@@ -117,10 +153,24 @@ afterAll(async () => {
   if (secrets !== undefined) await rm(secrets, { recursive: true, force: true });
 });
 
-const healthWithin = async (child: Bun.Subprocess, ms: number): Promise<number | undefined> => {
+/** A signed-in member's bearer token. Their grant is not a real one, so no job may try it before the test has asked. */
+const signedIn = async (did: Did): Promise<string> => {
+  const database = env.PG_DATABASE ?? "";
+  const members = await startTestMembers(postgres, database, env.WEB_ORIGIN ?? "");
+  const token = await members.signIn(did);
+  await members.close();
+  await postgres.sql(
+    database,
+    `INSERT INTO app.graph_due (did, due_at) VALUES ('${did}', now() + interval '1 hour');
+     INSERT INTO appview.page_change (did, due_at) VALUES ('${did}', now() + interval '1 hour')`,
+  );
+  return token;
+};
+
+const healthWithin = async (child: Bun.Subprocess, ms: number, port = probePort): Promise<number | undefined> => {
   const deadline = performance.now() + ms;
   while (performance.now() < deadline && child.exitCode === null) {
-    const status = await fetch(`http://127.0.0.1:${probePort}/health`).then(
+    const status = await fetch(`http://127.0.0.1:${port}/health`).then(
       (r) => r.status,
       () => undefined,
     );
@@ -132,7 +182,7 @@ const healthWithin = async (child: Bun.Subprocess, ms: number): Promise<number |
 
 describe("boot with its services", () => {
   test("starts, answers its probe within 30 s, and exits 0 on SIGTERM", async () => {
-    const child = Bun.spawn(["bun", "src/main.ts"], { cwd: apiDir, env, stdout: "pipe", stderr: "pipe" });
+    const child = stoppedAfter(Bun.spawn(["bun", "src/main.ts"], { cwd: apiDir, env, stdout: "pipe", stderr: "pipe" }));
     const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
     const health = await healthWithin(child, 30_000);
     child.kill("SIGTERM");
@@ -146,4 +196,282 @@ describe("boot with its services", () => {
     const logs = health === 200 && code === 0 ? "" : (await output).join("\n");
     expect({ health, code, logs }).toEqual({ health: 200, code: 0, logs: "" });
   }, 60_000);
+
+  test("deletes expired sign-in state and leases unused for an hour at each start, by jobs whose failures its health answer counts", async () => {
+    const database = await postgres.migratedDatabase();
+    // A Valkey database of its own: another boot on the same queue would do this one's job in its own Postgres.
+    const own = { ...env, PG_DATABASE: database, VALKEY_QUEUE_URL: `${valkeyUrl}/7` };
+    const states = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.oauth_state");
+    const leases = () => postgres.sql(database, "SELECT string_agg(key, ',' ORDER BY key) FROM app.work_lease");
+    for (const start of ["first", "second"]) {
+      await postgres.sql(
+        database,
+        `INSERT INTO app.oauth_state (key, sealed, expires_at) VALUES
+          ('${start}-expired', 's1.k1.AAAA', now() - interval '1 second'), ('${start}-live', 's1.k1.AAAA', now() + interval '1 hour')`,
+      );
+      await postgres.sql(
+        database,
+        `INSERT INTO app.work_lease (namespace, key, holder, expires_at) VALUES
+          (1, '${start}-old', gen_random_uuid(), now() - interval '61 minutes'),
+          (1, '${start}-recent', gen_random_uuid(), now() - interval '10 minutes')`,
+      );
+      const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+      const child = stoppedAfter(
+        Bun.spawn(["bun", "src/main.ts"], {
+          cwd: apiDir,
+          env: {
+            ...own,
+            LISTEN_PORT: String(listen),
+            PROBE_PORT: String(probe),
+            PLUGIN_CALLS_PORT: String(calls),
+          },
+          stdout: "ignore",
+          stderr: "ignore",
+          // Ends it when an expectation below fails first.
+          timeout: 60_000,
+        }),
+      );
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      const deadline = performance.now() + 15_000;
+      while ((await states()).includes("expired") && performance.now() < deadline) await Bun.sleep(100);
+      expect(await states()).not.toContain("expired");
+      while ((await leases()).includes("old") && performance.now() < deadline) await Bun.sleep(100);
+      expect(await leases()).not.toContain("old");
+      const health = await fetch(`http://127.0.0.1:${probe}/health`);
+      expect(await health.json()).toEqual({
+        status: "ok",
+        queueAway: 0,
+        jobsExhausted: 0,
+        pagesStuck: 0,
+        pagesOldestS: 0,
+        graphOldestS: 0,
+      });
+      child.kill("SIGTERM");
+      expect(await child.exited).toBe(0);
+    }
+    expect(await states()).toBe("first-live,second-live");
+    expect(await leases()).toBe("first-recent,second-recent");
+  }, 90_000);
+
+  test.each([
+    ["Postgres decides unless told otherwise", {}, 200],
+    ["OpenFGA decides again when asked to", { AUTHZ_MODE: "openfga" }, 403],
+  ])(
+    "%s",
+    async (what, mode, status) => {
+      const did = parseDid(`did:plc:${(status === 200 ? "d" : "e").repeat(24)}`) as Did;
+      // Whose account this is, only Postgres was told.
+      const token = await signedIn(did);
+      const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+      const child = stoppedAfter(
+        Bun.spawn(["bun", "src/main.ts"], {
+          cwd: apiDir,
+          env: {
+            ...env,
+            ...mode,
+            LISTEN_PORT: String(listen),
+            PROBE_PORT: String(probe),
+            PLUGIN_CALLS_PORT: String(calls),
+          },
+          stdout: "ignore",
+          stderr: "inherit",
+          timeout: 60_000,
+        }),
+      );
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      child.kill("SIGTERM");
+      expect({ what, status: answer.status, exit: await child.exited }).toEqual({
+        what,
+        status,
+        exit: 0,
+      });
+    },
+    60_000,
+  );
+
+  test("serves members while the queue is away, also from its start, and its health answer shows the outage", async () => {
+    const database = await postgres.migratedDatabase();
+    const members = await startTestMembers(postgres, database, env.WEB_ORIGIN ?? "");
+    const queue = new Relay(valkeyUrl as string);
+    await queue.up();
+    const queueUrl = `${queue.url}/8`;
+    await queue.down();
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          AUTHZ_MODE: "postgres",
+          VALKEY_QUEUE_URL: queueUrl,
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "ignore",
+        stderr: "ignore",
+        timeout: 60_000,
+      }),
+    );
+    const ask = async (port: number, path: string, token = "") => {
+      const answer = await fetch(`http://127.0.0.1:${port}${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+      return { status: answer.status, body: (await answer.json()) as Record<string, unknown> };
+    };
+    /** What a deploy, a page of the member's settings and a count kept in the queue answer now. */
+    const seen = async () => {
+      // Another member each time: these have no real grant, and the first call that finds out ends their session.
+      const did = parseDid(
+        `did:plc:${crypto
+          .randomUUID()
+          .replaceAll(/[^a-z2-7]/g, "a")
+          .slice(0, 24)}`,
+      ) as Did;
+      const token = await members.signIn(did);
+      const [health, passkeys, trust] = [
+        await ask(probe, "/health"),
+        await ask(listen, "/me/passkeys", token),
+        await ask(listen, "/me/trust", token),
+      ];
+      const today = trust.body.today as { follow: { used: number | null } } | undefined;
+      return {
+        health: health.status,
+        queueAway: health.body.queueAway,
+        passkeys: passkeys.status,
+        followsToday: today?.follow.used,
+      };
+    };
+    const outage = { health: 200, queueAway: 1, passkeys: 200, followsToday: null };
+    const back = { health: 200, queueAway: 0, passkeys: 200, followsToday: 0 };
+    const becomes = async (wanted: typeof outage | typeof back) => {
+      const deadline = performance.now() + 15_000;
+      while (!Bun.deepEquals(await seen(), wanted) && performance.now() < deadline) await Bun.sleep(200);
+      expect(await seen()).toEqual(wanted);
+    };
+    try {
+      expect(await healthWithin(child, 30_000, probe)).toBe(200);
+      expect(await seen()).toEqual(outage);
+      await queue.up();
+      await becomes(back);
+      queue.mode = "mute";
+      expect(await seen()).toEqual(outage);
+      queue.mode = "open";
+      await becomes(back);
+    } finally {
+      child.kill("SIGTERM");
+      await child.exited;
+      await Promise.all([queue.down(), members.close()]);
+    }
+    expect(child.exitCode).toBe(0);
+  }, 90_000);
+
+  test("comparing the two that can decide, reports what it counted as it stops, naming nobody", async () => {
+    const did = parseDid(`did:plc:${"c".repeat(24)}`) as Did;
+    // OpenFGA was never told whose account this is, so it denies its owner what Postgres would allow.
+    const token = await signedIn(did);
+    // Its own ports: the other boot runs beside it.
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          AUTHZ_MODE: "compare",
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "pipe",
+        stderr: "pipe",
+      }),
+    );
+    const output = Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text()]);
+    expect(await healthWithin(child, 30_000, probe)).toBe(200);
+    const answer = await fetch(`http://127.0.0.1:${listen}/me/passkeys`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(answer.status).toBe(403);
+    child.kill("SIGTERM");
+    expect(await child.exited).toBe(0);
+    const lines = (await output).join("");
+    for (const said of ["authz.compared", "authz.wider", "deny_allow"]) expect(lines).toContain(`"${said}"`);
+    expect(lines).not.toContain(did);
+  }, 60_000);
+
+  test("a space host's word that an inbox changed has its owner visited, once", async () => {
+    const database = await postgres.migratedDatabase();
+    const key = "k".repeat(32);
+    const space = `at:space/did:plc:${"i".repeat(24)}/sh.unset.space.inbox/self`;
+    const token = createSpaceNotify(new Uint8Array(Buffer.from(key)), "http://unused").registration(space)?.token;
+    const [listen, probe, calls] = [freePort(), freePort(), freePort()];
+    const child = stoppedAfter(
+      Bun.spawn(["bun", "src/main.ts"], {
+        cwd: apiDir,
+        env: {
+          ...env,
+          PG_DATABASE: database,
+          VALKEY_QUEUE_URL: `${valkeyUrl}/6`,
+          SPACE_NOTIFY_KEY_FILE: await secretFile("space-notify-key", key),
+          LISTEN_PORT: String(listen),
+          PROBE_PORT: String(probe),
+          PLUGIN_CALLS_PORT: String(calls),
+        },
+        stdout: "pipe",
+        stderr: "inherit",
+        timeout: 60_000,
+      }),
+    );
+    const output = new Response(child.stdout).text();
+    expect(await healthWithin(child, 30_000, probe)).toBe(200);
+    const tell = (body: object) =>
+      fetch(`http://127.0.0.1:${listen}/xrpc/com.atproto.space.notifySpaceUpdate`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space, update: {}, ...body }),
+      });
+    const waiting = () => postgres.sql(database, "SELECT count(*) FROM app.graph_due");
+    expect((await tell({ token: "not-ours" })).status).toBe(403);
+    expect(await waiting()).toBe("0");
+    expect((await tell({ token })).status).toBe(200);
+    const deadline = performance.now() + 10_000;
+    while ((await waiting()) !== "0" && performance.now() < deadline) await Bun.sleep(20);
+    const left = await waiting();
+    child.kill("SIGTERM");
+    expect({ left, exit: await child.exited }).toEqual({ left: "0", exit: 0 });
+    expect((await output).match(/"graph\.sync_done"/g)).toHaveLength(1);
+  }, 90_000);
+
+  test.each([
+    ["main.ts", () => env],
+    ["indexer.ts", () => indexerEnv],
+  ])(
+    "%s exits 1 on a database missing a migration",
+    async (entry, processEnv) => {
+      const database = await postgres.migratedDatabase();
+      const ledger = "drizzle.__drizzle_migrations";
+      await postgres.sql(database, `DELETE FROM ${ledger} WHERE name = (SELECT max(name) FROM ${ledger})`);
+      const child = stoppedAfter(
+        Bun.spawn(["bun", `src/${entry}`], {
+          cwd: apiDir,
+          env: { ...processEnv(), PG_DATABASE: database },
+          stdout: "pipe",
+          stderr: "pipe",
+          timeout: 20_000,
+        }),
+      );
+      const [code, stdout, stderr] = await Promise.all([
+        child.exited,
+        new Response(child.stdout).text(),
+        new Response(child.stderr).text(),
+      ]);
+      expect(code).toBe(1);
+      expect(stdout + stderr).toContain(`"event":"database.schema_refused","reason":"behind","count":1`);
+    },
+    60_000,
+  );
 });

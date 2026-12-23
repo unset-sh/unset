@@ -2,7 +2,7 @@
 // bind every value. Tap delivers at least once and in order per repo, and several indexers may share one channel, so
 // each write is idempotent and a revision older than the stored one changes nothing (TIDs sort as strings). A record of
 // a DID whose unset.sh account was erased (app.erased_member) is not stored, and an account its host deleted loses its
-// records.
+// records. An event that says an inactive account is active only has its PDS asked (account-checks.ts), which lifts it.
 // shortcut: a delete leaves no tombstone, so an older create replayed after it would bring the record back; Tap sends a
 // repo's next event only after the last one is acked, so that needs a redelivery out of order. Keep the deleted rev
 // before the indexer reads any feed that does not wait for acks (Jetstream, a firehose replay).
@@ -32,13 +32,18 @@ export function createIndexWriter(pool: SQL) {
   return {
     async apply(event: TapEvent): Promise<void> {
       if (event.type === "identity") {
-        await pool`
-          INSERT INTO appview.account (did, handle, active, status, updated_at)
-          SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
-           WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
-          ON CONFLICT (did) DO UPDATE
-            SET handle = EXCLUDED.handle, active = EXCLUDED.active, status = EXCLUDED.status, updated_at = now()`;
-        if (event.status === "deleted") await pool`DELETE FROM appview.record WHERE did = ${event.did}`;
+        await pool.begin(async (tx) => {
+          await tx`
+            INSERT INTO appview.account AS a (did, handle, active, status, updated_at)
+            SELECT ${event.did}, ${event.handle}, ${event.active}, ${event.status}, now()
+             WHERE NOT EXISTS (SELECT 1 FROM app.erased_member WHERE did = ${event.did})
+            ON CONFLICT (did) DO UPDATE
+              SET handle = EXCLUDED.handle, updated_at = now(), check_attempts = 0,
+                active = a.active AND EXCLUDED.active,
+                status = CASE WHEN EXCLUDED.active AND NOT a.active THEN a.status ELSE EXCLUDED.status END,
+                check_due_at = CASE WHEN EXCLUDED.active AND NOT a.active THEN now() END`;
+          if (event.status === "deleted") await tx`DELETE FROM appview.record WHERE did = ${event.did}`;
+        });
         return;
       }
       const { did, collection, rkey, write } = event;
@@ -56,7 +61,7 @@ export function createIndexWriter(pool: SQL) {
         if (changed && (prior === undefined || !Bun.deepEquals(prior.visibility ?? undefined, next)))
           await tx`
             INSERT INTO appview.page_change (did) VALUES (${did})
-            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0`;
+            ON CONFLICT (did) DO UPDATE SET due_at = now(), attempts = 0, version = pg_catalog.gen_random_uuid()`;
       });
     },
   };

@@ -1,0 +1,114 @@
+// Recorded changes to fewer people (page-narrowings.ts) against real Postgres, as `backend`: a late answer never
+// touches a newer ask, and an unfinished change keeps coming back to the page job, less and less often.
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
+import type { Ask } from "../../domains/page/narrowing.ts";
+import { createPageChanges } from "./page-changes.ts";
+import { createPageNarrowings } from "./page-narrowings.ts";
+import type { Pool } from "./pool.ts";
+import { startTestPostgres, type TestPostgres } from "./test-database.ts";
+
+const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
+const OTHER = "did:plc:bbbbbbbbbbbbbbbbbbbbbbbb" as Did;
+const ask = (level: Ask["level"], card = "card"): Ask => ({
+  card,
+  level,
+  ownLevel: level,
+  withPage: false,
+  sourceCid: "bafyold",
+});
+
+let postgres: TestPostgres;
+let database: string;
+let pool: Pool;
+beforeAll(async () => {
+  postgres = await startTestPostgres();
+  database = await postgres.migratedDatabase();
+  pool = await postgres.connectAs(database, "backend");
+});
+afterAll(() => postgres.stop());
+beforeEach(() => postgres.empty(database));
+
+/** Moves the clock on by moving every recorded time back. */
+const pass = (time: string) =>
+  postgres.sql(database, `UPDATE app.page_narrowing SET due_at = due_at - interval '${time}'`);
+/** The members whose pages the page job is given now, each taken as done. */
+const given = async () => {
+  await createPageNarrowings(pool).wake();
+  const changes = createPageChanges(pool);
+  const due = await changes.due(10);
+  for (const did of due) {
+    const change = await changes.begin(did);
+    if (change !== null) await changes.done(change);
+  }
+  return due.toSorted();
+};
+
+describe("a recorded change", () => {
+  test("is replaced by the member's next ask, and nothing meant for the old one touches the new", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const old = await narrowings.begin(DID, ask("friends"));
+    const now = await narrowings.begin(DID, ask("only-me"));
+    expect(await narrowings.update(DID, old, { state: "finished" })).toBeNull();
+    await narrowings.clear(DID, old);
+    expect(await narrowings.of(DID)).toEqual([now]);
+    await narrowings.clear(DID, now);
+    expect(await narrowings.of(DID)).toMatchObject([{ card: "/", level: "public", state: "finished" }]);
+  });
+
+  test("to delete a card stays one through each step, and ends with the member's next choice", async () => {
+    const narrowings = createPageNarrowings(pool);
+    const row = await narrowings.begin(DID, { ...ask("only-me"), ownLevel: null, deletes: true });
+    expect(row).toMatchObject({ ownLevel: null, deletes: true, state: "moving" });
+    await narrowings.update(DID, row, { state: "conflict" });
+    expect(await narrowings.of(DID)).toMatchObject([{ ownLevel: null, deletes: true, state: "conflict" }]);
+    await narrowings.begin(DID, ask("friends"));
+    const [now] = await narrowings.of(DID);
+    expect(now).toMatchObject({ ownLevel: "friends", state: "moving" });
+    expect(now).not.toHaveProperty("deletes");
+  });
+
+  test("with a level this version does not know lets nobody else in", async () => {
+    await createPageNarrowings(pool).begin(DID, ask("friends"));
+    await postgres.sql(database, `UPDATE app.page_narrowing SET level = 'neighbours'`);
+    expect(await createPageNarrowings(pool).of(DID)).toMatchObject([{ level: "owner-only" }]);
+  });
+});
+
+describe("a change left unfinished", () => {
+  test("comes back after 30 seconds, then after longer each time, and still after many tries", async () => {
+    await createPageNarrowings(pool).begin(DID, ask("only-me"));
+    expect(await given()).toEqual([]);
+    await pass("30 seconds");
+    expect(await given()).toEqual([DID]);
+    await pass("30 seconds");
+    expect(await given()).toEqual([]);
+    await pass("30 seconds");
+    expect(await given()).toEqual([DID]);
+    for (let tries = 0; tries < 20; tries += 1) {
+      await pass("65 minutes");
+      expect(await given()).toEqual([DID]);
+    }
+  });
+
+  test("brings one member's page once for all their cards, and each member's", async () => {
+    const narrowings = createPageNarrowings(pool);
+    for (const card of ["one", "two", ""]) await narrowings.begin(DID, ask("only-me", card));
+    await narrowings.begin(OTHER, ask("only-me"));
+    await pass("30 seconds");
+    expect(await given()).toEqual([DID, OTHER]);
+  });
+
+  test("comes back once its writes have landed, and not once it is finished or waits for the member", async () => {
+    const narrowings = createPageNarrowings(pool);
+    for (const [state, expected] of [
+      ["settling", [DID]],
+      ["conflict", []],
+      ["finished", []],
+    ] as const) {
+      await narrowings.update(DID, await narrowings.begin(DID, ask("only-me")), { state });
+      await pass("1 minute");
+      expect([state, await given()]).toEqual([state, [...expected]]);
+    }
+  });
+});

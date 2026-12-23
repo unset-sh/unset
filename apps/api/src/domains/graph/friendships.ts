@@ -4,7 +4,6 @@ import { PREFERENCES_COLLECTION, PREFERENCES_KEY, readPreferences } from "../pro
 import type { Context } from "./context.ts";
 import type { Follows } from "./follows.ts";
 import {
-  ANNOUNCED,
   ANSWER,
   BLOCK,
   DECLINED,
@@ -21,12 +20,21 @@ import {
   sameAttempt,
   spaceOf,
   version,
+  withdrawn,
   type Kind,
   type Outcome,
   type State,
 } from "./types.ts";
 
-export function createFriendships({ ports, own, foreign, members, now, reader, tell }: Context, follows: Follows) {
+const peerOf = (record: unknown) => {
+  const peerRequestId = field(record, "peerRequestId");
+  return typeof peerRequestId === "string" ? { peerRequestId } : {};
+};
+
+export function createFriendships(
+  { ports, own, foreign, members, now, reader, tell, untell }: Context,
+  follows: Follows,
+) {
   const { side } = follows;
 
   /** Whether `me`'s friendRequests preference (sh.unset.actor.preferences) lets `from` ask, read with `me`'s grant. */
@@ -186,7 +194,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     }
     const removed = await own.remove(me, DELIVERY, key);
     if (!removed.ok) return { local: fail(removed.failure), delivered: false };
-    if (kind === "friend-accepted") await tell(did, ANNOUNCED[kind], me);
+    if (kind === "friend-accepted") await tell(did, "friend_accepted", me);
     return { local: OK, delivered: true };
   }
 
@@ -225,7 +233,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
 
   async function settle(me: Did, key: string, value: unknown): Promise<Outcome> {
     const { local, delivered } = await deliver(me, key, value);
-    // The port logs its own failure; the graph worker's sweep finds the delivery anyway.
+    // The port logs its own failure; the graph job's look at everyone finds the delivery anyway.
     // ast-grep-ignore: no-silent-catch
     if (!local.ok || !delivered) await ports.pending?.(me).catch(() => undefined);
     return local;
@@ -306,10 +314,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
   async function end(me: Did, other: Did): Promise<Outcome> {
     const was = await side(me, other, "friend");
     const ended = await endFriend(me, other);
-    if (ended.ok && was.ok && was.value === "pending")
-      // The port logs its own failure.
-      // ast-grep-ignore: no-silent-catch
-      await ports.untell?.(other, "friend_request", me).catch(() => undefined);
+    if (ended.ok && was.ok && was.value === "pending") await untell(other, me);
     return ended;
   }
 
@@ -318,7 +323,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     me: Did,
     other: Did,
     approved: boolean,
-    sync: (me: Did, other: Did) => Promise<Outcome>,
+    sync: (me: Did, other: Did) => Promise<Outcome<readonly { readonly value: unknown }[]>>,
   ): Promise<Outcome> {
     if (me === other) return fail("self");
     const blocked = await own.get(me, BLOCK, other);
@@ -331,6 +336,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
     const at = field(incoming.value, "createdAt");
     if (field(incoming.value, "subject") !== me || typeof at !== "string") return fail("failed");
     const incomingId = idOf(incoming.value);
+    if (withdrawn(synced.value, me, incomingId)) return fail("failed");
     const held = await own.get(me, FRIEND, other);
     if (!held.ok) return fail(held.failure);
     const current = held.value?.value;
@@ -387,10 +393,23 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
   ): Promise<Outcome<boolean>> {
     const held = await own.get(me, FRIEND, from);
     if (!held.ok) return fail(held.failure);
-    if (held.value === null && kind !== "friend-ended") return { ok: true, value: false };
+    if (held.value === null) {
+      if (kind !== "friend-ended") return { ok: true, value: false };
+      // The notice may have been read before the member's records went, so it brings none back: a request it ends is
+      // passed over for the notice itself (`withdrawn`). Only an acceptance begun and not yet applied needs the record.
+      const jobs = await own.list(me, DELIVERY);
+      if (!jobs.ok) return fail(jobs.failure);
+      const accepting = jobs.value.some(
+        ({ value }) =>
+          field(value, "subject") === from &&
+          field(value, "kind") === "friend-accepted" &&
+          sameAttempt(value, requestId),
+      );
+      if (!accepting) return { ok: true, value: false };
+    }
     const current = held.value?.value;
     const created = field(current, "createdAt");
-    let matches = (held.value === null && kind === "friend-ended") || sameAttempt(current, requestId);
+    let matches = held.value === null || sameAttempt(current, requestId);
     if (
       !matches &&
       requestId !== undefined &&
@@ -400,12 +419,13 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       (kind === "friend-accepted" || kind === "friend-ended")
     )
       matches = true;
-    // A peer may withdraw its original request before learning the canonical crossing identity.
+    // A peer may withdraw its original request before learning the canonical crossing identity. An ended record matches
+    // too: taking away the access may have failed after it was written.
     if (
       !matches &&
       kind === "friend-ended" &&
       requestId !== undefined &&
-      field(current, "state") === "accepted" &&
+      ["accepted", "ended"].includes(String(field(current, "state"))) &&
       field(current, "peerRequestId") === requestId
     )
       matches = true;
@@ -420,6 +440,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
         state: "ended",
         createdAt: at,
         ...version(idOf(current) ?? requestId),
+        ...peerOf(current),
       });
       if (!ended.ok) return fail(ended.failure);
       const dropped = await members.remove(me, "sh.unset.space.friends", [from]);
@@ -435,9 +456,7 @@ export function createFriendships({ ports, own, foreign, members, now, reader, t
       state: "accepted",
       createdAt: at,
       ...version(requestId),
-      ...(typeof field(current, "peerRequestId") === "string"
-        ? { peerRequestId: field(current, "peerRequestId") }
-        : {}),
+      ...peerOf(current),
     });
     if (!accepted.ok) return fail(accepted.failure);
     const added = await members.add(me, "sh.unset.space.friends", [from]);

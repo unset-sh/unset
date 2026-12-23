@@ -105,7 +105,7 @@ export function createChatKeyCopies(pdsCall: PdsCall) {
           const parsed = parsedCopy(record.value);
           if (parsed === null) return null;
           const cid = blobCid(parsed.backup);
-          const path = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid }).toString()}`;
+          const path: `/${string}` = `/xrpc/com.atproto.space.getBlob?${new URLSearchParams({ space, repo: did, cid }).toString()}`;
           const response = await agent.fetchHandler(path, { method: "GET", headers: { [KEY_COPY_READ]: "1" } });
           if (!response.ok) throw new Error("key copy file unreadable");
           const bytes = new Uint8Array(await response.arrayBuffer());

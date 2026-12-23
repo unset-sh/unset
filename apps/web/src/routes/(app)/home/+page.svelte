@@ -80,7 +80,7 @@
   {#if form?.hidden === "passkey"}
     <p role="status" class="text-sm text-muted-foreground">
       We won’t remind you again in this browser. You can add a passkey any time in
-      <a href={resolve("/(app)/settings/security")}>Settings › Security</a>.
+      <a class="underline" href={resolve("/(app)/settings/security")}>Settings › Security</a>.
     </p>
   {/if}
   {#if shown !== null}
@@ -189,7 +189,7 @@
             {/each}
           </ul>
           {#if news.more}
-            <a class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
+            <a data-role="text-link" class="self-start" href={resolve("/(app)/notifications")}>See everything new →</a>
           {/if}
         {/if}
       </section>
@@ -250,7 +250,7 @@
           >See your page as others do, or make a few changes.</Card.Content
         >
         <Card.Footer>
-          <a href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
+          <a data-role="text-link" href={resolve("/(app)/@[actor=actor]", { actor })}>Open page →</a>
         </Card.Footer>
       </Card.Root>
     </section>
@@ -275,7 +275,7 @@
     </section>
     <section aria-labelledby="find-new" class="flex flex-col gap-3">
       <h2 id="find-new" class="text-lg font-medium">Find something new</h2>
-      <a class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
+      <a data-role="text-link" class="self-start" href={resolve("/(app)/explore")}>Explore →</a>
     </section>
   </div>
 {:else}

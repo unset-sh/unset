@@ -9,6 +9,7 @@
   import ProfileCard from "#lib/components/cards/profile-card.svelte";
   import { NEW_TAB_NOTE } from "#lib/components/cards/bodies.ts";
   import { cardName } from "#lib/components/cards/registry.ts";
+  import { profilePath } from "#lib/profile/path.ts";
   import ProfileHeader from "#lib/profile/profile-header.svelte";
   import RelationActions from "#lib/profile/relation-actions.svelte";
   import SafetyMenu from "#lib/profile/safety-menu.svelte";
@@ -50,6 +51,7 @@
   <ProfileHeader
     name={data.name}
     handle={data.profile.handle}
+    lastHandle={data.profile.lastHandle}
     did={data.profile.did}
     description={data.profile.description}
     avatar={data.profile.avatar}
@@ -114,7 +116,9 @@
       <h2 class="mb-2 text-lg font-medium">This page is private for now</h2>
       <p class="text-sm">
         {#if data.own}
-          Only you can see it. <a href={resolve("/(app)/settings/privacy")}>Choose who sees your page</a> to publish it.
+          Only you can see it. <a class="underline" href={resolve("/(app)/settings/privacy")}
+            >Choose who sees your page</a
+          > to publish it.
         {:else}
           {data.name} hasn't published their page yet.
         {/if}
@@ -142,7 +146,7 @@
         <p class="mb-4 text-sm text-muted-foreground">
           Cards hold what you want people to find: a few words about you, links, pictures, ways to reach you.
         </p>
-        <Button href={resolve("/(app)/me/@[actor=actor]", { actor: data.profile.handle ?? data.profile.did })}
+        <Button href={resolve("/(app)/me/@[actor=actor]", { actor: profilePath(data.profile).slice(2) })}
           >Add your first card</Button
         >
       {:else}

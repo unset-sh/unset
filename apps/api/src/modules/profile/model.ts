@@ -2,7 +2,7 @@
 import { t } from "elysia";
 import { FieldProblem, Problem } from "../../server/http/problem.ts";
 import { cardSchema } from "../../server/http/card-schema.ts";
-import { closed, Layout, Style } from "../../server/http/schema.ts";
+import { closed, HandleNames, Layout, Style } from "../../server/http/schema.ts";
 
 /** The path's actor: a DID (at most 2048 characters) or a handle (at most 253). */
 export const ActorParam = closed({
@@ -37,7 +37,8 @@ const PublicCard = cardSchema(
  */
 export const PublicProfileBody = closed({
   did: t.String({ minLength: 1 }),
-  handle: t.String({ minLength: 1 }),
+  /** `handle` is `handle.invalid` when it does not verify; absent when it could not be checked. */
+  ...HandleNames,
   displayName: t.Optional(t.String({ minLength: 1 })),
   description: t.Optional(t.String({ minLength: 1 })),
   avatar: t.Optional(t.String({ minLength: 1 })),
@@ -83,7 +84,7 @@ export const ProfileEditBody = closed(
 export const ProfileRefused = {
   401: Problem(401, ["no_session", "session_ended"]),
   403: Problem(403, ["untrusted_origin", "forbidden", "scope_missing"]),
-  503: Problem(503, ["authorization_unavailable", "pds_unreachable", "drafts_unavailable"]),
+  503: Problem(503, ["authorization_unavailable", "busy", "pds_unreachable", "drafts_unavailable"]),
 } as const;
 export const ReadFailed = Problem(502, ["failed"]);
 /** A public profile was not found, or the lookup could not be completed. */

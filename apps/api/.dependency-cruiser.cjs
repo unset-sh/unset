@@ -7,15 +7,15 @@
 const SDK_HOMES = [
   // The HTTP framework: each feature module's controller (index.ts) and schemas (model.ts) but never its service; the
   // HTTP shell in src/server/http/, named file by file (the composition root internal-api.ts, the listener serve.ts, and the
-  // problem and schema pieces every model shares, the route guards and their test, and live documentation); and the published
-  // type with the script that declares it. A new file in src/server/http/ that needs Elysia is a new name here, reviewed
+  // problem and schema pieces every model shares, the route guards and their test, and live documentation); and the test
+  // that calls the published routes type. A new file in src/server/http/ that needs Elysia is a new name here, reviewed
   // with it.
   {
     sdk: "elysia",
-    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.ts$)",
+    home: "^(src/server/http/(internal-api|serve|problem|schema|card-schema|document-schema|openapi|route-guards(\\.test)?)\\.ts$|src/modules/[^/]+/(index|model)\\.ts$|scripts/app-type\\.test\\.ts$)",
   },
   // Elysia's OpenAPI plugin serves documentation; Eden calls the published type in its test.
-  { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-types\\.test\\.ts$)" },
+  { sdk: "@elysia/[^/]+", home: "^(src/server/http/openapi\\.ts$|scripts/app-type\\.test\\.ts$)" },
   // The authorization engine's SDK belongs to packages/authz/src/openfga/ (root .dependency-cruiser.cjs);
   // the server reaches it only through @unset-sh/authz, so no file here may import it.
   { sdk: "@openfga/[^/]+", home: "^$" },
@@ -27,6 +27,10 @@ const SDK_HOMES = [
   // The MCP server SDK: the agents adapter, which serves it behind Better Auth's token check.
   { sdk: "@modelcontextprotocol/[^/]+", home: "^src/libs/auth/agents\\.ts$" },
   { sdk: "drizzle-orm", home: "^src/libs/(auth|postgres)/" },
+  // Background jobs, and the Redis client only BullMQ uses: one file owns their connections and lifecycle. Its test
+  // asks BullMQ which schedules it holds.
+  { sdk: "bullmq", home: "^src/libs/valkey/jobs(\\.integration\\.test)?\\.ts$" },
+  { sdk: "ioredis", home: "^src/libs/valkey/jobs\\.ts$" },
   // Outbound mail over SMTP: the mail adapter.
   { sdk: "nodemailer", home: "^src/libs/mail/" },
 ];
@@ -167,7 +171,7 @@ module.exports = {
       name: "wiring-from-entrypoints",
       severity: "error",
       comment: "The wiring (src/wiring/) builds each process's dependencies; only the processes' entry points call it.",
-      from: { path: "^src/", pathNot: "^src/(wiring/|(main|graph-worker|plugin-worker)\\.ts$)" },
+      from: { path: "^src/", pathNot: "^src/(wiring/|(main|plugin-worker|count-duplicates)\\.ts$)" },
       to: { path: "^src/wiring/" },
     },
     {

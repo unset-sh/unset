@@ -130,9 +130,10 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true };
       }),
 
-    inbox: (token, deadline) =>
+    inbox: (token, deadline, cursor) =>
       call(async () => {
-        const result = await api.me.inbox.get(as(token, deadline));
+        const query = cursor === undefined ? {} : { cursor };
+        const result = await api.me.inbox.get({ ...as(token, deadline), query });
         if (result.error) return mapped(result.error, GRAPH);
         return { ok: true, inbox: result.data };
       }),
@@ -141,7 +142,7 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
       call(async () => {
         const result = await api.users({ actor }).identity.get(as(token, deadline));
         if (result.error) return mapped(result.error, GRAPH);
-        return { ok: true, did: result.data.did, handle: result.data.handle };
+        return { ok: true, ...result.data };
       }),
 
     chosen: (token, deadline) =>
@@ -161,10 +162,10 @@ export function createRelationships(client: BackendClient): Pick<Accounts, Relat
         return { ok: true };
       }),
 
-    answer: (token, did, kind, approved, deadline) =>
+    answer: (token, did, approved, deadline) =>
       call(async () => {
         const result = await api.me.inbox.answers.post(
-          { did, kind, answer: approved ? "approved" : "denied" },
+          { did, kind: "friend", answer: approved ? "approved" : "denied" },
           as(token, deadline),
         );
         if (result.error) return mapped(result.error, GRAPH);

@@ -61,8 +61,7 @@
         "apps/api/tsconfig.json",
         "apps/api/tsconfig.app-types.json",
         "apps/api/scripts/app-type.ts",
-        "apps/api/scripts/app-types.ts",
-        "apps/api/scripts/app-types.test.ts",
+        "apps/api/scripts/app-type.test.ts",
         "apps/api/scripts/boundaries.test.ts",
         "apps/api/.dependency-cruiser.cjs",
         "apps/web/package.json",
@@ -115,8 +114,7 @@
         "apps/api/src/modules/profile/index.ts",
         "apps/api/src/modules/profile/model.ts",
         "apps/api/scripts/app-type.ts",
-        "apps/api/scripts/app-types.ts",
-        "apps/api/scripts/app-types.test.ts",
+        "apps/api/scripts/app-type.test.ts",
         "apps/web/src/lib/server/backend/contract.test.ts"
       ]
     },
@@ -147,19 +145,16 @@
       "purpose": "Explain syntax validation, DID document selection, handle resolution and bidirectional verification. Follow verified and mismatched identities, network failure and in-flight request coalescing. Distinguish a claimed handle from one verified against its DID.",
       "parent": "api-composition",
       "files": [
-        "apps/api/src/domains/identity/contract.ts",
+        "apps/api/src/domains/identity/identity.ts",
         "apps/api/src/domains/identity/index.ts",
         "apps/api/src/domains/identity/syntax.ts",
         "apps/api/src/domains/identity/syntax.test.ts",
-        "apps/api/src/domains/identity/did-doc.ts",
-        "apps/api/src/domains/identity/did-doc.property.test.ts",
-        "apps/api/src/domains/identity/resolve-did.ts",
-        "apps/api/src/domains/identity/resolve-handle.ts",
-        "apps/api/src/domains/identity/resolve-handle.test.ts",
-        "apps/api/src/domains/identity/verify-handle.ts",
-        "apps/api/src/domains/identity/in-flight.ts",
-        "apps/api/src/adapters/atproto/identity-network.ts",
-        "apps/api/src/adapters/atproto/identity-network.test.ts"
+        "apps/api/src/libs/atproto/identity.ts",
+        "apps/api/src/libs/atproto/identity.test.ts",
+        "apps/api/src/libs/atproto/identity.property.test.ts",
+        "apps/api/src/libs/atproto/identity-cache.ts",
+        "apps/api/src/libs/atproto/identity-network.ts",
+        "apps/api/src/libs/atproto/identity-network.test.ts"
       ]
     },
     {
@@ -226,7 +221,6 @@
         "apps/api/src/adapters/atproto/oauth/oauth-client.test.ts",
         "apps/api/src/adapters/atproto/oauth/grant.ts",
         "apps/api/src/adapters/atproto/oauth/grant.test.ts",
-        "apps/api/src/adapters/atproto/oauth/identity-resolvers.ts",
         "apps/api/src/adapters/atproto/oauth/scopes.ts",
         "apps/api/src/adapters/atproto/oauth/scopes.test.ts",
         "apps/api/src/adapters/atproto/oauth/revoke-timeout.ts",
@@ -601,7 +595,7 @@
       "files": [
         "packages/lexicons/README.md",
         "packages/lexicons/package.json",
-        "packages/lexicons/scripts/generate.ts",
+        "packages/lexicons/scripts/sort-generated.ts",
         "packages/lexicons/src/index.ts",
         "packages/lexicons/src/index.test.ts",
         "packages/lexicons/types/index.d.ts",

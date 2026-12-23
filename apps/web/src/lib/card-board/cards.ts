@@ -129,6 +129,10 @@ export type OwnedCard = OwnedBody & {
   readonly layout?: CardLayout;
   /** The card's own level; absent follows the page. A card that is not public is kept in the member's space. */
   readonly visibility?: "public" | "followers" | "friends" | "chosen" | "only-me" | "signed-in" | "owner-only";
+  /** A change to fewer people, already in effect: still being written, or waiting for the member's choice. */
+  readonly unfinished?: "moving" | "conflict";
+  /** That change is a deletion: still tried (`moving`), or refused (`conflict`). */
+  readonly deleting?: true;
 };
 
 /** Whether `kind` is one the owner's read may send: a kind the board knows, or "unknown". */

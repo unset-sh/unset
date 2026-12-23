@@ -32,7 +32,7 @@ networks:
   # The API and SearXNG only (deploy/services/searxng).
   search:
     internal: true
-  # SearXNG and Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
+  # SearXNG and its Smokescreen only, with no route out. Docker's default address pools are used up on the VM, so this
   # network and Smokescreen's way out name their own, beside chat's.
   searxng-proxy:
     internal: true
@@ -44,11 +44,19 @@ networks:
       config:
         - subnet: 10.250.38.128/28
   egress: {}
-  # Tap alone, for plc.directory: its admin API has no password, so nothing else may share its network.
-  tap-egress: {}
+  # Tap and its Smokescreen only, with no route out: plc.directory and members' servers are reached through it.
+  tap-egress:
+    internal: true
   pds-egress: {}
   pds:
     internal: true
+  # The PDS and Tap only, so nothing else on `pds` (Traefik, Ozone, the testers' enrolment) reaches Tap's admin API.
+  # It names its own range, beside chat's.
+  pds-tap:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.38.144/28
   # Traefik and web only, so the address web trusts for forwarded headers is Traefik's alone.
   web-edge:
     internal: true
@@ -56,7 +64,7 @@ networks:
       config:
         - subnet: 10.250.38.48/28
           ip_range: 10.250.38.56/29
-  # Traefik, the API and the graph worker only: staging.unset.ac answered inside the VM.
+  # Traefik and the API only: staging.unset.ac answered inside the VM.
   pds-api:
     internal: true
     # Docker's default address pools are used up on the VM, so this network names its own, beside chat's.
@@ -78,7 +86,7 @@ networks:
   # Ozone and its database only.
   ozone:
     internal: true
-  # The API, the graph worker and Ozone only: the picture check's label reads.
+  # The API and Ozone only: the picture check's label reads.
   moderation:
     internal: true
   # Ozone's own way out, to plc.directory for reporters' DIDs.
@@ -94,9 +102,11 @@ networks:
   # The package store: RustFS, its key maker, the publishers and the API.
   plugin-store:
     internal: true
-  # The API and the image worker.
+  # The API and the image worker. `isolated` (Docker Engine 28) gives the network no address of the Docker host, which
+  # `internal` alone leaves reachable.
   images:
     internal: true
+    driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: isolated }
   # Traefik and the group host's two containers only.
   groups:
     internal: true
@@ -118,7 +128,7 @@ networks:
   # The PLC directory and its Postgres only.
   plc-db:
     internal: true
-  # The fall-through, the API and the graph worker: the readers of community DIDs (the group host uses `groups`).
+  # The fall-through and the API: the readers of community DIDs (the group host uses `groups`).
   plc-clients:
     internal: true
   # The fall-through's own way out, to plc.directory only for what the directory does not know.
@@ -289,6 +299,8 @@ secrets:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-signing-key
   ozone_admin_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/ozone-admin-password
+  tap_admin_password:
+    file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/tap-admin-password
   plc_db_password:
     file: ${STAGING_SECRETS_DIR:?Set STAGING_SECRETS_DIR}/plc-db-password
   ozone_db_password:

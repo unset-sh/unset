@@ -2,6 +2,7 @@
 // connected as `backend`. Every read, mark and delete is one member's, and a sign-in alert stays out of reach of the
 // browser that signed in.
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import type { Did } from "../../domains/identity/index.ts";
 import { type NotificationId, RETIRED_REASONS } from "../../domains/notifications/notifications.ts";
 import type { NotificationViewer } from "../../domains/notifications/store.ts";
 import { createNotificationStore } from "./notification-store.ts";
@@ -46,6 +47,19 @@ async function sent(viewer: NotificationViewer, minutes: readonly number[]): Pro
 }
 
 describe("notification store", () => {
+  test("a community's notice is held by its DID, as its name can become another's", async () => {
+    const store = listingEntries();
+    const admitting = member(at(0));
+    const riders = `did:plc:${"g".repeat(24)}` as Did;
+    const notice = { reason: "community_join_request", community: riders, topic: "riders.c.unset.test" } as const;
+    expect(await store.insertUnder(admitting.userId, notice, 1, 24)).toBe(true);
+    // Renamed since: still the same community, so still too soon.
+    expect(await store.insertUnder(admitting.userId, { ...notice, topic: "bikers.c.unset.test" }, 1, 24)).toBe(false);
+    expect(await store.list(admitting, 10)).toMatchObject([
+      { community: riders, topic: "riders.c.unset.test", about: null },
+    ]);
+  });
+
   test("a member lists only their own entries, newest first", async () => {
     const store = listingEntries();
     const alice = member(at(0));
@@ -269,7 +283,7 @@ describe("notification store", () => {
     await store.insert(alice.userId, { reason: "friend_request", topic: "dave.test" }, at(2));
     await store.insert(alice.userId, { reason: "new_follower", topic: "carol.test" }, at(3));
     await store.insert(bob.userId, { reason: "friend_request", topic: "carol.test" }, at(4));
-    await store.retract(alice.userId, "friend_request", ["carol.test", "did:plc:carol"]);
+    await store.retract(alice.userId, "friend_request", "did:plc:carol" as Did, ["carol.test"]);
     expect((await store.list(alice, 10)).map((e) => [e.reason, e.topic])).toEqual([
       ["new_follower", "carol.test"],
       ["friend_request", "dave.test"],

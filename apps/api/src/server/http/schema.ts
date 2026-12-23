@@ -20,3 +20,13 @@ export const Layout = closed({
 export const styleFields = { accent: t.UnionEnum(ACCENTS), typography: t.UnionEnum(TYPOGRAPHIES) };
 /** Every field given: a value this version does not know was already read as `default`. */
 export const Style = closed(styleFields);
+
+/**
+ * What an account is called (domains/identity/identity.ts `namesOf`). `handle` verifies both ways, or is
+ * `handle.invalid` where the route says so. `lastHandle`, sent in its place while that cannot be checked, is the one it
+ * last verified under, at most an hour ago: words to show, never an address or a match.
+ */
+export const HandleNames = {
+  handle: t.Optional(t.String({ minLength: 1, maxLength: 253 })),
+  lastHandle: t.Optional(t.String({ minLength: 1, maxLength: 253 })),
+};

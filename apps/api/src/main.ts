@@ -1,8 +1,11 @@
 // The backend process's composition root: load the configuration (refusing to start on a missing or invalid key),
 // build each area once in dependency order (src/wiring/), and hand what they built to the server.
 import { bootOrExit, ConfigError, exitOnConfigError } from "@unset-sh/server-kit";
+import { STOP_WITHIN_MS } from "./libs/atproto/oauth/renewals.ts";
 import { createPrivateRecords } from "./libs/atproto/pds/space-repo.ts";
+import { connectionOf } from "./libs/postgres/config.ts";
 import { LockNamespace, withAdvisoryLock } from "./libs/postgres/lock.ts";
+import { requireSchema } from "./libs/postgres/require-schema.ts";
 import { createNoticeLimit } from "./libs/valkey/plugin-notices.ts";
 import { createBookmarks, PLUGIN_BOOKMARKS_PER_HOUR } from "./modules/bookmarks/service.ts";
 import { authzSeed } from "./libs/openfga/create.ts";
@@ -19,8 +22,10 @@ import { wireCommunities } from "./wiring/communities.ts";
 import { wireGraph } from "./wiring/graph.ts";
 import { wireHousekeeping } from "./wiring/housekeeping.ts";
 import { wireImages } from "./wiring/images.ts";
+import { wireJobs } from "./wiring/jobs.ts";
 import { wireModeration } from "./wiring/moderation.ts";
 import { wirePageCards } from "./wiring/page-cards.ts";
+import { wirePageJob } from "./wiring/page-job.ts";
 import { wirePages } from "./wiring/pages.ts";
 import { wirePlugins } from "./wiring/plugins.ts";
 import { wireSearch } from "./wiring/search.ts";
@@ -35,10 +40,12 @@ if (telemetry.length > 0) exitOnConfigError(new ConfigError(telemetry.map((key) 
 const config = bootOrExit(backendConfig);
 const log = createLogger({ service: config.UNSET_SERVICE, commit: config.UNSET_COMMIT, env: config.UNSET_ENV });
 
+await requireSchema(connectionOf(config), log);
 const stores = await wireStores({ config, log });
 const images = wireImages(stores);
 const chatAccounts = await wireChatAccounts(stores);
-const graph = wireGraph({ ...stores, chatBlocks: chatAccounts.chatBlocks });
+const jobs = wireJobs(stores);
+const graph = wireGraph(stores, chatAccounts.chatBlocks, jobs);
 const uploads = await wireUploads(stores, images);
 const communities = wireCommunities(stores, images, graph);
 // Bookmarks in the member's private space, each member's changes taking turns across replicas. With Valkey a plugin's
@@ -53,12 +60,13 @@ const bookmarks = createBookmarks({
     withAdvisoryLock({ pool: stores.bookmarkLockPool, log }, LockNamespace.bookmarks, did, work, { keepAlive: true }),
 });
 const plugins = await wirePlugins(stores, graph, bookmarks, communities);
-const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins);
+const pageJob = wirePageJob(stores, images, jobs);
+const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, uploads);
 const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
-const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth);
+const housekeeping = wireHousekeeping(stores, uploads, chatAccounts, auth, jobs);
 
 const clients = {
   db: stores.database,
@@ -82,6 +90,7 @@ const deps = {
   official: (did: string) => config.OFFICIAL_ACCOUNTS.includes(did),
   officialAccounts: config.OFFICIAL_ACCOUNTS,
   authorizer: stores.authorizer,
+  publicPages: stores.publicPages,
   webOrigin: config.WEB_ORIGIN,
 } satisfies InternalApiDeps;
 
@@ -93,6 +102,24 @@ serve(
   { api: config.LISTEN_PORT, probe: config.PROBE_PORT },
   stores.tls,
   async () => {
-    await Promise.all([housekeeping.stop(), plugins.pluginCalls?.stop()]);
+    await Promise.all([jobs?.stop(), housekeeping.stop(), stores.finishRenewals()]);
+  },
+  stores.finishComparison,
+  STOP_WITHIN_MS,
+  async () => {
+    const away = await stores.valkeys.queueAway();
+    const [jobsExhausted, pages, graphOldestS] = await Promise.all([
+      // Not asked during an outage: a silent queue would make every number late.
+      away === false ? jobs?.exhausted() : undefined,
+      // Postgres knows these, and they are what shows that an outage leaves work undone.
+      pageJob.waiting(),
+      graph.graphOldestS(),
+    ]);
+    return {
+      ...(away === undefined ? {} : { queueAway: Number(away) }),
+      ...(jobsExhausted === undefined ? {} : { jobsExhausted }),
+      ...(pages === undefined ? {} : { pagesStuck: pages.stuck, pagesOldestS: pages.oldestS }),
+      ...(graphOldestS === undefined ? {} : { graphOldestS }),
+    };
   },
 );
