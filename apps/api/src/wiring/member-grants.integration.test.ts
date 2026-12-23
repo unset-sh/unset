@@ -86,7 +86,7 @@ function breakable(pool: Pool, broken: Broken, part: "store" | "lock"): Pool {
   const tagged = (strings: TemplateStringsArray, ...values: unknown[]) => unlessBroken(() => pool(strings, ...values));
   return Object.assign(tagged, {
     unsafe: (text: string, params: unknown[]) => {
-      if (broken.writes === undefined || !/^\s*(insert|update)/i.test(text))
+      if (part === "lock" || broken.writes === undefined || !/^\s*(insert|update)/i.test(text))
         return unlessBroken(() => pool.unsafe(text, params));
       const lost = () => Promise.reject(new Error("connection closed"));
       return broken.writes === "before" ? lost() : Promise.resolve(pool.unsafe(text, params)).then(lost);

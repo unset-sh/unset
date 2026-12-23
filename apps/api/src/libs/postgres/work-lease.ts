@@ -14,6 +14,7 @@ import {
   queuesFor,
   takePlace,
 } from "./lock.ts";
+import { isBusy } from "../../shared/busy.ts";
 import type { Pool } from "./pool.ts";
 import { untilAbort } from "./until-abort.ts";
 
@@ -229,6 +230,8 @@ async function take(claim: Claim, until: number): Promise<string> {
       const [row] = await send(claim.pool, () => ask(claim), Math.min(claim.answerMs, left), giveBack);
       if (row !== undefined) return row.generation;
     } catch (cause) {
+      // It waited behind other work for a connection and was never sent, so it asks again while there is time.
+      if (isBusy(cause)) continue;
       throw new LeaseError(performance.now() < until ? "lease.unavailable" : "lease.busy", { cause });
     }
     await Bun.sleep(Math.min(pause * (0.5 + Math.random() / 2), left));
