@@ -57,7 +57,9 @@ test("traefik routes to the public services alone, and the API takes no caller w
   type Routes = Partial<Record<"http" | "tcp" | "udp", { services?: Record<string, Servers> }>>;
   const folder = join(staging, "traefik");
   const targets = new Set<string>();
-  for (const file of readdirSync(folder).filter((name) => /\.ya?ml$/.test(name))) {
+  for (const file of readdirSync(folder)
+    .filter((name) => /\.ya?ml$/.test(name))
+    .sort()) {
     const routes = Bun.YAML.parse(readFileSync(join(folder, file), "utf8")) as Routes;
     for (const part of [routes.http, routes.tcp, routes.udp])
       for (const service of Object.values(part?.services ?? {}))

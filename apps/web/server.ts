@@ -128,8 +128,7 @@ async function refuseBody(req: IncomingMessage, res: ServerResponse, status: 403
 
 /**
  * An agent's protocol call (src/lib/server/agents/lane.ts), outside SvelteKit: the body is read up to
- * MAX_REQUEST_BODY_BYTES
- * and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
+ * MAX_REQUEST_BODY_BYTES and for AGENT_BODY_MS, and the answer streams back, as an MCP answer may be an event stream.
  */
 async function agentCall(req: IncomingMessage, res: ServerResponse, lane: AgentLane, reqId: string): Promise<void> {
   // A page of another site, or one that rebinds its name to ours: MCP 2025-11-25, basic/transports, Security Warning.
