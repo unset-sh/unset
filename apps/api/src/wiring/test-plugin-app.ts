@@ -30,6 +30,10 @@ export type PluginAppOptions = {
   readonly users?: Readonly<Record<string, string>>;
   /** How long the queue keeps a job that was done. */
   readonly keepDoneMs?: number;
+  /** Which image this copy runs: its packages are that image's own. */
+  readonly image?: string;
+  /** How long an event waits first for a copy that has its package. */
+  readonly elsewhereMs?: number;
 };
 
 export const CHANGED = "sh.unset.plugin.event.profileChanged";
@@ -39,8 +43,9 @@ export const AUTHOR = "did:web:unset.sh";
 export const NOTIFY = "sh.unset.plugin.notify";
 /** The plugins Core offers here; each run is sent under its package's id. */
 export const PLUGINS = ["notes", "feed"] as const;
-/** The id of a plugin's package here. */
-export const packageOf = (name: string): string => new Bun.CryptoHasher("sha256").update(name).digest("hex");
+/** The id of a plugin's package here, in an image. */
+export const packageOf = (name: string, image = ""): string =>
+  new Bun.CryptoHasher("sha256").update(`${name}${image}`).digest("hex");
 
 if (import.meta.main) {
   const options = JSON.parse(process.env.APP ?? "") as PluginAppOptions;
@@ -60,6 +65,7 @@ if (import.meta.main) {
     lockMs: 1_000,
     restoreEveryMs: 500,
     ...(options.keepDoneMs === undefined ? {} : { keepDoneMs: options.keepDoneMs }),
+    ...(options.elsewhereMs === undefined ? {} : { elsewhereMs: options.elsewhereMs }),
   });
   const installations = createPluginInstallations(pool);
   const nothing = () => Promise.reject(new Error("not asked for here"));
@@ -68,7 +74,7 @@ if (import.meta.main) {
       list: () =>
         Promise.resolve(
           PLUGINS.map((name) => ({
-            package: packageOf(name),
+            package: packageOf(name, options.image),
             manifest: {
               name,
               author: AUTHOR,

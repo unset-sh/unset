@@ -20,6 +20,7 @@ import { asUser } from "../shared/identity/test-user.ts";
 import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePlugins } from "./plugins.ts";
+import { putInstallation } from "../modules/plugins/test-ports.ts";
 
 const log: Logger = {
   info: () => {},
@@ -50,7 +51,7 @@ const packageOf = (name: string): string => {
       name,
       version: "1.0.0",
       author: "did:web:unset.sh",
-      core: "^2.0.0",
+      core: "^3.0.0",
       title: "Notes",
       description: "Keeps notes.",
       operations: ["sh.unset.plugin.storage.read", "sh.unset.plugin.storage.write"],
@@ -95,7 +96,7 @@ let signedIn: Awaited<ReturnType<typeof startTestMembers>>;
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
-});
+}, 60_000);
 beforeEach(async () => {
   storeDown = false;
   objects.clear();
@@ -120,7 +121,7 @@ beforeEach(async () => {
     log,
   });
   signedIn = await startTestMembers(postgres, name, WEB);
-});
+}, 60_000);
 afterEach(async () => {
   const { ready: _, ...open } = pools;
   await Promise.all([
@@ -222,7 +223,7 @@ async function has(did: Did, plugin: string): Promise<void> {
     operations: ["sh.unset.plugin.storage.write"],
     author: "did:web:unset.sh",
   };
-  await createPluginInstallations(pools.pool).save(asUser(did), plugin, installation as never);
+  await putInstallation(createPluginInstallations(pools.pool), asUser(did), plugin, installation as never);
   objects.set(pathOf(did, plugin), JSON.stringify({ note: { of: did }, $write: { id: "1" } }));
 }
 const headersOf = async (did: Did) => new Headers({ authorization: `Bearer ${await signedIn.signIn(did)}` });
@@ -239,6 +240,7 @@ const usersOf = (did: Did) =>
 const PLACES = [
   ["in the catalogue", () => ({ ...OFF, PLUGIN_PACKAGES: [packageOf("notes")] })],
   ["no longer in the catalogue", () => OFF],
+  ["in unset's bucket, with values kept in members' spaces since,", () => ({ ...OFF, PLUGIN_VALUES: "space" })],
 ] as const;
 
 test.each(PLACES)("an export holds what a plugin %s stored", async (_where, settings) => {

@@ -1,7 +1,7 @@
 // Background jobs on BullMQ: its connections, defaults and lifecycle. What a job does stays with its feature. Postgres
 // holds what must happen; the queue says "look now" and may lose everything, so a job carries an identifier only and
 // `run` reads the current rows. BullMQ needs ioredis: Bun's own client gives up for good after about 30 s of outage.
-import { Queue, Worker } from "bullmq";
+import { DelayedError, Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
 import type { Logger } from "../../shared/log/index.ts";
 import type { ValkeyOptions } from "./client.ts";
@@ -11,9 +11,11 @@ export type Job = {
   readonly name: string;
   /**
    * The work for `id`: safe to repeat, and ends when `signal` aborts (its time is up, the process stops, or another
-   * worker took the job over). Runs for one id never overlap while Valkey can be reached.
+   * worker took the job over). Runs for one id never overlap while Valkey can be reached. `elsewhere`: this copy of the
+   * API cannot do it and another may, as while a new image is rolled out. It then waits, longer each time, for any copy
+   * to take it again, and each start counts as one of its `attempts`.
    */
-  readonly run: (id: string, signal: AbortSignal) => Promise<void>;
+  readonly run: (id: string, signal: AbortSignal) => Promise<void | "elsewhere">;
   /**
    * Runs that find what Postgres still holds: each at start, soon after a request was refused or the queue lost its
    * data, and on its `cron` in UTC, whose first field may be seconds.
@@ -68,6 +70,8 @@ type Options = {
   readonly reportMs?: number;
   /** How long a job that was done is kept. */
   readonly keepDoneMs?: number;
+  /** How long a job no copy could do yet waits the first time (`Job.run`); twice as long each time after. */
+  readonly elsewhereMs?: number;
 };
 
 const ATTEMPTS = 5;
@@ -82,6 +86,10 @@ const TICK = "tick";
 
 type Data = { readonly id: string };
 
+/** Every start of a job was by a copy of the API that could not do it. */
+class NoCopyCould extends Error {
+  override readonly name = "NoCopyCould";
+}
 /** What ended a run early: this process stops, its time was up, or another worker took it over. `error`: none of them. */
 type Reason = "stopping" | "timeout" | "lost" | "error";
 
@@ -113,6 +121,8 @@ export function createJobs(options: Options): Jobs {
     restoreEveryMs = 60_000,
     reportMs = 24 * 60 * 60_000,
     keepDoneMs = 15 * 60_000,
+    // Four waits come to seven and a half minutes: longer than a rollout, whose copies are ready within one each.
+    elsewhereMs = 30_000,
   } = options;
   const connect = (options: object) =>
     new Redis(valkey.url, {
@@ -234,13 +244,14 @@ export function createJobs(options: Options): Jobs {
 
     const worker = new Worker<Data>(
       name,
-      async (job, _token, lost) => {
+      async (job, token, lost) => {
         const scheduled = job.name === TICK;
         const late = AbortSignal.timeout(timeoutMs);
         const signals = [stopping.signal, late, ...(lost === undefined ? [] : [lost])];
+        let done: void | "elsewhere";
         try {
           // BullMQ's scheduler cannot deduplicate, so its job asks for the run like any other caller.
-          await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
+          done = await (scheduled ? enqueue(job.data.id) : run(job.data.id, AbortSignal.any(signals)));
         } catch (error) {
           const reason = stopping.signal.aborted
             ? "stopping"
@@ -251,6 +262,13 @@ export function createJobs(options: Options): Jobs {
                 : "error";
           throw new JobFailure(scheduled ? "schedule" : "run", error, reason);
         }
+        if (done !== "elsewhere") return;
+        const attempt = job.attemptsStarted;
+        if (attempt >= attempts) throw new JobFailure("run", new NoCopyCould(), "error");
+        // A job put back this way keeps its place under its id (docs.bullmq.io/patterns/process-step-jobs, BullMQ 6.9.0).
+        await job.moveToDelayed(Date.now() + elsewhereMs * 2 ** (attempt - 1), token);
+        log.warn("jobs.failed", { job: name, phase: "elsewhere", attempt });
+        throw new DelayedError();
       },
       {
         ...shared,

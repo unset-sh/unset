@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Did } from "../../shared/identity/index.ts";
-import { exportMember, SPACE_COLLECTIONS, spacesOf, type ExportPorts } from "./export.ts";
+import { exportMember, pluginSpacesOf, SPACE_COLLECTIONS, spacesOf, type ExportPorts } from "./export.ts";
 
 const DID = "did:plc:aaaaaaaaaaaaaaaaaaaaaaaa" as Did;
 
@@ -46,6 +46,22 @@ test("a space whose PDS cannot say where it is, is unavailable", async () => {
     DID,
   );
   expect(spaces.every((space) => !space.available)).toBe(true);
+});
+
+test("each plugin's space is a space of the export, and when one cannot be read the export says so", async () => {
+  const kept = [{ key: "notes:did:web:example.com", values: { "k.a": { n: 1 }, settings: { quiet: true } } }];
+  expect(await pluginSpacesOf(async () => kept, DID)).toEqual([
+    {
+      space: "sh.unset.space.plugin/notes:did:web:example.com",
+      available: true,
+      records: [
+        { collection: "sh.unset.plugin.value", rkey: "k.a", value: { n: 1 } },
+        { collection: "sh.unset.plugin.value", rkey: "settings", value: { quiet: true } },
+      ],
+    },
+  ]);
+  const away = () => Promise.reject(new Error("away"));
+  expect(await pluginSpacesOf(away, DID)).toEqual([{ space: "sh.unset.space.plugin", available: false }]);
 });
 
 test("a chat server that does not answer is unavailable; no chat account is null", async () => {
@@ -145,6 +161,7 @@ test("every record type is in the export, or is left out for a named reason", as
     const lexicon = (await Bun.file(lexicons + file).json()) as { id: string; defs: { main?: { type?: string } } };
     if (lexicon.defs.main?.type === "record") types.push(lexicon.id);
   }
-  const exported = Object.values(SPACE_COLLECTIONS).flat();
+  // What plugins stored is read by its own spaces (pluginSpacesOf), not by a collection of the member's.
+  const exported = [...Object.values(SPACE_COLLECTIONS).flat(), "sh.unset.plugin.value"];
   expect(types.toSorted()).toEqual([...new Set([...exported, ...Object.keys(elsewhere)])].toSorted());
 });

@@ -107,8 +107,7 @@ export const SPACE_COLLECTIONS = {
     "sh.unset.actor.page",
     "sh.unset.card",
     "sh.unset.embed.image",
-    "sh.unset.actor.preferences",
-    "sh.unset.notification.settings",
+    "sh.unset.preferences",
     "sh.unset.bookmark",
     "sh.unset.graph.follow",
     "sh.unset.graph.friend",
@@ -164,6 +163,22 @@ export async function spacesOf(find: SpaceFind, list: SpaceList, did: Did): Prom
       return { space: type, available: true, records };
     }),
   );
+}
+
+/** What plugins stored in the member's data server, a space for each; one entry that says so when not all can be read. */
+export async function pluginSpacesOf(
+  kept: (did: Did) => Promise<readonly { readonly key: string; readonly values: Readonly<Record<string, unknown>> }[]>,
+  did: Did,
+): Promise<HeldSpace[]> {
+  const type = "sh.unset.space.plugin";
+  // The export says it is missing, as for any space the data server does not answer for.
+  const found = await kept(did).catch(() => null);
+  if (found === null) return [{ space: type, available: false }];
+  return found.map(({ key, values }) => ({
+    space: `${type}/${key}`,
+    available: true,
+    records: Object.entries(values).map(([rkey, value]) => ({ collection: "sh.unset.plugin.value", rkey, value })),
+  }));
 }
 
 /** A signed-in browser as the sessions list gives it (modules/session SessionSummary). */

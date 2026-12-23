@@ -3,6 +3,7 @@
 // so each is read once; one that cannot be read yet is tried again after RETRY_MS, and one that is refused stays out.
 import { parseManifest } from "@unset-sh/plugin-contract";
 import {
+  type Approvals,
   type CatalogEntry,
   type PackageStore,
   type PluginCatalog,
@@ -38,7 +39,11 @@ const read = async (store: PackageStore, id: string): Promise<Read> => {
   return { package: id, manifest, backend, ui };
 };
 
-export function createPluginCatalog(store: PackageStore, packages: readonly string[], log: Logger): PluginCatalog {
+export function createPluginCatalog(
+  store: PackageStore,
+  packages: readonly string[],
+  log: Logger,
+): PluginCatalog & { readonly approved: Approvals } {
   const known = new Map<string, CatalogEntry | "refused">();
   // One read per package at a time, shared by every listing that waits for it.
   const reading = new Map<string, Promise<void>>();
@@ -53,22 +58,31 @@ export function createPluginCatalog(store: PackageStore, packages: readonly stri
       known.set(id, found);
     }
   };
+  const readDue = async () => {
+    const due = packages.filter((id) => !known.has(id) && (retryAt.get(id) ?? 0) <= Date.now());
+    await Promise.all(
+      due.map((id) => {
+        let pending = reading.get(id);
+        if (pending === undefined) {
+          pending = load(id).finally(() => reading.delete(id));
+          reading.set(id, pending);
+        }
+        return pending;
+      }),
+    );
+  };
   return {
     async list() {
-      const due = packages.filter((id) => !known.has(id) && (retryAt.get(id) ?? 0) <= Date.now());
-      await Promise.all(
-        due.map((id) => {
-          let pending = reading.get(id);
-          if (pending === undefined) {
-            pending = load(id).finally(() => reading.delete(id));
-            reading.set(id, pending);
-          }
-          return pending;
-        }),
-      );
+      await readDue();
       const entries = packages.map((id) => known.get(id)).filter((e): e is CatalogEntry => typeof e === "object");
       // One plugin per name: the first package listed.
       return entries.filter((e, i) => entries.findIndex((f) => f.manifest.name === e.manifest.name) === i);
+    },
+    // A package names its plugin itself, so one that is not read, or refused, could be any plugin.
+    async approved() {
+      const entries = await this.list();
+      if (!packages.every((id) => typeof known.get(id) === "object")) return null;
+      return entries.map(({ manifest: { author, name, operations } }) => ({ author, name, operations }));
     },
   };
 }

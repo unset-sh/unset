@@ -418,8 +418,8 @@ test("nobody's follows or friends are published until they say so, and a block t
   await p.set(p.ana, "follow");
   await visits(p);
   expect(await published()).toEqual([[], []]);
-  const preferences = "sh.unset.actor.preferences";
-  const chosen = { $type: preferences, publicFollows: true, publicFriends: true };
+  const preferences = "sh.unset.preferences";
+  const chosen = { $type: preferences, privacy: { publicFollows: true, publicFriends: true } };
   expect(await p.ports.own.put(p.ana, preferences, "self", chosen)).toMatchObject({ ok: true });
   await p.visit(p.ana);
   expect(await published()).toEqual([[p.ben], [p.ben]]);
@@ -437,9 +437,9 @@ test("a block cut off after its first write ends the friendship in both people's
     if (listed?.ok !== true) throw new Error("the public repo did not answer");
     return listed.value.map(({ rkey }) => rkey);
   };
-  const preferences = "sh.unset.actor.preferences";
+  const preferences = "sh.unset.preferences";
   for (const did of [p.ana, p.ben])
-    await p.ports.own.put(did, preferences, "self", { $type: preferences, publicFriends: true });
+    await p.ports.own.put(did, preferences, "self", { $type: preferences, privacy: { publicFriends: true } });
   await befriend(p);
   await visits(p);
   expect(await p.state()).toEqual({ ana: FRIENDS, ben: FRIENDS });

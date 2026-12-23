@@ -53,7 +53,7 @@ const caller = parsed({
   name: "caller",
   version: "1.0.0",
   author: "did:web:unset.sh",
-  core: "^2.0.0",
+  core: "^3.0.0",
   title: "Caller",
   description: "Makes the calls it is told to.",
   operations: OPERATION_NAMES.filter((name) => name !== "sh.unset.plugin.settings.read"),
@@ -98,8 +98,14 @@ const install = async (manifest: Manifest, operations: readonly OperationName[])
   const { status } = await request("PUT", `/me/plugins/${manifest.name}`, { operations, author: manifest.author });
   expect(status).toBe(204);
 };
-const invoke = async (manifest: Manifest, input: unknown) =>
-  (await request("POST", `/me/plugins/${manifest.name}/invoke`, { input })).body;
+/** Runs the plugin as its page does: with the name the list gave with its UI. */
+const invoke = async (manifest: Manifest, input: unknown) => {
+  const { data } = (await request("GET", "/me/plugins")).body as {
+    data: { name: string; installation?: { opened: string } }[];
+  };
+  const opened = data.find(({ name }) => name === manifest.name)?.installation?.opened;
+  return (await request("POST", `/me/plugins/${manifest.name}/invoke`, { input, opened })).body;
+};
 
 beforeAll(async () => {
   postgres = await startTestPostgres();
@@ -133,7 +139,7 @@ beforeAll(async () => {
               package: PACKAGE,
               manifest,
               backend: manifest === hello ? "hello" : "caller",
-              ui: "u",
+              ui: "1".repeat(64),
             })),
         },
         packages: { file: async (name) => files.get(name) ?? null },
@@ -349,7 +355,9 @@ describe("Hello, from its own package", () => {
     await invoke(hello, {});
     expect(await invoke(hello, {})).toMatchObject({ value: { times: 2 } });
     expect((await request("DELETE", "/me/plugins/hello")).status).toBe(204);
-    expect(await request("POST", "/me/plugins/hello/invoke", { input: {} })).toMatchObject({ status: 404 });
+    expect(await request("POST", "/me/plugins/hello/invoke", { input: {}, opened: "1/p.0" })).toMatchObject({
+      status: 404,
+    });
     await install(hello, hello.operations);
     expect(await invoke(hello, {})).toMatchObject({ value: { times: 1 } });
   });

@@ -25,6 +25,7 @@ import type { Logger } from "../shared/log/index.ts";
 import { wireAuth } from "./auth.ts";
 import { wirePageCards } from "./page-cards.ts";
 import { wirePlugins } from "./plugins.ts";
+import { putInstallation } from "../modules/plugins/test-ports.ts";
 import { silent } from "../libs/postgres/test-log.ts";
 
 const log: Logger = { info: () => {}, warn: () => {}, error: () => {}, logError: () => undefined };
@@ -154,7 +155,10 @@ test("an erasure tried again deletes what plugins stored, with one connection fo
       undefined,
     );
     for (const name of ["notes", "tasks"])
-      await createPluginInstallations(pools.pool).save(asUser(member), name, { enabled: true, operations: [] });
+      await putInstallation(createPluginInstallations(pools.pool), asUser(member), name, {
+        enabled: true,
+        operations: [],
+      });
     await erased.begin(member);
 
     const retried = erased.retry(member, new Date(Date.now() + 3_600_000), async () => {

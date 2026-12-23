@@ -8,6 +8,7 @@
   import { invalidate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import * as Alert from "@unset-sh/ui/components/ui/alert/index.js";
+  import { Button } from "@unset-sh/ui/components/ui/button/index.js";
   import LoadProblem from "#lib/components/load-problem/load-problem.svelte";
   import PluginSettingsForm from "#lib/plugins/plugin-settings-form.svelte";
   import { openFrameChannel } from "#lib/plugins/frame-channel.ts";
@@ -17,6 +18,8 @@
   let frame: HTMLIFrameElement | undefined = $state();
   let listening = $state(false);
   let port: MessagePort | undefined;
+  /** Why the plugin shown runs no more: it is no longer the one installed. */
+  let changed = $state<string>();
   onMount(() => {
     listening = true;
     return () => port?.close();
@@ -24,11 +27,14 @@
 
   function connect() {
     port?.close();
-    if (frame?.contentWindow) port = openFrameChannel(frame.contentWindow, invoke);
+    // What this frame shows, whatever the page's data says later.
+    const { opened } = data;
+    if (frame?.contentWindow) port = openFrameChannel(frame.contentWindow, (input) => invoke(input, opened));
   }
 
-  async function invoke(input: unknown): Promise<{ outcome: unknown } | undefined> {
+  async function invoke(input: unknown, opened: string): Promise<{ outcome: unknown } | undefined> {
     const body = new FormData();
+    body.set("opened", opened);
     body.set("input", JSON.stringify(input));
     let outcome: unknown = { ok: false, error: "unavailable" };
     try {
@@ -44,6 +50,7 @@
       }
       if (result.type === "success" && result.data !== undefined && "outcome" in result.data)
         outcome = result.data.outcome;
+      if (result.type === "failure" && result.data?.changed === true) changed = String(result.data.error);
     } catch {
       // A network failure, or the gate's plain-text 413, 429 or 503 that `deserialize` cannot read: unavailable.
     }
@@ -85,6 +92,15 @@
       saved={form !== null && "settingsSaved" in form}
       error={(form !== null && "settingsError" in form ? form.settingsError : null) ?? null}
     />
+  {/if}
+  {#if changed !== undefined}
+    <Alert.Root role="alert">
+      <Alert.Title>{data.title} has changed</Alert.Title>
+      <Alert.Description>
+        <p>{changed}</p>
+        <Button variant="outline" class="mt-2 min-h-11" onclick={() => location.reload()}>Reload page</Button>
+      </Alert.Description>
+    </Alert.Root>
   {/if}
   <iframe
     bind:this={frame}

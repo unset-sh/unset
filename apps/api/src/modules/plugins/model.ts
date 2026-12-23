@@ -6,6 +6,8 @@ import { closed } from "../../shared/http/schema.ts";
 export const PluginParams = closed({ name: t.String({ pattern: "^[a-z][a-z0-9-]{1,39}$" }) });
 const Operation = t.String({ minLength: 1, maxLength: 317 });
 
+/** One installation of a plugin and the approved package it had, as the list named them. */
+const Opened = t.String({ minLength: 1, maxLength: 200 });
 export const PluginList = closed({
   data: t.Array(
     closed({
@@ -25,14 +27,24 @@ export const PluginList = closed({
       switchedOff: t.Boolean(),
       /**
        * Absent: not installed. `authorChanged`: the member consented to another author, so it is off until they install
-       * it again. Not `enabled` under the same author: its removal did not finish.
+       * it again. `askAgain`: their consent lapsed, as when the plugin was gone for a while; off until then too. Not
+       * `enabled` under the same author: its removal did not finish. `opened` names this installation and the package
+       * whose `ui` this is: a page showing it runs the plugin with that name.
        */
       installation: t.Optional(
-        closed({ enabled: t.Boolean(), operations: t.Array(Operation), authorChanged: t.Boolean() }),
+        closed({
+          enabled: t.Boolean(),
+          operations: t.Array(Operation),
+          authorChanged: t.Boolean(),
+          askAgain: t.Boolean(),
+          opened: Opened,
+        }),
       ),
     }),
     { maxItems: 100 },
   ),
+  /** Whether what a plugin stores is the caller's to keep when it is removed (`/me/plugin-data`); deleted with it otherwise. */
+  valuesStay: t.Boolean(),
   /**
    * What the caller installed that Core offers no longer: it runs nothing, and can be removed. Not `enabled`: a removal
    * did not finish.
@@ -64,18 +76,21 @@ export const SettingsRefused = Problem(400, ["invalid_request", "setting_invalid
 export const SettingsUnavailable = Problem(503, ["plugin_data_unavailable"]);
 
 /**
- * `author`: the author's DID the member was shown; another author is `author_changed`. `again`: the member chose to add
- * a plugin whose removal did not finish; without it that is `removal_unfinished`.
+ * `author`: the author's DID the member was shown; another author is `author_changed`. `kept`: what to do with what this
+ * plugin stored in the member's data server before, once asked (`values_kept`). `again`: the member chose to add a plugin
+ * whose removal did not finish; without it that is `removal_unfinished`.
  */
 export const InstallBody = closed({
   operations: t.Array(Operation, { maxItems: 16 }),
   author: t.String({ maxLength: 2048 }),
+  kept: t.Optional(t.UnionEnum(["use", "delete"])),
   again: t.Optional(t.Boolean()),
 });
-export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished", "switched_off"]);
+export const InstallConflict = Problem(409, ["author_changed", "removal_unfinished", "switched_off", "values_kept"]);
 /** The plugin's own UI page and its SHA-256, served by web in a sandboxed frame with no origin and no network. */
 export const UiBody = closed({ html: t.String({ maxLength: 1 << 20 }), hash: t.String({ pattern: "^[0-9a-f]{64}$" }) });
-export const InvokeBody = closed({ input: t.Unknown() });
+/** `opened`: the one PluginList gave with the `ui` the member has before them. */
+export const InvokeBody = closed({ input: t.Unknown(), opened: Opened });
 export const Outcome = t.Union([
   closed({ ok: t.Literal(true), value: t.Unknown() }),
   closed({
@@ -95,3 +110,19 @@ export const InstallRefused = Problem(403, ["untrusted_origin", "forbidden", "si
 /** Removing a plugin whose stored values could not be deleted yet; removing it again retries. */
 export const RemoveUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);
 export const NotRequested = Problem(400, ["invalid_request", "not_requested"]);
+
+/** What plugins stored in the caller's own data server, by the space it is in; `name` and `author` when the key names one. */
+export const StoredList = closed({
+  data: t.Array(
+    closed({
+      key: t.String(),
+      name: t.Optional(t.String()),
+      author: t.Optional(t.String()),
+      installed: t.Boolean(),
+      /** A deletion of it began and has not finished: deleting it again finishes. */
+      deleting: t.Boolean(),
+    }),
+  ),
+});
+export const StoredParams = closed({ key: t.String({ minLength: 1, maxLength: 512 }) });
+export const StoredUnavailable = Problem(503, ["authorization_unavailable", "plugin_data_unavailable"]);

@@ -2,10 +2,10 @@
 // and when it expires. A new table, Valkey key, job queue, record type or space fails here until it has its line. Needs a real Postgres
 // (PGHOST, PGUSER) and fails, never skips, without one.
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import { SPACE_COLLECTIONS } from "../../modules/account/export.ts";
+import { pluginSpacesOf, SPACE_COLLECTIONS } from "../../modules/account/export.ts";
 import { SCOPE } from "../atproto/oauth/scopes.ts";
-import { SPACE_POLICIES } from "../atproto/pds/space-client.ts";
-import { UNSET_RECORD_COLLECTIONS } from "../atproto/pds/space-repo.ts";
+import { ERASED_SPACES, UNSET_RECORD_COLLECTIONS } from "../atproto/pds/space-repo.ts";
+import type { Did } from "../../shared/identity/index.ts";
 import { startTestPostgres, type TestPostgres } from "./test-database.ts";
 
 const src = new URL("../../", import.meta.url).pathname;
@@ -126,8 +126,12 @@ test("every record type a sign-in may write in the public repo has a line there"
   expect(written.filter((type) => !listed.includes(`repo ${type}`))).toEqual([]);
 });
 
-test("the export reads exactly the record types whose line says so", () => {
+test("the export reads exactly the record types whose line says so", async () => {
   const read = Object.entries(SPACE_COLLECTIONS).flatMap(([space, types]) => types.map((type) => `${space} ${type}`));
+  // A plugin's space is read by a function of its own: whatever it gives for one stored value.
+  const stored = await pluginSpacesOf(async () => [{ key: "a", values: { "k.a": 1 } }], "did:plc:a" as Did);
+  for (const held of stored)
+    if (held.available) read.push(...held.records.map((each) => `${held.space.split("/")[0]} ${each.collection}`));
   const said = placed.filter(({ exported }) => !exported.startsWith("Not exported (")).map(({ at }) => at);
   expect(unique(said)).toEqual(unique(read));
 });
@@ -135,7 +139,7 @@ test("the export reads exactly the record types whose line says so", () => {
 test("a deletion with the records goes through every space and record type whose line says so", () => {
   const goes = placed.filter(({ erased }) => erased.startsWith("With the records"));
   const spaces = goes.flatMap(({ at }) => (at.startsWith("repo ") ? [] : [at.split(" ")[0] ?? ""]));
-  expect(unique(spaces)).toEqual(unique(Object.keys(SPACE_POLICIES)));
+  expect(unique(spaces)).toEqual(unique(ERASED_SPACES));
   // What stays is a named exception, with the reason in its line.
   const stays = placed.filter((each) => !goes.includes(each));
   expect(stays.filter(({ erased }) => !erased.startsWith("Not deleted: "))).toEqual([]);
