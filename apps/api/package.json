@@ -63,9 +63,11 @@
     "bullmq": "6.9.0",
     "drizzle-orm": "catalog:",
     "elysia": "catalog:",
+    "exact-mirror": "1.2.8",
     "ioredis": "6.2.0",
     "ipaddr.js": "2.5.0",
-    "nodemailer": "10.6.11"
+    "nodemailer": "10.6.11",
+    "typebox": "1.4.7"
   },
   "devDependencies": {
     "@elysia/eden": "catalog:",

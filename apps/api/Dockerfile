@@ -40,7 +40,10 @@ COPY packages/rendering/package.json packages/rendering/
 COPY packages/seal/package.json packages/seal/
 COPY packages/server-kit/package.json packages/server-kit/
 COPY packages/ui/package.json packages/ui/
-RUN bun install --frozen-lockfile --ignore-scripts --production --filter @unset-sh/api
+# Without peers: Better Auth names every framework and test runner it can work with as one, and an install that takes
+# them brings Vitest, Vite, jsdom and TypeScript into the image. A peer the server does need is a dependency of
+# apps/api/package.json itself, as typebox and exact-mirror are for Elysia (scripts/dockerfiles.test.ts).
+RUN bun install --frozen-lockfile --ignore-scripts --production --omit=peer --filter @unset-sh/api
 
 # The lexicon code, generated from the schemas with the package's devDependencies (@atproto/lex, TypeScript) that the
 # production tree above leaves out. Only src/gen/ moves on.
