@@ -772,7 +772,7 @@ describe("blocks and mutes", () => {
   test("the friendRequests preference refuses senders up front and hides their requests in the inbox", async () => {
     const { graph, own, spaces, gone } = world();
     const prefer = (friendRequests: string) =>
-      own.set(`${A} sh.unset.actor.preferences self`, { $type: "sh.unset.actor.preferences", friendRequests });
+      own.set(`${A} sh.unset.preferences self`, { privacy: { friendRequests } });
     prefer("nobody");
     expect(await graph.ask(B, A, "friend")).toEqual({ ok: false, failure: "requests_closed" });
     prefer("followers");
@@ -794,7 +794,7 @@ describe("blocks and mutes", () => {
   test("public copies follow the preferences: published when on, kept current, cleared when off", async () => {
     const { graph, own, repo } = world();
     const prefer = (on: boolean) =>
-      own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: on, publicFriends: on });
+      own.set(`${A} sh.unset.preferences self`, { privacy: { publicFollows: on, publicFriends: on } });
     await graph.ask(A, B, "follow");
     expect(repo.size).toBe(0);
     prefer(true);
@@ -815,7 +815,7 @@ describe("blocks and mutes", () => {
   test("a public list whose clear failed is cleared on the next reconcile", async () => {
     const { graph, own, repo, ports } = world();
     const prefer = (on: boolean) =>
-      own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: on, publicFriends: on });
+      own.set(`${A} sh.unset.preferences self`, { privacy: { publicFollows: on, publicFriends: on } });
     await graph.ask(A, B, "follow");
     prefer(true);
     await graph.publish(A);
@@ -844,7 +844,7 @@ describe("blocks and mutes", () => {
 
   test("a follow that ended is in no public copy, also while its own record cannot be taken away", async () => {
     const { graph, own, repo, ports } = world();
-    own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: true });
+    own.set(`${A} sh.unset.preferences self`, { privacy: { publicFollows: true } });
     await graph.ask(A, B, "follow");
     expect(repo.has(`${A} sh.unset.graph.follow ${B}`)).toBe(true);
     const remove = ports.own.remove.bind(ports.own);
@@ -860,7 +860,7 @@ describe("blocks and mutes", () => {
 
   test("whoever was taken off the followers may not ask to be friends as one, although still listed", async () => {
     const { graph, own, ports } = world();
-    own.set(`${B} sh.unset.actor.preferences self`, { friendRequests: "followers" });
+    own.set(`${B} sh.unset.preferences self`, { privacy: { friendRequests: "followers" } });
     await graph.ask(A, B, "follow");
     ports.members.remove = () => Promise.resolve({ ok: false, failure: "pds_unreachable" });
     expect(await graph.removeFollower(B, A)).toEqual({ ok: true, value: { waiting: true } });
@@ -1309,7 +1309,7 @@ describe("portable friendship lifecycle", () => {
 
   test("public copies that could not be taken down leave a visit; a refused change leaves none", async () => {
     const { graph, own, repo, ports, ahead } = world();
-    own.set(`${A} sh.unset.actor.preferences self`, { publicFollows: true });
+    own.set(`${A} sh.unset.preferences self`, { privacy: { publicFollows: true } });
     await graph.ask(A, B, "follow");
     expect(repo.size).toBe(1);
     expect((await graph.ask(A, A, "follow")).ok).toBe(false);
@@ -1561,7 +1561,7 @@ describe("portable friendship lifecycle", () => {
   /** A and B, friends on both sides, with the friendships of each published. */
   async function published() {
     const w = world();
-    for (const did of [A, B]) w.own.set(`${did} sh.unset.actor.preferences self`, { publicFriends: true });
+    for (const did of [A, B]) w.own.set(`${did} sh.unset.preferences self`, { privacy: { publicFriends: true } });
     await w.graph.ask(A, B, "friend");
     await w.graph.answer(B, A, true);
     await w.graph.reconcile(A);

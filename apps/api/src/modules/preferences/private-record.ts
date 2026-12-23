@@ -1,5 +1,6 @@
-// How a member's private choices are read and changed, whichever record holds them (preferences.ts, notification-settings):
-// a change is made over the record as it is stored now, and names only what it changes.
+// How the record of a member's private choices is read and changed, whichever section a save is about (preferences.ts,
+// notification-settings): over the record as it is stored now, naming only what it changes. Every writer runs this in
+// the record's one turn (wiring/preferences-record.ts), or two sections saved at once could lose one.
 import type { Did } from "../../shared/identity/index.ts";
 import type { StoreFailure } from "../../shared/store-failure.ts";
 

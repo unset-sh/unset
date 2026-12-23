@@ -1,16 +1,13 @@
-// Which senders a member wants shown and counted on the badge: sh.unset.notification.settings/self in their private
-// space (packages/lexicons/lexicons/sh/unset/notification/settings.json). The inbox lists and counts by the choices as last
+// Which senders a member wants shown and counted on the badge: the notifications section of
+// sh.unset.preferences/self in their private space (packages/lexicons/lexicons/sh/unset/preferences.json). The inbox lists and counts by the choices as last
 // read (ChoicesStore), never by asking the member's server for each notice. A read that fails changes nothing: what was
 // last read stands. With nothing read yet, or not since the record may have changed, what the member hides is not known,
 // and their notices wait unlisted.
-import { sh } from "@unset-sh/lexicons";
 import type { Did } from "../../../shared/identity/index.ts";
 import { isCommunityReason, type Notification, SECURITY_REASONS } from "../../../shared/notifications.ts";
+import { PREFERENCES_COLLECTION } from "../../../shared/records/preferences.ts";
 import type { ChoicesStore, Change, Choice, HeldChoices, Member, Settings, Source } from "./contracts.ts";
 import { changeRecord, failureOf, fieldsOf, type PrivateRecordStore, type ReadFailure } from "../private-record.ts";
-
-export const SETTINGS_COLLECTION = sh.unset.notification.settings.$nsid;
-export const SETTINGS_KEY = "self";
 
 /** Sign-in and Messages key alerts: always shown and counted (Alex, 2026-12-10). */
 export const LOCKED: Source = "security";
@@ -50,8 +47,9 @@ export const choiceFor = (settings: Settings, source: Source): Choice => {
   return source.startsWith("community:") ? (settings.get("communities") ?? DEFAULT_CHOICE) : DEFAULT_CHOICE;
 };
 
+const sectionOf = (stored: unknown) => fieldsOf(fieldsOf(stored)["notifications"]);
 const entriesOf = (stored: unknown): readonly unknown[] => {
-  const { sources } = fieldsOf(stored);
+  const { sources } = sectionOf(stored);
   return Array.isArray(sources) ? sources : [];
 };
 
@@ -129,7 +127,12 @@ export function withChanges(
   }
   if (sources.length > Math.max(MAX_SOURCES, before.length)) return null;
   if (sources.slice(MAX_SOURCES).some((entry) => changed.has(sourceIn(entry)))) return null;
-  return { ...fieldsOf(existing), $type: SETTINGS_COLLECTION, sources, updatedAt: now };
+  return {
+    ...fieldsOf(existing),
+    $type: PREFERENCES_COLLECTION,
+    notifications: { ...sectionOf(existing), sources },
+    updatedAt: now,
+  };
 }
 
 /** Whether a reset would take away another choice than the one the member was shown. */
@@ -161,7 +164,7 @@ const rest = ({ source, badge }: Change): Change[] => (badge === undefined ? [] 
 export type SettingsPorts = {
   readonly store: PrivateRecordStore;
   readonly choices: ChoicesStore;
-  /** Runs one member's read, change and write alone, across API processes. */
+  /** Runs one member's read, change and write of the record alone, across API processes and its other sections' saves. */
   readonly serialize: <T>(did: Did, work: () => Promise<T>) => Promise<T>;
   /** Asks the member's space host to report changes to their private space. */
   readonly watch: (did: Did) => Promise<void>;

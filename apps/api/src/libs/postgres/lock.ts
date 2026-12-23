@@ -16,7 +16,8 @@ export const LockNamespace = {
   pageAudience: 4,
   graph: 5,
   pluginData: 6,
-  notificationSettings: 7,
+  /** The whole preferences record, notification settings included (wiring/preferences-record.ts). */
+  preferences: 7,
   bookmarks: 8,
   erasure: 9,
   confirmationMethods: 10,

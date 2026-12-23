@@ -4,7 +4,6 @@ import { createAudiencePages } from "../libs/atproto/audience-pages.ts";
 import {
   createForeignSpaceWrites,
   createMemberLists,
-  createPrivateRecord,
   createPrivateRecords,
   createPublicRecords,
   newRecordKey,
@@ -21,14 +20,14 @@ import type { Did } from "../shared/identity/index.ts";
 import { createGraph } from "../modules/graph/graph.ts";
 import { createPageLease } from "../shared/documents/page-lease.ts";
 import { createSpaceNotify, watchedSpace } from "../shared/ingestion/space-notify.ts";
-import { PREFERENCES_COLLECTION, PREFERENCES_KEY } from "../shared/records/preferences.ts";
-import { createPreferences, lockedPreferences } from "../modules/preferences/preferences.ts";
+import { createPreferences, publishedPreferences } from "../modules/preferences/preferences.ts";
 import { UNNOTIFIED_SWEEP_MS } from "../modules/graph/graph-visit.ts";
 import { type GraphJob, type GraphJobPorts, wireGraphJob } from "./graph-job.ts";
 import type { JobsWiring } from "./jobs.ts";
 import { type MemberNoticeDeps, memberNotices } from "./member-notices.ts";
 import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
 import { memberNotificationSettings } from "./notification-settings.ts";
+import { memberPreferencesRecord } from "./preferences-record.ts";
 import { type Logger, warnOf, warnOnFailure } from "../shared/log/index.ts";
 import { timedStep } from "../shared/log/steps.ts";
 import type { ChatAccounts } from "./chat-accounts.ts";
@@ -93,11 +92,13 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
         }),
   };
   const spaceReader = onePerCall(readerOptions);
+  // Not on graphLockPool: work there may hold all of its connections while its notices ask for this lock.
+  const preferencesRecord = memberPreferencesRecord(pdsCall, { pool: memberServerLockPool, log });
   // Which senders' notifications the member wants shown and counted, from their private space, as last read.
   const notificationSettings = memberNotificationSettings(
-    pdsCall,
+    preferencesRecord,
     createNotificationChoices(pool),
-    { pool: graphLockPool, log },
+    log,
     spaceReader,
   );
   const ports: GraphJobPorts = {
@@ -111,7 +112,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     newKey: newRecordKey,
     now: () => new Date().toISOString(),
   };
-  // One change at a time to whom a member follows, admits or blocks, in every process, their preferences included. No
+  // One change at a time to whom a member follows, admits or blocks, in every process. No
   // host refuses such a write because it comes late, so the lock is one that a paused process keeps.
   const lease = createPageLease(
     lockOn({ pool: graphLockPool, log }, LockNamespace.graph, { queueMs: REQUEST_QUEUE_MS }),
@@ -138,9 +139,8 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
     jobs,
   );
   ({ prompt } = job);
-  const memberPreferences = createPreferences(
-    createPrivateRecord(leasedCall, PREFERENCES_COLLECTION, PREFERENCES_KEY),
-    () => new Date().toISOString(),
+  const memberPreferences = createPreferences(preferencesRecord.store, preferencesRecord.serialize, () =>
+    new Date().toISOString(),
   );
   // Only `graph` puts anyone on a list: it records that first, and checks the list after.
   const { add: _admits, ...listsOnly } = spaces.members;
@@ -160,7 +160,7 @@ export function wireGraph(deps: GraphDeps, chatBlocks: ChatAccounts["chatBlocks"
       },
       graph,
       audiencePages: createAudiencePages(() => createSpaceReader(readerOptions)),
-      preferences: lockedPreferences(memberPreferences, lease.run, graph.publish, ahead),
+      preferences: publishedPreferences(memberPreferences, graph.publish, ahead),
     },
   };
 }

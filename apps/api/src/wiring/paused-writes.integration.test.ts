@@ -10,6 +10,9 @@ import { createPdsCall } from "../libs/atproto/pds/pds-call.ts";
 import { sessionOver } from "../libs/atproto/pds/test-session.ts";
 import { createNetGuard } from "../libs/egress/index.ts";
 import { createDatabase, type Database } from "../libs/postgres/create.ts";
+import { LockNamespace, withAdvisoryLock } from "../libs/postgres/lock.ts";
+import { createNotificationChoices } from "../libs/postgres/notification-choices.ts";
+import { signUp } from "../libs/postgres/test-account.ts";
 import { startTestPostgres, type TestPostgres } from "../libs/postgres/test-database.ts";
 import { END_LEASES } from "../libs/postgres/test-locks.ts";
 import { wireGraph } from "./graph.ts";
@@ -119,6 +122,8 @@ function servers() {
     answer,
     /** Who the server itself has on `owner`'s list. */
     listOf: (owner: Did, type: string) => [...(spaces.get(`at:space/${owner}/${type}/self`)?.members.keys() ?? [])],
+    recordOf: (owner: Did, type: string, path: string) =>
+      spaces.get(`at:space/${owner}/${type}/self`)?.records.get(path),
     /** Another app writes `record` into `owner`'s own space. */
     write(owner: Did, type: string, path: string, record: unknown) {
       const space = spaces.get(`at:space/${owner}/${type}/self`);
@@ -161,7 +166,7 @@ function copy({ answer }: ReturnType<typeof servers>, chat: string[] = []) {
     tokenSetRemains: async () => true,
     log: silent,
   });
-  return wireGraph(
+  const wired = wireGraph(
     {
       ...database,
       config: { WEB_ORIGIN: "http://127.0.0.1:8080" },
@@ -186,6 +191,7 @@ function copy({ answer }: ReturnType<typeof servers>, chat: string[] = []) {
     },
     undefined,
   );
+  return { ...wired, database };
 }
 
 /** `late`'s write leaves its copy, which then sleeps; `newer` is asked for at the other; then the write arrives. */
@@ -351,4 +357,62 @@ test("preferences that arrive late do not go over newer ones", async () => {
   expect(await second.routes.preferences.get(me)).toMatchObject({
     preferences: { searchSafeSearch: 2, externalContent: "always" },
   });
+});
+
+const HIDE_PEOPLE = [{ source: "people", show: false }] as const;
+const signedUp = async () => {
+  const did = newMember();
+  const [userId = ""] = await signUp((text) => postgres.sql(name, text), did);
+  return { did, userId };
+};
+
+test.each(["notifications first", "privacy first"])(
+  "two forms that save different sections of one record at once lose neither: %s",
+  async (order) => {
+    const world = servers();
+    const [first, second] = [copy(world), copy(world)];
+    const me = await signedUp();
+    const hides = ({ notificationSettings }: typeof first) => notificationSettings.edit(me, HIDE_PEOPLE);
+    const narrows = ({ routes }: typeof first) => routes.preferences.edit(me.did, { friendRequests: "nobody" });
+    const [late, newer] = order === "privacy first" ? [narrows, hides] : [hides, narrows];
+    const ended = await overtaken(
+      world,
+      "com.atproto.space.putRecord",
+      () => late(first),
+      () => newer(second),
+    );
+    expect(ended).toMatchObject([OK, OK]);
+    expect(world.recordOf(me.did, "sh.unset.space.private", "sh.unset.preferences/self")).toMatchObject({
+      privacy: { friendRequests: "nobody" },
+      notifications: { sources: [{ source: "people", show: false }] },
+    });
+  },
+);
+
+test("work that holds every graph lock and tells each other's members still saves what they hid", async () => {
+  const world = servers();
+  const { database, notificationSettings } = copy(world);
+  const choices = createNotificationChoices(database.pool);
+  const members = [await signedUp(), await signedUp(), await signedUp()];
+  for (const { userId } of members) {
+    const cutOff = crypto.randomUUID();
+    await choices.mute(userId, ["people"], cutOff);
+    await choices.wait(userId, cutOff);
+  }
+  const holding = Promise.withResolvers<void>();
+  let held = 0;
+  const wanted = await Promise.all(
+    members.map(({ did }, n) =>
+      withAdvisoryLock({ pool: database.graphLockPool, log: silent }, LockNamespace.graph, did, async () => {
+        held += 1;
+        if (held === members.length) holding.resolve();
+        await holding.promise;
+        const next = members[(n + 1) % members.length];
+        if (next === undefined) throw new Error("no member");
+        return await notificationSettings.wants(next, { reason: "new_follower" });
+      }),
+    ),
+  );
+  expect(wanted).toEqual([false, false, false]);
+  for (const { userId } of members) expect((await choices.of(userId)).muted).toEqual([]);
 });

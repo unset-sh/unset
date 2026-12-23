@@ -658,7 +658,6 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   // First, so a batch still on its way when the account is erased is refused and brings nothing back.
   sh.unset.fence.$type,
   sh.unset.actor.page.$type,
-  sh.unset.actor.preferences.$type,
   sh.unset.actor.profile.$type,
   sh.unset.actor.style.$type,
   sh.unset.bookmark.$type,
@@ -677,7 +676,7 @@ export const UNSET_RECORD_COLLECTIONS: readonly string[] = [
   sh.unset.graph.friendRequest.$type,
   sh.unset.graph.mute.$type,
   sh.unset.graph.notice.$type,
-  sh.unset.notification.settings.$type,
+  sh.unset.preferences.$type,
 ];
 
 /** How long the whole cleanup may take: a member with many cards and pictures needs many calls. */

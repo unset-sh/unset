@@ -29,9 +29,9 @@ The list is built from what can send, not written by hand:
 
 ## The record
 
-The member's choices are one `sh.unset.notification.settings` record with the key `self`
-(`packages/lexicons/lexicons/sh/unset/notification/settings.json`), kept in their private space (`sh.unset.space.private`) beside their
-other preferences.
+The member's choices are the `notifications` section of their one `sh.unset.preferences` record, with the key `self`
+(`packages/lexicons/lexicons/sh/unset/preferences.json`), kept in their private space (`sh.unset.space.private`). The
+other sections hold their other preferences ([decision 0035](../decisions/0035-one-record-holds-a-members-choices.md)).
 
 - `sources` holds one entry for each sender the member chose about: `source` (`people`, `communities`,
   `community:<group DID>` or `plugin:<name>`), `show` and `badge`. A sender with no entry is shown and counted; a
@@ -41,12 +41,13 @@ other preferences.
   `conflict` and the page shows that one.
 - Readers keep the first entry for a sender and ignore entries they don't know.
 - A save changes only the entries of the senders it names. Every other entry stays as it was written, those the API
-  doesn't know included, and so do fields it doesn't know. A save that would leave more than 500 entries, the lexicon's
+  doesn't know included, and so do the other sections and fields it doesn't know. A save that would leave more than 500 entries, the lexicon's
   limit, is refused.
 - A save sends only the senders changed on the page. The API reads the record, changes those entries and writes it back,
-  holding a per-member lock. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in `@atproto/pds` 0.6.4),
+  holding the per-member lock that every save of the record takes, whatever its section. Space writes take no `swapRecord` (`com.atproto.space.putRecord` in `@atproto/pds` 0.6.4),
   so the record's CID is read again just before the write. When the record changed in between, the change is made over
-  the new one; it answers `conflict` only when the same sender's choice is what changed.
+  the new one; it answers `conflict` only when the same sender's choice is what changed. A save of another section by
+  another form or copy of the API is never lost.
 - Leaving a community drops that community's entry. Removing a plugin keeps its entry, so it is still hidden when
   installed again.
 

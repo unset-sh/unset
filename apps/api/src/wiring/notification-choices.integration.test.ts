@@ -117,7 +117,9 @@ function server(record: unknown = null) {
     save: (...changes: Change[]) => settings.edit(me, changes),
   };
 }
-const hiding = (...sources: Source[]) => ({ sources: sources.map((source) => ({ source, show: false })) });
+const hiding = (...sources: Source[]) => ({
+  notifications: { sources: sources.map((source) => ({ source, show: false })) },
+});
 /** Makes what is held `minutes` older. */
 const later = (minutes: number) =>
   admin(`UPDATE app.notification_choices SET read_at = read_at - interval '${minutes} minutes',
@@ -146,7 +148,7 @@ describe("hiding a sender", () => {
     at.fails = null;
     await later(2);
     expect(await list()).toEqual({ from: [], count: 0, waiting: false });
-    expect(at.record).toMatchObject({ sources: [{ source: "people", show: false }] });
+    expect(at.record).toMatchObject({ notifications: { sources: [{ source: "people", show: false }] } });
     expect(await settings.get(me)).toMatchObject({ ok: true, saving: [] });
   });
 
@@ -176,10 +178,12 @@ describe("hiding a sender", () => {
     at.fails = null;
     expect(await save({ source: "people", show: true })).toMatchObject({ ok: true, saving: [] });
     expect(at.record).toMatchObject({
-      sources: [
-        { source: "communities", show: false },
-        { source: "people", show: true },
-      ],
+      notifications: {
+        sources: [
+          { source: "communities", show: false },
+          { source: "people", show: true },
+        ],
+      },
     });
   });
 
@@ -263,7 +267,9 @@ describe("hiding a sender", () => {
       expect(await listed(site.store)).toBe(0);
       await later(2);
       expect(await site.list()).toMatchObject({ from: [] });
-      expect(site.at.record).toMatchObject({ sources: [{ source: "communities" }, { source: "people", show: false }] });
+      expect(site.at.record).toMatchObject({
+        notifications: { sources: [{ source: "communities" }, { source: "people", show: false }] },
+      });
     });
 
     test("is taken back once both are refused", async () => {
@@ -298,7 +304,7 @@ describe("hiding a sender", () => {
 describe("a list that is full", () => {
   const others = Array.from({ length: 500 }, (_, n) => ({ source: `plugin:p${n}`, show: false }));
   const pending = async (sources: readonly unknown[] = others) => {
-    const site = server({ sources });
+    const site = server({ notifications: { sources } });
     await site.settings.get(me);
     await site.follow(ASKER);
     site.at.fails = "pds_unreachable";
@@ -320,7 +326,9 @@ describe("a list that is full", () => {
       ]);
       expect(await site.save(change)).toMatchObject({ ok: true, saving: [] });
       expect(await site.list()).toMatchObject({ from: [ASKER] });
-      expect((site.at.record as { sources: unknown[] }).sources).toHaveLength(500 + more);
+      expect((site.at.record as { notifications: { sources: unknown[] } }).notifications.sources).toHaveLength(
+        500 + more,
+      );
       await admin("DELETE FROM app.notification_choices; DELETE FROM app.notification");
     }
   });
@@ -329,7 +337,7 @@ describe("a list that is full", () => {
     const { at, list, save, settings } = await pending();
     expect(await settings.get(me)).toMatchObject({ ok: true, saving: ["people"] });
     expect(await save({ source: "plugin:p1", badge: false })).toMatchObject({ ok: true, saving: ["people"] });
-    expect(at.record).toMatchObject({ sources: { 1: { source: "plugin:p1", badge: false } } });
+    expect(at.record).toMatchObject({ notifications: { sources: { 1: { source: "plugin:p1", badge: false } } } });
     await later(2);
     const { reads } = at;
     await list();
@@ -337,7 +345,9 @@ describe("a list that is full", () => {
     expect(at.reads).toBe(reads + 1);
     // Room for it: it is saved with what made the room.
     expect(await save({ source: "plugin:p1", reset: true })).toMatchObject({ ok: true, saving: [] });
-    expect((at.record as { sources: unknown[] }).sources).toContainEqual(expect.objectContaining({ source: "people" }));
+    expect((at.record as { notifications: { sources: unknown[] } }).notifications.sources).toContainEqual(
+      expect.objectContaining({ source: "people" }),
+    );
     expect(await list()).toMatchObject({ from: [] });
   });
 
@@ -346,10 +356,10 @@ describe("a list that is full", () => {
     const own = communitySource(GROUP);
 
     test("refuses hiding one by name, which showing them all would otherwise undo", async () => {
-      const { at, asked, list, save } = server({ sources: full });
+      const { at, asked, list, save } = server({ notifications: { sources: full } });
       await asked(GROUP);
       expect(await save({ source: own, show: false })).toEqual({ ok: false, reason: "full" });
-      expect(at.record).toEqual({ sources: full });
+      expect(at.record).toEqual({ notifications: { sources: full } });
       // Refused, so nothing of it is left: the member was told.
       expect(await save({ source: "communities", show: true })).toMatchObject({ ok: true, saving: [] });
       await asked(GROUP);
@@ -357,7 +367,7 @@ describe("a list that is full", () => {
     });
 
     test("keeps one hidden by name while the server was away, also once all are shown", async () => {
-      const { at, asked, list, save, settings } = server({ sources: full });
+      const { at, asked, list, save, settings } = server({ notifications: { sources: full } });
       await settings.get(me);
       at.fails = "pds_unreachable";
       expect(await save({ source: own, show: false })).toMatchObject({ ok: true, saving: [own] });
@@ -375,16 +385,18 @@ describe("a list that is full", () => {
     const { at, asked, list, save } = server(hiding("communities"));
     const own = communitySource(GROUP);
     expect(await save({ source: own, show: false })).toMatchObject({ ok: true, saving: [] });
-    expect(at.record).toMatchObject({ sources: [{ source: "communities" }, { source: own, show: false }] });
+    expect(at.record).toMatchObject({
+      notifications: { sources: [{ source: "communities" }, { source: own, show: false }] },
+    });
     expect(await save({ source: "communities", show: true })).toMatchObject({ ok: true });
     await asked(GROUP);
     expect(await list()).toMatchObject({ from: [] });
   });
 
   test("refuses one more while the server answers, and one it would not read back", async () => {
-    const { save } = server({ sources: others });
+    const { save } = server({ notifications: { sources: others } });
     expect(await save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
-    const over = server({ sources: [...others, { source: "people", badge: true }] });
+    const over = server({ notifications: { sources: [...others, { source: "people", badge: true }] } });
     expect(await over.save({ source: "people", show: false })).toEqual({ ok: false, reason: "full" });
     expect(await over.save({ source: "plugin:p1", show: true })).toMatchObject({ ok: true });
   });
@@ -408,10 +420,12 @@ describe("a hide that a later save ended", () => {
     expect(await hide).toMatchObject({ ok: true, saving: [] });
     expect(await list()).toMatchObject({ from: [ASKER] });
     expect(at.record).toMatchObject({
-      sources: [
-        { source: "people", show: true, badge: false },
-        { source: "communities", show: true, badge: false },
-      ],
+      notifications: {
+        sources: [
+          { source: "people", show: true, badge: false },
+          { source: "communities", show: true, badge: false },
+        ],
+      },
     });
   });
 
@@ -550,7 +564,7 @@ describe("settings that cannot be read", () => {
       expect(await list()).toEqual({ from: [], count: 0, waiting: false });
       await back();
       expect(await list()).toEqual({ from: [], count: 0, waiting: false });
-      expect(at.record).toMatchObject({ sources: [{ source: "people", show: false }] });
+      expect(at.record).toMatchObject({ notifications: { sources: [{ source: "people", show: false }] } });
     });
 
     test("show again who the save hid, when the other app did", async () => {
@@ -617,14 +631,14 @@ describe("a choice", () => {
   });
 
   test("is not reset by a page drawn before it was made", async () => {
-    const { at, follow, list, save } = server({ sources: [{ source: "people", badge: false }] });
+    const { at, follow, list, save } = server({ notifications: { sources: [{ source: "people", badge: false }] } });
     await follow(ASKER);
     const drawn = { source: "people", reset: true, was: { show: true, badge: false } } as const;
     await save({ source: "people", show: false });
     expect(await save(drawn)).toEqual({ ok: false, reason: "conflict" });
     expect(await list()).toMatchObject({ from: [] });
     // Nor while the newer one is only held here, their server being away as it was made.
-    at.change({ sources: [{ source: "people", badge: false }] });
+    at.change({ notifications: { sources: [{ source: "people", badge: false }] } });
     at.fails = "pds_unreachable";
     await save({ source: "people", show: false });
     at.fails = null;
@@ -653,15 +667,17 @@ describe("a choice", () => {
   });
 
   test("another app changed meanwhile is a conflict only when it is the same one", async () => {
-    const { at, save } = server({ sources: [] });
+    const { at, save } = server({ notifications: { sources: [] } });
     at.beforeWriting = async () => at.change({ ...hiding("plugin:hello"), theirs: 1 });
     expect(await save({ source: "people", badge: false })).toMatchObject({ ok: true });
     expect(at.record).toMatchObject({
       theirs: 1,
-      sources: [
-        { source: "plugin:hello", show: false },
-        { source: "people", badge: false },
-      ],
+      notifications: {
+        sources: [
+          { source: "plugin:hello", show: false },
+          { source: "people", badge: false },
+        ],
+      },
     });
     at.beforeWriting = async () => at.change(hiding("people"));
     expect(await save({ source: "people", badge: true })).toEqual({ ok: false, reason: "conflict" });
