@@ -747,7 +747,7 @@ async function world(cards: readonly Card[], levels: Levels = memoryLevels()) {
     withdraw: (member) => withdrawAudience(member, audiences),
     moveLoose: (member) =>
       moveLoosePictures(
-        { stores: cardStores, files: pictureFiles({ public: open.image, private: closed.image }) },
+        { stores: cardStores, files: pictureFiles({ public: open.image, private: closed.image }), narrowings },
         member,
       ),
   });
@@ -3980,6 +3980,19 @@ describe("a picture no public card shows any more", () => {
     const saved = await save(w, { rkey: SECRET, cid: await cidOf(w, SECRET), content, audience: "public" });
     expect(saved.body).toMatchObject({ saved: [{ rkey: SECRET }] });
     await moved(w);
+  });
+
+  test("is not brought back into the library while its own deletion is waiting", async () => {
+    const w = await world(CARDS);
+    const [picture] = (await w.ask("/me/pictures")).body.data as { file: string }[];
+    const cid = await cidOf(w, SECRET);
+    w.gate.setAway(true);
+    expect((await w.ask(`/me/pictures/${picture?.file}?records=pic`, "DELETE")).status).toBe(202);
+    w.gate.setAway(false);
+    expect((await save(w, { rkey: SECRET, cid, delete: true })).body).toMatchObject({ deleted: [{ rkey: SECRET }] });
+    expect(await w.closed.pictures()).toEqual([]);
+    await settle(w);
+    expect([pictureKeys(w.open), await w.closed.pictures()]).toEqual([[], []]);
   });
 
   test("stays while another public card shows it", async () => {

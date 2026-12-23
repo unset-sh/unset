@@ -54,11 +54,14 @@ const move = (
 ) => {
   const [repo, space] = [store(open), store(closed)];
   const files = { read: async () => (bytes === "not now" ? undefined : bytes) };
-  return moveLoosePictures({ stores: { public: repo.repo, private: space.repo }, files }, DID, now).then((done) => ({
-    done,
-    repo: repo.commits,
-    space: space.commits,
-  }));
+  const narrowings = { of: async () => [] };
+  return moveLoosePictures({ stores: { public: repo.repo, private: space.repo }, files, narrowings }, DID, now).then(
+    (done) => ({
+      done,
+      repo: repo.commits,
+      space: space.commits,
+    }),
+  );
 };
 const gone = (rkey: string): DocumentWrite => ({ op: "delete", collection: IMAGE, rkey });
 

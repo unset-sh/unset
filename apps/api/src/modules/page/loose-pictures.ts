@@ -4,6 +4,7 @@
 // is simply made again: the save records what it owes before it writes (copies.ts), and the page job carries that out.
 import { imageUri, imageUris, namedImages, withImages } from "../../shared/documents/card-pictures.ts";
 import type { CardRepo } from "../../shared/documents/card-repo.ts";
+import { heldFor, pictureRow } from "../../shared/documents/narrowing.ts";
 import { type DocumentWrite, IMAGE_COLLECTION } from "../../shared/documents/page-commit.ts";
 import { CARD_COLLECTION } from "../../shared/documents/public-page.ts";
 import type { Did } from "../../shared/identity/index.ts";
@@ -37,7 +38,13 @@ async function readStore(repo: CardRepo, did: Did) {
  * left for another try. Without permission for the space nothing can be kept there, so nothing is taken from the repo.
  */
 export async function moveLoosePictures(
-  { stores, files }: Pick<CardMoves, "stores" | "files">,
+  {
+    stores,
+    files,
+    narrowings,
+  }: Pick<CardMoves, "stores" | "files"> & {
+    readonly narrowings: Pick<CardMoves["narrowings"], "of">;
+  },
   did: Did,
   now: () => number = () => performance.now(),
 ): Promise<boolean> {
@@ -45,12 +52,16 @@ export async function moveLoosePictures(
   const open = await readStore(stores.public, did);
   if (!open.ok) return false;
   const shown = new Set(open.cards.flatMap((card) => [...imageUris(cardOf(card.value)?.content)]));
-  const loose = open.images.flatMap((record) => {
+  const found = open.images.flatMap((record) => {
     // A record that breaks the lexicon has no file that could be kept.
     const file = fileOf(record)?.file;
     const uri = imageUri(did, record.rkey);
     return file === undefined || shown.has(uri) ? [] : [{ record, file, uri }];
   });
+  if (found.length === 0) return true;
+  // One the member is deleting goes from both stores with its own deletion (picture-deletion.ts).
+  const recorded = await narrowings.of(did);
+  const loose = found.filter(({ file }) => heldFor(recorded, pictureRow(file)) === undefined);
   if (loose.length === 0) return true;
   const closed = await readStore(stores.private, did);
   if (!closed.ok) return closed.failure === "scope_missing";

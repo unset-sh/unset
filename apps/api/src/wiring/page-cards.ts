@@ -141,7 +141,8 @@ export function wirePageCards(
       if (!published) log.warn("page.audience_unpublished");
       return published && pageLease.held();
     },
-    moveLoose: async (did) => (await moveLoosePictures({ stores: pageCards, files }, did)) && pageLease.held(),
+    moveLoose: async (did) =>
+      (await moveLoosePictures({ stores: pageCards, files, narrowings }, did)) && pageLease.held(),
   });
   const moves: CardMoves = {
     stores: pageCards,
