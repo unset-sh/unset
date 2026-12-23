@@ -13,7 +13,7 @@ cd "$(dirname "$0")"
 . ./release.sh
 # The one release with OpenFGA that this cluster may go back to: the full hash of the last commit before OpenFGA left
 # (README, Take OpenFGA away). Set here and nowhere else.
-openfga_release=95611da8477d7c862eb31b76370a991b526c6673
+openfga_release=80b6cd7474a7736689294ec94c43225246389993
 k() { kubectl -n unset "$@"; }
 # Reads what earlier runs kept. Empty only when the cluster says it has none: a failed read stops the run, because
 # without the names kept there this would deploy on the first database.
@@ -112,6 +112,15 @@ if grep -q "name: plugin-worker$" "$tree/app.yaml"; then
   echo "Nothing was changed: $commit runs plugin-worker, which only its own scripts set up. Check it out and run its deploy.sh" >&2
   exit 1
 fi
+# The lock lives in the namespace, so only a new cluster gets that first.
+namespace=$(kubectl get namespace unset --ignore-not-found -o name)
+[[ -n $namespace ]] || kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
+k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
+  echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
+  exit 1
+}
+locked=yes
+# Under the lock, because another deployment could change what this looks at. A refusal gives the lock back.
 # While OpenFGA is still here, so may be API copies that write to it. They must decide from Postgres already: what the
 # new copies change beside them reaches Postgres alone.
 leaving=$(k get deployment/openfga --ignore-not-found -o name)
@@ -126,11 +135,6 @@ if [[ -n $leaving ]]; then
   done
 fi
 kubectl apply --server-side --field-manager=deploy.sh -f "$source/app/namespace.yaml"
-k create configmap deploy-lock --from-literal=deploying="$commit" --from-literal=since="$(date -u +%FT%TZ)" >/dev/null || {
-  echo "Another deployment runs, or one was cut off: ./cluster.sh kubectl -n unset get configmap deploy-lock -o yaml. If none runs: ./cluster.sh kubectl -n unset delete configmap deploy-lock" >&2
-  exit 1
-}
-locked=yes
 kubectl create namespace unset-edge --dry-run=client -o yaml | kubectl apply --server-side --field-manager=deploy.sh -f -
 if [[ -n $leaving ]]; then kubectl apply --server-side --field-manager=deploy.sh -f "$source/openfga-leaving.yaml"; fi
 ./secrets.sh
