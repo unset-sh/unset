@@ -205,6 +205,7 @@ function api(settings: Readonly<Record<string, unknown>>) {
     } as never,
     {} as never,
     wired,
+    undefined,
   );
   return { ...auth, plugins: wired.routes.plugins };
 }

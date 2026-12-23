@@ -75,7 +75,7 @@ const plugins = wirePlugins(stores, graph, bookmarks, communities, jobs);
 const pageJob = wirePageJob(stores, images, jobs, stores.config.TAP_URL !== undefined);
 const pages = wirePages(stores, images, uploads, wirePageCards(stores, images), plugins, pageJob);
 const moderation = await wireModeration(stores, graph, heldPictures);
-const auth = wireAuth(stores, chatAccounts, graph, pages, plugins);
+const auth = wireAuth(stores, chatAccounts, graph, pages, plugins, jobs);
 const chat = await wireChat(stores, chatAccounts, graph, auth);
 const search = wireSearch(stores);
 const publicIndex = wirePublicIndex(stores, jobs);
