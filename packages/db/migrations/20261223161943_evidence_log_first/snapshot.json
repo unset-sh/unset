@@ -1,0 +1,47 @@
+{
+  "type": "diff",
+  "version": "10",
+  "dialect": "postgres",
+  "id": "f44eee35-c9e2-45fc-a7d5-572887d4377d",
+  "prevIds": [
+    "ac6b94e5-a7eb-4a74-b0f1-087bc672907a"
+  ],
+  "footprints": [
+    {
+      "statementType": "add_column",
+      "statementTarget": [
+        "column",
+        "evidence",
+        "access",
+        "asked_in"
+      ],
+      "writes": [
+        "s|col|evidence.access.asked_in",
+        "n|col|evidence.access.asked_in",
+        "e|col|evidence.access.asked_in"
+      ],
+      "reads": [
+        "n|tbl|evidence.access",
+        "n|sch|evidence"
+      ]
+    }
+  ],
+  "deltas": [
+    {
+      "op": "create",
+      "row": {
+        "schema": "evidence",
+        "table": "access",
+        "name": "asked_in",
+        "type": "xid8",
+        "typeSchema": null,
+        "notNull": false,
+        "dimensions": 0,
+        "default": null,
+        "generated": null,
+        "identity": null,
+        "entityType": "columns"
+      }
+    }
+  ]
+}
